@@ -16,7 +16,11 @@ public sealed record PositionView(Guid SecurityId, string? Isin, string? Wkn, st
 public sealed record DepotView(Guid AccountId, string Name, string Institution, string Currency, DateOnly On, DateOnly? LastReport, TotalDto Value, IReadOnlyList<PositionView> Positions, IReadOnlyList<UnassignedView> Unassigned);
 /// <summary>A holding the bank named without a number a security is known by (or without a quantity): shown, never part of the value.</summary>
 public sealed record UnassignedView(string Name, string? Quantity, string? Value, string? ValueCurrency);
-public sealed record DepotSummary(Guid AccountId, string Name, string Institution, string Currency, DateOnly? LastReport, int Positions, TotalDto Value, bool FromBalance);
+public sealed record DepotSummary(Guid AccountId, string Name, string Institution, string Currency, DateOnly? LastReport, int Positions, TotalDto Value, bool FromBalance)
+{
+    /// <summary>The oldest day of an old price in <see cref="Value"/>.</summary>
+    public DateOnly? PriceOf { get; init; }
+}
 public sealed record ProposalView(Guid BookingId, DateOnly Day, string Text, Guid SecurityId, string SecurityName, string Gross, string Currency, string? Quantity, bool Confident);
 
 /// <summary>Everything the positions of every depot of a person are made of, read once (the net worth and its history need the same): a fixed number of trips, whatever the number of depots.</summary>
@@ -229,7 +233,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             var ctx = await LoadAsync(userId, a.Id, ct);
             var (views, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var rateBook = await rates.LoadAsync(raw.Where(r => r.Price is not null).Select(r => r.Price!.Currency).Append(currency), today, today, ct);
-            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, Unassigned.On(ctx.Snapshots, today), rateBook, currency, today), !withPositions.Contains(a.Id)));
+            result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, Unassigned.On(ctx.Snapshots, today), rateBook, currency, today), !withPositions.Contains(a.Id)) { PriceOf = OldestStale(raw.Select(r => r.Price)) });
         }
         return result;
     }
@@ -248,6 +252,9 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             [.. apart.Select(u => new UnassignedView(u.Name, u.Quantity is { } q ? MoneyJson.Text(q) : null, u.MarketValue is { } v ? MoneyJson.Text(v) : null, u.ValueCurrency))]);
     }
 
+    /// <summary>The oldest day of a price a figure was made with that is no longer fresh; null when every price is.</summary>
+    private static DateOnly? OldestStale(IEnumerable<PricePoint?> prices) => prices.Where(p => p is { Stale: true }).Min(p => (DateOnly?)p!.Day);
+
     // ---- what the net worth adds up
 
     /// <summary>
@@ -265,7 +272,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             var ctx = Of(held, a.Id);
             var (_, raw, unknown) = Build(ctx, today, held.Known, held.Book, null, a.Currency);
             var list = raw.Where(r => r.Price is not null).GroupBy(r => r.Price!.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price))).ToList();
+                .Select(g => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, g.Key, g.Sum(r => r.Quantity * r.Price!.Price)) { PriceOf = OldestStale(g.Select(r => r.Price)) }).ToList();
             list.AddRange(raw.Where(r => r.Price is null).Select(r => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "price:" + SecurityName.Readable(r.Security.Name))));
             list.AddRange(unknown.Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, "quantity:" + SecurityName.Readable(u.Name))));
             list.AddRange(Unassigned.On(ctx.Snapshots, today).Select(u => new Wealth.SourceValue("depot", "depots", a.Id, null, null, a.Name, a.Currency, null, u.Gap)));
@@ -320,7 +327,7 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                 holdings[id] = (q, ctx.Snapshots.MaxBy(s => s.AsOf)?.Positions.FirstOrDefault(p => p.SecurityId == id)?.CostPrice);
         var text = candidates.ToDictionary(c => c.Id, c => c.Text);
         var matches = BookingMatcher.Match([.. candidates.Where(c => !done.Contains(c.Id) && !dismissed.Contains(c.Id)).Select(c => new BookingCandidate(c.Id, c.Day, c.Amount, c.Currency, c.Text))],
-            [.. known.Select(s => new SecurityCandidate(s.Id, s.Isin, s.Wkn))], (s, d) => book.At(s, d)?.Price, holdings);
+            [.. known.Select(s => new SecurityCandidate(s.Id, s.Isin, s.Wkn))], (s, d) => book.At(s, d) is { } p && d.DayNumber - p.Day.DayNumber <= PriceBook.GuessDays ? p.Price : null, holdings);
         var names = known.ToDictionary(s => s.Id, s => s.Name);
         return [.. matches.Select(m => (m, TextOf(text[m.BookingId]), names[m.SecurityId]))];
     }

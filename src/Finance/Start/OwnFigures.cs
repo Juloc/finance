@@ -21,6 +21,8 @@ public sealed record OwnPart(string Id, string? Name, string? NameKey, string Ic
     public bool InAll { get; init; } = true;
     /// <summary>A part that never had a figure (an account with no balance yet): it is named, adds nothing to a sum and is no missing figure.</summary>
     public bool Empty { get; init; }
+    /// <summary>The day of an old price today's figure was made with.</summary>
+    public DateOnly? PriceOf { get; init; }
     /// <summary>A figure that should be there is not: today's, or a hole among the months.</summary>
     public bool Gap => !Empty && (Value is null || Months.SkipWhile(m => m is null).Any(m => m is null));
 }
@@ -155,7 +157,7 @@ internal static class OwnFigures
             // a group counts 0 before anything of it was there: that is not a figure to show
             for (var i = 0; i < months.Count && months[i] is null or 0; i++) months[i] = null;
             months[^1] = value;
-            parts.Add(d.Held(group, null, "start.own.worth." + group, icon, colour, value, null, months));
+            parts.Add(d.Held(group, null, "start.own.worth." + group, icon, colour, value, null, months) with { PriceOf = group == "depots" ? now.PriceOf : null });
         }
         return new(OwnCard.Worth, parts);
     }
@@ -277,7 +279,8 @@ internal static class OwnFigures
             }
             var months = Enumerable.Range(0, OwnDays.Months).Select(i => At(d.End(i))).ToList();
             if (months.All(m => m == 0 || m is null) && months[^1] is not null) continue;
-            parts.Add(d.Held(id.ToString("D"), SecurityName.Readable(security.Name), null, "chart", (id.GetHashCode() & 0x7fffffff) % 10, months[^1], null, months));
+            var priced = held.Book.At(id, d.Today);
+            parts.Add(d.Held(id.ToString("D"), SecurityName.Readable(security.Name), null, "chart", (id.GetHashCode() & 0x7fffffff) % 10, months[^1], null, months) with { PriceOf = priced is { Stale: true } && months[^1] > 0 ? priced.Day : null });
         }
         return new(OwnCard.Depot, [.. parts.OrderByDescending(p => p.Value ?? 0).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)]);
     }

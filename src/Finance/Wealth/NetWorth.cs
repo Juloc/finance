@@ -6,11 +6,18 @@ namespace Finance.Wealth;
 public sealed record SourceValue(string Kind, string Group, Guid? AccountId, Guid? AssetId, Guid? LoanId, string Name, string Currency, decimal? Amount, string? Unvalued = null)
 {
     public (string Kind, Guid Id) Key => (Kind, AccountId ?? AssetId ?? LoanId!.Value);
+
+    /// <summary>For a depot: the oldest day of an old price its amount was made with.</summary>
+    public DateOnly? PriceOf { get; init; }
 }
 
 public sealed record WealthPart(string Group, TotalDto Total, int Count);
 public sealed record Holding(string Currency, string Amount);
-public sealed record WealthToday(string Currency, TotalDto Total, IReadOnlyList<WealthPart> Parts, IReadOnlyList<Holding> Holdings);
+public sealed record WealthToday(string Currency, TotalDto Total, IReadOnlyList<WealthPart> Parts, IReadOnlyList<Holding> Holdings)
+{
+    /// <summary>The oldest day of an old price in the total: "Kurs vom ...".</summary>
+    public DateOnly? PriceOf { get; init; }
+}
 
 /// <summary>
 /// The one function that adds the net worth up (ARCHITECTURE 15.3, P0-3): the headline, the page, the start tile and the sparkline all take their figure from here. Pure: the sources and the rates come in.
@@ -32,6 +39,9 @@ public static class NetWorth
         }
         var counts = sources.GroupBy(s => s.Group).ToDictionary(g => g.Key, g => g.Count());
         return new(currency, TotalDto.From(all.Total()), [.. Groups.Where(counts.ContainsKey).Select(g => new WealthPart(g, TotalDto.From(parts[g].Total()), counts[g]))],
-            [.. sources.Where(s => s.Amount is not null).GroupBy(s => s.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new Holding(g.Key, MoneyJson.Text(decimal.Round(g.Sum(s => s.Amount!.Value), Money.Digits(g.Key), MidpointRounding.AwayFromZero))))]);
+            [.. sources.Where(s => s.Amount is not null).GroupBy(s => s.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new Holding(g.Key, MoneyJson.Text(decimal.Round(g.Sum(s => s.Amount!.Value), Money.Digits(g.Key), MidpointRounding.AwayFromZero))))])
+        {
+            PriceOf = sources.Min(s => s.PriceOf),
+        };
     }
 }

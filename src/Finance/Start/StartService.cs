@@ -55,6 +55,8 @@ public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth,
     public IReadOnlyList<decimal> SoFar { get; init; } = [];
     /// <summary>Some of the net worth's months are computed: a thing or a loan was taken back before its first entry.</summary>
     public bool WorthComputed { get; init; }
+    /// <summary>The oldest day of an old price in the figures of today: what the accounts and the net worth say about it.</summary>
+    public DateOnly? PriceOf { get; init; }
     public IReadOnlyList<decimal> SoFarBefore { get; init; } = [];
     public IReadOnlyList<GoalRow> Goals { get; init; } = [];
     /// <summary>What the sources of the person's own cards answer, by <see cref="OwnCard.What"/>; a source that could not be worked out is not in it.</summary>
@@ -62,7 +64,11 @@ public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth,
 }
 
 /// <summary>One account on the card "Konten".</summary>
-public sealed record StartAccount(Guid Id, string Kind, string Name, string Institution, decimal? Balance, string Currency);
+public sealed record StartAccount(Guid Id, string Kind, string Name, string Institution, decimal? Balance, string Currency)
+{
+    /// <summary>For a depot: the day of an old price in its value.</summary>
+    public DateOnly? PriceOf { get; init; }
+}
 
 /// <summary>The preview of an own card: the report currency, today and what its source answers.</summary>
 public sealed record OwnLook(string Currency, DateOnly Today, OwnData? Data);
@@ -279,7 +285,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var depotValue = (sources ?? []).Where(v => v.AccountId is not null && v.Amount is not null).ToLookup(v => v.AccountId!.Value);
         var shownAccounts = all.Where(a => a.IsActive).Select(a =>
         {
-            if (a.Kind == "depot" && depotValue[a.Id].FirstOrDefault() is { } value) return new StartAccount(a.Id, a.Kind, a.Name, a.Institution, value.Amount, value.Currency);
+            if (a.Kind == "depot" && depotValue[a.Id].FirstOrDefault() is { } value) return new StartAccount(a.Id, a.Kind, a.Name, a.Institution, value.Amount, value.Currency) { PriceOf = depotValue[a.Id].Min(v => v.PriceOf) };
             var head = CurrentBalance.Choose(latestOf[a.Id], a.Currency).Headline;
             return new StartAccount(a.Id, a.Kind, a.Name, a.Institution, head?.Amount, head?.Currency ?? a.Currency);
         }).ToList();
@@ -351,7 +357,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         {
             Cards = cards, Fill = fill,
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
-            { WorthComputed = line?.Computed.Count > 0,
+            { WorthComputed = line?.Computed.Count > 0, PriceOf = now?.PriceOf,
                 Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,
                 SoFar = d.Broken.Contains("month") ? [] : Cumulated(thisMonth, today), SoFarBefore = d.Broken.Contains("month") ? [] : Cumulated(thisMonth.AddMonths(-1), thisMonth.AddDays(-1)),
             },

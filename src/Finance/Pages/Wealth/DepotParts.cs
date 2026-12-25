@@ -63,6 +63,7 @@ internal sealed class DepotCardFold(DepotCard card, DepotCards cards, bool write
                 w.Text(s.Institution);
                 if (s.LastReport is { } day) { w.Text(" · "); w.T("depot.report", "day", PlanText.Day(day)); }
                 if (s.FromBalance) { w.Text(" · "); w.T("depot.by_hand"); }
+                if (s.PriceOf is { } old) w.Text(" · " + WealthText.PriceOf(w.Texts, old));
                 w.Close(Tag.Span);
                 w.Open(Tag.Span); w.Class("amt"u8); w.Text(PlanText.Whole(w, PlanText.Num(s.Value.Amount), s.Value.Currency)); w.Close(Tag.Span);
                 if (!s.Value.Complete) { w.Open(Tag.Span); w.Class("rm"u8); w.T("wealth.without", "what", WealthText.Missing(w.Texts, s.Value.Missing)); w.Close(Tag.Span); }
@@ -125,12 +126,11 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
             new("depot.col.price", static (ref Html w, PositionView p) =>
             {
                 if (p.Price is not { } price) { w.T("depot.no_price"); return; }
-                w.Text(PlanText.Money(w, PlanText.Num(price.Price), price.Currency)); w.Text(" · " + PlanText.Day(price.Day));
-                if (price.Stale) { w.Text(" · "); w.T("depot.stale"); }
+                w.Text(PlanText.Money(w, PlanText.Num(price.Price), price.Currency)); w.Text(" · " + (price.Stale ? WealthText.PriceOf(w.Texts, price.Day) : PlanText.Day(price.Day)));
             })
             {
                 PhoneOrder = 3, OwnLine = true,
-                PhoneText = p => p.Price is { } price ? Word("depot.col.price", Money(price.Price, price.Currency)) + " · " + PlanText.Day(price.Day) + (price.Stale ? " · " + WealthText.Say(texts, "depot.stale") : "") : null,
+                PhoneText = p => p.Price is { } price ? Word("depot.col.price", Money(price.Price, price.Currency)) + " · " + (price.Stale ? WealthText.PriceOf(texts, price.Day) : PlanText.Day(price.Day)) : null,
             },
             new("depot.col.value", static (ref Html w, PositionView p) => { if (p.Value is { } v) w.Text(PlanText.Money(w, PlanText.Num(v), p.ValueCurrency ?? "EUR")); })
             { End = true, PhoneOrder = 2, PhoneText = p => p.Value is { } v ? Word("depot.col.value", Money(v, p.ValueCurrency)) : null },

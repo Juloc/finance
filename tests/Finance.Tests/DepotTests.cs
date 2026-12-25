@@ -127,7 +127,7 @@ public class DepotTests
         Assert.False(book.At(Fund, D("2026-03-06"))!.Stale);                            // 5 days: not stale
         Assert.True(book.At(Fund, D("2026-03-07"))!.Stale);                             // 6 days: stale
         Assert.NotNull(book.At(Fund, D("2026-03-11")));                                 // 10 days
-        Assert.Null(book.At(Fund, D("2026-03-12")));                                    // 11 days: unpriced, never carried forward across a long gap
+        Assert.Equal((12m, D("2026-03-01"), true), book.At(Fund, D("2026-12-24")) is { } old ? (old.Price, old.Day, old.Stale) : default);      // the last known price counts on, and says it is old
         Assert.Null(book.At(Fund, D("2026-02-19")));                                    // a price of a later day is never used for an earlier one
         Assert.Null(book.At(Other, D("2026-03-01")));
         Assert.Equal(["EUR"], book.CurrenciesOf(Fund));

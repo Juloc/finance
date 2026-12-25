@@ -135,6 +135,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var compared = Compared(h, card, view);
         var missing = view.Sum is null ? Missing(h, card, view, course: false) : [];
         var line = missing.Count > 0 ? missing[0] : compared is { } c ? (c.Same ? "" : Money(h, Math.Abs(view.Difference!.Value)) + " ") + c.Words : Sub(h, card, view);
+        if (view.Parts.Min(p => p.PriceOf) is { } old) line += " · " + WealthText.PriceOf(h.Texts, old);
         var box = new NumberBox(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, Money(h, view.Sum), "", href) { ShowIcon = true, Cat = colour, LabelText = name, Sub = line };
         h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, Money(h, view.Sum));
         if (missing.Count == 0 && compared is { Same: false } tint) { h.Class(tint.Good ? "sp-tint-good"u8 : "sp-tint-bad"u8); h.Class(tint.Up ? "sp-up"u8 : "sp-down"u8); }
@@ -337,6 +338,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
     {
         var first = First(card, view);
+        if (view.Parts.Min(p => p.PriceOf) is { } old) { h.Open(Tag.P); h.Class("muted"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
         if (course && card.What == OwnCard.Worth && board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
         if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
         {

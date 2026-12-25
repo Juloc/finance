@@ -143,7 +143,7 @@ set_booking_collections = Makes the collections of one booking exactly the ones 
 set_booking_collections.id = The id of the booking.
 set_booking_collections.ids = The ids of all the collections the booking should be in. An empty list takes it out of all.
 
-read_net_worth = Reads the net worth today: the total, and what it is made of (accounts, depots, things owned, debts) in the report currency. A total that leaves out an amount with no rate says so and is marked incomplete, never counted 1:1.
+read_net_worth = Reads the net worth today: the total, and what it is made of (accounts, depots, things owned, debts) in the report currency. A total that leaves out an amount with no rate says so and is marked incomplete, never counted 1:1. priceOf, when present, is the oldest day of an old price the figure was made with: say it with the figure.
 read_net_worth.currency = The currency code to show the total in, such as EUR. Leave it out for the person's own.
 
 read_net_worth_history = Reads the history of the net worth as points over a span of days. A day with a missing rate or price is a gap with no figure, never a smaller total. Points with measured=false are calculated; computed lists the things and loans whose figures before their first entry (day) are calculated.
@@ -229,10 +229,10 @@ read_hints.limit = How many hints at most. Leave it out for the usual page size.
 read_hints.cursor = The "next" value of the previous page, to get the page after it. Leave it out for the first page.
 read_hints.answered = True gives the hints the person already answered or hid, to take an answer back with undo_hint. Default false: the open ones.
 
-read_depots = Reads the depots: for each its value, bank, the day of the bank's report and the number of positions. A depot with no positions shows the balance entered by hand, marked so.
+read_depots = Reads the depots: for each its value, bank, the day of the bank's report and the number of positions. A depot with no positions shows the balance entered by hand, marked so. priceOf, when present, is the oldest day of an old price the figure was made with: say it with the figure.
 read_depots.currency = The currency code to show the values in, such as EUR. Leave it out for the person's own.
 
-read_depot = Reads one depot on a day: each position with its pieces, price and the day of the price, value, cost and gain, and what the ledger does not explain or no price covers. An account that is no depot is reported as not found.
+read_depot = Reads one depot on a day: each position with its pieces, price and the day of the price, value, cost and gain, and what the ledger does not explain or no price covers. An account that is no depot is reported as not found. The last known price counts, however old; price.stale with price.day says from when it is.
 read_depot.id = The id of the depot (an account of kind depot).
 read_depot.on = The day, written 2026-01-31. Leave it out for today.
 read_depot.currency = The currency code to show the values in.

@@ -118,6 +118,26 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_price_of_three_weeks_ago_counts_on_in_every_reader_and_says_its_day()
+    {
+        FinanceApp.SkipIfMissing();
+        await app.Db.ExecAsync("delete from fx_rates", None);
+        var p = await PersonAsync();
+        var depot = await DepotAsync(p);
+        await p.OkAsync(p.Post($"/api/depots/{depot}/trades", Buy(Ago(40), 10m, 1000m)));
+        var security = (await p.OkAsync(p.Get("/api/securities"))).GetProperty("items")[0].GetProperty("id").GetGuid();
+        await p.DoneAsync(p.Post($"/api/securities/{security}/prices", new { day = Ago(21), price = 120m, currency = "EUR" }));
+
+        var today = await p.OkAsync(p.Get("/api/wealth?currency=EUR"));
+        Assert.Equal(("1200", true, Ago(21)), (Text(today.GetProperty("total"), "amount"), today.GetProperty("total").GetProperty("complete").GetBoolean(), Text(today, "priceOf")));
+        Assert.Equal(Ago(21), Text((await p.OkAsync(p.Get("/api/depots?currency=EUR"))).GetProperty("items")[0], "priceOf"));
+        var position = (await DetailAsync(p, depot)).GetProperty("positions")[0];
+        Assert.Equal((true, Ago(21)), (position.GetProperty("price").GetProperty("stale").GetBoolean(), Text(position.GetProperty("price"), "day")));
+        var points = (await p.OkAsync(p.Get($"/api/wealth/history?from={Ago(30)}&step=day"))).GetProperty("points").EnumerateArray().ToDictionary(x => Text(x, "day"));
+        Assert.Equal("1200", Text(points[Ago(2)], "total"));
+    }
+
+    [Fact]
     public async Task The_depot_is_valued_by_its_positions_and_never_also_by_the_entered_balance()
     {
         FinanceApp.SkipIfMissing();

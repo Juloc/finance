@@ -83,6 +83,8 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
                 : h.Plain("start.t.share").Replace("{percent}", Math.Round(left / month.Income * 100, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal)),
             _ => Held(h),
         };
+        // a figure made with an old price says from which day it is
+        if (kind is "worth" or "balance" && b.PriceOf is { } old) sub += " · " + WealthText.PriceOf(h.Texts, old);
         h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, value);
         new NumberStrip("start.tiles", new NumberBox(icon, value, "", href) { ShowIcon = true, Cat = colour, Sub = sub, LabelText = title ?? h.Plain("start.w." + kind) }) { Many = true, Raised = true }.Write(ref h);
         h.Close(Tag.Div);
@@ -367,6 +369,7 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
                 Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref h);
             if (board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
+            if (board.PriceOf is { } old) { h.Open(Tag.P); h.Class("muted"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
         }
         StartFrame.More(ref h, "/wealth", "nav.wealth");
         h.Close(Tag.Div);

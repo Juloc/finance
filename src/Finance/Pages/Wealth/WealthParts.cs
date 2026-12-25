@@ -25,6 +25,14 @@ internal static class WealthText
     /// <summary>A text as a string, for a part that takes words and no key (a title of a table group).</summary>
     public static string Say(TextSet t, string key) => Encoding.UTF8.GetString(t.Get(key));
 
+    /// <summary>"Kurs vom 3. Dezember" (with the year when it is not this one): what every figure made with an old price says.</summary>
+    public static string PriceOf(TextSet t, DateOnly day)
+    {
+        var month = Say(t, "booking.month." + day.Month.ToString(CultureInfo.InvariantCulture));
+        var words = Say(t, "depot.price_of").Replace("{day}", day.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{month}", month, StringComparison.Ordinal);
+        return day.Year == DateTime.Now.Year ? words : words + " " + day.Year.ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>What a total leaves out, in words: a currency without a rate ("2 Beträge in USD (Kurs fehlt)") or a part that could not be valued ("Kurs für Welt-ETF", "Stand von Baudarlehen").</summary>
     public static string Missing(TextSet t, IReadOnlyDictionary<string, int> missing) => string.Join(", ", missing.Select(m =>
     {
@@ -65,7 +73,11 @@ internal sealed class WealthHeadline(WealthView view) : IComponent
             {
                 if (change.Since is { } day) w.T("wealth.since", "day", PlanText.Day(day)); else w.T("wealth.in." + view.Range);
             })));
-        new HeroCard(new T("wealth.today"), new NumberTrio([.. strip])) { Foot = new Piece((ref Html w) => WealthText.Incomplete(ref w, today.Total)) }.Write(ref h);
+        new HeroCard(new T("wealth.today"), new NumberTrio([.. strip])) { Foot = new Piece((ref Html w) =>
+        {
+            if (today.PriceOf is { } old) { w.Open(Tag.P); w.Class("rm"u8); w.Class("wealth-note"u8); w.Text(WealthText.PriceOf(w.Texts, old)); w.Close(Tag.P); }
+            WealthText.Incomplete(ref w, today.Total);
+        }) }.Write(ref h);
     }
 
     /// <summary>The change from the first to the last point of the chart, when both are whole figures; "since" names the day when the first point is later than the range asked for.</summary>

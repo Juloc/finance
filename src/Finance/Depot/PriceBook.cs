@@ -3,13 +3,15 @@ namespace Finance.Depot;
 public sealed record PriceRow(Guid SecurityId, DateOnly Day, string Source, decimal Price, string Currency);
 
 /// <summary>
-/// Which price counts for a day (ARCHITECTURE 15.4): the newest price at or before the day <b>within 10 days</b>, a later day beating an earlier one and, on the same day, <c>manual</c> beating <c>bank</c>
-/// beating <c>market</c>. Older than that, or none, is unpriced: the position's value is unknown and the net worth says so. A price more than 5 days old is stale and the page says so. A price is never
-/// carried forward silently across a long gap.
+/// Which price counts for a day (ARCHITECTURE 15.4): <b>the newest price at or before the day, however old</b>, a later day beating an earlier one and, on the same day, <c>manual</c> beating <c>bank</c>
+/// beating <c>market</c>. Only a security with no price yet on that day is unpriced. A price more than 5 days old is stale, and every place that shows a figure made with it says from which day the price is.
+/// The one place of this rule: the positions, the net worth and its history, the start page and the tools all ask here.
 /// </summary>
 public sealed class PriceBook
 {
-    public const int LookbackDays = 10, StaleAfterDays = 5;
+    public const int StaleAfterDays = 5;
+    /// <summary>How old a price may be to guess from it how many pieces a booking bought: a guess from an old price would be wrong.</summary>
+    public const int GuessDays = 10;
     private static readonly string[] Order = ["manual", "bank", "market"];
 
     private readonly Dictionary<Guid, PriceRow[]> _by;
@@ -27,7 +29,7 @@ public sealed class PriceBook
         if (!_by.TryGetValue(security, out var rows)) return null;
         // the rows are ordered by day and, inside a day, the weakest source first: the last row at or before the day is the one that counts
         var best = rows.LastOrDefault(r => r.Day <= day);
-        if (best is null || day.DayNumber - best.Day.DayNumber > LookbackDays) return null;
+        if (best is null) return null;
         return new(best.Price, best.Currency, best.Day, best.Source, day.DayNumber - best.Day.DayNumber > StaleAfterDays);
     }
 }
