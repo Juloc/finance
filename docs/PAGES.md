@@ -442,6 +442,8 @@ For the base's chief chat, by the rule "Komponenten immer in base":
 - **Floating bar:** **"+ Wert"** and **"+ Kredit"**. A depot is an account: it is made on Konten (kind Depot), and a bank's depot arrives with its connection.
 - **First visit without anything counted:** `emptyState` "Hier erscheint dein Vermögen, sobald du Konten oder Werte hast", linking to Konten.
 
+**Before a first entry (dev.68):** a loan and the home it paid for count from their beginning; the line is quieter where it is computed, and under it each thing is named ("Wohnung: vor dem 3. Dezember berechnet"). A loan whose beginning nobody knows asks "Wann hat der Kredit begonnen?" on its card and in its form. A depot price that is old counts on and says "Kurs vom 3. Dezember".
+
 **What the build decided for Vermögen (2026-11-30):** the page is built as above with these differences. The history is the stopgap line chart (`wealth-chart.js`, a gap ends the line, a quieter stretch is a back-cast, a ring marks the day an account joined); the loans show a chart of the remaining debt along the plan above the schedule by year (a folded card); the depot's floating "+ Geschäft" appears while a depot is open; the "Kurse" dialog lists the fixings and the state of the fetch; Start has the net-worth tile with its small line and Konten shows a group's sum in the report currency (marked "≈") only for a group with more than one currency.
 
 ### Analyse › Auswertung (`/analysis`), as built (2026-12-24)

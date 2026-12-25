@@ -3,6 +3,9 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Vermögen is right before the first entry: a loan is worked back from its first figure with its interest and payment, to its beginning, and a home counts from the day it was bought; both begin together. What is computed says so. A loan asks when it began where nothing tells.
+- A depot price that is old counts on instead of leaving a gap, and says from which day it is ("Kurs vom 3. Dezember").
+- The own card "Vermögen" counts single accounts, depots, assets and loans; the groups stay as quick choices.
 - Start: own cards. "Eigene Karte" opens a window whose picture follows every choice with your figures: what (accounts, net worth, income and spending, spending, income, budgets, contracts, savings goals, depot), how (figure, course, columns, ring, bars), which, how long, compared with what, name, target line and colour. The pencil of a ready card opens the same window. A second card of a kind can be added.
 - Start: "Anpassen" arranges the page itself, with its real cards, apart for computer and phone: drag, width, remove, add, "Zurücksetzen" with "Zurück". New cards: Kontostand, Ausgegeben seit Monatsanfang, Konten, Sparziele. A page you arranged before comes over in the same order.
 - The choice of a category has a search and the six used last, and leads back to where it was opened; the filter of Buchungen has a search over its categories.
