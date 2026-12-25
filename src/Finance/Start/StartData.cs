@@ -57,14 +57,22 @@ internal sealed class StartData
     // the cards the person has are in the settings the same batch reads, so the statement asks them itself; a kind that no default and no old layout has can only be in a stored board
     private static string OnBoard(string kind) => $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
 
+    /// <summary>The payments of contracts by day, and the course of the savings goals: read only for an own card of those, else no rows.</summary>
+    public SqlBatch.Rows<OwnFigures.Paid> Paid { get; private set; } = null!;
+    public SqlBatch.Rows<GoalStep> Steps { get; private set; } = null!;
+
+    // the same for a card a person put together, by what it shows; a choice that is only being looked at (a window's preview) counts as one
+    private static string Own(string what, string? asked) => what == asked ? " true"
+        : $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{OwnCard.Kind}\" && @.settings.what == \"{what}\")')";
+
     /// <summary>The parts that could not be read.</summary>
     public HashSet<string> Broken { get; } = [];
 
     /// <param name="from">The first day of the months the page shows (the first of the month eleven before this one).</param>
-    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct)
+    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null)
     {
         var d = new StartData();
-        var parts = d.Statements(userId, today, from, zone, transfers);
+        var parts = d.Statements(userId, today, from, zone, transfers, asked);
         var all = sql.Batch();
         foreach (var part in parts) part.Add(all);
         try { await all.RunAsync(ct); return d; }
@@ -85,7 +93,7 @@ internal sealed class StartData
         return d;
     }
 
-    private (string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers) =>
+    private (string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked) =>
     [
         ("base", batch =>
         {
@@ -129,6 +137,16 @@ internal sealed class StartData
         ("transfers", batch => Offers = transfers.AddOffers(batch, userId)),
         ("payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
         ("balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
-        ("goals", batch => Goals = SavingsGoals.AddWhere(batch, userId, OnBoard("goals"))),
+        ("goals", batch =>
+        {
+            Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");
+            Steps = GoalSteps.AddWhere(batch, userId, Own(OwnCard.Goals, asked));
+        }),
+        ("paid", batch => Paid = batch.Add(
+            """
+            select b.contract_id, b.day, b.currency, sum(b.amount) from bookings b join contracts c on c.user_id = b.user_id and c.id = b.contract_id
+            where b.user_id = $1 and c.direction = 'expense' and b.status = 'booked' and not b.is_ignored and b.day between $2 and $3 and
+            """ + Own(OwnCard.Contracts, asked) + " group by 1, 2, 3",
+            r => new OwnFigures.Paid(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3)), userId, from, today)),
     ];
 }

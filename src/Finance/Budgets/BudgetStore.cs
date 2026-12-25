@@ -319,14 +319,15 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     /// <summary>What the second trip of a snapshot asks (add it to a batch of the caller's with <see cref="AddSnapshotLedger"/>), until <see cref="FinishSnapshotAsync"/> composes the snapshot.</summary>
     internal sealed record SnapshotLedger(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, ILookup<Guid, Guid> Tree, DateOnly Until, LedgerRead? Read);
 
-    internal static SnapshotLedger AddSnapshotLedger(SqlBatch batch, Guid userId, Basics basics, DateOnly today, DateOnly through, int back = 0)
+    /// <param name="since">A first day the counted rows are needed from, when it lies before the periods the figures need (an own card of the start page shows months).</param>
+    internal static SnapshotLedger AddSnapshotLedger(SqlBatch batch, Guid userId, Basics basics, DateOnly today, DateOnly through, int back = 0, DateOnly? since = null)
     {
         var tree = basics.Tree();
         var items = new List<(Raw, Frame, ScopeSet)>();
         foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, today, back), Expand(raw.Fields.Scope, tree)));
         if (items.Count == 0) return new(items, tree, through, null);
         var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
-        return new(items, tree, until, AddLedger(batch, userId, items.Min(i => i.Item2.First), until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
+        return new(items, tree, until, AddLedger(batch, userId, items.Min(i => i.Item2.First) is var first && since is { } s && s < first ? s : first, until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
     }
 
     internal static async Task<Snapshot> FinishSnapshotAsync(SqlScope sql, SnapshotLedger asked, DateOnly today, CancellationToken ct) =>
@@ -352,6 +353,16 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     /// <summary><see cref="ViewAsync"/> for the day the snapshot was made for.</summary>
     public List<BudgetRow> Statuses(Snapshot s) =>
         [.. s.Items.OrderBy(i => Array.IndexOf(BudgetCycle.Periods, i.Raw.Fields.Period)).ThenBy(i => i.Raw.Fields.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Raw.Id).Select(i => StatusOf(i.Raw, i.Frame, s.Today, false, i.Scope, s.Ledger))];
+
+    /// <summary>What counted toward one budget from a day to a day, in its own currency: a calendar month, whatever the rhythm of its periods. Null when the budget did not run then. The snapshot's rows must reach back to <paramref name="from"/> (<see cref="AddSnapshotLedger"/>).</summary>
+    public decimal? SpentBetween(Snapshot s, Guid budgetId, DateOnly from, DateOnly to)
+    {
+        var item = s.Items.FirstOrDefault(i => i.Raw.Id == budgetId);
+        if (item.Raw is not { } raw) return null;
+        var f = raw.Fields;
+        if (f.StartsOn is { } start && start > to || f.EndsOn is { } end && end < from) return null;
+        return Spend(s.Ledger.DaySums(item.Scope, f.Currency, from, to, false), new BudgetPeriod(from, to), f.StartsOn, f.EndsOn, f.Currency);
+    }
 
     /// <summary>The plans of the expected future up to <see cref="Snapshot.Until"/>: the active budgets that have not ended.</summary>
     public List<PlanFigures> Plans(Snapshot s) => [.. s.Items.Where(i => i.Raw.Fields.IsActive && (i.Raw.Fields.EndsOn is not { } end || end >= s.Today)).Select(i => PlanOf(i.Raw, i.Frame, i.Scope, s.Ledger, s.Until))];

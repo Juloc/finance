@@ -19,12 +19,17 @@ public static class GoalSteps
         "select goal_id, at, saved from savings_goal_steps where user_id = $1 order by goal_id, at, id",
         r => new GoalStep(r.GetGuid(0), r.GetFieldValue<DateTimeOffset>(1), r.GetDecimal(2)), userId);
 
+    /// <summary><see cref="Add"/> under a further condition of the caller's own, which may name <c>$1</c> (the owner).</summary>
+    internal static SqlBatch.Rows<GoalStep> AddWhere(SqlBatch batch, Guid userId, string condition) => batch.Add(
+        $"select goal_id, at, saved from savings_goal_steps where user_id = $1 and {condition} order by goal_id, at, id",
+        r => new GoalStep(r.GetGuid(0), r.GetFieldValue<DateTimeOffset>(1), r.GetDecimal(2)), userId);
+
     private static DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(at.LocalDateTime);
 
     private static DateOnly MonthOf(DateOnly day) => new(day.Year, day.Month, 1);
 
     /// <summary>What was saved at the end of a month (carried forward); null when the month lies before the first step.</summary>
-    private static decimal? AtEndOf(IReadOnlyList<GoalStep> steps, DateOnly month)
+    public static decimal? AtEndOf(IReadOnlyList<GoalStep> steps, DateOnly month)
     {
         var next = month.AddMonths(1);
         decimal? saved = null;

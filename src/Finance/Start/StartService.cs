@@ -7,6 +7,8 @@ using Finance.Balances;
 using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Categories;
+using Finance.Pages;
+using IconSprite = Base.Ui.IconSprite;
 using Finance.Contracts;
 using Finance.Depot;
 using Finance.Expected;
@@ -53,6 +55,8 @@ public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth,
     public IReadOnlyList<decimal> SoFar { get; init; } = [];
     public IReadOnlyList<decimal> SoFarBefore { get; init; } = [];
     public IReadOnlyList<GoalRow> Goals { get; init; } = [];
+    /// <summary>What the sources of the person's own cards answer, by <see cref="OwnCard.What"/>; a source that could not be worked out is not in it.</summary>
+    public IReadOnlyDictionary<string, OwnData> Own { get; init; } = new Dictionary<string, OwnData>();
 }
 
 /// <summary>One account on the card "Konten".</summary>
@@ -73,21 +77,35 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
 /// <b>A part that fails does not take the page with it:</b> its tile is null, <see cref="StartAnswer.Failed"/> names it and the log has the kind of failure.
 /// </summary>
 public sealed class StartService(DataSources data, BudgetStore budgets, ExpectedStore expected, ForecastService forecast, AnalysisStore analysis, HintService hints, TransferService transfers, DepotService depots,
-    WealthService wealth, TimeProvider time, ILogger<StartService> log)
+    WealthService wealth, RateStore rates, TimeProvider time, ILogger<StartService> log)
 {
     public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364, ChartMonths = 12;
 
-    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct)
+    /// <summary>
+    /// What a choice of an own card shows: the parts of its source with today's figures and twelve months each. The window that puts a card together asks this for its preview, so it is exactly what the card will show.
+    /// Null when the source could not be worked out; no parts for a person who has nothing of it.
+    /// </summary>
+    public async Task<OwnData?> OwnAsync(Guid userId, OwnCard choice, CancellationToken ct)
+    {
+        var answer = await AnswerAsync(userId, ct, choice);
+        return answer.Board is null ? OwnData.None(choice.What) : answer.Board.Own.GetValueOrDefault(choice.What);
+    }
+
+    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(1 - ChartMonths);
         await using var sql = new SqlScope(data.Read);
-        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct);
+        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
         var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));
         var fill = d.Fill.Items is [{ Count: > 0 } open] ? open : null;
+        // the choices of the person's own cards on both devices: they say what else is worked out
+        var choices = cards.Pc.Concat(cards.Phone).Where(c => c.Kind == OwnCard.Kind).Select(c => OwnCard.Parse(c.Settings)).OfType<OwnCard>().ToList();
+        if (asked is not null) choices.Add(asked);
+        var shows = choices.Select(c => c.What).ToHashSet();
         var all = d.Accounts.Items;
         if (all.Count == 0) return new StartAnswer(false, new([], 0, false), null, null, null, [], [], []) { Cards = cards, Fill = fill };
 
@@ -107,9 +125,9 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         // the second trip: the rows the budgets count and the rates of every currency that is held or was spent
         var second = sql.Batch();
-        var asked = BudgetStore.AddSnapshotLedger(second, userId, d.Basics, today, today.AddDays(NextDays));
+        var counting = BudgetStore.AddSnapshotLedger(second, userId, d.Basics, today, today.AddDays(NextDays), since: shows.Contains(OwnCard.Budgets) ? from : null);
         var foreign = d.Latest.Items.Select(b => b.Currency).Concat(all.Select(a => a.Currency)).Concat(d.Cells.Items.Select(c => c.Currency)).Concat(d.Assets().Select(a => a.Fields.Currency))
-            .Concat(d.Loans.Raws.Items.Select(l => l.Fields.Currency)).Append(currency).Where(c => c != "EUR").Distinct().ToArray();
+            .Concat(d.Loans.Raws.Items.Select(l => l.Fields.Currency)).Concat(d.Goals.Items.Select(g => g.Currency)).Concat(d.Paid.Items.Select(p => p.Currency)).Append(currency).Where(c => c != "EUR").Distinct().ToArray();
         var fx = foreign.Length == 0 ? null : second.Add("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3",
             r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), foreign, from.AddDays(-RateBook.LookbackDays), today);
         var ledger = !d.Broken.Contains("budgets");
@@ -122,7 +140,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         }
         var book = fx is null ? RateBook.Empty : new RateBook(fx.Items);
 
-        var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct)) : null;
+        var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, counting, today, ct)) : null;
         var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
         var rows = snapshot is null ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, today), snapshot, null, today)));
         var contractRows = await Part("contracts", () => Task.FromResult(d.Contracts.Rows())) ?? [];
@@ -150,10 +168,17 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
             return (IReadOnlyList<SourceValue>)WealthSources.Compose(counted, latest, valued, d.Assets(), gaps, Debts(d, latest, today));
         });
 
+        // a security priced in a currency nothing else is held in: its rates are read once more, and only for a card that shows the depot by month
+        if (held is not null && (shows.Contains(OwnCard.Depot) || shows.Contains(OwnCard.Worth)))
+        {
+            var priced = held.Known.Keys.SelectMany(held.Book.CurrenciesOf).Where(c => c != "EUR").Distinct().ToArray();
+            if (priced.Except(foreign).Any()) book = await Part("wealth", () => rates.LoadAsync([.. foreign.Union(priced)], from, today, ct)) ?? book;
+        }
+
         var read = new WealthService.WealthRead(all, latest, BalanceStore.Anchors(d.Booked.Items.Where(b => countedIds.Contains(b.AccountId))), [.. d.Sums.Items.Where(s => countedIds.Contains(s.AccountId))],
             d.Assets(), d.Loans.Raws.Items, d.Loans.Figures.Items, d.Parts.Items, book);
         var now = sources is null ? null : await Part("wealth", () => Task.FromResult(NetWorth.Today(sources, book, currency, today)));
-        var line = now is null ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, false, ct, sources, held, read));
+        var line = now is null ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read));
         var worth = now is { Parts.Count: > 0 } && now.Total.Complete ? PlanNum(now.Total.Amount) : (decimal?)null;
         var worthLine = (line?.Points ?? []).Select(p => new StartWorthPoint(new(p.Day.Year, p.Day.Month, 1), p.Total is { } t ? PlanNum(t) : null)).ToList();
         var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) : (decimal?)null;
@@ -268,12 +293,58 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         }
         var goals = d.Broken.Contains("goals") ? [] : d.Goals.Items.Select(g => SavingsGoals.Row(g, today)).ToList();
 
+        // ---- the sources of the own cards, each from what its own function above read
+        var days1 = new OwnDays(today, from, currency, book);
+        var known = days0.Count == 0 ? (DateOnly?)null : days0.Min(c => c.Day);
+        Guid? TopOf(Guid? id) => id is { } i ? Top(categories, i) : null;
+        (string? Name, string Icon, int Colour) LookOf(Guid? id) => id is { } i && categories.GetValueOrDefault(i) is { } c ? (c.Name, c.Icon is { } sign && IconSprite.Has(sign) ? sign : "tag", c.Color ?? Colour(i)) : (null, "tag", 9);
+        (decimal, decimal)? TotalsOf(DateOnly a, DateOnly b)
+        {
+            if (known is not { } first || b < new DateOnly(first.Year, first.Month, 1)) return null;
+            var t = AnalysisMath.Totals(Between(a, b), book, currency, b);
+            return t.Income.Complete && t.Spending.Complete ? (t.Income.Amount, t.Spending.Amount) : null;
+        }
+        OwnData Categories(string what)
+        {
+            var spending = what == OwnCard.Spending;
+            var rows = days0.Where(c => spending ? !(c.Category is { } id && savings.Contains(id)) : c.In != 0)
+                .Select(c => new OwnFigures.CategoryAmount(c.Day, TopOf(c.Category), c.Currency, spending ? -(c.Out + repaid.GetValueOrDefault((c.Day, c.Category, c.Currency))) : c.In))
+                .Where(r => r.Amount != 0).ToList();
+            // a chosen category with nothing in these months is still there, with nothing
+            rows.AddRange(choices.Where(c => c.What == what).SelectMany(c => c.Ids).Distinct().Select(x => Guid.TryParse(x, out var id) && categories.ContainsKey(id) ? id : (Guid?)null)
+                .Where(id => id is not null).Select(id => new OwnFigures.CategoryAmount(today, TopOf(id), currency, 0m)));
+            return OwnFigures.Categories(what, days1, rows, known, LookOf);
+        }
+        var sourced = new Dictionary<string, OwnData>();
+        foreach (var what in shows)
+        {
+            // a source whose rows could not be read is not worked out: the card says so instead of showing less
+            string[] needs = what switch
+            {
+                OwnCard.Accounts => ["wealth"], OwnCard.Worth or OwnCard.Depot => ["wealth"], OwnCard.InOut or OwnCard.Spending or OwnCard.Income => ["month"],
+                OwnCard.Budgets => ["budgets", "month"], OwnCard.Contracts => ["contracts", "paid", "month"], _ => ["goals"],
+            };
+            if (d.Broken.Overlaps(needs) || (what == OwnCard.Budgets && (snapshot is null || budgetRows is null)) || (what is OwnCard.Worth or OwnCard.Depot && sources is null)) continue;
+            var data = await Part("own", () => Task.FromResult(what switch
+            {
+                OwnCard.Accounts => OwnFigures.Accounts(days1, all, d.Latest.Items, BalanceStore.Anchors(d.Booked.Items), d.Sums.Items, a => (AccountRows.KindIcon(a.Kind), AccountRows.Colour(a.Id))),
+                OwnCard.Worth => now is null || line is null ? OwnData.None(what) : OwnFigures.Worth(days1, now, line),
+                OwnCard.InOut => known is null ? OwnData.None(what) : OwnFigures.InOut(days1, TotalsOf),
+                OwnCard.Spending or OwnCard.Income => Categories(what),
+                OwnCard.Budgets => OwnFigures.Budgets(days1, budgetLines, (id, a, b) => budgets.SpentBetween(snapshot!, id, a, b), known),
+                OwnCard.Contracts => OwnFigures.Contracts(days1, contractRows, d.Paid.Items, known, TopOf, LookOf),
+                OwnCard.Goals => OwnFigures.Goals(days1, goals, d.Steps.Items, GoalsScreen.Colours, sign => sign is not null && IconSprite.Has(sign) ? sign : "piggy"),
+                _ => held is null ? OwnData.None(what) : OwnFigures.Depot(days1, held, [.. depotAccounts.Select(a => a.Id)]),
+            }));
+            if (data is not null) sourced[what] = data;
+        }
+
         return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
         {
             Cards = cards, Fill = fill,
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
             {
-                Held = standing, Accounts = shownAccounts, Goals = goals,
+                Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,
                 SoFar = d.Broken.Contains("month") ? [] : Cumulated(thisMonth, today), SoFarBefore = d.Broken.Contains("month") ? [] : Cumulated(thisMonth.AddMonths(-1), thisMonth.AddDays(-1)),
             },
         };

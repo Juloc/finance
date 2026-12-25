@@ -126,6 +126,24 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance));
     }
 
+    /// <summary>The balance walk of one account in each currency it has a figure in, and every currency it has figures or booked rows in (an own card of the start page walks by the same rule).</summary>
+    internal static (List<(string Currency, BalanceWalk Walk)> Walks, List<string> Currencies) Walks(Account a, IEnumerable<Balance> latest, ILookup<(Guid AccountId, string Currency), Balance> anchors,
+        ILookup<(Guid AccountId, string Currency), (Guid AccountId, string Currency, DateOnly Day, decimal Sum)> sums)
+    {
+        // the anchors are the booked figures; an account that has none in a currency (an available balance only, a file without a balance) walks from the preferred one (ARCHITECTURE 15.3, the rule of 4)
+        var preferred = CurrentBalance.Choose(latest, a.Currency).PerCurrency;
+        var currencies = anchors.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency).Concat(sums.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency)).Concat(preferred.Select(b => b.Currency)).Distinct().Order(StringComparer.Ordinal).ToList();
+        var walks = new List<(string Currency, BalanceWalk Walk)>();
+        foreach (var currency in currencies)
+        {
+            var from = anchors[(a.Id, currency)].Select(b => (b.AsOf, b.Amount)).ToList();
+            if (from.Count == 0 && preferred.FirstOrDefault(b => b.Currency == currency) is { } fallback) from.Add((fallback.AsOf, fallback.Amount));
+            var walk = new BalanceWalk(from, sums[(a.Id, currency)].Select(s => (s.Day, s.Sum)));
+            if (walk.Anchored) walks.Add((currency, walk));
+        }
+        return (walks, currencies);
+    }
+
     /// <summary>
     /// The sources that count now, each with its back-cast: the balance walk of every (account, currency) with a booked figure or a booked row, the valuations of an asset, the timeline of a loan that is no
     /// loan account's. The flags are the <b>current</b> ones: a person who says "this does not count" means it for all days.
@@ -158,17 +176,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 }
                 continue;
             }
-            // the anchors are the booked figures; an account that has none in a currency (an available balance only, a file without a balance) walks from the preferred one (ARCHITECTURE 15.3, the rule of 4)
-            var preferred = CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency;
-            var currencies = anchors.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency).Concat(sums.Where(g => g.Key.AccountId == a.Id).Select(g => g.Key.Currency)).Concat(preferred.Select(b => b.Currency)).Distinct().Order(StringComparer.Ordinal).ToList();
-            var walks = new List<(string Currency, BalanceWalk Walk)>();
-            foreach (var currency in currencies)
-            {
-                var from = anchors[(a.Id, currency)].Select(b => (b.AsOf, b.Amount)).ToList();
-                if (from.Count == 0 && preferred.FirstOrDefault(b => b.Currency == currency) is { } fallback) from.Add((fallback.AsOf, fallback.Amount));
-                var walk = new BalanceWalk(from, sums[(a.Id, currency)].Select(s => (s.Day, s.Sum)));
-                if (walk.Anchored) walks.Add((currency, walk));
-            }
+            var (walks, currencies) = Walks(a, latest[a.Id], anchors, sums);
             // booked rows and not one figure in any currency: nothing to walk from, so the account is left out of the history by name (a booking in a currency the account holds no figure in moves nothing)
             if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(named(a));
             var loan = a.Kind == "loan";
