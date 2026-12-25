@@ -9,6 +9,14 @@ namespace Finance.Hints;
 /// </summary>
 public static class SamePaymentStore
 {
+    private const string Columns =
+        """
+        n.id, n.account_id, n.key, n.status, n.day, n.amount, n.currency, n.counterparty, n.counterparty_norm, n.purpose, n.is_ignored, n.is_transfer or n.transfer_id is not null, n.refund_of_id,
+          n.contract_id, n.first_seen_at, coalesce(n.category_source = 'manual', false), n.note <> '',
+          exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = n.id),
+          array(select distinct o.kind || ':' || coalesce(o.import_run_id::text, '') from booking_origins o where o.user_id = $1 and o.booking_id = n.id and o.effect <> 'edited')
+        """;
+
     private static readonly string Sql =
         $"""
         with near as (
@@ -18,13 +26,12 @@ public static class SamePaymentStore
             and (not b.is_ignored or '{SamePayment.HiddenPrefix}' || replace(b.id::text, '-', '') in (select key from hint_answers where user_id = $1))
           window w as (partition by b.account_id, b.currency, b.amount order by b.day, b.id)
         )
-        select n.id, n.account_id, n.key, n.status, n.day, n.amount, n.currency, n.counterparty, n.counterparty_norm, n.purpose, n.is_ignored, n.is_transfer or n.transfer_id is not null, n.refund_of_id,
-          n.contract_id, n.first_seen_at, coalesce(n.category_source = 'manual', false), n.note <> '',
-          exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = n.id),
-          array(select distinct o.kind || ':' || coalesce(o.import_run_id::text, '') from booking_origins o where o.user_id = $1 and o.booking_id = n.id and o.effect <> 'edited')
+        select {Columns}
         from near n
         where n.day - n.before <= {SamePayment.MaxDays} or n.after - n.day <= {SamePayment.MaxDays}
         """;
+
+    private static readonly string ByIdSql = $"select {Columns} from bookings n where n.user_id = $1 and n.id = any($2) and n.day is not null";
 
     private static PaymentRow Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetDecimal(5), r.GetString(6), r.GetString(7), r.GetString(8), Finance.Imports.Ingest.PurposeNorm(r.GetString(9)),
@@ -36,4 +43,17 @@ public static class SamePaymentStore
     public static SqlBatch.Rows<PaymentRow> Add(SqlBatch batch, Guid userId, DateOnly today) => batch.Add(Sql, Read, userId, Since(today));
 
     public static Task<List<PaymentRow>> ReadAsync(NpgsqlDataSource db, Guid userId, DateOnly today, CancellationToken ct) => db.QueryAsync(Sql, Read, ct, userId, Since(today));
+
+    /// <summary>The two bookings a key names, or null when one of them is not the person's (or has no day).</summary>
+    public static async Task<(PaymentRow Older, PaymentRow Younger)?> PairAsync(Finance.Logic.IWriteDb db, Guid userId, Guid older, Guid younger, CancellationToken ct)
+    {
+        var rows = await db.QueryAsync(ByIdSql, Read, ct, userId, new[] { older, younger });
+        return Found(rows, older, younger);
+    }
+
+    public static async Task<(PaymentRow Older, PaymentRow Younger)?> PairAsync(ISqlRead db, Guid userId, Guid older, Guid younger, CancellationToken ct) =>
+        Found(await db.QueryAsync(ByIdSql, Read, ct, userId, new[] { older, younger }), older, younger);
+
+    private static (PaymentRow, PaymentRow)? Found(List<PaymentRow> rows, Guid older, Guid younger) =>
+        rows.FirstOrDefault(r => r.Id == older) is { } a && rows.FirstOrDefault(r => r.Id == younger) is { } b ? (a, b) : null;
 }

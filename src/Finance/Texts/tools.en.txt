@@ -310,11 +310,13 @@ reset_legal = Puts one legal text (kind privacy or terms) back to the prepared o
 reset_legal.kind = privacy or terms.
 dismiss_hint = Hides one hint of the app for the person for 30 days.
 dismiss_hint.key = The key of the hint, as the hints read gives it.
-answer_hint = Marks one hint about a contract as done or ignored for the person (other hints can only be hidden with dismiss_hint). It stays away until there is a new reason or the answer is taken back with undo_hint. It changes nothing but the hint. This changes data.
-answer_hint.key = The key of the hint, as read_contracts or read_hints gives it: it starts with contract:, price: or proposal:.
+answer_hint = Marks one hint about a contract, or one question "is this the same payment?" (key double:..., done = yes, which hides one of the two bookings from every sum without deleting it; ignored = they are two), as done or ignored for the person (other hints can only be hidden with dismiss_hint). It stays away until there is a new reason or the answer is taken back with undo_hint. It changes nothing but the hint. This changes data.
+answer_hint.key = The key of the hint, as read_contracts or read_hints gives it: it starts with contract:, price:, proposal: or double:.
 answer_hint.answer = "done" when the person has dealt with it, "ignored" when they do not want to hear about it.
 undo_hint = Takes back the answer to one hint, or ends its days of being hidden, so it shows again while its reason stands. This changes data.
 undo_hint.key = The key of the hint, as the hints read gives it.
+read_same_payment = The two bookings behind one question "is this the same payment?" of the hints: day, amount, counterparty, where each came from (manual, file, bank), which one would count on, and what the person added only to the other one.
+read_same_payment.key = The key of the hint, as read_hints gives it: it starts with double:.
 dismiss_fill = Hides the notice about what the app filled in; what it filled in stays.
 preview_rule = Shows which bookings a category rule would match, without changing anything. Use before create_rule or start_reapply.
 # part B

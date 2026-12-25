@@ -122,6 +122,10 @@ public static class SamePayment
         return [.. pairs.OrderByDescending(p => p.Older.Day > p.Younger.Day ? p.Older.Day : p.Younger.Day).ThenBy(p => p.Older.Id).Take(MaxPairs)];
     }
 
+    /// <summary>The pair of the two bookings as the question names it (the older first), or null when they are not one that is asked about today.</summary>
+    public static PaymentPair? Asked(PaymentRow older, PaymentRow younger, DateOnly today) =>
+        Fits(older, younger, today) && Ordered(older, younger) is { } pair && pair.Older.Id == older.Id ? pair : null;
+
     public static OwnData Own(PaymentRow row) =>
         (row.CategoryByHand ? OwnData.Category : 0) | (row.HasNote ? OwnData.Note : 0) | (row.Split ? OwnData.Split : 0);
 

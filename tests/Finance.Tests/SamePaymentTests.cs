@@ -79,7 +79,7 @@ public class SamePaymentTests
         Assert.Equal(1, Count(a with { ContractId = one }, b with { ContractId = one }));
         Assert.Equal(1, Count(a with { ContractId = one }, b));
         Assert.Equal(0, Count(a, b with { Status = "pending" }));
-        Assert.Equal(1, SamePayment.Pairs([a, b], Nothing, new DateOnly(2028, 1, 3)).Count);      // 13 months to the day
+        Assert.Single(SamePayment.Pairs([a, b], Nothing, new DateOnly(2028, 1, 3)));      // 13 months to the day
         Assert.Empty(SamePayment.Pairs([a, b], Nothing, new DateOnly(2028, 1, 4)));
     }
 
