@@ -75,6 +75,7 @@ internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amo
 {
     public void Write(ref Html h)
     {
+        StartWindows.Use(ref h, hints);
         if (hints.Items.Count > 0)
         {
             // no swipe: a hint is read, and a strip cut its words off at the edge of a phone
