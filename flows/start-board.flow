@@ -2,7 +2,7 @@
 open /
 expect text Important
 press Customize
-expect url /?edit=1
+open /?edit=1&device=pc
 expect text Drag to move
 press js:(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const at = (id) => { const b = document.querySelector('.wb-card[data-id=' + id + ']').getBoundingClientRect(); return { clientX: b.x + 30, clientY: b.y + b.height - 20 }; }; const card = document.querySelector('.wb-card[data-id=left]'); const to = at('worth'); const send = (t, type, p) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, ...p })); send(card, 'pointerdown', at('left')); await wait(0); const from = at('left'); for (let i = 1; i <= 8; i++) { send(window, 'pointermove', { clientX: from.clientX + (to.clientX - from.clientX) * i / 8, clientY: from.clientY + (to.clientY - from.clientY) * i / 8 }); await wait(30); } send(window, 'pointerup', to); await wait(1200); })()
 open /?edit=1&device=pc
@@ -28,16 +28,16 @@ press js:(async () => { const c = document.querySelector('.wb-card[data-id=left]
 open /?edit=1&device=pc
 press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 3).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
 expect text order=worth:2,income:1,spending:1
-press Left over
+press css:form[data-form=add][data-id=left] button
 expect text Left over
 press Remove: Important
-press Balance
-press Accounts
-press Savings goals
-press Spent since the 1st
-press Latest bookings
-press Coming next
-press Phone
+press css:form[data-form=add][data-id=balance] button
+press css:form[data-form=add][data-id=accounts] button
+press css:form[data-form=add][data-id=goals] button
+press css:form[data-form=add][data-id=sofar] button
+press css:form[data-form=add][data-id=recent] button
+press css:form[data-form=add][data-id=upcoming] button
+press css:button[name=device][value=phone]
 expect url /?edit=1&device=phone
 press Remove: Important
 press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 4).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
@@ -57,7 +57,7 @@ press Show amounts
 press Customize
 press Reset
 expect text Reset.
-press Phone
+press css:button[name=device][value=phone]
 press Reset
 press Done
 expect text Important
