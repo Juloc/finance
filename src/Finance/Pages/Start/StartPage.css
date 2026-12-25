@@ -54,12 +54,12 @@
 .sp-own-one .ch-legend { display: none; }
 .sp-card.sp-own > .card .panel.chart { padding-top: var(--s3); }
 .sp-own .sp-flow-head b { color: var(--text); font-weight: 700; }
-/* a figure of each part: the mark at the left, the name small over the figure; side by side from 8rem */
+/* a figure of each part: the mark at the left, the name small over the figure; side by side from 11rem */
 .sp-each { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; padding: 0; }
-.sp-each > li { flex: 1 1 8rem; display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; align-items: center; min-width: 0; }
+.sp-each > li { flex: 1 1 11rem; display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; align-items: center; min-width: 0; }
 .sp-each > li > :first-child { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; }
 .sp-each > li > span:nth-child(2) { align-self: end; font-size: var(--text-s); color: var(--text-2); }
-.sp-each > li > b { align-self: start; font-size: clamp(13px, 7cqi, 17px); font-variant-numeric: tabular-nums; }
+.sp-each > li > b { align-self: start; font-size: clamp(13px, 7cqi, 17px); font-variant-numeric: tabular-nums; overflow-wrap: normal; white-space: nowrap; }
 @container sp-card-room (max-width: 339px) { .sp-each > li { flex-basis: 100%; } }
 @container sp-card-room (max-width: 219px) {
   .sp-each > li { grid-template-columns: minmax(0, 1fr); }
@@ -78,7 +78,7 @@
 .sp-page .wb-card, .sp-make-card { container: sp-card-room / inline-size; overflow-wrap: anywhere; }
 .sp-page .sp-title, .sp-page .sp-tiles span { min-width: 0; overflow-wrap: anywhere; }
 /* an amount is never broken: it becomes smaller */
-.sp-page .sp-tiles > div > a > b, .sp-page .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
+:is(.sp-page, .sp-make-card) .sp-tiles > div > a > b, :is(.sp-page, .sp-make-card) .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
 @container sp-card-room (max-width: 339px) {
   :is(.sp-page, .sp-make-card) .ch-ring .ch-ring-c { inset: 12%; }
   :is(.sp-page, .sp-make-card) .ch-ring-c strong { font-size: clamp(12px, 5.6cqi, var(--text-l)); white-space: nowrap; overflow-wrap: normal; }
