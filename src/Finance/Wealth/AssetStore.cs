@@ -19,6 +19,17 @@ public sealed record AssetData(Guid Id, AssetFields Fields, IReadOnlyList<Valuat
 {
     /// <summary>The valuation that counts: the newest day it is true for, and on the same day the one recorded last.</summary>
     public Valuation? Current => Valuations.OrderByDescending(v => v.ValuedOn).ThenByDescending(v => v.RecordedAt).FirstOrDefault();
+
+    /// <summary>
+    /// What it was worth on a day (the whole value, before the share) and whether that was computed. A day before the first value: from the purchase on the purchase price (else the first value), without a purchase date
+    /// from <paramref name="loanBegan"/> (the beginning of a loan against it) on the first value, with neither the first value for all the time before. Null before it was there, or without any value.
+    /// </summary>
+    public (decimal Amount, bool Computed)? At(DateOnly day, DateOnly? loanBegan = null)
+    {
+        if (Valuations.Where(v => v.ValuedOn <= day).OrderByDescending(v => v.ValuedOn).ThenByDescending(v => v.RecordedAt).FirstOrDefault() is { } known) return (known.Amount, false);
+        if (Valuations.OrderBy(v => v.ValuedOn).ThenByDescending(v => v.RecordedAt).FirstOrDefault() is not { } first || day < (Fields.AcquiredOn ?? loanBegan)) return null;
+        return (Fields.AcquiredOn is not null && Fields.PurchasePrice is { } price ? price : first.Amount, true);
+    }
 }
 
 /// <summary>
