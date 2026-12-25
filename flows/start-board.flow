@@ -60,12 +60,12 @@ expect text accounts=true
 press Hide amounts
 expect text ••••
 press Show amounts
-press Customize
-press css:button[name=device][value=pc]
+open /?edit=1&device=pc
 press Reset
 expect text Reset.
-press css:button[name=device][value=phone]
+open /?edit=1&device=phone
 press Reset
+expect text Reset.
 press Done
 expect text Important
 expect no text All accounts
