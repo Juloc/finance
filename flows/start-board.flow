@@ -1,4 +1,10 @@
 # Arranging Start on the page itself (made-up data): drag with mouse and finger, width, remove, add, keyboard, reset and back, the phone apart. What is pressed is read again from the server.
+open /?edit=1&device=pc
+press Reset
+expect text Reset.
+open /?edit=1&device=phone
+press Reset
+expect text Reset.
 open /
 expect text Important
 press Customize
@@ -49,12 +55,13 @@ open /?edit=1&device=phone
 press js:document.body.append(' order=' + [...document.querySelectorAll('.wb-card')].slice(0, 4).map((c) => c.dataset.id + ':' + c.dataset.width).join(','))
 expect text order=worth:2,income:1,spending:1,budgets:2
 press Done
-expect text All accounts
-expect text Balance
+press js:document.body.append(' accounts=' + !!document.querySelector('.sp-page a[href="/accounts"]'))
+expect text accounts=true
 press Hide amounts
 expect text ••••
 press Show amounts
 press Customize
+press css:button[name=device][value=pc]
 press Reset
 expect text Reset.
 press css:button[name=device][value=phone]
