@@ -192,9 +192,8 @@ b-chart { display: flex; flex-direction: column; flex: 1 0 auto; }     /* the pl
 /* on a narrow axis (a phone, or a chart in a third of a wide row) the labels that would run into each other are dropped: the first, the middle and the last stay.
    By the width of the axis itself, not of the screen: seven day labels ("15. Dez.") in a 300 px panel of a wide page ran into each other. */
 @container ch-axis (max-width: 479px) { .ch-axis .ch-opt { display: none; } }
-/* narrower still (a card of a board): a line keeps the first and the last name, columns every fourth, then every sixth, so no name covers another */
-@container ch-axis (max-width: 259px) { .ch-axis:not(.ch-cells) > span:not(.first, .last, :only-child) { display: none; } }
-@container ch-axis (max-width: 239px) { .ch-axis.ch-cells > span:not(:nth-child(4n + 1)) { visibility: hidden; } }
-@container ch-axis (max-width: 119px) { .ch-axis.ch-cells > span:not(:nth-child(6n + 1)) { visibility: hidden; } }
+/* narrower: fewer names */
+@container ch-axis (max-width: 259px) { .ch-axis:not(.ch-cells) > :not(.first, .last, :only-child) { display: none; } }
+@container ch-axis (max-width: 239px) { .ch-cells > :not(:nth-child(4n + 1)) { visibility: hidden; } }
 /* what exists only with script: the dashed cursor and the tip (they are made by Chart.js and sit on the plot, so nothing moves) */
 @media (scripting: none) { .ch-plot { cursor: default; } }
