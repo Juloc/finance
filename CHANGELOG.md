@@ -3,6 +3,8 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- The choice of a category has a search and the six used last, and leads back to where it was opened; the filter of Buchungen has a search over its categories.
+- A third contract of one name is asked about after the other two were merged; the answers of a hint stand in the middle of their keys.
 - Analyse fits a phone again, and its CSV file does not wait on a database that was just filled. "n Buchungen kategorisiert" is one line on a phone.
 - The same payment twice (by hand, from a file, from the bank) is asked about: "Dieselbe" counts it once, nothing is deleted, and both answers can be taken back.
 - Prognose: "Am wenigsten" counts today, so it is never above "Heute".

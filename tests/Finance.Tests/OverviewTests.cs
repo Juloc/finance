@@ -158,6 +158,13 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
         var chosen = await PostAsync(p, $"/bookings/{id}/category", ("categoryId", category.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, chosen.Status);
         Assert.Equal($"/bookings/{id}/edit", chosen.Location?.Split('?')[0]);
+        // the choice has a search, knows what was used last and leads back to "Ordnen" when it was opened there, and to no other address
+        await p.OkAsync(p.Put($"/api/bookings/{id}/category", new { categoryId = category }));
+        var (_, picker, _) = await GetAsync(p, $"/bookings/{id}/category?from=/categories");
+        Assert.Contains("class=\"cp-search\"", picker);
+        Assert.Contains("cp-recent", picker);
+        Assert.Equal("/categories", (await PostAsync(p, $"/bookings/{id}/category", ("category", category.ToString()), ("from", "/categories"))).Location?.Split('?')[0]);
+        Assert.Equal($"/bookings/{id}/edit", (await PostAsync(p, $"/bookings/{id}/category", ("category", category.ToString()), ("from", "//example.com"))).Location?.Split('?')[0]);
     }
 
     [Fact]

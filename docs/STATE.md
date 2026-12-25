@@ -6,7 +6,8 @@ Every session updates this page at the end of its work: what was built, what was
 
 - **Fixed:** Analyse is no wider than a phone; the view every sum reads finds the booking of a refund by its id alone (migration 064), so nothing waits on a database that was just filled; the CSV file of a period reads its words in a step of its own; "Am wenigsten" counts today; "n Buchungen kategorisiert" is one line on a phone. `AdBlockerNamesTests` keeps class names clear of words an ad blocker hides.
 - **Open from the night's walk:** `div.key-file` appears after the load on a bank's settings; `span.ch-key` goes after the load on pages with a chart (perhaps the base's chart).
-- **Waits for a yes:** "Ist das dieselbe Zahlung?" on `feat/same-payment`.
+- **New:** "Ist das dieselbe Zahlung?" (two bookings from different origins, `Hints/SamePayment.cs`); the choice of a category has a search and the six used last; a third contract of one name is asked about after a merge.
+- **Not checked:** real data, a real phone; a booking kept by hand that is hidden stays in the balance of its account.
 
 ## Before (2026-12-25, dev, v1.0.5-dev.65)
 

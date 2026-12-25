@@ -28,7 +28,22 @@ async function show(form, url) {
   const hint = sheet.querySelector('.bf-hint'), said = next.querySelector('.bf-hint');
   if (hint && said) hint.textContent = said.textContent;
   if (location.pathname === '/bookings/filter') history.replaceState(null, '', url);
+  narrow(sheet);
 }
+
+// the search over the categories: a tile stays when its name or its parent's holds what is typed, and so does a chosen one
+const plain = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+function narrow(sheet) {
+  const field = sheet?.querySelector('.bf-find input');
+  if (!field) return;
+  field.parentElement.hidden = false;
+  const asked = plain(field.value.trim());
+  for (const tile of sheet.querySelectorAll('[data-piece=categories] .bf-tile')) tile.hidden = asked !== '' && !tile.classList.contains('on') && !plain(tile.querySelector('span:not([aria-hidden])')?.textContent ?? tile.textContent).includes(asked);
+}
+document.addEventListener('input', (e) => { if (e.target instanceof Element && e.target.closest('.bf-find')) narrow(e.target.closest('dialog.sheet')); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof Element && e.target.closest('.bf-find')) e.preventDefault(); });
+new MutationObserver(() => { const find = document.querySelector('dialog.sheet .bf-find[hidden]'); if (find) narrow(find.closest('dialog.sheet')); }).observe(document.body, { childList: true, subtree: true });
+narrow(document.querySelector('dialog.sheet'));
 
 const inTurn = (work) => { waiting++; turn = turn.then(work).catch(() => {}).finally(() => { waiting--; }); return turn; };
 

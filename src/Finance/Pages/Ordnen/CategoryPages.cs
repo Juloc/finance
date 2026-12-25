@@ -189,7 +189,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
                         w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Class("kg-suggest"u8); w.Set(Attr.Type, "submit"); Icon.Write(ref w, Ic.Check); w.Open(Tag.Span); w.Text(name_); w.Close(Tag.Span); w.Close(Tag.Button);
                     })) { Layout = "" }.Write(ref h);
                 }
-                new LinkButton("/bookings/" + b.Id.ToString("D") + "/category", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null, Mini = true }.Write(ref h);
+                new LinkButton("/bookings/" + b.Id.ToString("D") + "/category?from=/categories", "booking.category", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = Of(b.Suggested) is not null, Mini = true }.Write(ref h);
                 h.Close(Tag.Div);
             }
             h.Close(Tag.Div);
@@ -531,6 +531,7 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
 public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices choices, MergeCategory merge) : Page
 {
     private Category _category = null!;
+    private string? _search;
     private BookingChoices _choices = new([], [], [], []);
 
     public override async ValueTask Load(PageContext c)
@@ -539,6 +540,7 @@ public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices ch
         if (!r.Ok) { c.Fail(r.Error!); return; }
         if (r.Value.Items.FirstOrDefault(x => x.Id == c.RouteGuid("id")) is not { } found) { c.Fail(Error.NotFound()); return; }
         _category = found;
+        _search = c.Query("q");
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
@@ -551,9 +553,9 @@ public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices ch
     }
 
     public override void Define(PageBody page) =>
-        page.Title("category.merge_title").Back("/categories").Layout("narrow stack")
+        page.Title("category.merge_title").Back("/categories").Layout("narrow stack").Add(new Piece((ref Html h) => h.Use("p/CategoryChoice.js")))
             .Add(new Say("category.merge_into", ("name", _category.Name)))
-            .Add(new CategoryPicker($"/categories/{_category.Id}/merge", "target", Picker.Items(_choices.Categories.Where(x => x.Id != _category.Id).ToList())) { AllowNone = false, CancelHref = "/categories", AlwaysKey = "category.merge_archive", TitleKey = "category.merge_title" });
+            .Add(new CategoryPicker($"/categories/{_category.Id}/merge", "target", Picker.Items(_choices.Categories.Where(x => x.Id != _category.Id).ToList())) { SearchAction = $"/categories/{_category.Id}/merge", Query = _search, Recent = [.. _choices.Recent.Where(x => x != _category.Id).Select(x => x.ToString())], AllowNone = false, CancelHref = "/categories", AlwaysKey = "category.merge_archive", TitleKey = "category.merge_title" });
 }
 
 /// <summary>The question before a category is deleted; one that is still in use says what uses it and offers to merge or archive it instead.</summary>

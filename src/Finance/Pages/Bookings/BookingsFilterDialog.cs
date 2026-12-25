@@ -243,6 +243,11 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     private void Categories(ref Html h)
     {
         var chosen = _q.CategoryIds ?? [];
+        // narrows the tiles while typing (the script shows it: without one it would do nothing); it has no name, so it is no part of the filter
+        h.Open(Tag.Div); h.Class("search"u8); h.Class("bf-find"u8); h.Flag(Attr.Hidden);
+        Icon.Write(ref h, Ic.Search);
+        h.Open(Tag.Input); h.Class("input"u8); h.Set(Attr.Type, "search"); h.AttrT(Attr.Placeholder, "picker.search"); h.AttrT(Attr.AriaLabel, "picker.search"); h.Set(Attr.Autocomplete, "off");
+        h.Close(Tag.Div);
         Open(ref h, Tag.Div, "bf-tiles", "categories");
         foreach (var c in _view.Categories)
         {

@@ -11,7 +11,11 @@ public sealed record ChoiceName(Guid Id, string Name, string? Extra = null, stri
 /// What the pages of Buchungen offer to choose from: the categories (the tree the picker shows), the accounts, the collections and the contracts. Names only; the person's own, in the order a list shows them.
 /// <see cref="Shared"/> holds the accounts somebody shared with the person (their names, for a page that says which account a booking is on), never offered as a target.
 /// </summary>
-public sealed record BookingChoices(IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Collections, IReadOnlyList<ChoiceName> Contracts, IReadOnlyList<ChoiceName>? Shared = null);
+public sealed record BookingChoices(IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Collections, IReadOnlyList<ChoiceName> Contracts, IReadOnlyList<ChoiceName>? Shared = null)
+{
+    /// <summary>The categories the person chose last, newest first, at most six; none for a booking of somebody else's account.</summary>
+    public IReadOnlyList<Guid> Recent { get; init; } = [];
+}
 
 /// <summary>
 /// Which choices: <paramref name="Booking"/> names the booking the page is about. When it is on an account somebody shared with the person, the categories are the OWNER's, as far as the share lets the person see them
@@ -45,6 +49,7 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
         var shared = batch.Add(
             "select x.id, u.name || ' · ' || x.name, x.access || ':' || x.source || case when x.is_active then '' else ':hidden' end, x.currency from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.UserId, Most);
+        var recent = batch.Add("select category_id from bookings where user_id = $1 and category_source = 'manual' and category_id is not null group by category_id order by max(updated_at) desc, category_id limit 6", r => r.GetGuid(0), c.UserId);
         // the owner's categories of the booking's shared account, only when the booking is not the person's own
         var guest = c.In.Booking is { } booking
             ? batch.Add(
@@ -56,6 +61,6 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
                 """, r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, booking, Most)
             : null;
         await batch.RunAsync(c.Ct);
-        return new BookingChoices(guest is { Items.Count: > 0 } ? guest.Items : cats.Items, accounts.Items, collections.Items, contracts.Items, shared.Items);
+        return new BookingChoices(guest is { Items.Count: > 0 } ? guest.Items : cats.Items, accounts.Items, collections.Items, contracts.Items, shared.Items) { Recent = guest is { Items.Count: > 0 } ? [] : recent.Items };
     }
 }

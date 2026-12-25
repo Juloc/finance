@@ -30,15 +30,22 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
 {
     private BookingView _view = null!;
     private BookingChoices _choices = new([], [], [], []);
+    private string? _search;
+    private string _from = "";
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        _search = c.Query("q");
+        _from = From(c.Query("from"));
         var all = await c.Run(choices, new ChoiceQuery(_view.Booking.Id));
         if (all.Ok) _choices = all.Value;
     }
+
+    /// <summary>Where the choice was opened when it was not the booking itself: "Ordnen". Any other address is none.</summary>
+    private static string From(string? asked) => asked == "/categories" ? asked : "";
 
     /// <summary>
     /// The version of the booking the person SAW travels in the address of the form (the picker of the base has no hidden field): a person who is not the owner changes it only if it is still that one (ARCHITECTURE 17.2),
@@ -53,14 +60,19 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
         var seen = DateTimeOffset.TryParse(c.Query("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : (DateTimeOffset?)null;
         // the owner learns ("Immer so zuordnen"); a person with a share has no such box, so "always" is the owner's alone and the service refuses it for anybody else
         var done = await c.Run(set, new CategoryChange(id, category, form.Get("always") == "on", seen));
-        return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", done.Value.Learned ? "booking.learned" : "booking.updated") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect(From(form.Get("from")) is { Length: > 0 } from ? from : "/bookings/" + id + "/edit", done.Value.Learned ? "booking.learned" : "booking.updated") : done.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.changed_hint") : PageResult.From(done.Error!);
     }
 
-    public override void Define(PageBody page) =>
-        page.Title("booking.category").Back("/bookings/" + _view.Booking.Id + "/edit").Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
+    public override void Define(PageBody page)
+    {
+        var back = _from.Length > 0 ? _from : "/bookings/" + _view.Booking.Id + "/edit";
+        page.Add(new Piece((ref Html h) => h.Use("p/CategoryChoice.js")));
+        page.Title("booking.category").Back(back).Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
         {
-            Value = _view.Booking.CategoryId?.ToString(), CancelHref = "/bookings/" + _view.Booking.Id + "/edit", AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
+            Value = _view.Booking.CategoryId?.ToString(), CancelHref = back, AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
+            SearchAction = $"/bookings/{_view.Booking.Id}/category", Query = _search, Recent = [.. _choices.Recent.Select(x => x.ToString())], Fields = _from.Length > 0 ? [("from", _from)] : [],
         });
+    }
 }
 
 /// <summary>The collections of one booking: a check box for each, the person's own.</summary>
