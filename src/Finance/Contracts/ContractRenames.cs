@@ -16,7 +16,7 @@ public sealed record ContractRename(ContractRow Old, ContractRow New, DateOnly? 
 /// <summary>
 /// The same contract under a new name (ARCHITECTURE 14.12), pure: two running contracts of one direction, currency, account and rhythm with amounts within <see cref="Near"/> and usual days at most <see cref="SameDay"/>
 /// days apart, where the payments of one end and those of the other begin one rhythm later (within the window of the schedule). After those, two running contracts of one provider (or one name), direction and currency
-/// whose payments do not overlap, or of which one has none, whatever their amounts; two paid side by side are two. Each contract is in at most one question. Nothing is merged by itself.
+/// whose payments do not overlap, or of which one has none, whatever their amounts; two paid side by side are two, unless they have one name and nothing comes for one of them any more. Each contract is in at most one question. Nothing is merged by itself.
 /// </summary>
 public static class ContractRenames
 {
@@ -53,7 +53,7 @@ public static class ContractRenames
             {
                 var (a, b) = (free[i], free[k]);
                 var named = a.Name.Length > 0 && a.Name == b.Name;
-                if (a.Row.Direction != b.Row.Direction || a.Row.Currency != b.Row.Currency || !(named || Counterparty.SameKey(a.Key, b.Key)) || SideBySide(a.Row, b.Row)) continue;
+                if (a.Row.Direction != b.Row.Direction || a.Row.Currency != b.Row.Currency || !(named || Counterparty.SameKey(a.Key, b.Key)) || SideBySide(a.Row, b.Row) && !(named && OneStopped(a.Row, b.Row))) continue;
                 var (old, next) = Older(a.Row, b.Row) ? (a.Row, b.Row) : (b.Row, a.Row);
                 found.Add((!named, Math.Abs(Amount(old) - Amount(next)), old, next));
             }
@@ -67,6 +67,9 @@ public static class ContractRenames
     }
 
     private static bool SideBySide(ContractRow a, ContractRow b) => a.FirstPaid <= b.LastPaid && b.FirstPaid <= a.LastPaid;
+
+    // of two with one name, nothing comes for one any more and the other goes on. Their times may still overlap: a merged contract reaches from the first payment of the one to the last of the other, over a third that was paid between them
+    private static bool OneStopped(ContractRow a, ContractRow b) => a.StoppedSince is not null && b.StoppedSince is null && b.LastPaid > a.LastPaid || b.StoppedSince is not null && a.StoppedSince is null && a.LastPaid > b.LastPaid;
 
     // one without a payment is the older one; else the one paid longer ago
     private static bool Older(ContractRow a, ContractRow b) => a.LastPaid is null ? b.LastPaid is not null || a.Id.CompareTo(b.Id) < 0 : b.LastPaid is not null && a.LastPaid < b.LastPaid;

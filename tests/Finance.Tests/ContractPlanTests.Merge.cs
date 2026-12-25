@@ -42,6 +42,23 @@ public partial class ContractPlanTests
     }
 
     [Fact]
+    public async Task A_third_contract_of_the_name_is_asked_about_after_the_other_two_were_merged()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        // paid one after the other: the first, the third one, the one that goes on; the first and the last are merged and then reach over the one between them
+        var first = await PaidAsync(p, account, "Kinowelt Beispiel", 7.99m, 12, 11, 10);
+        var between = await PaidAsync(p, account, "Kinowelt Beispiel", 4.99m, 8, 7, 6);
+        var last = await PaidAsync(p, account, "Kinowelt Beispiel", 2.99m, 3, 2, 1);
+        await ReadTodayAsync(p, account);
+        Assert.True((await RunAsync<MergeContracts, MergeRequest, MergePreview>(p, new(last, [first], false))).Ok);
+
+        var hint = Assert.Single((await ViewAsync(p)).Hints);
+        Assert.Equal(("hint.contract.renamed", $"rename:{between:N}:{last:N}"), (hint.Code, hint.Key));
+    }
+
+    [Fact]
     public async Task A_stopped_contract_has_only_Keine_Zahlung_mehr()
     {
         FinanceApp.SkipIfMissing();

@@ -183,7 +183,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             w.Open(Tag.Div); w.Class("row-actions"u8);
             PostButton.Write(ref w, "/contracts/proposal/view", "contract.proposal_yes", ButtonKind.Primary, null, false, [("do", "accept"), .. fields]);
             new LinkButton("/contracts/proposal?do=same&" + query, "contract.proposal_same", ButtonKind.Tonal) { IconName = Ic.List }.Write(ref w);
-            new LinkButton("/contracts/proposal?do=ended&" + query, "contract.proposal_ended", ButtonKind.Tonal) { IconName = Ic.Pause }.Write(ref w);
+            new LinkButton("/contracts/proposal?do=ended&" + query, "contract.proposal_ended", ButtonKind.Tonal) { IconName = Ic.XCircle }.Write(ref w);
             PostButton.Write(ref w, "/contracts/proposal/view", "contract.proposal_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("providerKey", p.ProviderKey), ("currency", p.Currency), ("amount", p.Amount)]);
             w.Close(Tag.Div);
         });
