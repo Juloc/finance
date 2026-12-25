@@ -146,7 +146,7 @@ set_booking_collections.ids = The ids of all the collections the booking should 
 read_net_worth = Reads the net worth today: the total, and what it is made of (accounts, depots, things owned, debts) in the report currency. A total that leaves out an amount with no rate says so and is marked incomplete, never counted 1:1.
 read_net_worth.currency = The currency code to show the total in, such as EUR. Leave it out for the person's own.
 
-read_net_worth_history = Reads the history of the net worth as points over a span of days. A day with a missing rate or price is a gap with no figure, never a smaller total.
+read_net_worth_history = Reads the history of the net worth as points over a span of days. A day with a missing rate or price is a gap with no figure, never a smaller total. Points with measured=false are calculated; computed lists the things and loans whose figures before their first entry (day) are calculated.
 read_net_worth_history.from = The first day, written 2026-01-31. Leave it out for a year back.
 read_net_worth_history.to = The last day. Leave it out for today.
 read_net_worth_history.step = The distance between points: day, week or month. Leave it out to let the span choose.
@@ -164,9 +164,9 @@ read_assets = Lists the things the person owns (property, vehicles, metals and s
 read_asset = Reads one asset with its facts, its values over time and the loans against it.
 read_asset.id = The id of the asset (from read_assets).
 
-read_loans = Lists the person's loans with the remaining debt, where it comes from, the payoff day, the interest still to come and the next payment.
+read_loans = Lists the person's loans with the remaining debt, where it comes from, the payoff day, the interest still to come and the next payment. The debt counts from beganOn (beganFrom: entered, asset, figure or payment); without beganOn the first figure counts for all the time before.
 
-read_loan = Reads one loan with its remaining debts over time.
+read_loan = Reads one loan with its remaining debts over time. startedOn and originalAmount are what the person entered; beganOn is the day the loan counts from.
 read_loan.id = The id of the loan (from read_loans).
 
 read_loan_schedule = Reads the repayment plan of a loan from its newest remaining debt: every payment with interest and principal, the payoff day and the sums per year.
@@ -357,8 +357,8 @@ delete_asset = Deletes one asset with its values for good. Only when the person 
 add_asset_valuation = Adds a value of an asset on a day. This changes data.
 delete_asset_valuation = Deletes one valuation of an asset. Only when the person asked for it. This deletes data.
 set_asset_debts = Sets which loans count as debts of an asset. This changes data.
-create_loan = Writes down a new loan and returns its id. This changes data.
-update_loan = Changes the fields of one loan; the id says which. This changes data.
+create_loan = Writes down a new loan and returns its id. This changes data. startOn is the day the loan began and originalAmount the amount it began with; both are optional.
+update_loan = Changes the fields of one loan; the id says which. This changes data. startOn (the day the loan began) and originalAmount are cleared when left out: send what read_loan shows as startedOn and originalAmount to keep them.
 delete_loan = Deletes one loan with its figures for good. Only when the person asked for it. This deletes data.
 add_loan_figure = Adds the remaining debt of a loan on a day. This changes data.
 make_loan_contract = Makes a contract from the payments of a loan and returns its id. This changes data.

@@ -21,7 +21,7 @@ public static class LoanInput
     public static (LoanFields? Fields, LoanFigure? First) Create(LoanRequest b, DateOnly today, out Error? error)
     {
         var v = new Validator();
-        var fields = Fields(v, b);
+        var fields = Fields(v, b, today);
         LoanFigure? first = null;
         // the debt is stated in one of two ways: what is owed on a day, or the original amount and the day the loan started (the plan then rolls from the start)
         var byDebt = b.Amount is not null || b.AsOf is not null;
@@ -47,10 +47,10 @@ public static class LoanInput
         return v.Ok ? (fields, first) : (null, null);
     }
 
-    public static LoanFields? Update(LoanRequest b, out Error? error)
+    public static LoanFields? Update(LoanRequest b, DateOnly today, out Error? error)
     {
         var v = new Validator();
-        var fields = Fields(v, b);
+        var fields = Fields(v, b, today);
         error = v.Error;
         return v.Ok ? fields : null;
     }
@@ -68,7 +68,7 @@ public static class LoanInput
         return v.Ok ? (new LoanFigure(b.AsOf!.Value, money!.Amount), note) : (null, "");
     }
 
-    private static LoanFields? Fields(Validator v, LoanRequest b)
+    private static LoanFields? Fields(Validator v, LoanRequest b, DateOnly today)
     {
         var name = v.Text("name", b.Name, 100);
         var kind = v.OneOf("kind", b.Kind ?? "installment", LoanStore.Kinds);
@@ -91,6 +91,9 @@ public static class LoanInput
         var fees = MoneyJson.Read(v, b.Fees ?? 0m, b.Currency)?.Amount ?? 0m;
         if (b.Fees is < 0) v.Fail("fees", Validator.OutOfRange);
         var note = v.OptionalText("note", b.Note, 2000, multiline: true);
-        return v.Ok ? new LoanFields(name, kind, currency, b.AccountId, b.ContractId, b.InNetWorth ?? true, rate, payment, cycle, interval, b.FirstPaymentOn, b.EndsOn, fees, b.IsActive ?? true, note) : null;
+        var original = b.OriginalAmount is null ? null : MoneyJson.Read(v, b.OriginalAmount, b.Currency)?.Amount;
+        if (b.OriginalAmount is <= 0) v.Fail("originalAmount", Validator.OutOfRange);
+        if (b.StartOn > today) v.Fail("startOn", "balance.future");
+        return v.Ok ? new LoanFields(name, kind, currency, b.AccountId, b.ContractId, b.InNetWorth ?? true, rate, payment, cycle, interval, b.FirstPaymentOn, b.EndsOn, fees, b.IsActive ?? true, note, b.StartOn, original) : null;
     }
 }

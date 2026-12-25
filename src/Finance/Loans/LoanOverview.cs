@@ -1,3 +1,5 @@
+using Finance.Contracts;
+
 namespace Finance.Loans;
 
 /// <summary>One point of the debt over time: a figure as stated (a measurement) or a day of the plan (computed).</summary>
@@ -24,6 +26,8 @@ public sealed class LoanOverview
     public DateOnly? PayoffOn { get; }
     public int PaymentsLeft { get; }
     public DateOnly? SinceOn { get; }
+    /// <summary>The day of the first figure when the points before it are computed.</summary>
+    public DateOnly? ComputedBefore { get; }
     /// <summary>False when the loan has a plan that cannot run from its figures (the payment does not cover the interest).</summary>
     public bool PlanRuns { get; }
     public decimal TotalCost => InterestPaid + InterestLeft + Fees;
@@ -32,14 +36,23 @@ public sealed class LoanOverview
     private readonly LoanPlan? _plan;
     private readonly int _digits;
 
-    public LoanOverview(IEnumerable<LoanFigure> figures, LoanPlan? plan, decimal fees, DateOnly today, int digits = 2)
+    public LoanOverview(IEnumerable<LoanFigure> figures, LoanPlan? plan, decimal fees, DateOnly today, int digits = 2, LoanStart? start = null)
     {
         var all = figures.OrderBy(f => f.AsOf).ToList();
         (_plan, _digits, Fees) = (plan, digits, fees);
-        _timeline = new LoanTimeline(all, plan, digits);
+        _timeline = new LoanTimeline(all, plan, digits, start);
         var points = new List<LoanPoint>();
         var payments = new List<LoanPaymentRow>();
         PlanRuns = true;
+        // the time before the first figure, from a known beginning on: computed, as the net worth counts it
+        if (start?.Day is { } began && all.Count > 0 && began < all[0].AsOf)
+        {
+            var days = new List<DateOnly> { began };
+            if (plan is not null)
+                days.AddRange(ContractCycle.Between(plan.FirstPaymentOn, plan.Cycle, plan.Interval, began.AddDays(1), all[0].AsOf.AddDays(-1)).Select(x => x.Day));
+            points.AddRange(days.Select(d => new LoanPoint(d, _timeline.At(d)!.Value.Amount, false)));
+            ComputedBefore = all[0].AsOf;
+        }
         for (var i = 0; i < all.Count; i++)
         {
             var figure = all[i];

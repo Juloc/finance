@@ -366,6 +366,7 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
             {
                 Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref h);
+            if (board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
         }
         StartFrame.More(ref h, "/wealth", "nav.wealth");
         h.Close(Tag.Div);

@@ -95,7 +95,9 @@ internal sealed class WealthHistory(WealthView view) : IComponent
             new Muted(new Piece((ref Html mw) => { mw.T(history.Gaps.Days == 1 ? "wealth.gaps.one" : "wealth.gaps.other", ("n", history.Gaps.Days.ToString(CultureInfo.InvariantCulture)), ("what", WealthText.Missing(mw.Texts, history.Gaps.Missing.ToDictionary(m => m, _ => 1)))); })).Write(ref h);
         }
         if (history.Gaps.NoBalance.Count > 0) { new Muted(new Piece((ref Html mw) => { mw.T("wealth.no_balance", "name", string.Join(", ", history.Gaps.NoBalance)); })).Write(ref h); }
-        foreach (var start in history.Starts.Take(3)) { new Muted(new Piece((ref Html mw) => { mw.T("wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day))); })).Write(ref h); }
+        // an account is not known before its first day; a thing or a loan with a beginning was not there before it
+        foreach (var start in history.Starts.Take(3)) { new Muted(new Say(start.Kind is "asset" or "loan" ? "wealth.begins_on" : "wealth.starts_on", ("name", start.Name), ("day", PlanText.Day(start.Day)))).Write(ref h); }
+        foreach (var past in history.Computed.Take(4)) { new Muted(new Say("wealth.computed", ("name", past.Name), ("day", PlanText.Day(past.Day)))).Write(ref h); }
         h.Close(Tag.Section);
     }
 }
@@ -173,6 +175,7 @@ internal sealed class LoanCard(LoanRow loan, bool write) : IComponent
             rows.Add(new LinkRow("loan.edit", null, $"/wealth/loans/{id}"));
         }
         if (loan.ContractId is { } contract) rows.Add(new LinkRow("loan.open_contract", null, "/contracts/" + contract.ToString("D")));
+        if (write && loan.BeganOn is null && loan.AccountId is null && loan.IsActive && loan.Debt is not null) rows.Insert(0, new LinkRow("loan.began_ask", null, $"/wealth/loans/{id}"));
         body.AddRange(rows);
         new FoldCard("wealth.loans", [.. body])
         {

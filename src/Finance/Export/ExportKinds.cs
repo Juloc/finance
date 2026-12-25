@@ -104,7 +104,7 @@ public static class ExportKinds
         new("budget_merchants", "budget_merchants", [U("budget_id", "budgets"), U("merchant_id", "merchants")], ["budget_id", "merchant_id"]),
         new("budget_collections", "budget_collections", [U("budget_id", "budgets"), U("collection_id", "collections")], ["budget_id", "collection_id"]),
         new("loans", "loans", [U("id"), S("name"), S("kind"), S("currency"), U("account_id", "accounts"), U("contract_id", "contracts"), B("in_net_worth"), N("interest_rate"), M("payment"), S("cycle"), I("interval"),
-            D("first_payment_on"), D("ends_on"), M("fees"), B("is_active"), S("note"), T("created_at"), T("updated_at")], Id),
+            D("first_payment_on"), D("ends_on"), M("fees"), B("is_active"), S("note"), T("created_at"), T("updated_at"), O(D("started_on")), O(M("original_amount"))], Id),
         new("loan_balances", "loan_balances", [U("id"), U("loan_id", "loans"), D("as_of"), N("amount"), S("note"), T("captured_at")], Id),
         new("assets", "assets", [U("id"), S("kind"), S("name"), S("currency"), N("share_percent"), B("in_net_worth"), D("acquired_on"), M("purchase_price"), J("facts"), S("note"), T("created_at"), T("updated_at")], Id),
         new("asset_valuations", "asset_valuations", [U("id"), U("asset_id", "assets"), N("amount"), D("valued_on"), T("recorded_at"), S("method"), S("note")], Id),

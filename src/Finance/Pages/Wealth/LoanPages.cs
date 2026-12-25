@@ -40,6 +40,16 @@ internal static class LoanForm
         fields.Add(new FormControl("payment", "loan.payment", state, ControlKind.Text, 30, l?.Payment is { } p ? FormAmount.Show(PlanText.Num(p), currency) : pre is not null ? FormAmount.Show(PlanText.Num(pre.Payment), currency) : "").Hints("off", "decimal"));
         fields.Add(new FormSelect("cycle", "loan.cycle", state, [new Choice("", "loan.no_plan"), .. LoanStore.Cycles.Select(k => new Choice(k, "loan.cycle." + k))], l?.Cycle ?? pre?.Cycle ?? ""));
         fields.Add(new FormControl("firstPaymentOn", "loan.first_payment", state, ControlKind.Date, start: Day(l?.FirstPaymentOn ?? pre?.FirstPaymentOn)));
+        if (l is not null)
+        {
+            // the day the loan counts from: asked for while nobody knows it, shown when it is worked out, and always the person's to write over
+            var unknown = l.BeganOn is null && l.AccountId is null;
+            var start = new FormControl("startOn", unknown ? "loan.began_ask" : "loan.start_on", state, ControlKind.Date, start: Day(l.StartedOn));
+            if (unknown) start = start.Hint("loan.began_why");
+            else if (l.StartedOn is null && l.BeganOn is { } began) start = start.Hint("loan.began_computed." + l.BeganFrom, ("day", PlanText.Day(began)));
+            fields.Add(start);
+            fields.Add(new FormControl("originalAmount", "loan.original", state, ControlKind.Text, 30, l.OriginalAmount is { } o ? FormAmount.Show(PlanText.Num(o), currency) : "").Hints("off", "decimal"));
+        }
         fields.Add(new FormControl("endsOn", "loan.ends_on", state, ControlKind.Date, start: Day(l?.EndsOn)).Hint("loan.ends_hint"));
         fields.Add(new FormSwitch("inNetWorth", "loan.in_net_worth", state, l?.InNetWorth ?? true));
         fields.Add(new FormControl("note", "loan.note", state, ControlKind.Text, 2000, l?.Note ?? ""));
@@ -60,8 +70,8 @@ internal static class LoanForm
         if (wrongRate) bad ??= "interestRate";
         var cycle = f.Get("cycle");
         var debt = first ? Money("amount", currency) : null;
-        var original = first ? Money("originalAmount", currency) : null;
-        var start = first ? PlanText.ReadDay(f.Get("startOn")) : null;
+        var original = Money("originalAmount", currency);
+        var start = PlanText.ReadDay(f.Get("startOn"));
         var request = new LoanRequest(f.Get("name"), f.Get("kind"), currency, Guid.TryParse(f.Get("accountId"), out var account) ? account : null, first && Guid.TryParse(f.Get("contractId"), out var contract) ? contract : null,
             f.Get("inNetWorth") is "on" or "true" or "1", rate, Money("payment", currency), cycle.Length == 0 ? null : cycle, int.TryParse(f.Get("interval"), out var interval) ? interval : 1,
             PlanText.ReadDay(f.Get("firstPaymentOn")), PlanText.ReadDay(f.Get("endsOn")), null, true, f.Get("note"),
@@ -145,7 +155,8 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         if (l.Figures is { Count: > 0 } figures)
         {
             var plan = l.Rate is { } rate && l.Payment is { } payment && l.Cycle is { } cycle && l.FirstPaymentOn is { } first ? new LoanPlan(PlanText.Num(rate), PlanText.Num(payment), cycle, l.Interval, first) : null;
-            _overview = new LoanOverview(figures.Select(f => new LoanFigure(f.AsOf, PlanText.Num(f.Amount))), plan, PlanText.Num(l.Fees), _today, Money.Digits(l.Currency));
+            var start = l.AccountId is null ? new LoanStart(l.BeganOn, l.OriginalAmount is { } original ? PlanText.Num(original) : null) : null;
+            _overview = new LoanOverview(figures.Select(f => new LoanFigure(f.AsOf, PlanText.Num(f.Amount))), plan, PlanText.Num(l.Fees), _today, Money.Digits(l.Currency), start);
         }
         _rows = int.TryParse(c.Query("rows"), out var n) ? Math.Clamp(n, 12, 10_000) : 12;
         _extraText = c.Query("extra") ?? "";
@@ -177,6 +188,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         var back = "/wealth/loans/" + l.Id;
         var overview = Overview(back);
         List<IComponent> body = overview.Count == 0 ? [] : [new Piece((ref Html w) => { w.Open(Tag.Div); w.Class("stack"u8); foreach (var part in overview) part.Write(ref w); w.Close(Tag.Div); })];
+        if (l.BeganOn is null && l.AccountId is null && l.Figures is { Count: > 0 }) body.Add(new Notice("", new T("loan.began_note")));
         var form = new Form(back, LoanForm.Fields(Form, l, _accounts)) { Id = id };
         body.Add(body.Count > 0 ? new Card("loan.edit", form) : form);
         if (_write)
@@ -224,6 +236,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         var points = o.ChartPoints().Select(p => new ChartPoint(p.Day, (double)p.Amount, null, !p.Stated)).ToArray();
         if (points.Length > 1)
             parts.Add(new PlanChart(points, int.MaxValue, points[0].Day, _today, cur, "loan.chart", true, new("loan.chart_summary", ("pc-sw-line", "loan.chart_stated"), ("pc-sw-faint", "loan.chart_plan"))));
+        if (o.ComputedBefore is { } before) parts.Add(new Muted(new Say("wealth.computed_before", ("day", PlanText.Day(before)))));
         parts.Add(new NumberTrio(
             new TrioItem(new Piece((ref Html w) => w.Text(o.DebtToday is { } d ? PlanText.Whole(w, d, cur) : "–")), new T("loan.remaining")),
             new TrioItem(new Text(o.PayoffOn is { } end ? end.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), new T("loan.payoff")),

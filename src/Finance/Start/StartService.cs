@@ -53,6 +53,8 @@ public sealed record StartBoard(string Currency, DateOnly Today, decimal? Worth,
     public IReadOnlyList<StartAccount> Accounts { get; init; } = [];
     /// <summary>"Ausgegeben seit Monatsanfang": what was spent from the first to each day, this month up to today and the month before as far as it went.</summary>
     public IReadOnlyList<decimal> SoFar { get; init; } = [];
+    /// <summary>Some of the net worth's months are computed: a thing or a loan was taken back before its first entry.</summary>
+    public bool WorthComputed { get; init; }
     public IReadOnlyList<decimal> SoFarBefore { get; init; } = [];
     public IReadOnlyList<GoalRow> Goals { get; init; } = [];
     /// <summary>What the sources of the person's own cards answer, by <see cref="OwnCard.What"/>; a source that could not be worked out is not in it.</summary>
@@ -349,7 +351,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         {
             Cards = cards, Fill = fill,
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
-            {
+            { WorthComputed = line?.Computed.Count > 0,
                 Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,
                 SoFar = d.Broken.Contains("month") ? [] : Cumulated(thisMonth, today), SoFarBefore = d.Broken.Contains("month") ? [] : Cumulated(thisMonth.AddMonths(-1), thisMonth.AddDays(-1)),
             },

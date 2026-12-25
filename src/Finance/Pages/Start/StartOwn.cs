@@ -337,6 +337,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
     {
         var first = First(card, view);
+        if (course && card.What == OwnCard.Worth && board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
         if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
         {
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(first + 1 - OwnDays.Months);

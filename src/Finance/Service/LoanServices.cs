@@ -59,19 +59,19 @@ public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<Loa
 }
 
 [Tool]
-public sealed class UpdateLoan(LoanStore loans) : Service<LoanChange, None>
+public sealed class UpdateLoan(LoanStore loans, TimeProvider time) : Service<LoanChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LoanChange input)
     {
-        LoanInput.Update(input.Fields, out var error);
+        LoanInput.Update(input.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
         return error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<LoanChange> c)
     {
-        var done = await loans.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, LoanInput.Update(c.In.Fields, out _)!, c.Ct);
+        var done = await loans.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, LoanInput.Update(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }

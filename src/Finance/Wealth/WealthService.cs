@@ -13,11 +13,15 @@ public sealed record HistoryStart(DateOnly Day, string Kind, Guid Id, string Nam
 public sealed record HistoryGaps(int Days, IReadOnlyList<string> Missing, IReadOnlyList<string> NoBalance);
 /// <summary>A point with no figure is a gap: <see cref="Total"/> is null on a day a rate or a price was missing. It is never a smaller total.</summary>
 public sealed record SeriesPoint(DateOnly Day, string? Total, bool Measured, IReadOnlyDictionary<string, string?>? Parts);
-public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<SeriesPoint> Points, IReadOnlyList<HistoryStart> Starts, HistoryGaps Gaps);
+public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<SeriesPoint> Points, IReadOnlyList<HistoryStart> Starts, HistoryGaps Gaps)
+{
+    /// <summary>The things and loans whose figures before their first entry, inside this series, are computed; the day is the one of that entry.</summary>
+    public IReadOnlyList<HistoryStart> Computed { get; init; } = [];
+}
 
 /// <summary>
 /// The net worth today and as a history (ARCHITECTURE 15.3). <b>Today</b> is <see cref="NetWorth.Today"/> over <see cref="WealthSources"/>. <b>The history</b> is a measurement kept and the rest computed:
-/// for each source, a day takes the value the runner measured on that day when there is one, else the back-cast (the balance walk of an account, the newest valuation of an asset, the loan's timeline),
+/// for each source, a day takes the value the runner measured on that day when there is one, else the back-cast (the balance walk of an account, the values of an asset (<see cref="AssetData.At"/>), the loan's timeline, both from their beginning),
 /// joined per source, not per day, so a late import fills the past and no measurement is ever overwritten by an estimate. Every day converts at <b>its own</b> day's rate; a day with a missing rate or an
 /// unvalued part is a gap. The last point is today's figure itself (the headline is the last point, always).
 /// </summary>
@@ -68,7 +72,9 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         public static implicit operator Cast(decimal? amount) => new(amount);
     }
 
-    private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First);
+    /// <param name="First">The day it joins; null: unknown (it counts for all the time before its first entry).</param>
+    /// <param name="Entry">The day of the first entry of a thing or a loan: what is before it is computed.</param>
+    private sealed record Series(SourceValue Source, Func<DateOnly, Cast> BackCast, DateOnly? First, DateOnly? Entry = null);
 
     /// <param name="live">What counts toward the net worth today, when the caller has read it already (the start page).</param>
     public async Task<HistoryAnswer> HistoryAsync(Guid userId, DateOnly? from, DateOnly? to, string? step, string? requested, bool withParts, CancellationToken ct, IReadOnlyList<SourceValue>? live = null, DepotHoldings? held = null, WealthRead? read = null)
@@ -87,10 +93,13 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var measured = (read?.Parts ?? await store.PartsAsync(userId, start, end, ct)).ToLookup(p => (p.Day, p.Kind, p.SourceId, p.Currency));
         var book = read?.Rates ?? await rates.LoadAsync(series.Select(s => s.Source.Currency).Concat(live.Select(s => s.Currency)).Append(currency), start, end, ct);
 
+        // a source of an unknown beginning reaches back for ever, but no line starts for it alone: the history begins where something is known
+        var since = series.Min(s => s.First ?? s.Entry);
         var points = new List<SeriesPoint>();
         var (gapDays, missing) = (0, new SortedSet<string>(StringComparer.Ordinal));
         foreach (var day in days)
         {
+            if (day < since && day != today) continue;
             var all = new Sum(currency);
             var parts = withParts ? NetWorth.Groups.ToDictionary(g => g, _ => new Sum(currency)) : null;
             var (included, allMeasured) = (0, true);
@@ -123,7 +132,8 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         // one line for an account, whatever the number of its currencies: it joins on its first day in any of them
         var starts = series.Where(s => s.First is not null).GroupBy(s => s.Source.Key).Select(g => g.MinBy(s => s.First)!).Where(s => s.First > start && s.First <= end)
             .Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
-        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance));
+        var computed = series.Where(s => s.Entry > start && !(s.First >= s.Entry)).Select(s => new HistoryStart(s.Entry!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
+        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance)) { Computed = computed };
     }
 
     /// <summary>The balance walk of one account in each currency it has a figure in, and every currency it has figures or booked rows in (an own card of the start page walks by the same rule).</summary>
@@ -184,16 +194,20 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, named(a), currency, null),
                     d => walk.At(d) is { } v ? (loan ? -Math.Abs(v) : v) : Cast.None, walk.FirstDay));
         }
+        var every = read?.Loans ?? await loans.RawsAsync(userId, ct);
+        var figures = (read?.Figures ?? await loans.FiguresAsync(userId, [.. every.Select(r => r.Id)], ct)).ToLookup(f => f.LoanId, f => f.Figure);
+        // a thing with no purchase date begins with a loan against it, so both start together
+        var began = every.Where(r => r.Began(figures[r.Id]).Day is not null).ToDictionary(r => r.Id, r => r.Began(figures[r.Id]).Day!.Value);
         foreach (var a in read?.Assets ?? await assets.ListAsync(userId, ct))
         {
             if (!a.Fields.InNetWorth || a.Valuations.Count == 0) continue;
-            var ordered = a.Valuations.OrderBy(v => v.ValuedOn).ThenBy(v => v.RecordedAt).ToArray();
+            var loanBegan = a.Debts.Where(d => began.ContainsKey(d.LoanId)).Min(d => (DateOnly?)began[d.LoanId]);
+            var entry = a.Valuations.Min(v => v.ValuedOn);
+            var from = a.Fields.AcquiredOn ?? loanBegan;
             result.Add(new(new("asset", "assets", null, a.Id, null, a.Fields.Name, a.Fields.Currency, null),
-                d => ordered.LastOrDefault(v => v.ValuedOn <= d) is { } v ? v.Amount * a.Fields.SharePercent / 100m : Cast.None, ordered[0].ValuedOn));
+                d => a.At(d, loanBegan) is { } v ? v.Amount * a.Fields.SharePercent / 100m : Cast.None, from > entry ? entry : from, entry));
         }
-        var raws = (read?.Loans ?? await loans.RawsAsync(userId, ct)).Where(r => r.Fields.InNetWorth && r.Fields.IsActive && r.Fields.AccountId is null).ToList();
-        var figures = (read?.Figures ?? await loans.FiguresAsync(userId, [.. raws.Select(r => r.Id)], ct)).ToLookup(f => f.LoanId, f => f.Figure);
-        foreach (var raw in raws)
+        foreach (var raw in every.Where(r => r.Fields.InNetWorth && r.Fields.IsActive && r.Fields.AccountId is null))
         {
             // a loan with no figure at all is a debt nobody can state: named on every day, as today names it (WealthSources), never a silent skip
             if (!figures[raw.Id].Any())
@@ -201,8 +215,10 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null, "loan:" + raw.Fields.Name), _ => new Cast(null, "loan:" + raw.Fields.Name), null));
                 continue;
             }
-            var timeline = new LoanTimeline(figures[raw.Id], raw.Plan, Money.Digits(raw.Fields.Currency));
-            result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null), d => timeline.At(d) is { } at ? -at.Amount : Cast.None, figures[raw.Id].Min(f => f.AsOf)));
+            var timeline = raw.Timeline([.. figures[raw.Id]]);
+            var entry = figures[raw.Id].Min(f => f.AsOf);
+            var from = raw.Began(figures[raw.Id]).Day;
+            result.Add(new(new("loan", "debts", null, null, raw.Id, raw.Fields.Name, raw.Fields.Currency, null), d => timeline.At(d) is { } at ? -at.Amount : Cast.None, from > entry ? entry : from, entry));
         }
         return (result, noBalance);
     }

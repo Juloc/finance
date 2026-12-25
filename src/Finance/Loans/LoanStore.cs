@@ -9,7 +9,7 @@ using Npgsql;
 namespace Finance.Loans;
 
 public sealed record LoanFields(string Name, string Kind, string Currency, Guid? AccountId, Guid? ContractId, bool InNetWorth, decimal? Rate, decimal? Payment, string? Cycle, int Interval,
-    DateOnly? FirstPaymentOn, DateOnly? EndsOn, decimal Fees, bool IsActive, string Note);
+    DateOnly? FirstPaymentOn, DateOnly? EndsOn, decimal Fees, bool IsActive, string Note, DateOnly? StartedOn = null, decimal? OriginalAmount = null);
 
 /// <summary>The remaining debt of a loan as the page shows it: the amount (positive: what is owed), where it comes from (<c>account</c>, <c>plan</c>, <c>entered</c>) and the day of the figure it rests on.</summary>
 public sealed record LoanDebt(string Amount, string Source, DateOnly? AsOf);
@@ -18,7 +18,14 @@ public sealed record LoanFigureDto(Guid Id, string Amount, DateOnly AsOf, string
 
 public sealed record LoanRow(Guid Id, string Name, string Kind, string Currency, Guid? AccountId, Guid? ContractId, bool InNetWorth, string? Rate, string? Payment, string? Cycle, int Interval,
     DateOnly? FirstPaymentOn, DateOnly? EndsOn, string Fees, bool IsActive, string Note, LoanDebt? Debt, DateOnly? PayoffOn, string? InterestLeft, DateOnly? NextPaymentOn, IReadOnlyList<LoanFigureDto>? Figures,
-    [property: System.Text.Json.Serialization.JsonIgnore] decimal? DebtValue = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] decimal? DebtValue = null)
+{
+    public DateOnly? StartedOn { get; init; }
+    public string? OriginalAmount { get; init; }
+    /// <summary>The day the loan counts from (<see cref="LoanBegan"/>) and where it comes from; both null: unknown, the first figure then counts for all the time before.</summary>
+    public DateOnly? BeganOn { get; init; }
+    public string? BeganFrom { get; init; }
+}
 
 /// <summary>
 /// The loans of a person (ARCHITECTURE 15.5): one concept for a debt with or without a plan. Every statement names the owner (DATA-03). A loan always has a figure (the first one is made in the
@@ -29,19 +36,26 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
     public const int MaxLoans = 100;
     public static readonly string[] Kinds = ["installment", "mortgage", "private", "other", "overdraft", "zero"], Cycles = ["weekly", "monthly", "quarterly", "yearly"];
 
-    private const string Columns = "id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note";
+    // the last one is the purchase days of the things the loan is a debt of: one of the ways its beginning is known
+    private const string Columns = "id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, started_on, original_amount, "
+        + "array(select a.acquired_on from asset_debts d join assets a on a.id = d.asset_id and a.user_id = d.user_id where d.loan_id = loans.id and d.user_id = loans.user_id and a.acquired_on is not null)";
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <summary>The loan's fields as stored (the plan as the pure type) before anything derived is added.</summary>
-    public sealed record Raw(Guid Id, LoanFields Fields)
+    public sealed record Raw(Guid Id, LoanFields Fields, IReadOnlyList<DateOnly>? Bought = null)
     {
+        public LoanBegan Began(IEnumerable<LoanFigure> figures) => LoanBegan.Of(Fields.StartedOn, Bought ?? [], figures.Min(f => (DateOnly?)f.AsOf), Plan?.FirstPaymentOn);
+
+        /// <summary>The loan's debt on any day, from its beginning on.</summary>
+        public LoanTimeline Timeline(IReadOnlyCollection<LoanFigure> figures) => new(figures, Plan, Money.Digits(Fields.Currency), new(Began(figures).Day, Fields.OriginalAmount));
+
         public LoanPlan? Plan => Fields.Rate is { } r && Fields.Payment is { } p && Fields.Cycle is { } c && Fields.FirstPaymentOn is { } d ? new(r, p, c, Fields.Interval, d) : null;
     }
 
     private static Raw ReadRaw(NpgsqlDataReader r) => new(r.GetGuid(0), new(r.GetString(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.GetBoolean(6),
         r.IsDBNull(7) ? null : r.GetDecimal(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.TextOrNull(9), r.GetInt32(10), r.IsDBNull(11) ? null : r.GetFieldValue<DateOnly>(11), r.IsDBNull(12) ? null : r.GetFieldValue<DateOnly>(12),
-        r.GetDecimal(13), r.GetBoolean(14), r.GetString(15)));
+        r.GetDecimal(13), r.GetBoolean(14), r.GetString(15), r.IsDBNull(16) ? null : r.GetFieldValue<DateOnly>(16), r.IsDBNull(17) ? null : r.GetDecimal(17)), r.GetFieldValue<DateOnly[]>(18));
 
     public async Task<List<Raw>> RawsAsync(Guid userId, CancellationToken ct, Guid? only = null) =>
         await db.QueryAsync($"select {Columns} from loans where user_id = $1 and ($2::uuid is null or id = $2) order by is_active desc, name, id", ReadRaw, ct, userId, only);
@@ -85,7 +99,8 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
     {
         var (f, today) = (raw.Fields, Today);
         var mine = figures.Where(x => x.LoanId == raw.Id).ToList();
-        var timeline = new LoanTimeline(mine.Select(x => x.Figure), raw.Plan, Money.Digits(f.Currency));
+        var timeline = raw.Timeline([.. mine.Select(x => x.Figure)]);
+        var began = raw.Began(mine.Select(x => x.Figure));
         LoanDebt? debt = null;
         decimal? debtValue = null;
         if (f.AccountId is { } account && await AccountDebtAsync(userId, account, f.Currency, ct) is { } held) (debt, debtValue) = (new(MoneyJson.Text(held.Amount), "account", held.AsOf), held.Amount);
@@ -95,7 +110,10 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         var future = ahead?.Rows.Where(r => r.Day > today).ToList();
         return new(raw.Id, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate is { } r ? MoneyJson.Text(r) : null, f.Payment is { } p ? MoneyJson.Text(p) : null, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn,
             MoneyJson.Text(f.Fees), f.IsActive, f.Note, debt, ahead?.PayoffOn, future is null ? null : MoneyJson.Text(future.Sum(x => x.Interest)), future?.FirstOrDefault()?.Day,
-            withFigures ? [.. mine.OrderByDescending(x => x.Figure.AsOf).Take(50).Select(x => new LoanFigureDto(x.Id, MoneyJson.Text(x.Figure.Amount), x.Figure.AsOf, x.Note))] : null, debtValue);
+            withFigures ? [.. mine.OrderByDescending(x => x.Figure.AsOf).Take(50).Select(x => new LoanFigureDto(x.Id, MoneyJson.Text(x.Figure.Amount), x.Figure.AsOf, x.Note))] : null, debtValue)
+        {
+            StartedOn = f.StartedOn, OriginalAmount = f.OriginalAmount is { } original ? MoneyJson.Text(original) : null, BeganOn = began.Day, BeganFrom = began.From,
+        };
     }
 
     public async Task<List<LoanRow>> ListAsync(Guid userId, CancellationToken ct = default)
@@ -115,8 +133,8 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
 
     private const string Insert =
         """
-        insert into loans (id, user_id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, created_at, updated_at)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+        insert into loans (id, user_id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, created_at, updated_at, started_on, original_amount)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20)
         """;
 
     private static readonly Error AccountUsed = Error.Conflict("loan.account_used", "That loan account is the debt of another loan.");
@@ -150,7 +168,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         if (f.AccountId is { } account && (await db.QueryAsync("select count(*) from loans where user_id = $1 and account_id = $2", r => r.GetInt64(0), ct, userId, account))[0] > 0) return AccountUsed;
         if (f.ContractId is { } contract && (await db.QueryAsync("select count(*) from contracts where user_id = $1 and id = $2", r => r.GetInt64(0), ct, userId, contract))[0] == 0) return Error.NotFound();
         if (f.ContractId is { } linked && (await db.QueryAsync("select count(*) from loans where user_id = $1 and contract_id = $2", r => r.GetInt64(0), ct, userId, linked))[0] > 0) return Error.Conflict("loan.contract_used", "That contract is the payment of another loan.");
-        await db.ExecAsync(Insert, ct, id, userId, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
+        await db.ExecAsync(Insert, ct, id, userId, f.Name, f.Kind, f.Currency, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow(), f.StartedOn, f.OriginalAmount);
         if (first is { } fig) await SetFigureAsync(db, userId, id, fig, "", ct);
         return id;
     }
@@ -169,8 +187,8 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         await db.ExecAsync(
             """
             update loans set name = $3, kind = $4, account_id = $5, contract_id = coalesce($6, contract_id), in_net_worth = $7, interest_rate = $8, payment = $9, cycle = $10, interval = $11, first_payment_on = $12, ends_on = $13,
-              fees = $14, is_active = $15, note = $16, updated_at = $17 where user_id = $1 and id = $2
-            """, ct, userId, id, f.Name, f.Kind, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow());
+              fees = $14, is_active = $15, note = $16, updated_at = $17, started_on = $18, original_amount = $19 where user_id = $1 and id = $2
+            """, ct, userId, id, f.Name, f.Kind, f.AccountId, f.ContractId, f.InNetWorth, f.Rate, f.Payment, f.Cycle, f.Interval, f.FirstPaymentOn, f.EndsOn, f.Fees, f.IsActive, f.Note, time.GetUtcNow(), f.StartedOn, f.OriginalAmount);
         return Result.Success;
     }
 
