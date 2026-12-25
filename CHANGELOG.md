@@ -3,6 +3,7 @@
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
+- Start: "Anpassen" arranges the page itself, with its real cards, apart for computer and phone: drag, width, remove, add, "Zurücksetzen" with "Zurück". New cards: Kontostand, Ausgegeben seit Monatsanfang, Konten, Sparziele. A page you arranged before comes over in the same order.
 - The choice of a category has a search and the six used last, and leads back to where it was opened; the filter of Buchungen has a search over its categories.
 - A third contract of one name is asked about after the other two were merged; the answers of a hint stand in the middle of their keys.
 - Analyse fits a phone again, and its CSV file does not wait on a database that was just filled. "n Buchungen kategorisiert" is one line on a phone.
