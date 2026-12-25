@@ -159,7 +159,8 @@ public sealed class StartPage(ReadStart start, ReadBookings bookings, EditStartL
             };
         }
         var pool = new List<BoardOffer>();
-        foreach (var k in BoardLayout.Kinds) if (on.All(c => c.Kind != k.Kind)) pool.Add(new BoardOffer(k.Kind, h.Plain("start.w." + k.Kind)));
+        // an own card is put together in its own window, which offers it
+        foreach (var k in BoardLayout.Kinds) if (k.Kind != OwnCard.Kind && on.All(c => c.Kind != k.Kind)) pool.Add(new BoardOffer(k.Kind, h.Plain("start.w." + k.Kind)));
         new WidgetBoardEdit("/", "/", cards) { Device = _device, Pool = pool }.Write(ref h);
     }
 

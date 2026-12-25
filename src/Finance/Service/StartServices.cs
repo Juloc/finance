@@ -16,7 +16,7 @@ public sealed class ReadStart(StartService start) : StoreRead<None, StartAnswer>
 
 /// <summary>
 /// One change of the board: <see cref="Do"/> is <c>order</c> (the ids in <see cref="Order"/> come first), <c>width</c> and <c>remove</c> (the card <see cref="Id"/>), <c>add</c> (a <see cref="Kind"/>), <c>set</c> (the <see cref="Title"/>,
-/// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
+/// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>; the kind <c>own</c> takes both with <c>add</c>, see <see cref="OwnCard"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
 /// </summary>
 public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null);
 
@@ -64,11 +64,14 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
             case "remove": changed = board.Remove(phone, card!.Id); break;
             case "add":
                 if (BoardLayout.Find(edit.Kind) is null) return BoardLayout.Invalid("kind");
-                if (board.Add(phone, edit.Kind!) is not { } added) return BoardLayout.Invalid("cards");
+                if (board.Add(phone, edit.Kind!, string.IsNullOrWhiteSpace(edit.Title) ? null : edit.Title.Trim(), edit.Settings) is not { } added) return BoardLayout.Invalid("cards");
+                // an own card is stored only with a choice that holds
+                if (edit.Kind == OwnCard.Kind && BoardLayout.Why(added.Of(phone)[^1], phone) is { } wrong) return BoardLayout.Invalid(wrong);
                 changed = added;
                 break;
             case "set":
-                var settings = new Dictionary<string, string>(card!.Settings);
+                // an own card's settings are one choice: given ones replace all of it
+                var settings = card!.Kind == OwnCard.Kind && edit.Settings is { Count: > 0 } ? [] : new Dictionary<string, string>(card.Settings);
                 foreach (var (key, value) in edit.Settings ?? []) settings[key] = value;
                 var next = card with { Title = edit.Title is null ? card.Title : edit.Title.Trim().Length == 0 ? null : edit.Title.Trim(), Settings = settings };
                 if (BoardLayout.Why(next, phone) is { } bad) return BoardLayout.Invalid(bad);

@@ -48,6 +48,8 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         new("available", "wallet", false, false, []),
         new("hints", "bell", false, false, [Rows("5", "3", "5", "7", "10")]),
         new("month", "calendar", false, true, []),
+        // a card a person put together: its settings are their own (OwnCard), not choices of a list
+        new(OwnCard.Kind, "sliders", false, true, []),
     ];
 
     public static BoardKind? Find(string? kind) => Kinds.FirstOrDefault(k => k.Kind == kind);
@@ -125,18 +127,20 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
 
     public BoardLayout Remove(bool phone, string id) => With(phone, [.. Of(phone).Where(c => c.Id != id)]);
 
-    /// <summary>A card of the kind at the end; the other device's card of that kind is taken over (id, title, settings) when this one does not have it. Null: unknown kind or the device is full.</summary>
-    public BoardLayout? Add(bool phone, string kind)
+    /// <summary>A card of the kind at the end; the other device's card of that kind is taken over (id, title, settings) when this one does not have it. Null: unknown kind or the device is full.
+    /// An own card (<see cref="OwnCard"/>) is always a new one with the <paramref name="title"/> and <paramref name="settings"/> given.</summary>
+    public BoardLayout? Add(bool phone, string kind, string? title = null, IReadOnlyDictionary<string, string>? settings = null)
     {
         var cards = Of(phone);
         if (Find(kind) is not { } k || cards.Count >= MaxCards) return null;
         var width = k.Figure ? 1 : 2;
-        var card = Of(!phone).FirstOrDefault(o => o.Kind == kind && cards.All(c => c.Id != o.Id)) is { } other ? other with { Width = width } : null;
+        var card = kind != OwnCard.Kind && Of(!phone).FirstOrDefault(o => o.Kind == kind && cards.All(c => c.Id != o.Id)) is { } other ? other with { Width = width } : null;
         if (card is null)
         {
             var id = kind;
             for (var n = 2; Pc.Concat(Phone).Any(c => c.Id == id); n++) id = kind + "-" + n;
             card = Make(kind, id, width);
+            if (kind == OwnCard.Kind) card = card with { Title = title, Settings = settings ?? new Dictionary<string, string>() };
         }
         return With(phone, [.. cards, card]);
     }
@@ -168,7 +172,8 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         if (c.Id.Length is < 1 or > MaxId || !c.Id.All(x => char.IsAsciiLetterOrDigit(x) || x == '-')) return "id";
         if (Find(c.Kind) is not { } kind) return "kind";
         if (c.Width < 1 || c.Width > (phone ? 2 : 4)) return "width";
-        if (c.Title is { } t && (t.Trim().Length > MaxTitle || t.Any(char.IsControl))) return "title";
+        if (c.Title is { } t && (t.Trim().Length > (c.Kind == OwnCard.Kind ? OwnCard.MaxName : MaxTitle) || t.Any(char.IsControl))) return "title";
+        if (c.Kind == OwnCard.Kind) return OwnCard.Why(c.Settings) is { } bad ? "settings." + bad : null;
         foreach (var (key, value) in c.Settings)
             if (kind.Settings.FirstOrDefault(s => s.Key == key) is not { } s || !s.Values.Contains(value)) return "settings." + key;
         return null;

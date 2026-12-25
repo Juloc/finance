@@ -50,7 +50,7 @@ public sealed class StartWidgetPage(EditStartLayout edit, ReadStartLayout read) 
         var w = _card!;
         var kind = BoardLayout.Find(w.Kind)!;
         List<IComponent> fields = [];
-        if (kind.Titled) fields.Add(new FormControl("title", "start.f.title", Form, maxLength: BoardLayout.MaxTitle, start: w.Title ?? "").Hint("start.f.title_hint"));
+        if (kind.Titled) fields.Add(new FormControl("title", "start.f.title", Form, maxLength: kind.Kind == OwnCard.Kind ? OwnCard.MaxName : BoardLayout.MaxTitle, start: w.Title ?? "").Hint(kind.Kind == OwnCard.Kind ? "start.own.title_hint" : "start.f.title_hint"));
         foreach (var s in kind.Settings)
             fields.Add(new FormSelect("s." + s.Key, "start.set." + s.Key, Form, [.. s.Values.Select(v => new Choice(v, "start.set." + s.Key + "." + v))], Form.Value("s." + s.Key, BoardLayout.Setting(w, s.Key))));
         page.Title("start.settings").AddDialog(new DialogCard("start.settings", Back, [new Form("/start/widget/" + w.Id + "?device=" + _device, [.. fields]) { Id = id }], [],
