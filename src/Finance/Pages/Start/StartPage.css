@@ -81,10 +81,9 @@
 .sp-page .sp-title, .sp-page .sp-tiles span { min-width: 0; overflow-wrap: anywhere; }
 /* an amount is never broken: it becomes smaller */
 :is(.sp-page, .sp-make-card) .sp-tiles > div > a > b, :is(.sp-page, .sp-make-card) .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
-@container sp-card-room (max-width: 339px) {
-  :is(.sp-page, .sp-make-card) .ch-ring .ch-ring-c { inset: 12%; }
-  :is(.sp-page, .sp-make-card) .ch-ring-c strong { font-size: clamp(12px, 5.6cqi, var(--text-l)); white-space: nowrap; overflow-wrap: normal; }
-}
+/* the sum of a ring keeps inside the ring, however small the ring is */
+:is(.sp-page, .sp-make-card) .ch-ring .ch-ring-c { inset: 12%; container-type: inline-size; }
+:is(.sp-page, .sp-make-card) .ch-ring-c strong { font-size: clamp(12px, 15cqi, var(--text-l)); }
 @container sp-card-room (max-width: 219px) { .sp-page .start-hero .trio b { font-size: clamp(13px, 9.5cqi, 22px); overflow-wrap: normal; } }
 @container sp-card-room (max-width: 519px) { .sp-page .start-month.sp-figlong .trio { grid-template-columns: minmax(0, 1fr); } }
 .sp-page .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 84px) / 6.6), 22px); }
