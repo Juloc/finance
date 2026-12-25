@@ -74,6 +74,27 @@ public class StartOwnWindowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Without_script_the_key_Vorschau_draws_the_page_with_the_choice_over_the_board()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        await p.AccountAsync("Giro Ohne");
+        var url = "/?edit=1&device=pc&own=new";
+        var opened = WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None));
+        var token = System.Text.RegularExpressions.Regex.Match(opened, "id=\"sp-make\".*?name=\"_token\" value=\"([^\"]+)\"", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Headers.Remove("X-Base");
+        request.Content = new FormUrlEncodedContent([new("_token", token), new("do", "own"), new("for", "accounts"), new("what", "accounts"), new("how", "meters"), new("title", "Ohne Skript")]);
+        var response = await p.SendRawAsync(request);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<b-widgetboard", html);
+        Assert.Contains("id=\"sp-make\"", html);
+        Assert.Contains("Ohne Skript", html);
+        Assert.Contains("Giro Ohne", html);
+    }
+
+    [Fact]
     public void The_shape_follows_the_choice()
     {
         static OwnPart Part(string id, bool inAll = true) => new(id, id, null, "bank", 0, 1m, null, [.. Enumerable.Repeat<decimal?>(1m, 12)], 1m, 1m, 1m) { InAll = inAll };
