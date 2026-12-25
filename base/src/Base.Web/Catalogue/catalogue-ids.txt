@@ -34,6 +34,7 @@ capsule-and-tabs
 card
 card-variants
 cards-of-an-overview
+cards-of-rules
 category-picker
 chart-area-stacked
 chart-bars
@@ -162,6 +163,7 @@ keyboard-shortcuts
 language-flags
 large-amount
 learning-card
+lessons-of-a-day
 line-editor
 list-and-entry--the-open-look
 list-and-entry-side-by-side
@@ -256,6 +258,7 @@ result-box
 result-card
 ring--meter-and-spark
 round-close-button
+rows-that-decide-which-keys-stand
 rows-with-a-chart--amount-and-fold
 rows-with-a-small-middle
 rows-with-meters--links-and-tags
@@ -325,7 +328,9 @@ terminal-and-remote-desktop-screens
 text-cut-after-some-lines
 text-steps-and-flow-steps
 text-suggestions
+three-areas-and-rows-to-tick
 tick-button
+tiles-to-choose-from
 tiles-with-app-icons
 time-rail
 time-zone-pick
