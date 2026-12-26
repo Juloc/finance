@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.69 (pre-release)
+
+- The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
+
 ## 1.0.5 (not released)
 - Vermögen is right before the first entry: a loan is worked back from its first figure with its interest and payment, to its beginning, and a home counts from the day it was bought; both begin together. What is computed says so. A loan asks when it began where nothing tells.
 - A depot price that is old counts on instead of leaving a gap, and says from which day it is ("Kurs vom 3. Dezember").
