@@ -254,6 +254,11 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         await ErrorIs(person.Post("/api/bank/connect/finish", new { state = Bank.LastState, error = "access_denied" }), HttpStatusCode.Conflict, "bank.connect_denied");
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1", None, person.Id));
 
+        // a fault on the bank's side is not called a refusal
+        await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
+        await ErrorIs(person.Post("/api/bank/connect/finish", new { state = Bank.LastState, error = "server_error", description = "Something broke" }), HttpStatusCode.Conflict, "bank.connect_failed");
+        Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1", None, person.Id));
+
         await person.OkAsync(person.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
         await ErrorIs(person.Post("/api/bank/connect/finish", new { state = Bank.LastState, code = "a-wrong-code" }), (HttpStatusCode)500, "bank.request_rejected");
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where user_id = $1", None, person.Id));

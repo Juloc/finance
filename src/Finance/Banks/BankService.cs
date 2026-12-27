@@ -11,7 +11,7 @@ public sealed record ConnectRequest(string? Institution, string? Country, string
     /// <summary>Never prints what was typed into the sign-in fields.</summary>
     public override string ToString() => nameof(ConnectRequest);
 }
-public sealed record FinishRequest(string? State, string? Code, string? Error);
+public sealed record FinishRequest(string? State, string? Code, string? Error, string? Description = null);
 public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId, string? Currency = null);
 public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
 
@@ -208,6 +208,9 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return true; }
     }
 
+    /// <summary>A text that came in through the address, fit for one line of the log: no control characters, at most 200 characters.</summary>
+    private static string LogText(string text) => new([.. text.Where(c => !char.IsControl(c)).Take(200)]);
+
     /// <summary>
     /// Steps 3 to 5: the callback page posts what the bank sent the browser back with. The state must exist, be unused and not have run out, for this
     /// person; it is marked used before the bank is called. A refusal by the person, or any failure, ends the attempt and removes the connection that was
@@ -228,7 +231,11 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         if (denied.Length > 0)
         {
             await store.DeleteConnectingAsync(userId, id, ct);
-            return Error.Conflict("bank.connect_denied", "The connection was not allowed at the bank.");
+            // the provider's reason stays findable: only "access_denied" is a no (of the person or the bank), everything else is a fault on their side
+            log.LogWarning("Connecting {Bank} came back with {Error}: {Description}", connecting.Institution, LogText(denied), LogText(r.Description ?? ""));
+            return denied == "access_denied"
+                ? Error.Conflict("bank.connect_denied", "The connection was not allowed at the bank.")
+                : Error.Conflict("bank.connect_failed", "The bank or the provider reported a fault while connecting.");
         }
         if (await store.LoadAppAsync(userId, ct) is not { } loaded)
         {

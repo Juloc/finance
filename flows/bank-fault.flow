@@ -1,0 +1,6 @@
+# The bank sends the browser back with a fault: the page says so, with what the bank said, and has a key to connect again.
+open /bank/callback?state=not-a-state&error=server_error&error_description=The+bank+does+not+answer
+expect text The bank was not connected
+expect text What the bank said: The bank does not answer
+press Connect again
+expect url /settings/banks/connect

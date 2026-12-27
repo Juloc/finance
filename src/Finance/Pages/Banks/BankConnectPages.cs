@@ -239,19 +239,19 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
 [Page(BankUrls.CallbackPath, FinanzenHost.Perm.Write, MaxBody = 8192, BounceCrossSite = true)]
 public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 {
-    private string _state = "", _code = "", _error = "";
+    private string _state = "", _code = "", _error = "", _said = "";
     private Error? _failed;
 
     public override ValueTask Load(PageContext c)
     {
-        (_state, _code, _error) = (c.Query("state") ?? "", c.Query("code") ?? "", c.Query("error") ?? "");
+        (_state, _code, _error, _said) = (c.Query("state") ?? "", c.Query("code") ?? "", c.Query("error") ?? "", c.Query("error_description") ?? "");
         return ValueTask.CompletedTask;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var done = await c.Run(finish, new BankFinish(new FinishRequest(form.Get("state"), form.Get("code"), form.Get("error")), PsuContext.Of(c.Request.HttpContext)));
-        if (!done.Ok) { _failed = done.Error; return PageResult.Render(done.Error!.Status); }
+        var done = await c.Run(finish, new BankFinish(new FinishRequest(form.Get("state"), form.Get("code"), form.Get("error"), form.Get("said")), PsuContext.Of(c.Request.HttpContext)));
+        if (!done.Ok) { (_failed, _said) = (done.Error, form.Get("said") ?? ""); return PageResult.Render(done.Error!.Status); }
         // what was made is chosen next: a new connection's accounts wait for the person, a renewal has its accounts already
         if (BankConcern.Unchosen(done.Value)) return PageResult.Redirect("/settings/banks/choose/" + done.Value.Id);
         return PageResult.Redirect("/settings/banks", done.Value.Accounts.Count == 0 ? "bank.callback.no_accounts" : "banks.choose.renewed");
@@ -259,21 +259,22 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
 
     public override void Define(PageBody page)
     {
+        if (_failed is not null || _state.Length == 0 || _code.Length == 0 && _error.Length == 0)
+        {
+            // the way back from the bank has no page behind it: what went wrong is the page itself, not a window over an empty one
+            page.Title("bank.callback.failed_title").Layout("narrow stack");
+            var body = new List<IComponent> { new Notice("danger", _failed is not null ? new ProblemText(_failed) : new Say("err.bank.state_invalid")) };
+            if (_failed is not null && _said.Length > 0) body.Add(new Muted(new Say("bank.callback.said", ("text", _said.Length > 300 ? _said[..300] : _said))));
+            body.Add(new El(Tag.Div, new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Quiet) { IconName = Ic.Left },
+                new LinkButton("/settings/banks/connect", "bank.callback.again", ButtonKind.Primary) { IconName = Ic.Refresh }).Class("cluster").Class("end"));
+            page.Add(new Card(null, [.. body]));
+            return;
+        }
         page.Title("bank.callback.working").Layout("narrow stack");
-        if (_failed is not null)
-        {
-            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new ProblemText(_failed))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary) { IconName = Ic.Left }], 's'));
-            return;
-        }
-        if (_state.Length == 0 || _code.Length == 0 && _error.Length == 0)
-        {
-            page.AddDialog(new DialogCard("bank.callback.failed_title", "/settings/banks", [new Notice("danger", new Say("err.bank.state_invalid"))], [], [new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Primary) { IconName = Ic.Left }], 's'));
-            return;
-        }
         const string id = "callback";
         page.AddDialog(new DialogCard("bank.callback.working", "/settings/banks",
             [new Notice("", new T("bank.callback.working")),
-             new Form(BankUrls.CallbackPath, new HiddenField("state", _state), new HiddenField("code", _code), new HiddenField("error", _error)) { Id = id, Layout = "" }], [],
+             new Form(BankUrls.CallbackPath, new HiddenField("state", _state), new HiddenField("code", _code), new HiddenField("error", _error), new HiddenField("said", _said)) { Id = id, Layout = "" }], [],
             [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("bank.callback.finish", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
