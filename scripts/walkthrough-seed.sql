@@ -421,3 +421,11 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-000000000e0' || n)::uuid, u.id, '00000000-0000-7000-8000-000000000201', (array['manual:walk-twin', 'er:walk-twin'])[n], 'booked', current_date - 4 + n, -12.99, 'EUR',
        'Markt Beispiel', 'MARKT BEISPIEL', '', (array['Geburtstag', ''])[n], now() - (3 - n) * interval '1 minute', now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- PayPal pay later: the purchase in the PayPal account and the bank's debit 30 days after it, marked as the app marks it (flows/pay-later.flow)
+insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, created_at, updated_at)
+select '00000000-0000-7000-8000-000000000e50', u.id, '00000000-0000-7000-8000-000000000101', 'current', 'PayPal', 'Beispielanbieter', 'EUR', 'manual', now(), now() from (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, is_transfer, transfer_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000000e5' || n)::uuid, u.id, (array['00000000-0000-7000-8000-000000000e50', '00000000-0000-7000-8000-000000000201'])[n]::uuid, 'er:walk-later' || n, 'booked',
+       current_date - (array[33, 3])[n], -37.40, 'EUR', (array['Gartenladen Beispiel', 'PayPal Europe'])[n], (array['GARTENLADEN BEISPIEL', 'PAYPAL EUROPE'])[n], '', n = 2, (array[null, 'auto'])[n], now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
