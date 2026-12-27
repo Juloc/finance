@@ -2,7 +2,13 @@
 
 Every session updates this page at the end of its work: what was built, what was tested, and **Not checked:** spelled out. Short on purpose; the full log up to 2026-12-07 (every phase, every review table, every measurement) is in the history file at the end.
 
-## Where it stands (2026-12-26, dev, v1.0.5-dev.68)
+## Where it stands (2026-12-27, dev, v1.0.5-dev.70)
+
+- **Fixed:** a purchase paid later through PayPal ("pay in 30 days") counts once: the bank's debit up to 45 days after it is a transfer to the PayPal account (`Transfers/PayLater.cs`, no migration). The daily job `pay_later` also corrects what is already there, on its first run after the start.
+- **Limits:** without the PayPal account in the app the debit counts as before; a debit the bank reports as pending counts beside the purchase until it is booked.
+- **Not checked:** real data, a real phone.
+
+## Before (2026-12-26, dev, v1.0.5-dev.68)
 
 - **Fixed:** no text of the start page covers another at any width: the board follows its own room (the base's `WidgetBoard`, decision 1073), every card its own; the keys of arranging stand in a row of their own. The base's walk measures it every night.
 - **Net worth before a first entry:** a loan counts from its beginning, worked back with its plan (`started_on`, `original_amount`, migration 065); an asset from its purchase; the last known price counts on, with its day. An own card "Vermögen" can count single accounts, depots, assets and loans.
