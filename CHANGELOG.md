@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.71 (pre-release)
+
+- Connecting a bank: a fault at the bank is told apart from a refusal, with a key to try again
+
 ## 1.0.5-dev.69 (pre-release)
 
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
