@@ -2,7 +2,7 @@
 
 One page, to keep us on track. **This file says what we build right now and wins whenever a wish and this page disagree.** A new idea goes into [IDEAS.md](IDEAS.md), not into code. The owner decided the content on 2026-11-27, one question at a time; the decisions are in Juloc/FullWorth#231 and #232 and at the end of this page.
 
-Status: **scope agreed, nothing built.** The repository holds only the start project of the base. The next steps are the inventory of the old app ([INVENTORY.md](INVENTORY.md)) and then the design in [ARCHITECTURE.md](ARCHITECTURE.md). No feature code comes before the design.
+Status: **the agreed scope.** What is built and open stands in [STATE.md](STATE.md).
 
 ## What this app is
 
@@ -102,7 +102,7 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 ## How we work here
 
-1. **Inventory first** ([INVENTORY.md](INVENTORY.md)): everything FullWorth holds, does and is set to, including settings, timeouts, provider quirks and special cases. In Caddy, two real bugs showed only on switch day because settings of the old installation had not been compared.
+1. **Inventory first** (the old inventory (git history)): everything FullWorth holds, does and is set to, including settings, timeouts, provider quirks and special cases. In Caddy, two real bugs showed only on switch day because settings of the old installation had not been compared.
 2. **Then the design** in [ARCHITECTURE.md](ARCHITECTURE.md): the data in plain SQL; how a booking comes in, is checked, kept and corrected; how a bank sync runs and recovers; what is read from FullWorth and what is not; how sharing fits DATA-03. The orchestrator reads it, the corrections are worked in, and then it counts as accepted.
 3. **Then one milestone at a time:** first its pages with the owner, then the build. Tests cover what protects and the pure logic (all money rules); everything else is checked by running it against the test data, at phone width and wide, light and dark. Docs change with behaviour, in the same commit.
 4. **A milestone is done** when its smoke script in `dev/` is green, its tests pass, [STATE.md](STATE.md) says what was built and, explicitly, what was **not** checked, the pages have been looked at, and an **independent security review** has run and its findings have been worked off (table in STATE).
