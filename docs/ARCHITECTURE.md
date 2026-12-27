@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **accepted by the orchestrator after read-through (2026-11-27); its 15 corrections and the answers to the open points are worked in.** The owner is not asked to approve it. Nothing in here is built. The repository is public (MIT), so everything here is written as if anyone reads it. The input is [SCOPE.md](SCOPE.md) and [INVENTORY.md](INVENTORY.md). A reference like *(inv. data 2.3)* points to the inventory section a decision comes from. **[unconfirmed]** marks a fact read from FullWorth's code and not yet proven against the provider; each one is confirmed in the milestone that uses it.
+Status: **accepted by the orchestrator after read-through (2026-11-27); its 15 corrections and the answers to the open points are worked in.** The owner is not asked to approve it. Nothing in here is built. The repository is public (MIT), so everything here is written as if anyone reads it. The input is [SCOPE.md](SCOPE.md) and the old inventory (git history). A reference like *(inv. data 2.3)* points to the inventory section a decision comes from. **[unconfirmed]** marks a fact read from FullWorth's code and not yet proven against the provider; each one is confirmed in the milestone that uses it.
 
 ## 0. In one page
 
@@ -410,7 +410,7 @@ Built in `src/Finance/Imports/Readers/` (`ImportFile`, `CsvReader`, `Mt940Reader
 
 ## 6. Bank connections (milestone 2)
 
-Designed in B0 (2026-11-28) from FullWorth's code at 0.90.0, [inventory/bank-and-import.md](inventory/bank-and-import.md) and FullWorth #210 (which has no answers yet: its questions are answered here or in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)). A figure that was read from FullWorth and not proven against the provider is **[unconfirmed]**; B3 proves each against the sandbox with the fake in front, and the owner's sandbox application once.
+Designed in B0 (2026-11-28) from FullWorth's code at 0.90.0, the old inventory (git history) and FullWorth #210 (which has no answers yet: its questions are answered here or in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)). A figure that was read from FullWorth and not proven against the provider is **[unconfirmed]**; B3 proves each against the sandbox with the fake in front, and the owner's sandbox application once.
 
 **The shape.**
 - Two providers, one account model: Enable Banking for what has a PSD2 interface, FinTS for the one bank that does not give it for the depot. Both write through the same candidates, the same lock and the same writer as a file (section 3.1).

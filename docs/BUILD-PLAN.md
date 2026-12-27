@@ -1,6 +1,6 @@
 # Build plan: everything that can be built before the next pages (owner, 2026-11-28)
 
-The owner: "plan as far as you can, a Sonnet 5.5 builds it all; with questions and faults it turns to the project chat, the project chat turns to me; build as much as possible, then we look at the next pages." This file is the order of work, who does what, and when a step counts as done. The specification stays where it is: [SCOPE.md](SCOPE.md) (what), [ARCHITECTURE.md](ARCHITECTURE.md) (how), [PAGES.md](PAGES.md) (looks), [INVENTORY.md](INVENTORY.md) (what FullWorth knew).
+The owner: "plan as far as you can, a Sonnet 5.5 builds it all; with questions and faults it turns to the project chat, the project chat turns to me; build as much as possible, then we look at the next pages." This file is the order of work, who does what, and when a step counts as done. The specification stays where it is: [SCOPE.md](SCOPE.md) (what), [ARCHITECTURE.md](ARCHITECTURE.md) (how), [PAGES.md](PAGES.md) (looks), the old inventory (git history) (what FullWorth knew).
 
 ## How it is built
 
