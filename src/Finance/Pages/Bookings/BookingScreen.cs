@@ -186,7 +186,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
 
     /// <summary>PayPal "pay later": on the debit the purchase it paid, on the purchase the day it was taken from the bank; each with the way to the other.</summary>
     private static ListRow Later(Finance.Transfers.PayLaterOther other) =>
-        new(null, new Piece((ref Html w) => w.T(other.IsPurchase ? "booking.paid_purchase" : "booking.debited_on", ("day", Days.Shown(ref w, other.Day)))),
+        new(null, new Piece((ref Html w) => w.T(other.IsPurchase ? "booking.paid_purchase" : "booking.debited_on", ("day", Days.Long(w, other.Day)))),
             new Piece((ref Html w) => w.T(other.IsPurchase ? "booking.not_counted_again" : "booking.debited_hint")), []) { Href = "/bookings/" + other.Id };
 
     private static ListRow Linked(LinkedBooking other, string key, string href)

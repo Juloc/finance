@@ -3,9 +3,9 @@ open /bookings/00000000-0000-7000-8000-000000000e52
 expect text Pays the purchase of
 expect text Not counted again.
 expect text via PayPal
-press Pays the purchase of *
+press Pays the purchase of*
 expect url /bookings/00000000-0000-7000-8000-000000000e51
 expect text Debited on
-press Debited on *
+press Debited on*
 expect url /bookings/00000000-0000-7000-8000-000000000e52
 expect text Pays the purchase of
