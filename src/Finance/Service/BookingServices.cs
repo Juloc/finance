@@ -25,7 +25,7 @@ public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, G
 
 /// <summary>Everything the page of one booking shows: the row, its split lines, the other leg of a transfer, the booking a refund refunds and the refunds of this one, and the contract it pays.</summary>
 public sealed record BookingView(
-    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared, IReadOnlyList<OriginLine>? Origins = null, Finance.Loans.PaymentSplit? Split = null);
+    BookingDto Booking, IReadOnlyList<StoredLine> Lines, LinkedBooking? TransferPartner, LinkedBooking? RefundOf, IReadOnlyList<LinkedBooking> Refunds, ContractName? Contract, string? Shared, IReadOnlyList<OriginLine>? Origins = null, Finance.Loans.PaymentSplit? Split = null, Finance.Transfers.PayLaterOther? PayLater = null);
 
 /// <summary>One source that touched a booking (<c>booking_origins</c>) with what the page names it by: the file's name of an import, the bank's name of a read. Never a value of the booking, only names of fields.</summary>
 public sealed record OriginLine(DateTimeOffset At, string Kind, string Effect, Guid? ImportRunId, string Version, string[] Fields, string Label);
@@ -161,12 +161,17 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var figures = batch.Add(
             $"select f.as_of, f.amount from loan_balances f where f.user_id = {LoanOwner} and f.loan_id = (select l.id from loans l where l.user_id = {LoanOwner} and l.contract_id = (select b.contract_id from bookings b where b.user_id = {LoanOwner} and b.id = $2))",
             r => new Finance.Loans.LoanFigure(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), c.UserId, c.In.Id, (object)hidden);
+        var provider = batch.Add($"select 1 from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id where b.user_id = $1 and b.id = $2 and {Finance.Transfers.PaymentProviders.AccountSql("a")}", r => r.GetInt32(0), c.UserId, c.In.Id);
         await batch.RunAsync(c.Ct);
         if (own.Items.Count == 0 && (seen.Items.Count == 0 || mode.Items.Count == 0)) return Error.NotFound();
         var booking = own.Items.Count == 0 ? seen.Items[0] : BookingDto.Of(own.Items[0]);
         var split = loan.Items.Count == 1 && booking.Day is { } day && booking.Value < 0 ? new Finance.Loans.LoanSplit(figures.Items, loan.Items[0].Plan, Money.Digits(loan.Items[0].Currency)).Of(day, booking.Value) : null;
         if (own.Items.Count == 0) return new BookingView(booking, seenLines.Items, null, null, [], null, mode.Items[0], null, split);
-        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split);
+        // PayPal "pay later": only a debit the app made a transfer of, and a purchase of the PayPal account, can be one side of it
+        var stored = own.Items[0];
+        var later = booking.Value < 0 && (stored.TransferSource == "auto" || provider.Items.Count > 0)
+            ? await Finance.Transfers.PayLaterStore.OtherAsync(new Finance.Logic.ScopeDb(c.Sql), c.UserId, c.In.Id, booking.Value, c.Ct) : null;
+        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split, later);
     }
 }
 

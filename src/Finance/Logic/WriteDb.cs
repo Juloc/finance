@@ -22,6 +22,14 @@ public sealed class TxDb(SqlTx tx) : IWriteDb
     public ValueTask<int> ExecAsync(string sql, CancellationToken ct, params object?[] args) => tx.ExecAsync(sql, ct, args);
 }
 
+/// <summary>The reading connection of a request, for a read that shares its statements with a write.</summary>
+public sealed class ScopeDb(SqlScope sql) : IWriteDb
+{
+    public ValueTask<List<T>> QueryAsync<T>(string text, Func<NpgsqlDataReader, T> map, CancellationToken ct, params object?[] args) => sql.QueryAsync(text, map, ct, args);
+
+    public ValueTask<int> ExecAsync(string text, CancellationToken ct, params object?[] args) => throw new InvalidOperationException("A read only.");
+}
+
 /// <summary>A connection and transaction a store opened itself (stopgap of the move: the stores that have not become logic yet).</summary>
 public sealed class ConnDb(NpgsqlConnection conn, NpgsqlTransaction? tx) : IWriteDb
 {

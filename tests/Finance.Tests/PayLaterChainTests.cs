@@ -117,6 +117,23 @@ public class PayLaterChainTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_two_bookings_say_what_happened_and_lead_to_each_other()
+    {
+        var (p, bank, paypal) = await SetupAsync();
+        var purchase = await p.BookingAsync(paypal, "2026-09-03", -42.50m, "Beispielladen");
+        var debit = await p.BookingAsync(bank, "2026-10-03", -42.50m, Bank);
+
+        var (onDebit, onPurchase) = (await PageAsync(p, debit), await PageAsync(p, purchase));
+
+        Assert.Contains("Bezahlt den Kauf vom", onDebit);
+        Assert.Contains($"/bookings/{purchase}", onDebit);
+        Assert.Contains("über PayPal", onDebit);
+        Assert.Contains("Beispielladen", onDebit);
+        Assert.Contains("Abgebucht am", onPurchase);
+        Assert.Contains($"/bookings/{debit}", onPurchase);
+    }
+
+    [Fact]
     public async Task A_refund_of_the_purchase_lowers_the_spending_and_the_debit_stays_uncounted()
     {
         var (p, bank, paypal) = await SetupAsync();

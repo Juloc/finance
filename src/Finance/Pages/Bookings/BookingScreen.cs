@@ -170,7 +170,9 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
             rows.Add(new ListRow(null, new Piece((ref Html w) => { if (category is not null) w.Text(category); else w.T("analysis.no_category"); }),
                 new Piece((ref Html w) => w.Text(line.Note.Length > 0 ? line.Note : w.Plain("booking.split"))), new Piece((ref Html w) => MoneyText.Write(ref w, amount, B.Currency, plusSign: true))) { Href = editor ? Here + "/split" : null });
         }
+        if (item.PayLater is { } later) rows.Add(Later(later));
         if (item.TransferPartner is { } partner) rows.Add(Linked(partner, "booking.transfer", editor && !Guest ? Here + "/transfer" : "/bookings/" + partner.Id));
+        else if (item.PayLater is { IsPurchase: true }) { if (editor && !Guest) rows.Add(new ListRow(null, new T("booking.transfer"), new Piece((ref Html w) => w.T("booking.transfer.to", ("name", "PayPal"))), []) { Href = Here + "/transfer" }); }
         else if (B.IsTransfer) rows.Add(new ListRow(null, new T("booking.transfer"), new T("booking.transfer.elsewhere"), []) { Href = editor && !Guest ? Here + "/transfer" : null });
         if (item.RefundOf is { } original) rows.Add(Linked(original, "booking.refund_of", "/bookings/" + original.Id));
         foreach (var refund in item.Refunds) rows.Add(Linked(refund, "booking.refunded_by", "/bookings/" + refund.Id));
@@ -181,6 +183,11 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     }
 
     private static decimal ImportAmount(string text) => PlanText.Num(text);
+
+    /// <summary>PayPal "pay later": on the debit the purchase it paid, on the purchase the day it was taken from the bank; each with the way to the other.</summary>
+    private static ListRow Later(Finance.Transfers.PayLaterOther other) =>
+        new(null, new Piece((ref Html w) => w.T(other.IsPurchase ? "booking.paid_purchase" : "booking.debited_on", ("day", Days.Shown(ref w, other.Day)))),
+            new Piece((ref Html w) => w.T(other.IsPurchase ? "booking.not_counted_again" : "booking.debited_hint")), []) { Href = "/bookings/" + other.Id };
 
     private static ListRow Linked(LinkedBooking other, string key, string href)
     {
