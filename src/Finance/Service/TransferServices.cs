@@ -1,3 +1,4 @@
+using Finance.Logic;
 using Base.Core;
 using Base.Data;
 using Base.Service;
@@ -41,8 +42,11 @@ public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
 
     protected override async ValueTask<Result<None>> Run(Call<PairInput> c)
     {
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         var done = await TransfersLogic.LinkAsync(c.Tx, time, c.UserId, c.In.FirstId!.Value, c.In.SecondId!.Value, "manual", c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
     }
 }
 
@@ -54,8 +58,11 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         var done = await TransfersLogic.UnlinkAsync(c.Tx, time, c.UserId, c.In.Id, c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
     }
 }
 
@@ -110,6 +117,8 @@ public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, Transfe
         }
         c.Wrote();
         if (mark && c.In.TargetAccountId is { } other) await transfers.DetectAfterAsync(c.UserId, [other]);
+        // a mark, or its end, changes which purchase is paid
+        else await transfers.PayLaterAsync(c.UserId, c.Ct);
         return new None();
     }
 }

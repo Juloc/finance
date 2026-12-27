@@ -37,9 +37,34 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         var pairs = TransferDetection.Find(candidates, rules);
         var linked = 0;
         if (apply)
+        {
             foreach (var pair in pairs.Where(p => p.Confidence == TransferPair.Auto))
                 if (await LinkAsync(userId, pair.First, pair.Second, "auto", ct) is { Ok: true }) linked++;
+            // after the near pairs, which come first: the debits to PayPal that are paid later
+            await PayLaterAsync(userId, ct);
+        }
         return (new(candidates.Count, linked, apply), pairs);
+    }
+
+    /// <summary>The debits of PayPal "pay later" of one person, judged again in a transaction of its own under the locks of the accounts (<see cref="PayLaterStore"/>).</summary>
+    public async Task PayLaterAsync(Guid userId, CancellationToken ct = default)
+    {
+        await using var tx = await SqlTx.BeginAsync(db, ct);
+        await PayLaterStore.ApplyAsync(tx, time, userId, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>The same for everyone with a PayPal account: what was there before the rule, and whatever a write that does not look has changed (the daily job).</summary>
+    public async Task PayLaterForAllAsync(CancellationToken ct)
+    {
+        var people = await db.QueryAsync($"select distinct a.user_id from accounts a where {PaymentProviders.AccountSql("a")}", r => r.GetGuid(0), ct);
+        var failed = 0;
+        foreach (var person in people)
+        {
+            try { await PayLaterAsync(person, ct); }
+            catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { failed++; log.LogWarning("Pay later failed for a person: {Kind}", e.GetType().Name); }
+        }
+        if (failed > 0) throw new InvalidOperationException("pay_later.failed");
     }
 
     /// <summary>

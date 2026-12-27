@@ -49,6 +49,8 @@ public static class BookingsWrite
             BookingStore.Read, ct, setAmount ? [userId, id, note, isIgnored, now, amount!.Value] : [userId, id, note, isIgnored, now])).FirstOrDefault();
         if (booking is null) return Error.NotFound();
         await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, [id], Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, now, ct, setAmount ? ["note", "is_ignored", "amount"] : ["note", "is_ignored"]);
+        // hiding a purchase (or changing it) lets the debit that paid it count again
+        await Finance.Transfers.PayLaterStore.ApplyAsync(tx, time, userId, ct);
         return booking;
     }
 
@@ -59,6 +61,7 @@ public static class BookingsWrite
     /// </summary>
     public static async ValueTask<BulkOutcome> DeleteAsync(SqlTx tx, AppAuditStore audit, TimeProvider time, Guid userId, Guid[] ids, CancellationToken ct)
     {
+        await Finance.Transfers.PayLaterStore.LockAsync(new Finance.Logic.TxDb(tx), userId, ct);
         var accounts = await tx.QueryAsync("select distinct account_id from bookings where user_id = $1 and id = any($2) order by 1", r => r.GetGuid(0), ct, userId, ids);
         foreach (var account in accounts) await tx.ExecAsync(AccountLock.Sql, ct, account);
         var rows = await tx.QueryAsync("select id, account_id, key, status, ended_at is not null from bookings where user_id = $1 and id = any($2) order by id for update",
@@ -75,6 +78,7 @@ public static class BookingsWrite
                 on conflict (user_id, old_id) do nothing
                 """, ct, userId, now, deletable.Select(x => x.Id).ToArray(), deletable.Select(x => x.Account).ToArray(), deletable.Select(x => x.Key).ToArray(), deletable.Select(x => x.Status).ToArray());
             foreach (var gone in deletable) await audit.AddAsync(tx, userId, "booking.deleted", gone.Id, new Dictionary<string, string> { ["account"] = gone.Account.ToString() }, ct);
+            await Finance.Transfers.PayLaterStore.ApplyAsync(tx, time, userId, ct);
         }
         return new BulkOutcome(deletable.Count, rows.Count - deletable.Count, ids.Length - rows.Count);
     }

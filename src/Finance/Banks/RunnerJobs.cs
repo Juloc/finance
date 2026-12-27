@@ -57,6 +57,11 @@ public static class RunnerJobs
         }
     });
 
+    /// <summary>
+    /// Daily, the first tick after a new version (ARCHITECTURE 13.2, "A payment provider"): the debits of PayPal "pay later" among what is there already are judged once; later runs only find what a write that does not look has changed.
+    /// </summary>
+    public static RunnerJob PayLater(Finance.Transfers.TransferService transfers) => new("pay_later", TimeSpan.FromDays(1), transfers.PayLaterForAllAsync);
+
     /// <summary>At every tick: tells the health whether some connection keeps failing on its own (<see cref="FailingSignal"/>). A consent that ended or a TAN that is wanted is the person's to deal with, not a fault of the installation.</summary>
     public static RunnerJob BankHealth(BankStore banks, HealthState health) => new("bank_health", TimeSpan.Zero, async ct => health.Set(FailingSignal, await banks.AnyFailingAsync(ct)));
 

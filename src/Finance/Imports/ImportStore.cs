@@ -441,8 +441,9 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// Takes an applied run back (ARCHITECTURE 3.1), reading only what it recorded: what it created is deleted, what it enriched is put back, the
     /// balance it anchored is deleted. A booking a person changed since (a note, ignored, a refund) is kept and named: that change would go with it.
     /// </summary>
-    public Task<Result<RolledBack>> RollbackAsync(Guid userId, Guid runId, CancellationToken ct = default) =>
-        db.InTransactionAsync<Result<RolledBack>>(async (conn, tx) =>
+    public async Task<Result<RolledBack>> RollbackAsync(Guid userId, Guid runId, CancellationToken ct = default)
+    {
+        var done = await db.InTransactionAsync<Result<RolledBack>>(async (conn, tx) =>
         {
             await using var find = conn.Cmd(tx, "select account_id, state, made_account from import_runs where user_id = $1 and id = $2 for update", userId, runId);
             Guid? accountId;
@@ -517,6 +518,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             await audit.AddAsync(conn, tx, userId, "import.rolled_back", runId, detail, ct);
             return new RolledBack(deleted, restored, kept, accountDeleted);
         }, ct);
+        // a purchase that went with the run lets the debit that paid it count again (after the commit, under the locks of all accounts)
+        if (done.Ok) await transfers.DetectAfterAsync(userId, []);
+        return done;
+    }
 
     /// <summary>
     /// What the plan needs to know of the account: the bookings that carry one of the candidates' keys or lie on one of their days (only those can be

@@ -126,7 +126,8 @@ public sealed class Assigner(CategoryStore categories)
                 select b.id, b.account_id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.merchant_id, b.category_id,
                   b.category_source, b.is_transfer, b.transfer_source, b.transfer_id, b.day, b.contract_id, b.contract_source, b.merchant_source,
                   b.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = o.user_id and oa.id = o.account_id
-                    where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")}) as via_provider,
+                    where o.user_id = b.user_id and o.transfer_id = b.transfer_id and o.id <> b.id and {PaymentProviders.AccountSql("oa")})
+                    or (b.transfer_id is null and coalesce(b.transfer_source, '') = 'auto') as via_provider,
                   not b.is_ignored and {Finance.Contracts.ContractStore.Paid("b")} as is_payment
                 from bookings b
                 where b.user_id = $1 and b.id > $2 and ($3::uuid is null or b.account_id = $3) and ($4::uuid[] is null or b.id = any($4))

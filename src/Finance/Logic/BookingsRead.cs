@@ -25,11 +25,16 @@ public static class BookingsRead
           (select encode(substring(pic.sha256 from 1 for 4), 'hex') from merchant_pictures pic where pic.user_id = $1 and pic.merchant_id = p.merchant_id),
           k.name, coalesce(k.direction = 'income', false),
           p.transfer_id is not null and exists (select 1 from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
-            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}),
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")})
+            or (p.transfer_id is null and coalesce(p.transfer_source, '') = 'auto'),
           case when p.merchant_id is null and p.transfer_id is not null then (select case when count(*) = 1 then max(pp.counterparty) end
             from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
             join bookings pp on pp.user_id = $1 and pp.account_id = o.account_id and pp.status = 'booked' and not pp.is_transfer and pp.amount = -o.amount and pp.day between o.day - {Finance.Transfers.PaymentProviders.PaymentDaysBefore} and o.day + {Finance.Transfers.PaymentProviders.PaymentDaysAfter}
-            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) end,
+            where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")})
+          when p.merchant_id is null and (p.transfer_id is null and coalesce(p.transfer_source, '') = 'auto') then (select case when count(distinct pp.counterparty) = 1 then max(pp.counterparty) end
+            from bookings pp join accounts oa on oa.user_id = $1 and oa.id = pp.account_id
+            where pp.user_id = $1 and pp.status = 'booked' and not pp.is_ignored and not pp.is_transfer and pp.amount = p.amount and pp.currency = p.currency
+              and pp.day between p.day - {Finance.Transfers.PayLater.Days} and p.day + {Finance.Transfers.PayLater.Before} and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) end,
           sb.shown_day, sb.shown_purpose,
           case when p.merchant_id is null and p.transfer_id is not null then (select o.counterparty
             from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id

@@ -14,6 +14,8 @@ public static class BookingOrder
     public static async Task<BulkOutcome> BulkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid[] ids, string action, Guid? categoryId, CancellationToken ct)
     {
         var owned = (await tx.QueryAsync("select id from bookings where user_id = $1 and id = any($2)", r => r.GetGuid(0), ct, userId, ids)).ToArray();
+        var looks = action is "ignore" or "unignore";
+        if (looks) await Finance.Transfers.PayLaterStore.LockAsync(new Finance.Logic.TxDb(tx), userId, ct);
         await Collections.CollectionsLogic.TakeLocksAsync(tx, userId, owned, ct);
         var now = time.GetUtcNow();
         var changed = action switch
@@ -27,6 +29,7 @@ public static class BookingOrder
         };
         if (changed > 0)
             await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.TxDb(tx), userId, owned, Finance.Sources.OriginStamp.Manual, Finance.Sources.BookingOrigins.Edited, now, ct, action is "ignore" or "unignore" ? ["is_ignored"] : ["category"]);
+        if (looks) await Finance.Transfers.PayLaterStore.ApplyAsync(tx, time, userId, ct);
         return new BulkOutcome(changed, owned.Length - changed, ids.Length - owned.Length);
     }
 }

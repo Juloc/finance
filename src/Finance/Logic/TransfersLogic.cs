@@ -100,6 +100,7 @@ public static class TransfersLogic
         var candidates = (await tx.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, accounts, null)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null)).ToList();
         foreach (var pair in TransferDetection.Find(candidates, rules).Where(p => p.Confidence == TransferPair.Auto))
             await LinkAsync(tx, time, userId, pair.First, pair.Second, "auto", ct);
+        await PayLaterStore.ApplyAsync(tx, time, userId, ct);
     }
 
     /// <summary>Takes a pair apart: the transfer id and the transfer mark of both legs go. The rules stay until the person deletes them.</summary>
@@ -109,7 +110,11 @@ public static class TransfersLogic
         if (found.Count == 0 || found[0] is not { } transfer) return Error.NotFound();
         foreach (var account in await tx.QueryAsync("select distinct account_id from bookings where user_id = $1 and transfer_id = $2 order by 1", r => r.GetGuid(0), ct, userId, transfer))
             await tx.ExecAsync(AccountLock.Sql, ct, account);
+        // taking apart a late pair is the person's "no": the rule of pay later would pair or mark the debit again at once
+        var amount = (await tx.QueryAsync("select amount from bookings where user_id = $1 and id = $2", r => r.GetDecimal(0), ct, userId, bookingId))[0];
+        var late = await PayLaterStore.LatePairDebitAsync(new TxDb(tx), userId, bookingId, amount, ct);
         await tx.ExecAsync("update bookings set transfer_id = null, is_transfer = false, transfer_source = null, updated_at = $3 where user_id = $1 and transfer_id = $2", ct, userId, transfer, time.GetUtcNow());
+        if (late is { } debit) await tx.ExecAsync("update bookings set transfer_source = 'none' where user_id = $1 and id = $2", ct, userId, debit);
         await AuditLog.AddAsync(tx, time, userId, "transfer.unlinked", transfer, null, ct);
         return Result.Success;
     }
