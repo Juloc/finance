@@ -1,4 +1,3 @@
-using System.Globalization;
 using Finance.Rates;
 
 namespace Finance.Wealth;
@@ -43,7 +42,7 @@ public static class NetWorth
     /// Nothing when either end is not a whole figure, or when there is one day alone.
     /// </summary>
     public static decimal? Change(IReadOnlyList<SeriesPoint> points, decimal joined) =>
-        points.Count < 2 || points[0].Total is not { } first || points[^1].Total is not { } last ? null : decimal.Parse(last, CultureInfo.InvariantCulture) - decimal.Parse(first, CultureInfo.InvariantCulture) - joined;
+        points.Count < 2 || points[0].Total is not { } first || points[^1].Total is not { } last ? null : ImportNumber.Parse(last, ImportNumber.ThreeDigitTail.Decimal) - ImportNumber.Parse(first, ImportNumber.ThreeDigitTail.Decimal) - joined;
 
     public static WealthToday Today(IReadOnlyList<SourceValue> sources, RateBook book, string currency, DateOnly day)
     {
