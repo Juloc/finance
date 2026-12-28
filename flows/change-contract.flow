@@ -1,0 +1,16 @@
+# "Changed from" for a day to come (made-up data): the change that is noted shows on the contract, opens in its window and gets another amount; the amount of today stays. At the end it is as it was.
+open /contracts/00000000-0000-7000-8000-000000000e02
+expect text Changes to come
+expect text 1,010.00 €
+expect text 960.00 €
+open /contracts/00000000-0000-7000-8000-000000000e02/change?ahead=00000000-0000-7000-8000-000000000b81
+expect text Remove
+fill Amount = 1025.40
+press Save
+expect text Noted. Until then everything stays as it is today.
+expect text 1,025.40 €
+expect text 960.00 €
+open /contracts/00000000-0000-7000-8000-000000000e02/change?ahead=00000000-0000-7000-8000-000000000b81
+fill Amount = 1010
+press Save
+expect text 1,010.00 €

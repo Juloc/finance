@@ -157,7 +157,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 4)]    // one more than before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
 public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
-    CancelContract cancel, UndoPriceAnswer unprice, TimeProvider time) : Page
+    UndoPriceAnswer unprice, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
     private Finance.Loans.LoanRow? _loan;
@@ -192,21 +192,12 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
                 var done = await c.Run(answer, new HintAnswer(key, "ignored"));
                 return done.Ok ? PageResult.Redirect(here, "contracts.answered", action: ContractUndo.Action(here, "undo=answer&h=" + ContractsScreen.Token(key))) : PageResult.Fail(done.Error!);
             }
-            case "cancel":
+            case "reactivate":
             {
-                var done = await c.Run(cancel, new ContractCancel(id));
-                return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(row))) : PageResult.Fail(done.Error!);
-            }
-            case "stop":
-            {
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
-                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
-            }
-            case "end" or "reactivate":
-            {
-                var end = form.Get("do") == "end";
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, !end)));
-                return done.Ok ? PageResult.Redirect(here, end ? "contract.ended_hint" : "contract.reactivated", action: end ? ContractUndo.Action(here, "undo=end&id=" + id.ToString("D")) : null) : PageResult.From(done.Error!);
+                // an end the contract always had stays while it is still to come; the end of the cancellation goes with it
+                var request = ContractForm.Of(row, true) with { CancelState = "none", CancelSentOn = null, CancelConfirmedOn = null, EndsOn = row.CancelState == "confirmed" || row.EndsOn < DateOnly.FromDateTime(time.GetLocalNow().DateTime) ? null : row.EndsOn };
+                var done = await c.Run(update, new ContractChange(id, request));
+                return done.Ok ? PageResult.Redirect(here, "contract.reactivated", action: row.IsActive ? ContractUndo.Action(here, ContractUndo.Cancel(row)) : null) : PageResult.From(done.Error!);
             }
             case "undo" when Guid.TryParse(form.Get("change"), out var undoId):
             {
@@ -232,9 +223,10 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         page.Add(new ContractScreen(_detail, _choices, _loan, _write, today));
         if (!_write) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-            new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
-            new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Quiet) { IconName = row.IsActive ? Ic.XCircle : Ic.Repeat, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true }];
-        if (row.IsActive) actions.Insert(2, new LinkButton(PlannedWords.ForContract(row.Id), "planned.plan", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true });
+            row.Ended || row.Cancelled
+                ? new Button("contract.reactivate", ButtonKind.Quiet) { IconName = Ic.Repeat, Name = "do", Value = "reactivate", FormId = "contract-state", NoValidate = true }
+                : new LinkButton(ContractCancelPage.Href(row.Id), "contracts.hint.cancelled", ButtonKind.Quiet) { IconName = Ic.XCircle, Dialog = true }];
+        if (!row.Ended) actions.InsertRange(1, [new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true }, new LinkButton(PlannedWords.ForContract(row.Id), "planned.plan", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
         // also what was newly found can be the same: the dialog says so when there is nothing
         actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
         if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true });

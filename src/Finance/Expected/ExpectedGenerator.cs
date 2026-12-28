@@ -10,7 +10,11 @@ public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decim
 
 /// <summary>An active contract that counts as a fixed cost, as the generator needs it; <see cref="Payments"/> are the bookings linked to it in the last weeks and in the future.</summary>
 public sealed record ExpectedContract(Guid Id, string Name, string Direction, decimal Amount, string Currency, string Cycle, int Interval, DateOnly Anchor, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
-    DateOnly MadeOn, IReadOnlyList<Payment> Payments);
+    DateOnly MadeOn, IReadOnlyList<Payment> Payments)
+{
+    /// <summary>The changes that are still to come: a payment on a day has the amount and the account of that day (<see cref="ChangesAhead.On"/>).</summary>
+    public IReadOnlyList<ChangeAhead> Ahead { get; init; } = [];
+}
 
 /// <summary>
 /// What is coming, as rows (ARCHITECTURE 14.4). Pure: the same answer for the same inputs, with no clock and no database. A contract gives its occurrences minus the
@@ -37,7 +41,8 @@ public static class ExpectedGenerator
             var met = ContractSchedule.Meet(occurrences, c.Payments, window);
             var sign = c.Direction == "income" ? 1m : -1m;
             rows.AddRange(occurrences.Where(d => d >= start && d <= end && !met.ContainsKey(d))
-                .Select(d => new ExpectedItem(ContractSource, c.Id, d, sign * c.Amount, c.Currency, c.AccountId, c.CategoryId, c.Name, d < today)));
+                .Select(d => (Day: d, Now: ChangesAhead.On(c.Amount, c.AccountId, c.Ahead, d)))
+                .Select(o => new ExpectedItem(ContractSource, c.Id, o.Day, sign * o.Now.Amount, c.Currency, o.Now.AccountId, c.CategoryId, c.Name, o.Day < today)));
         }
         return rows;
     }

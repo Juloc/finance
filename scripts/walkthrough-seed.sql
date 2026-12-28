@@ -442,3 +442,8 @@ from (values
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
 select '00000000-0000-7000-8000-000000000b7a', u.id, '00000000-0000-7000-8000-000000000201', 'er:walk-planned', 'booked', current_date - 1, -64.90, 'EUR', 'Radladen Beispiel', 'RADLADEN BEISPIEL', 'Rechnung 0000', now(), now()
 from (select id from users order by created_at limit 1) u;
+
+-- what is known of a contract ahead: it costs more in two months, and later another account pays it (flows/change-contract.flow)
+insert into contract_changes_ahead (id, user_id, contract_id, day, amount, account_id, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000b8' || x.n)::uuid, c.user_id, c.id, (date_trunc('month', current_date) + make_interval(months => x.months))::date, x.amount, x.account::uuid, now(), now()
+from (values (1, 2, 1010.00, null), (2, 5, null, '00000000-0000-7000-8000-000000000203')) x(n, months, amount, account), contracts c where c.id = '00000000-0000-7000-8000-000000000e02';

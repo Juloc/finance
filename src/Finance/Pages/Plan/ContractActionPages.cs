@@ -78,18 +78,23 @@ public sealed class ContractProposalPage(ReadContracts read, AcceptProposalEnded
     }
 }
 
-/// <summary>"Geändert ab …" on a contract: a new amount and/or another account from a day (today to start with). A new amount is kept in the contract's history as a price change.</summary>
+/// <summary>
+/// "Geändert ab …" on a contract: a new amount and/or another account from a day (today to start with). A new amount is kept in the contract's history as a price change. A day to come is noted until then; <c>?ahead=</c> opens such a change again,
+/// to edit it or take it out.
+/// </summary>
 [Page("/contracts/{id:guid}/change", FinanzenHost.Perm.Write)]
-public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, TimeProvider time) : Page
+public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
+    private ChangeAheadRow? _ahead;
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _row = r.Value.Contract;
+        if (c.QueryGuid("ahead") is { } ahead && (_ahead = _row.Ahead.FirstOrDefault(a => a.Id == ahead)) is null) { c.Fail(Error.NotFound()); return; }
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
@@ -97,6 +102,12 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
+        var ahead = c.QueryGuid("ahead");
+        if (form.Get("do") == "remove" && ahead is { } gone)
+        {
+            var removed = await c.Run(remove, new ById(gone));
+            return removed.Ok ? PageResult.Redirect("/contracts/" + id, "contract.ahead_removed") : PageResult.Fail(removed.Error!);
+        }
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var currency = current.Value.Contract.Currency;
@@ -104,8 +115,8 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
         if (form.Get("amount").Trim().Length > 0 && amount is null) return PageResult.From(FormAmount.Wrong(Error.Invalid("invalid", "Some fields are not valid."), "amount"));
         var from = form.Get("from").Length > 0 ? PlanText.ReadDay(form.Get("from")) : null;
         if (form.Get("from").Length > 0 && from is null) return PageResult.From(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["from"] = Validator.NotValid } });
-        var done = await c.Run(change, new ContractChangeFrom(id, amount, Guid.TryParse(form.Get("accountId"), out var account) ? account : null, from));
-        return done.Ok ? PageResult.Redirect("/contracts/" + id, "contract.changed") : PageResult.From(done.Error!);
+        var done = await c.Run(change, new ContractChangeFrom(id, amount, Guid.TryParse(form.Get("accountId"), out var account) ? account : null, from, ahead));
+        return done.Ok ? PageResult.Redirect("/contracts/" + id, from > DateOnly.FromDateTime(time.GetLocalNow().DateTime) ? "contract.ahead_noted" : "contract.changed") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -115,12 +126,15 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
         var accounts = new List<Choice> { new("", "contract.change_keep_account") };
         accounts.AddRange(_choices.Accounts.Where(a => !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal)).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
         var back = "/contracts/" + _row.Id;
+        // an edited one starts with what holds from its day: its own amount and account, or what it leaves as it is by then
+        var (amount, usual) = ChangesAhead.On(PlanText.Num(_row.Amount), _row.AccountId, _row.Ahead.Select(a => new ChangeAhead(a.Id, _row.Id, a.Day, a.Amount is { } to ? PlanText.Num(to) : null, a.AccountId)), _ahead?.Day ?? today);
         page.Title("contract.change_from").AddDialog(new DialogCard("contract.change_from", back,
-            [new Notice("", new T("contract.change_text")),
-             new Form(back + "/change",
-                new FormControl("amount", "contract.amount", Form, ControlKind.Text, 30, FormAmount.Show(PlanText.Num(_row.Amount), _row.Currency)).Hints("off", "decimal"),
-                new FormSelect("accountId", "contract.account", Form, [.. accounts], _row.AccountId?.ToString() ?? "") { Search = accounts.Count > 10 },
-                new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }], [],
+            [new El(Tag.Div, new Muted("contract.change_text"),
+             new Form(back + "/change" + (_ahead is null ? "" : "?ahead=" + _ahead.Id.ToString("D")),
+                new FormControl("amount", "contract.amount", Form, ControlKind.Text, 30, FormAmount.Show(amount, _row.Currency)).Hints("off", "decimal"),
+                new FormSelect("accountId", "contract.account", Form, [.. accounts], usual?.ToString() ?? "") { Search = accounts.Count > 10 },
+                new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: (_ahead?.Day ?? today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }).Class("stack")],
+            _ahead is null ? [] : [new Button("contract.ahead_remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, FormId = id, Name = "do", Value = "remove" }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }

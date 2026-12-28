@@ -260,7 +260,7 @@ public partial class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceAp
 
         var view = await ViewAsync(p, new("cancelled"));
         var row = Assert.Single(view.Items);
-        Assert.Equal((false, true, "confirmed", end, Today), (row.Ended, row.Cancelled, row.CancelState, row.EndsOn, row.CancelConfirmedOn));
+        Assert.Equal((false, true, "confirmed", end, null), (row.Ended, row.Cancelled, row.CancelState, row.EndsOn, row.CancelConfirmedOn));
         Assert.Empty(view.Hints);                                                              // nothing to cancel in time any more
         Assert.Single((await ViewAsync(p, new("active"))).Items);
         Assert.Empty((await ViewAsync(p, new("ended"))).Items);
@@ -274,15 +274,53 @@ public partial class ContractPlanTests(FinanceApp app) : IClassFixture<FinanceAp
         Assert.Equal(next.AddMonths(4), (await RunAsync<ReadContract, ById, ContractDetail>(p, new(fixedEnd))).Value.SuggestedEnd);
         await p.DoneAsync(p.Delete($"/api/contracts/{fixedEnd}"));
 
-        // another day replaces it, the day of the confirmation stays; without one it stays as it is
-        Assert.Equal(Today, (await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract, Today))).Value);
+        // another day replaces it, the day it was cancelled and the note stay unless they are said again; without a day it stays as it is
+        Assert.Equal(Today, (await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract, Today, Today.AddDays(-2), "Per Brief"))).Value);
         Assert.Equal(Today, (await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract))).Value);
+        Assert.Equal((Today.AddDays(-2), "Per Brief"), (Assert.Single((await ViewAsync(p, new("cancelled"))).Items).CancelConfirmedOn!.Value, (await ViewAsync(p, new("cancelled"))).Items[0].Note));
+        Assert.Equal("contract.cancelled_ahead", (await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract, Today, Today.AddDays(1)))).Error!.Fields!["cancelledOn"]);
         // over: under Beendet, and there is nothing left to cancel
         await app.Db.ExecAsync("update contracts set ends_on = $2 where id = $1", None, contract, Today.AddDays(-1));
         Assert.Empty((await ViewAsync(p, new("cancelled"))).Items);
         Assert.Single((await ViewAsync(p, new("ended"))).Items);
         Assert.Equal("contract.already_ended", (await RunAsync<CancelContract, ContractCancel, DateOnly>(p, new(contract, Today))).Error!.Code);
         Assert.Equal(2L + 1, await app.Db.ScalarAsync<long>("select count(*) from app_audit where user_id = $1 and action = 'contract.cancelled'", None, p.Id));
+    }
+
+    [Fact]
+    public async Task A_contract_that_ended_in_the_past_stands_under_Ended_gives_no_hint_and_can_run_on_after_all()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var contract = await PaidAsync(p, account, "Verein Beispiel", 12m, 6, 5, 4);
+        await ReadTodayAsync(p, account);
+        await app.Db.ExecAsync("insert into contract_price_changes (id, user_id, contract_id, old_amount, new_amount, percent, detected_on, created_at) values (gen_random_uuid(), $1, $2, 12, 15, 25, $3, now())", None, p.Id, contract, Today.AddDays(-3));
+        Assert.Equal("hint.contract.stopped", Assert.Single((await ViewAsync(p)).Hints).Code);
+
+        // "Beendet" opens the window with the day of the last payment
+        Assert.Contains($"/contracts/{contract}/cancel?last=1", await PageAsync(p, "/contracts"));
+        var window = await PageAsync(p, $"/contracts/{contract}/cancel?last=1&to=%2Fcontracts%3Fstate%3Dactive");
+        Assert.Contains($"value=\"{MonthsAgo(4, 1):yyyy-MM-dd}\"", window);
+        Assert.Contains("href=\"/contracts?state=active\"", window);
+        Assert.DoesNotContain("//example.org", await PageAsync(p, $"/contracts/{contract}/cancel?to=%2F%2Fexample.org"));
+        var posted = await PostAsync(p, $"/contracts/{contract}/cancel?last=1&to=%2Fcontracts%3Fstate%3Dactive", ("endsOn", MonthsAgo(4, 1).ToString("yyyy-MM-dd")), ("cancelledOn", ""), ("note", ""));
+        Assert.StartsWith("/contracts?state=active", posted.Location);
+
+        var over = await ViewAsync(p);
+        Assert.Equal((true, "confirmed", MonthsAgo(4, 1)), (over.Items[0].Ended, over.Items[0].CancelState, over.Items[0].EndsOn!.Value));
+        Assert.Empty(over.Hints);
+        Assert.Single((await ViewAsync(p, new("ended"))).Items);
+        Assert.DoesNotContain((await RunAsync<ReadHints, HintsQuery, HintsPage>(p, new())).Value.Items, h => h.Code.StartsWith("hint.contract", StringComparison.Ordinal));
+
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{contract}", ("do", "reactivate"))).Status);
+        var again = Assert.Single((await ViewAsync(p)).Items);
+        Assert.Equal((false, "none", null, null), (again.Ended, again.CancelState, again.EndsOn, again.CancelConfirmedOn));
+        // an end the contract has without a cancellation stays when it runs on
+        var course = await ContractAsync(p, "Kurs Beispiel", 5m, Today.AddDays(3), ends: Today.AddDays(90));
+        await app.Db.ExecAsync("update contracts set is_active = false where id = $1", None, course);
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{course}", ("do", "reactivate"))).Status);
+        Assert.Equal((false, Today.AddDays(90)), (await ViewAsync(p)).Items.Where(c => c.Id == course).Select(c => (c.Ended, c.EndsOn!.Value)).Single());
     }
 
     // ---- groups and filters --------------------------------------------------------------------------------------------

@@ -38,6 +38,9 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
 
     private delegate void Draw(ref Html h);
 
+    /// <summary>The window "Gekündigt" of a contract, filled in with the end by the notice period or with the last payment; it leads back to the page the hint stands on.</summary>
+    private string Cancel(ContractRow row, bool last = false) => ContractCancelPage.Href(row.Id, here, last);
+
     private Say? Read(string key)
     {
         if (ContractHints.Proposal(key) is { } p)
@@ -74,11 +77,11 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
                 w.Open(Tag.B); w.Class("vt-warn"u8); w.T(days == 1 ? "contracts.hint.day_left" : "contracts.hint.days_left", "n", days.ToString(CultureInfo.InvariantCulture)); w.Close(Tag.B);
                 var end = ContractTerm.SuggestedEnd(row.MinTermEndsOn, row.NoticeValue, row.NoticeUnit, row.AutoRenews, row.Cycle, row.Interval, row.DueAnchor, today, today, row.RenewMonths);
                 if (ContractFigures.NextEnd(end, row.AutoRenews, row.Cycle, row.Interval, row.RenewMonths) is { } later) { w.Text(", "); w.T("contracts.hint.else_until", "month", BudgetPieces.Month(w, later) + " " + later.Year.ToString(CultureInfo.InvariantCulture)); }
-            }, new HintKey("contracts.hint.cancelled", Ic.Check, here, [("do", "cancel"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
+            }, new HintKey("contracts.hint.cancelled", Ic.XCircle, Href: Cancel(row)), new HintKey("contracts.hint.goes_on", Ic.Repeat, here, [("do", "answer"), ("key", key)]), href);
         }
         if (kind == "stopped" && row.StoppedSince is { } since)
             return new("clock", 5, row.Name, (ref Html w) => w.T("contracts.hint.stopped_sub", ("month", ContractWords.Month(w, since, today)), ("amount", ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency)), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval))),
-                new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "stop"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href)
+                new HintKey("contracts.hint.ended", Ic.XCircle, Href: Cancel(row, last: true)), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href)
                 { Third = new HintKey("contracts.hint.elsewhere", Ic.Link, Href: "/contracts/merge?survivor=" + row.Id.ToString("D")) };
         if (kind == "missing")
             return new("clock", 5, row.Name, (ref Html w) =>
@@ -86,7 +89,7 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
                 var amount = ContractWords.Money(w, PlanText.Num(row.Amount), row.Currency);
                 if (row.Cycle == "weekly") w.T("contracts.hint.missing_week", ("amount", amount), ("cycle", ContractWords.Rhythm(w, row.Cycle, row.Interval)));
                 else w.T("contracts.hint.missing_day", ("amount", amount), ("day", row.DueAnchor.Day.ToString(CultureInfo.InvariantCulture)));
-            }, new HintKey("contracts.hint.ended", Ic.Check, here, [("do", "end"), ("id", row.Id.ToString("D"))]), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
+            }, new HintKey("contracts.hint.ended", Ic.XCircle, Href: Cancel(row, last: true)), new HintKey("contracts.hint.still_comes", Ic.Clock, here, [("do", "answer"), ("key", key)]), href);
         return null;
     }
 

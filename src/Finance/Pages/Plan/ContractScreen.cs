@@ -34,6 +34,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         // who may answer reads it at the top, with the two answers
         if (!write && _row.MissingSince is not null) new Notice("warn", new T("contract.missing")).Write(ref h);
         Cancel(ref h);
+        Coming(ref h);
         Price(ref h);
         Changes(ref h);
         h.Close(Tag.Div);
@@ -93,7 +94,9 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
         var costs = _row.Direction == "income" ? ContractWords.Plus(h, PlanText.Num(_row.Amount), _row.Currency) : ContractWords.Money(h, PlanText.Num(_row.Amount), _row.Currency);
         Figure(ref h, h.Plain(_row.Direction == "income" ? "contracts.brings" : "contracts.costs"), costs,
-            h.Plain("contracts.group.a_year").Replace("{amount}", ContractWords.Money(h, PlanText.Num(_row.PerYear), _row.Currency), StringComparison.Ordinal));
+            h.Plain("contracts.group.a_year").Replace("{amount}", ContractWords.Money(h, PlanText.Num(_row.PerYear), _row.Currency), StringComparison.Ordinal),
+            !_row.Ended && _row.Ahead.FirstOrDefault(a => a.Amount is not null) is { Amount: { } to } coming ? h.Plain("contract.from_day_amount").Replace("{day}", ContractWords.Near(h, coming.Day, today), StringComparison.Ordinal)
+                .Replace("{amount}", ContractWords.Money(h, PlanText.Num(to), _row.Currency), StringComparison.Ordinal) : null);
         if (_row.Ended)
         {
             if (_row.EndsOn is { } ended) Figure(ref h, h.Plain("contracts.state.ended"), ContractWords.Short(h, ended, today), "");
@@ -113,6 +116,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
                 else { h.Open(Tag.Span); h.Text(InDays(h, days)); h.Close(Tag.Span); }
                 h.Close(Tag.Div);
             }
+            else if (_row.NextDay is not null && _row.EndsOn is { } until) Figure(ref h, h.Plain("contracts.ends_head"), ContractWords.Short(h, until, today), InDays(h, until.DayNumber - today.DayNumber));
         }
         h.Close(Tag.Section);
     }
@@ -122,12 +126,13 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
     private static string Days(in Html h, int days) => h.Plain(days == 1 ? "contracts.days_one" : "contracts.days_many").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-    private static void Figure(ref Html h, string word, string value, string under)
+    private static void Figure(ref Html h, string word, string value, string under, string? then = null)
     {
         h.Open(Tag.Div); h.Class("vc-z"u8);
         h.Open(Tag.Span); h.Text(word); h.Close(Tag.Span);
         h.Open(Tag.B); h.Text(value); h.Close(Tag.B);
         h.Open(Tag.Span); h.Text(under); h.Close(Tag.Span);
+        if (then is not null) { h.Open(Tag.Span); h.Class("vc-then"u8); h.Text(then); h.Close(Tag.Span); }
         h.Close(Tag.Div);
     }
 
@@ -145,7 +150,8 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         Title(ref h, h.Plain("contracts.cancel_card"));
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-cancel"u8);
         h.Open(Tag.P);
-        if (_row.Ended) h.T("contract.ended_hint");
+        if (_row.Ended && _row.EndsOn is { } over) h.T("contracts.cancel.over", "day", ContractWords.Long(h, over));
+        else if (_row.Ended) h.T("contract.ended_hint");
         else if (_row.Cancelled)
         {
             if (_row.EndsOn is { } ends) h.T("contracts.cancel.done", "day", ContractWords.Long(h, ends));
@@ -165,11 +171,17 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         }
         else h.T("contracts.cancel.no_term");
         h.Close(Tag.P);
-        if (write && !_row.Ended && !_row.Cancelled && _row.CancelBy is not null)
+        if (write)
         {
             h.Use("c/DialogHost.js");
-            h.Open(Tag.Div);
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("go"u8); h.Set(Attr.Href, Here + "/cancel"); h.Flag(Attr.DataDialog); Icon.WriteSmall(ref h, Ic.Send); h.T("contracts.cancel.note"); h.Close(Tag.A);
+            h.Open(Tag.Div); h.Class("cluster"u8);
+            if (!_row.Ended)
+            {
+                h.Open(Tag.A); h.Class("btn"u8); if (_row.CancelBy is not null) h.Class("go"u8); h.Set(Attr.Href, ContractCancelPage.Href(_row.Id)); h.Flag(Attr.DataDialog);
+                Icon.WriteSmall(ref h, _row.Cancelled ? Ic.Edit : Ic.XCircle); h.T(_row.Cancelled ? "contracts.cancel.change" : "contracts.hint.cancelled"); h.Close(Tag.A);
+            }
+            if (_row.Ended || _row.Cancelled)
+                new Form(Here, new HiddenField("do", "reactivate"), new Button("contract.reactivate", ButtonKind.Quiet) { IconName = Ic.Repeat }) { Layout = "" }.Write(ref h);
             h.Close(Tag.Div);
         }
         h.Close(Tag.Section);
@@ -242,23 +254,43 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Open(Tag.Ul); h.Class("vt-tray"u8); h.Class("vc-payments"u8);
         foreach (var p in detail.Planned)
         {
-            h.Use("c/DialogHost.js");
-            h.Open(Tag.Li);
-            h.Open(Tag.A); h.Class("vt-row"u8); h.Class("vc-pay"u8); h.Set(Attr.Href, PlannedWords.Href(p.Id)); h.Flag(Attr.DataDialog);
-            new Avatar(p.Name) { IconName = Ic.Calendar, Cat = ContractWords.Colour(_row, Categories), Square = true }.Write(ref h);
-            h.Open(Tag.Span); h.Class("vt-g"u8);
-            h.Open(Tag.Span); h.Class("vt-rn"u8); h.Text(p.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("vt-rm"u8); h.Text(PlannedWords.When(h, p));
-            if (p.About) { h.Text(" · "); h.T("planned.about"); }
-            if (p.Status is "late" or "missing") { h.Text(" · "); h.T("planned.not_yet"); }
-            h.Close(Tag.Span);
-            h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); h.Text(PlannedWords.Sum(h, p)); h.Close(Tag.B); h.Close(Tag.Span);
-            h.Close(Tag.A);
-            h.Close(Tag.Li);
+            var under = PlannedWords.When(h, p) + (p.About ? " · " + h.Plain("planned.about") : "") + (p.Status is "late" or "missing" ? " · " + h.Plain("planned.not_yet") : "");
+            Ahead(ref h, PlannedWords.Href(p.Id), p.Name, under, PlannedWords.Sum(h, p));
         }
         h.Close(Tag.Ul);
         h.Close(Tag.Div);
+    }
+
+    /// <summary>The changes that are still to come (14.14): the day, the new amount, the new account. A tap opens the window that changes or removes one.</summary>
+    private void Coming(ref Html h)
+    {
+        if (_row.Ended || _row.Ahead.Count == 0) return;
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        Title(ref h, h.Plain("contract.ahead"));
+        h.Open(Tag.Ul); h.Class("vt-tray"u8); h.Class("vc-payments"u8);
+        foreach (var a in _row.Ahead)
+            Ahead(ref h, write ? Here + "/change?ahead=" + a.Id.ToString("D") : null, h.Plain("contract.from_day").Replace("{day}", ContractWords.Near(h, a.Day, today), StringComparison.Ordinal),
+                choices.Accounts.FirstOrDefault(x => x.Id == a.AccountId)?.Name is { } account ? h.Plain("contract.from_account").Replace("{account}", account, StringComparison.Ordinal) : InDays(h, a.Day.DayNumber - today.DayNumber),
+                a.Amount is { } to ? ContractWords.Money(h, PlanText.Num(to), _row.Currency) : "");
+        h.Close(Tag.Ul);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>A row of something that is still to come; it opens as a window.</summary>
+    private void Ahead(ref Html h, string? href, string name, string under, string amount)
+    {
+        h.Use("c/DialogHost.js");
+        var tag = href is null ? Tag.Div : Tag.A;
+        h.Open(Tag.Li);
+        h.Open(tag); h.Class("vt-row"u8); h.Class("vc-pay"u8); if (href is not null) { h.Set(Attr.Href, href); h.Flag(Attr.DataDialog); }
+        new Avatar(name) { IconName = Ic.Calendar, Cat = ContractWords.Colour(_row, Categories), Square = true }.Write(ref h);
+        h.Open(Tag.Span); h.Class("vt-g"u8);
+        h.Open(Tag.Span); h.Class("vt-rn"u8); h.Text(name); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("vt-rm"u8); h.Text(under); h.Close(Tag.Span);
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); h.Text(amount); h.Close(Tag.B); h.Close(Tag.Span);
+        h.Close(tag);
+        h.Close(Tag.Li);
     }
 
     private void Payments(ref Html h)

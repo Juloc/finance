@@ -115,10 +115,10 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var id = await ContractAsync(p, "Frist Seite", 20m, null, new { name = "Frist Seite", amount = 20m, currency = "EUR", cycle = "monthly", anchorOn = Ahead(5), minTermEndsOn = Ahead(40), noticeValue = 1, noticeUnit = "months", autoRenews = true });
         var (_, html) = await GetAsync(p, "/contracts");
         Assert.Contains("Frist Seite kündigen?", html);
-        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, "/contracts", ("do", "cancel"), ("id", id.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/contracts/{id}/cancel", ("endsOn", ""))).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/contracts/{id}/cancel")).Status);
         Assert.DoesNotContain("Frist Seite", (await GetAsync(stranger, "/contracts")).Html);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/contracts", ("do", "cancel"), ("id", id.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}/cancel?to=%2Fcontracts", ("endsOn", ""))).Status);
         Assert.DoesNotContain("Frist Seite kündigen?", (await GetAsync(p, "/contracts")).Html);
         Assert.Contains("Gekündigt", (await GetAsync(p, $"/contracts/{id}")).Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts?undo=cancel&id={id}&s=none&e=&cc=")).Status);
@@ -164,7 +164,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (_, changed) = await GetAsync(p, $"/contracts/{id}");
         Assert.Contains("Fitness Neu Seite", changed);
         Assert.Contains("Wenn du bis", changed);                             // computed from the term and the notice
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}", ("do", "end"))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}/cancel", ("endsOn", Ago(1)))).Status);
         Assert.Contains("class=\"vt-ended\"", (await GetAsync(p, "/contracts")).Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{id}", ("do", "reactivate"))).Status);
         Assert.DoesNotContain("class=\"vt-ended\"", (await GetAsync(p, "/contracts")).Html);
