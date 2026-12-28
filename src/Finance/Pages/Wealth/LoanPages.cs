@@ -125,20 +125,20 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
 }
 
 /// <summary>
-/// One loan as a dialog page: the line of the remaining debt to its end (the figures as stated, the plan as computed), what it costs (paid so far, still to pay, in all), a "Sondertilgung" what-if (computed only, never stored),
-/// the next payments split into interest and principal (more on request), then its form and the links to a new remaining debt, the contract and the delete.
+/// One loan, to read: the head (what is still owed, when it is paid off, the payment), the line of the remaining debt to its end with what it costs, the next payments split into interest and principal (more on request),
+/// a "Sondertilgung" what-if (computed only, never stored) and what was entered. "Bearbeiten" opens the form as a window (<see cref="LoanEditPage"/>).
 /// </summary>
 [Page("/wealth/loans/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoan update, TimeProvider time) : Page
+public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, TimeProvider time) : Page
 {
-    public const int RowsStep = 24;
+    public const int RowsFirst = 6, RowsStep = 24;
     private LoanRow _loan = null!;
     private IReadOnlyList<ChoiceName> _accounts = [];
     private bool _write;
     private DateOnly _today;
     private LoanOverview? _overview;
-    private int _rows = 12;
+    private int _rows = RowsFirst;
     private string _extraText = "", _extraOn = "";
     private ExtraEffect? _effect;
     private bool _extraWrong;
@@ -158,7 +158,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
             var start = l.AccountId is null ? new LoanStart(l.BeganOn, l.OriginalAmount is { } original ? PlanText.Num(original) : null) : null;
             _overview = new LoanOverview(figures.Select(f => new LoanFigure(f.AsOf, PlanText.Num(f.Amount))), plan, PlanText.Num(l.Fees), _today, Money.Digits(l.Currency), start);
         }
-        _rows = int.TryParse(c.Query("rows"), out var n) ? Math.Clamp(n, 12, 10_000) : 12;
+        _rows = int.TryParse(c.Query("rows"), out var n) ? Math.Clamp(n, RowsFirst, 10_000) : RowsFirst;
         _extraText = c.Query("extra") ?? "";
         _extraOn = c.Query("on") ?? "";
         if (_extraText.Length > 0 && _overview is not null)
@@ -171,87 +171,88 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         }
     }
 
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var id = c.RouteGuid("id") ?? Guid.Empty;
-        var change = LoanForm.Read(form, false, out var wrongField);
-        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
-        var done = await c.Run(update, new LoanChange(id, change));
-        if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.saved");
-        return PageResult.From(done.Error!);
-    }
-
     public override void Define(PageBody page)
     {
-        const string id = "dialog-form";
         var l = _loan;
-        var back = "/wealth/loans/" + l.Id;
-        var overview = Overview(back);
-        List<IComponent> body = overview.Count == 0 ? [] : [new Piece((ref Html w) => { w.Open(Tag.Div); w.Class("stack"u8); foreach (var part in overview) part.Write(ref w); w.Close(Tag.Div); })];
-        if (l.BeganOn is null && l.AccountId is null && l.Figures is { Count: > 0 }) body.Add(new Notice("", new T("loan.began_note")));
-        var form = new Form(back, LoanForm.Fields(Form, l, _accounts)) { Id = id };
-        body.Add(body.Count > 0 ? new Card("loan.edit", form) : form);
-        if (_write)
-        {
-            body.Add(new LinkRow("loan.new_figure", null, back + "/figure"));
-            if (l.Payment is not null && l.ContractId is null) body.Add(new LinkRow("loan.make_contract", null, back + "/contract"));
-        }
-        if (l.Payment is not null) body.Add(new LinkRow("loan.schedule", null, back + "/schedule"));
-        if (l.ContractId is { } contract) body.Add(new LinkRow("loan.open_contract", null, "/contracts/" + contract.ToString("D")));
-        page.Title("nav.wealth").AddDialog(new DialogCard("nav.wealth", "/wealth", [.. body],
-            _write ? [new LinkButton(back + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
+        var here = "/wealth/loans/" + l.Id;
+        page.TitleOf(l.Name).Back("/wealth").HeadUnseen();
+        if (_write && l.BeganOn is null && l.AccountId is null && l.Figures is { Count: > 0 }) page.Add(new Notice("", new T("loan.began_note")));
+        if (l.Payment is not null && _overview is { PlanRuns: false }) page.Add(new Notice("warn", new T("loan.plan_not_running")));
+        page.Add(new ResultScreen(Head(), [.. Course()], [.. l.Payment is not null && _overview is { } o ? new[] { Rows(here, o) } : []], [.. l.Payment is not null && _overview is { PaymentsLeft: > 0 } ? new[] { Extra(here) } : [], Facts()]));
+        List<IComponent> actions = [];
+        if (_write) actions.AddRange([new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }, new LinkButton(here + "/figure", "loan.new_figure_short", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
+        if (l.Payment is not null) actions.Add(new LinkButton(here + "/schedule", "loan.schedule", ButtonKind.Quiet) { IconName = Ic.List, Dialog = true });
+        if (_write && l.Payment is not null && l.ContractId is null) actions.Add(new LinkButton(here + "/contract", "loan.make_contract", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true, Dialog = true });
+        if (_write) actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
+        if (actions.Count > 0) page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 
-    private List<IComponent> Overview(string back)
+    private static string Month(DateOnly? day) => day is { } d ? d.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–";
+
+    private IComponent Amount(decimal value) => new Piece((ref Html w) => w.Text(PlanText.Money(w, value, _loan.Currency)));
+
+    private IComponent Whole(decimal? value) => new Piece((ref Html w) => w.Text(value is { } v ? PlanText.Whole(w, v, _loan.Currency) : "–"));
+
+    private IComponent Cycle(string cycle) => new Piece((ref Html w) => PlanText.Cycle(ref w, cycle, _loan.Interval));
+
+    private ResultHead Head()
     {
         var (l, o) = (_loan, _overview);
-        var cur = l.Currency;
+        List<ResultFigure> figures = [new("loan.remaining", Whole(o?.DebtToday ?? (l.Debt is { } d ? PlanText.Num(d.Amount) : null)))];
+        if (o is { PlanRuns: true } && l.Payment is not null)
+            figures.Add(new("loan.payoff", new Text(Month(o.PayoffOn)), new Say(o.PaymentsLeft == 1 ? "loan.payments_left_one" : "loan.payments_left_n", ("n", o.PaymentsLeft.ToString(CultureInfo.InvariantCulture)))));
+        if (l.Payment is { } payment) figures.Add(new("loan.payment", Amount(PlanText.Num(payment)), l.Cycle is { } cycle ? Cycle(cycle) : null));
+        else if (l.Kind == "overdraft" && l.Rate is { } rate && o?.DebtToday is { } debt)
+        {
+            // an overdraft (Dispo, Rahmenkredit) has no plan: the interest on the balance as it stands
+            var digits = Money.Digits(l.Currency);
+            var year = Math.Round(debt * PlanText.Num(rate) / 100m, digits, MidpointRounding.AwayFromZero);
+            figures.Add(new("loan.interest_month", Amount(Math.Round(year / 12m, digits, MidpointRounding.AwayFromZero))));
+            figures.Add(new("loan.interest_year", Amount(year)));
+        }
+        return new ResultHead(new Avatar(l.Name) { IconName = Sym.Debt, Cat = 0 }, l.Name, new T("loan.kind." + l.Kind), [.. figures]);
+    }
+
+    /// <summary>The line of the remaining debt and, under it, what the loan costs.</summary>
+    private List<IComponent> Course()
+    {
+        var (l, o) = (_loan, _overview);
+        if (o is null) return [];
+        if (l.Payment is null) return l.Kind == "overdraft" ? [new Notice("", new T("loan.overdraft_hint"))] : [];
         List<IComponent> parts = [];
-        if (o is null)
-        {
-            if (l.Debt is { } d) parts.Add(new NumberTrio(new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, PlanText.Num(d.Amount), cur))), new T("loan.remaining"))));
-            return parts;
-        }
-        // an overdraft (Dispo, Rahmenkredit) has no plan: the interest on the balance as it stands
-        if (l.Kind == "overdraft")
-        {
-            if (l.Rate is { } rate && o.DebtToday is { } debt)
-            {
-                var year = Math.Round(debt * PlanText.Num(rate) / 100m, Money.Digits(cur), MidpointRounding.AwayFromZero);
-                parts.Add(new NumberTrio(
-                    new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, debt, cur))), new T("loan.remaining")),
-                    new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Money(w, Math.Round(year / 12m, Money.Digits(cur), MidpointRounding.AwayFromZero), cur))), new T("loan.interest_month")),
-                    new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Money(w, year, cur))), new T("loan.interest_year"))));
-                parts.Add(new Notice("", new T("loan.overdraft_hint")));
-            }
-            return parts;
-        }
-        if (l.Payment is null)
-        {
-            if (o.DebtToday is { } d) parts.Add(new NumberTrio(new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, d, cur))), new T("loan.remaining"))));
-            return parts;
-        }
-        if (!o.PlanRuns) parts.Add(new Notice("warn", new T("loan.plan_not_running")));
         var points = o.ChartPoints().Select(p => new ChartPoint(p.Day, (double)p.Amount, null, !p.Stated)).ToArray();
         if (points.Length > 1)
-            parts.Add(new PlanChart(points, int.MaxValue, points[0].Day, _today, cur, "loan.chart", true, new("loan.chart_summary", ("pc-sw-line", "loan.chart_stated"), ("pc-sw-faint", "loan.chart_plan"))));
-        if (o.ComputedBefore is { } before) parts.Add(new Muted(new Say("wealth.computed_before", ("day", PlanText.Day(before)))));
-        parts.Add(new NumberTrio(
-            new TrioItem(new Piece((ref Html w) => w.Text(o.DebtToday is { } d ? PlanText.Whole(w, d, cur) : "–")), new T("loan.remaining")),
-            new TrioItem(new Text(o.PayoffOn is { } end ? end.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), new T("loan.payoff")),
-            new TrioItem(new Text(o.PaymentsLeft.ToString(CultureInfo.InvariantCulture)), new T("loan.payments_left"))));
-        parts.Add(new NumberTrio(
-            new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestPaid, cur))), new T("loan.interest_paid")),
-            new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.InterestLeft, cur))), new T("loan.interest_left_label")),
-            new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, o.TotalCost, cur))), new T("loan.total_cost"))));
-        if (o.SinceOn is { } since) parts.Add(new Piece((ref Html w) => { new Muted(new Piece((ref Html mw) => { mw.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(mw, o.Fees, cur))); })).Write(ref w); }));
-        if (o.PaymentsLeft > 0) parts.Add(Extra(back, o));
-        parts.Add(Rows(back, o));
+        {
+            List<IComponent> course = [new PlanChart(points, int.MaxValue, points[0].Day, _today, l.Currency, "loan.chart", true, new("loan.chart_summary", ("pc-sw-line", "loan.chart_stated"), ("pc-sw-faint", "loan.chart_plan")))];
+            if (o.ComputedBefore is { } before) course.Add(new Muted(new Say("wealth.computed_before", ("day", PlanText.Day(before)))));
+            parts.Add(new ResultPart("loan.course", [.. course]));
+        }
+        List<IComponent> cost = [new ResultFacts([("loan.interest_paid", Whole(o.InterestPaid)), ("loan.interest_left_label", Whole(o.InterestLeft)), ("loan.total_cost", Whole(o.TotalCost))])];
+        if (o.SinceOn is { } since) cost.Add(new Muted(new Piece((ref Html w) => w.T("loan.since_line", ("day", PlanText.Day(since)), ("fees", PlanText.Money(w, o.Fees, l.Currency))))));
+        parts.Add(new ResultPart("loan.costs", [.. cost]));
         return parts;
     }
 
-    private IComponent Extra(string back, LoanOverview o)
+    /// <summary>What was entered: a fact without a value is left out.</summary>
+    private ResultPart Facts()
+    {
+        var l = _loan;
+        static IComponent? Day(DateOnly? day) => day is { } d ? new Text(PlanText.Day(d)) : null;
+        return new ResultPart("contract.details", new ResultFacts(
+        [
+            ("loan.interest", l.Rate is { } rate ? new Piece((ref Html w) => { w.Num((double)PlanText.Num(rate), 2); w.Text(" %"); }) : null),
+            ("loan.first_payment", Day(l.FirstPaymentOn)),
+            ("loan.start_on", Day(l.StartedOn ?? l.BeganOn)),
+            ("loan.original", l.OriginalAmount is { } original ? Amount(PlanText.Num(original)) : null),
+            ("loan.ends_on", Day(l.EndsOn)),
+            ("loan.account", l.AccountId is { } account && _accounts.FirstOrDefault(a => a.Id == account) is { } named ? new Link("/accounts/" + account.ToString("D"), new Text(named.Name)) : null),
+            ("loan.contract", l.ContractId is { } contract ? new Link("/contracts/" + contract.ToString("D"), new T("loan.open_contract")) : null),
+            ("loan.in_net_worth", new T(l.InNetWorth ? "contract.yes" : "contract.no_word")),
+            ("loan.note", l.Note.Length > 0 ? new Text(l.Note) : null),
+        ]));
+    }
+
+    private ResultPart Extra(string back)
     {
         var cur = _loan.Currency;
         List<IComponent> inner =
@@ -272,26 +273,59 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
                 ("payments", e.PaymentsSaved.ToString(CultureInfo.InvariantCulture))))));
             inner.Add(new Muted("loan.extra_not_saved"));
         }
-        return new Card("loan.extra", [.. inner]);
+        return new ResultPart("loan.extra", [.. inner]);
     }
 
     /// <summary>The next payments, each split into interest and principal; "more" shows the next 24 (a mortgage has hundreds).</summary>
-    private IComponent Rows(string back, LoanOverview o)
+    private ResultPart Rows(string back, LoanOverview o)
     {
         var cur = _loan.Currency;
         var ahead = o.Payments.Where(p => !p.Paid).Select(p => p.Row).ToList();
         var shown = ahead.Take(_rows).ToList();
-        List<IComponent> inner = [];
-        if (shown.Count == 0) { inner.Add(new Muted("loan.no_rows")); return new Card("loan.payments_title", [.. inner]); }
-        inner.Add(new RowList(shown.Select(r => new ListRow(null, new Text(PlanText.Day(r.Day)),
-            new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, r.Interest, cur)), ("principal", PlanText.Money(w, r.Principal, cur)))),
-            [new Piece((ref Html w) => w.Text(PlanText.Money(w, r.Payment, cur)))]))));
+        if (shown.Count == 0) return new ResultPart("loan.payments_title", new Muted("loan.no_rows"));
+        List<IComponent> body = [new ResultRows(shown.Select(r => new ResultRow(null, new Text(PlanText.Day(r.Day)),
+            new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, r.Interest, cur)), ("principal", PlanText.Money(w, r.Principal, cur)))), Amount(r.Payment))))];
         if (ahead.Count > shown.Count)
         {
             var extra = _extraText.Length > 0 ? "&extra=" + Uri.EscapeDataString(_extraText) + "&on=" + Uri.EscapeDataString(_extraOn) : "";
-            inner.Add(new LinkRow("loan.more_rows", shown.Count + " / " + ahead.Count, back + "?rows=" + (_rows + RowsStep) + extra));
+            body.Add(new KeyRow(new LinkButton(back + "?rows=" + (_rows + RowsStep) + extra, "loan.more_rows", ButtonKind.Neutral) { IconName = Ic.List }));
         }
-        return new Card("loan.payments_title", [.. inner]);
+        return new ResultPart("loan.payments_title", [.. body]) { Bare = true };
+    }
+}
+
+/// <summary>The form of one loan as a window (<c>/wealth/loans/{id}/edit</c>); <c>/wealth/loans/{id}</c> is what is read and "Bearbeiten" leads here.</summary>
+[Page("/wealth/loans/{id:guid}/edit", FinanzenHost.Perm.Write)]
+[Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
+public sealed class LoanEditPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoan update) : Page
+{
+    private LoanRow _loan = null!;
+    private IReadOnlyList<ChoiceName> _accounts = [];
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        var a = await c.Run(accounts, new None());
+        if (!r.Ok || !a.Ok) { c.Fail((r.Error ?? a.Error)!); return; }
+        (_loan, _accounts) = (r.Value, a.Value);
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var change = LoanForm.Read(form, false, out var wrongField);
+        if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
+        var done = await c.Run(update, new LoanChange(id, change));
+        if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.saved");
+        return PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var back = "/wealth/loans/" + _loan.Id;
+        page.Title("loan.edit").AddDialog(new DialogCard("loan.edit", back, [new Form(back + "/edit", new FormGrid(LoanForm.Fields(Form, _loan, _accounts))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -316,7 +350,7 @@ public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var amount = FormAmount.Read(form.Get("amount"), current.Value.Currency, out var wrong);
         var done = await c.Run(add, new FigureChange(id, new(amount, PlanText.ReadDay(form.Get("asOf")), form.Get("note"))));
-        if (done.Ok) return PageResult.Redirect("/wealth", "loan.figure_saved");
+        if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.figure_saved");
         return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
     }
 
@@ -361,7 +395,7 @@ public sealed class LoanSchedulePage(ReadLoan read, ReadLoanSchedule schedule) :
             new TrioItem(new Text(_plan.PayoffOn is { } end ? end.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), new T("loan.end"))));
         body.Add(new RowList(_plan.Years.Select(y => new ListRow(new Lead(Sym.Debt), new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
             new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, PlanText.Num(y.Interest), l.Currency)), ("principal", PlanText.Money(w, PlanText.Num(y.Principal), l.Currency)))), []))));
-        page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth", [.. body], [], [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
+        page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth/loans/" + l.Id, [.. body], [], [new LinkButton("/wealth/loans/" + l.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 }
 

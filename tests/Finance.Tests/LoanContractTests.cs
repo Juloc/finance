@@ -176,7 +176,7 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Zinsen bisher", page.Html);
         Assert.Contains("Zinsen noch", page.Html);
         Assert.Contains("Gesamtkosten", page.Html);
-        Assert.Contains("Raten übrig", page.Html);
+        Assert.Matches("noch [0-9]+ Raten", page.Html);
         Assert.Contains("Zinsen ", page.Html);
         Assert.Contains("Mehr Raten", page.Html);                                   // a mortgage has hundreds of payments: the list is paged
         var more = await GetAsync(p, $"/wealth/loans/{id}?rows=36");

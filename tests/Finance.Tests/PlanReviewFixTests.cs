@@ -32,7 +32,7 @@ public class PlanReviewFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         var contract = (await p.OkAsync(p.Post($"/api/loans/{id}/contract"))).GetProperty("contractId").GetGuid();
 
         // the form of the page posts no contract: that is "keep", never "remove" (PW-1)
-        var saved = await PostAsync(p, $"/wealth/loans/{id}", ("name", "Kredit Beispiel"), ("kind", "installment"), ("currency", "EUR"), ("interestRate", "12"), ("payment", "100"), ("cycle", "monthly"), ("firstPaymentOn", "2026-02-01"));
+        var saved = await PostAsync(p, $"/wealth/loans/{id}/edit", ("name", "Kredit Beispiel"), ("kind", "installment"), ("currency", "EUR"), ("interestRate", "12"), ("payment", "100"), ("cycle", "monthly"), ("firstPaymentOn", "2026-02-01"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
         Assert.Equal(contract, (await p.OkAsync(p.Get($"/api/loans/{id}"))).GetProperty("contractId").GetGuid());
         Assert.Equal(HttpStatusCode.Conflict, (await p.Post($"/api/loans/{id}/contract")).Status);

@@ -7,26 +7,6 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>A goal's figures in words on its own page: "1.240,00 € von 3.000,00 €" and, when it has a day, "147,00 € im Monat". The meter stops at the target; the percent is exact.</summary>
-internal static class GoalLine
-{
-    public static void Meter(ref Html h, GoalRow g)
-    {
-        var target = (double)PlanText.Num(g.Target);
-        new Meter(Math.Min((double)PlanText.Num(g.Saved), target), target) { Tone = g.Percent >= 100 ? "ok" : "", LabelKey = "goal.meter", Bare = true }.Write(ref h);
-    }
-
-    public static void Say(ref Html h, GoalRow g)
-    {
-        h.T("goal.of", ("saved", PlanText.Money(h, PlanText.Num(g.Saved), g.Currency)), ("target", PlanText.Money(h, PlanText.Num(g.Target), g.Currency)));
-        if (g.PerMonth is { } perMonth) { h.Text(" · "); h.T("goal.per_month", "amount", PlanText.Money(h, PlanText.Num(perMonth), g.Currency)); }
-        else if (g.Percent >= 100) { h.Text(" · "); h.T("goal.reached"); }
-    }
-
-    /// <summary>"41,3 %" with the comma of the language.</summary>
-    public static string Percent(in Html h, decimal percent) => PlanText.Number(h.Texts.Language == "de", percent, "0.#");
-}
-
 /// <summary>Planung › Sparziele (draft "Sparziele A"): what is saved and what a month needs on top, a card per goal, under each card what was put aside lately (<see cref="GoalsScreen"/>).</summary>
 [Page("/goals", FinanzenHost.Perm.Read)]
 public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
@@ -108,16 +88,67 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
     }
 }
 
-/// <summary>One goal as a dialog page: its figures and the form. Another person's goal is "not found".</summary>
+/// <summary>One goal, to read: what is saved, what is missing and what a month needs, the course of six months and what was put aside. "Bearbeiten" opens the form as a window (<see cref="GoalEditPage"/>). Another person's goal is "not found".</summary>
 [Page("/goals/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class GoalPage(ReadSavingsGoal read, UpdateSavingsGoal update) : Page
+public sealed class GoalPage(ReadSavingsGoals read, TimeProvider time) : Page
 {
+    private const int MovesShown = 12;
+    private GoalsView _view = new([]);
     private GoalRow _goal = null!;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        var r = await c.Run(read, new None());
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _view = r.Value;
+        if (_view.Goals.FirstOrDefault(g => g.Id == c.RouteGuid("id")) is { } goal) _goal = goal; else c.Fail(Error.NotFound());
+    }
+
+    public override void Define(PageBody page)
+    {
+        var g = _goal;
+        var here = "/goals/" + g.Id;
+        page.TitleOf(g.Name).Back("/goals").HeadUnseen();
+        var screen = new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        page.Add(new ResultScreen(Head(screen), [new ResultPart("goal.course", new Piece((ref Html h) => screen.CourseOf(ref h, g)))], [Moves(screen)]));
+        if (_write)
+            page.Add(new ActionBar(null, null, new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+                new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }) { Pill = true });
+    }
+
+    private IComponent Amount(decimal value) => new Piece((ref Html h) => h.Text(PlanText.Money(h, value, _goal.Currency)));
+
+    private ResultHead Head(GoalsScreen screen)
+    {
+        var g = _goal;
+        var (saved, target) = (PlanText.Num(g.Saved), PlanText.Num(g.Target));
+        List<ResultFigure> figures = [new("goal.saved_sum", Amount(saved), new Piece((ref Html h) => h.T("goal.of_target", "target", PlanText.Money(h, target, g.Currency))))];
+        if (saved < target) figures.Add(new("goal.missing_head", Amount(target - saved)));
+        if (g.PerMonth is { } month) figures.Add(new("goal.month_needed", Amount(PlanText.Num(month)), _view.Courses.GetValueOrDefault(g.Id)?.PerMonth is { } put
+            ? new Piece((ref Html h) => h.T("goal.put_now", "amount", PlanText.Money(h, put, g.Currency))) : null));
+        IComponent sub = saved >= target ? new T("goal.reached_word") : g.Due is { } due ? new Say("goal.due", ("day", PlanText.Day(due))) : new T("goal.no_day");
+        return new ResultHead(screen.Sign(g), g.Name, sub, [.. figures]);
+    }
+
+    private ResultPart Moves(GoalsScreen screen)
+    {
+        var moves = _view.Courses.GetValueOrDefault(_goal.Id)?.Moves ?? [];
+        if (moves.Count == 0) return new ResultPart("goal.latest", new Muted("goal.no_moves"));
+        return new ResultPart("goal.latest", new ResultRows(moves.Take(MovesShown).Select(m => new ResultRow(screen.Sign(_goal, m.Amount > 0 ? Ic.Plus : Ic.Minus), new Piece((ref Html h) => h.Text(screen.Day(h, m.Day))), new T("goal.by_you"),
+            new Piece((ref Html h) => MoneyText.Write(ref h, m.Amount, _goal.Currency, plusSign: true)))))) { Bare = true };
+    }
+}
+
+/// <summary>The form of one goal as a window (<c>/goals/{id}/edit</c>). Another person's goal is "not found".</summary>
+[Page("/goals/{id:guid}/edit", FinanzenHost.Perm.Write)]
+public sealed class GoalEditPage(ReadSavingsGoal read, UpdateSavingsGoal update) : Page
+{
+    private GoalRow _goal = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _goal = r.Value;
@@ -138,22 +169,9 @@ public sealed class GoalPage(ReadSavingsGoal read, UpdateSavingsGoal update) : P
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var g = _goal;
-        List<IComponent> body =
-        [
-            new Piece((ref Html h) =>
-            {
-                h.Open(Tag.Div); h.Class("budget-figures"u8);
-                h.Open(Tag.Strong); h.Class("budget-spent"u8); GoalLine.Say(ref h, g); h.Close(Tag.Strong);
-                GoalLine.Meter(ref h, g);
-                h.Open(Tag.Span); h.Class("muted"u8); h.T("goal.percent", "percent", GoalLine.Percent(h, g.Percent)); h.Close(Tag.Span);
-                h.Close(Tag.Div);
-            }),
-            new Form("/goals/" + g.Id, GoalForm.Fields(Form, g)) { Id = id },
-        ];
-        page.Title("plan.goals").AddDialog(new DialogCard("plan.goals", "/goals", [.. body],
-            _write ? [new LinkButton($"/goals/{g.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/goals", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }] : Array.Empty<IComponent>()], 'm'));
+        var back = "/goals/" + _goal.Id;
+        page.Title("goal.edit").AddDialog(new DialogCard("goal.edit", back, [new Form(back + "/edit", new FormGrid(GoalForm.Fields(Form, _goal))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 'l'));
     }
 }
 

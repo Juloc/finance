@@ -185,15 +185,14 @@ internal sealed class LoanCard(LoanRow loan, bool write) : IComponent
         if ((loan.PayoffOn ?? loan.EndsOn) is { } end) numbers.Add(new(new Text(end.ToString("MM.yyyy", CultureInfo.InvariantCulture)), new T("loan.end")));
         if (numbers.Count > 0) body.Add(new NumberTrio([.. numbers.Take(4)]));
         if (loan.InterestLeft is { } left && PlanText.Num(left) > 0) body.Add(new Piece((ref Html w) => { new Muted(new Piece((ref Html mw) => { mw.T("loan.interest_left", "amount", PlanText.Money(mw, PlanText.Num(left), loan.Currency)); })).Write(ref w); }));
-        List<IComponent> rows = [new LinkRow("loan.schedule", null, loan.Payment is null ? null : $"/wealth/loans/{id}/schedule", "loan.no_plan_short")];
+        List<IComponent> rows = [new LinkRow("loan.open", null, $"/wealth/loans/{id}"), new LinkRow("loan.schedule", null, loan.Payment is null ? null : $"/wealth/loans/{id}/schedule", "loan.no_plan_short")];
         if (write)
         {
             rows.Add(new LinkRow("loan.new_figure", null, $"/wealth/loans/{id}/figure"));
             if (loan.Payment is not null && loan.ContractId is null) rows.Add(new LinkRow("loan.make_contract", null, $"/wealth/loans/{id}/contract"));
-            rows.Add(new LinkRow("loan.edit", null, $"/wealth/loans/{id}"));
         }
         if (loan.ContractId is { } contract) rows.Add(new LinkRow("loan.open_contract", null, "/contracts/" + contract.ToString("D")));
-        if (write && loan.BeganOn is null && loan.AccountId is null && loan.IsActive && loan.Debt is not null) rows.Insert(0, new LinkRow("loan.began_ask", null, $"/wealth/loans/{id}"));
+        if (write && loan.BeganOn is null && loan.AccountId is null && loan.IsActive && loan.Debt is not null) rows.Insert(0, new LinkRow("loan.began_ask", null, $"/wealth/loans/{id}/edit"));
         body.AddRange(rows);
         new FoldCard("wealth.loans", [.. body])
         {

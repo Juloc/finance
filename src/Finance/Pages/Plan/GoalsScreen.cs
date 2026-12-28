@@ -46,7 +46,18 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
 
     private static string MonthYear(in Html h, DateOnly month) => BudgetPieces.Month(h, month) + " " + Text(month.Year);
 
-    private string Day(in Html h, DateOnly day) => day.Year == today.Year ? BudgetPieces.Day(h, day) : BudgetPieces.Day(h, day) + " " + Text(day.Year);
+    /// <summary>The sign of a goal in its colour (the page of one goal has the same as the list).</summary>
+    internal Avatar Sign(GoalRow g, string? icon = null) => new(g.Name) { IconName = icon ?? (g.Icon is { } sign && IconSprite.Has(sign) ? sign : "piggy"), Cat = Cat(g) };
+
+    /// <summary>How far one goal is and its columns, for its own page.</summary>
+    internal void CourseOf(ref Html h, GoalRow g)
+    {
+        var target = PlanText.Num(g.Target);
+        new Meter((double)Math.Min(PlanText.Num(g.Saved), target), (double)target) { Cat = Cat(g), LabelKey = "goal.saved_sum" }.Write(ref h);
+        Columns(ref h, "gz-one", [g], 240, target);
+    }
+
+    internal string Day(in Html h, DateOnly day) => day.Year == today.Year ? BudgetPieces.Day(h, day) : BudgetPieces.Day(h, day) + " " + Text(day.Year);
 
     private void Band(ref Html h, string currency, List<GoalRow> goals)
     {
@@ -129,7 +140,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("gz-goal"u8);
         h.Open(Tag.A); h.Class("gz-open"u8); h.SetUrl(Attr.Href, "/goals/", g.Id);
         h.Open(Tag.Div); h.Class("gz-top"u8);
-        new Avatar(g.Name) { IconName = g.Icon is { } sign && IconSprite.Has(sign) ? sign : "piggy", Cat = cat }.Write(ref h);
+        Sign(g).Write(ref h);
         h.Open(Tag.Div); h.Class("gz-who"u8);
         h.Open(Tag.H2); h.Text(g.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8);

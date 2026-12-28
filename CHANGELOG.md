@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A loan and a savings goal open with their figures and their course; the form is behind "Edit"
 - "Money flow" under Analysis draws where the money of a period came from and where it went; a category opens to what it was spent on
 - The whole IBAN and the BIC of an account can be kept, encrypted, and copied with one press; asked for when a bank is connected, a file is read or an account is made, and off until then
 - "Free until payday" shows income that is due and not there yet

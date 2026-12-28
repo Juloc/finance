@@ -68,9 +68,10 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("Urlaub Seite", (await GetAsync(stranger, "/goals")).Html);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/goals/{id}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/goals/{id}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/goals/{id}/edit")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/goals/{id}/delete")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/goals/{id}/delete")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/goals/{id}", ("name", "Fremd"), ("target", "10"))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/goals/{id}/edit", ("name", "Fremd"), ("target", "10"))).Status);
         var update = await RunAsync<UpdateSavingsGoal, GoalChange, Base.Service.None>(stranger, new(id, "Fremd", null, null, null, null));
         Assert.Equal("not_found", update.Error?.Code);
         Assert.Equal("Urlaub Seite", (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals[0].Name);
@@ -89,7 +90,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("100", goal.Saved);
         var bad = await PostAsync(p, "/goals/new", ("name", "Kaputt Seite"), ("target", "abc"), ("currency", "EUR"));
         Assert.NotEqual(HttpStatusCode.SeeOther, bad.Status);
-        var changed = await PostAsync(p, $"/goals/{goal.Id}", ("name", "Rad Seite 2"), ("target", "2000"), ("saved", "500"), ("due", Today.AddMonths(4).ToString("yyyy-MM-dd")));
+        var changed = await PostAsync(p, $"/goals/{goal.Id}/edit", ("name", "Rad Seite 2"), ("target", "2000"), ("saved", "500"), ("due", Today.AddMonths(4).ToString("yyyy-MM-dd")));
         Assert.Equal(HttpStatusCode.SeeOther, changed.Status);
         var after = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals.Single();
         Assert.Equal("Rad Seite 2", after.Name);
@@ -138,7 +139,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         // the piggy bank again: nothing is kept
         var back = (await RunAsync<ReadSavingsGoals, Base.Service.None, GoalsView>(p, new())).Value.Goals.Single();
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/goals/{back.Id}", ("name", back.Name), ("target", "900"), ("saved", "0"), ("due", ""), ("icon", ""))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/goals/{back.Id}/edit", ("name", back.Name), ("target", "900"), ("saved", "0"), ("due", ""), ("icon", ""))).Status);
         Assert.Equal(1L, await app.Db.ScalarAsync<long>("select count(*) from savings_goals where user_id = $1 and icon is null", None, p.Id));
     }
 
@@ -314,7 +315,7 @@ public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
             var fields = new List<(string, string)> { ("name", "Rad Zahl"), ("target", "800"), ("saved", "500"), ("due", "") };
             fields.RemoveAll(f => f.Item1 == bad.Item1);
             fields.Add(bad);
-            var changed = await PostAsync(p, "/goals/" + id, [.. fields]);
+            var changed = await PostAsync(p, $"/goals/{id}/edit", [.. fields]);
             Assert.DoesNotContain("goal.changed", changed.Location ?? "");
             var goal = (await RunAsync<ReadSavingsGoal, ById, GoalRow>(p, new(id))).Value;
             Assert.Equal("500", goal.Saved);
