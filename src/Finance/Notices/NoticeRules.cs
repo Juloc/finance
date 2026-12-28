@@ -1,4 +1,7 @@
 using System.Globalization;
+using Finance.Contracts;
+using Finance.Expected;
+using Finance.Forecast;
 using Finance.Hints;
 using Finance.Owed;
 using Finance.Rates;
@@ -11,6 +14,16 @@ public sealed record Notice(string Kind, string Group, string Key, string Link);
 /// <summary>A booked debit that a bank brought in the last days.</summary>
 public sealed record BankDebit(Guid Id, decimal Amount, string Currency);
 
+/// <summary>The payments of contracts that come less often than once a month: a quarter's or a year's fee is easily forgotten.</summary>
+public static class RarePayments
+{
+    public static IEnumerable<Move> Of(ForecastPlan plan)
+    {
+        var rare = plan.Contracts.Where(c => ContractCycle.Rare(c.Cycle, c.Interval)).Select(c => c.Id).ToHashSet();
+        return plan.Moves.Where(m => m.Source == ExpectedGenerator.ContractSource && m.Amount < 0 && !m.Late && rare.Contains(m.RefId));
+    }
+}
+
 /// <summary>What was told before: when it was last still so.</summary>
 public sealed record Told(string Key, DateTimeOffset SeenAt);
 
@@ -18,8 +31,8 @@ public sealed record Told(string Key, DateTimeOffset SeenAt);
 public sealed record NoticeTurn(IReadOnlyList<Notice> New, IReadOnlyList<string> Over);
 
 /// <summary>
-/// The rules of the notices (ARCHITECTURE 19.5), pure. What there is to tell comes from the hints (16.4), which are already worked out without what the person answered; two kinds are added that are events and no hints: a large debit
-/// and a debit of instalments that is near.
+/// The rules of the notices (ARCHITECTURE 19.5), pure. What there is to tell comes from the hints (16.4), which are already worked out without what the person answered; some are added that are events and no hints: a large debit,
+/// and a debit of instalments or of a contract paid less often than monthly that is near.
 /// </summary>
 public static class NoticeRules
 {
@@ -32,8 +45,9 @@ public static class NoticeRules
     /// <summary>What was gone for this long and is so again is told again; a balance that goes up and down within a day is not.</summary>
     public static readonly TimeSpan Again = TimeSpan.FromDays(3);
 
+    /// <param name="rare">What contracts take less often than once a month (<see cref="RarePayments"/>).</param>
     /// <param name="until">The last day the money that is there must reach for (<see cref="ShortAccounts.End"/>).</param>
-    public static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed, IEnumerable<BankDebit> debits, RateBook book, string currency, DateOnly today, DateOnly until, NoticeChoice choice)
+    public static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed, IEnumerable<BankDebit> debits, RateBook book, string currency, DateOnly today, DateOnly until, NoticeChoice choice, IEnumerable<Move>? rare = null)
     {
         var list = new List<Notice>();
         var near = today.AddDays(choice.NearDays);
@@ -68,6 +82,7 @@ public static class NoticeRules
         foreach (var d in owed?.Debits ?? []) if (d.Day >= today) Ahead(NoticeChoice.Owed, $"owed:{d.RefId:N}:{d.Day:yyyy-MM-dd}", d.Day, "/owed");
         // the day of a purchase that is paid later is only the usual one, so once its day is near it is told once and not again
         foreach (var i in owed?.Items ?? []) if (i.Plan is null) Ahead(NoticeChoice.Owed, $"owed:{i.RefId:N}", i.Next, "/owed");
+        foreach (var m in rare ?? []) if (m.Day >= today) Ahead(NoticeChoice.Rare, $"rare:{m.RefId:N}:{m.Day:yyyy-MM-dd}", m.Day, $"/contracts/{m.RefId}");
         foreach (var d in debits)
             if (d.Amount < 0 && choice.IsLarge(-d.Amount, d.Currency, book, currency, today)) list.Add(new(NoticeChoice.Debit, "debit", DebitKey(d.Id), $"/bookings/{d.Id}"));
         return list;

@@ -2784,7 +2784,7 @@ create table category_suggestions (   -- what the model proposed, kept so a "no"
 
 The base has the bell, its list, the push to a phone and the quiet hours (`Notifier`); the plan of an inbox and a `notices` table of our own is dropped. Finanzen only decides **what** to tell and remembers **that** it told it.
 
-- **The job `notices`** (hourly, after the data jobs): `NoticeService` works out the hints of 16.4 and two events that are no hints, compares them with `notices_told` (migration 073: person, key, last seen; no words, no amount) and sends what is new. What is remembered is committed before anything is sent: a failure can lose a notice and never repeats one.
+- **The job `notices`** (hourly, after the data jobs): `NoticeService` works out the hints of 16.4 and the events that are no hints, compares them with `notices_told` (migration 073: person, key, last seen; no words, no amount) and sends what is new. What is remembered is committed before anything is sent: a failure can lose a notice and never repeats one.
 - **A notice holds no name and no figure**, because a locked phone shows it. It says what kind of thing it is and leads to the place. Several of a sort at once are one notification with their number.
 - **What is told** (`NoticeRules`, pure), each kind with its switch, all on:
 
@@ -2794,6 +2794,7 @@ The base has the bell, its list, the push to a phone and the quiet hours (`Notif
 | `debit` | a booked row that a **bank** brought (not a file, not by hand) in the last 7 days, at least the person's amount in the report currency (500 until changed; no rate, no notice), no transfer, not ignored |
 | `budget` | a budget is near or over (the hint; its key holds the period and the state) |
 | `owed` | a debit of a card with instalments, or a purchase paid later: the same two times |
+| `rare` | a payment of a contract that is paid less often than once a month (a quarter's or a year's fee): the same two times |
 | `contract` | a notice deadline 3, 2 and 1 month before it (2 weeks can be added), each reminder a notice of its own that takes the place of the one before, until the contract is cancelled or the hint answered; a payment that is missing or stopped |
 | `price` | a contract became dearer (not cheaper) |
 | `bank` | a connection needs the person |

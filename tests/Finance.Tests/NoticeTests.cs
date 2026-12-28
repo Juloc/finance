@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Base.Data;
+using Finance.Contracts;
 using Finance.Expected;
 using Finance.Forecast;
 using Finance.Hints;
@@ -66,6 +67,20 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public void What_a_contract_takes_less_often_than_monthly_is_told_ahead()
+    {
+        Assert.Equal([false, false, true, true, true, false, true], new[] { ("weekly", 1), ("monthly", 1), ("monthly", 2), ("quarterly", 1), ("yearly", 1), ("weekly", 4), ("weekly", 5) }.Select(c => ContractCycle.Rare(c.Item1, c.Item2)));
+        var (rent, fee, club) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        static Move Takes(Guid id, DateOnly day, string name, decimal amount, bool late = false) => new(ExpectedGenerator.ContractSource, id, day, name, amount, "EUR", late, true, true);
+        static ExpectedContract C(Guid id, string name, string cycle, int interval = 1) => new(id, name, "expense", 10m, "EUR", cycle, interval, new(2026, 1, 1), null, null, null, default, []);
+        Move[] moves = [Takes(rent, new(2026, 12, 12), "Miete Beispiel", -400m), Takes(fee, new(2026, 12, 12), "Gebühr Beispiel", -55m), Takes(club, new(2026, 12, 28), "Verein Beispiel", -90m), Takes(fee, new(2026, 12, 9), "Gebühr Beispiel", -55m, true)];
+        var plan = new ForecastPlan("EUR", Today, Today.AddDays(90), [], moves, Rates, [], [], [C(rent, "Miete Beispiel", "monthly"), C(fee, "Gebühr Beispiel", "quarterly"), C(club, "Verein Beispiel", "monthly", 6)], false);
+        List<Notice> Rare(NoticeChoice choice) => NoticeRules.Of([], null, [], Rates, "EUR", Today, Until, choice, RarePayments.Of(plan));
+        Assert.Equal([("rare", $"rare:{fee:N}:2026-12-12"), ("rare_early", $"rare:{club:N}:2026-12-28:early")], Rare(NoticeChoice.Usual).Select(n => (n.Group, n.Key)));
+        Assert.Equal(["rare"], Rare(new(Early: false)).Select(n => n.Group));
+    }
+
+    [Fact]
     public void What_is_still_to_be_told_stands_on_its_day()
     {
         var owed = new OwedMoney("EUR", Today, 40m, [new(Guid.NewGuid(), "Buchladen Beispiel", "", 40m, 40m, "EUR", new(2026, 12, 20), new(2026, 12, 20), true)], [], null, null, []);
@@ -81,6 +96,8 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
         // everything that is to come stands there by its day, a budget is no payment; the salary is a look at the accounts, the rent a large debit
         Assert.Equal(["Gehalt Beispiel", "Buchladen Beispiel", "Miete Beispiel", "Gehalt Beispiel"], Plan(NoticeChoice.Usual, job).Select(n => n.Name));
         Assert.Equal([new DateOnly(2026, 12, 14)], Plan(NoticeChoice.Usual, job)[0].Told);
+        Assert.Equal([(ComingWhy.Salary, null), (ComingWhy.Later, NoticeChoice.Owed), (ComingWhy.Contract, NoticeChoice.Debit), (ComingWhy.Salary, null)], Plan(NoticeChoice.Usual, job).Select(n => (n.Why, n.Notice)));
+        Assert.All(Plan(new([.. NoticeChoice.Kinds]), job), n => Assert.Null(n.Notice));            // nothing is told: no line has the colour of a kind
         Assert.Equal((true, false), (Plan(NoticeChoice.Usual, job)[2].Large, Plan(new([NoticeChoice.Debit]), job)[2].Large));
         // told with the salary and again shortly before, or only what is switched on; a day that is today or past is not to come
         Assert.Equal([new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 17)], Told(NoticeChoice.Usual, job));

@@ -7,8 +7,8 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// "Verlauf" (PAGES.md): what the person did in Aufräumen, the newest first, each with "Rückgängig" for as long as it can be taken back; what was taken back stays and says so.
-/// The tabs on top show one kind alone.
+/// "Verlauf" (PAGES.md): what the person did in Aufräumen, the newest first, each with "Rückgängig" for as long as it can be taken back; what was taken back stays and says so in the place of the key.
+/// The tabs on top show one kind alone, or what was taken back.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
 public sealed class HistoryPage(ReadHistory read) : Page
@@ -26,7 +26,7 @@ public sealed class HistoryPage(ReadHistory read) : Page
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _kind = HistoryList.Kinds.Any(k => k.Name == c.Query("kind")) ? c.Query("kind") : null;
+        _kind = c.Query("kind") == HistoryList.Undone || HistoryList.Kinds.Any(k => k.Name == c.Query("kind")) ? c.Query("kind") : null;
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -36,7 +36,8 @@ public sealed class HistoryPage(ReadHistory read) : Page
     {
         page.Title("steps.title").Back(TidyPage.Href(TidyWhat.Open)).Layout("stack");
         if (_view.Entries.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Clock, "steps.none_title", "steps.none"))); return; }
-        page.Add(new Capsule("steps.kinds", [new NavLink(Address, "steps.all", _kind is null) { IconName = Ic.List }, .. HistoryList.Kinds.Select(k => new NavLink(Address + "?kind=" + k.Name, k.Key, _kind == k.Name) { IconName = k.Icon })]));
+        page.Add(new Capsule("steps.kinds", [new NavLink(Address, "steps.all", _kind is null) { IconName = Ic.List }, .. HistoryList.Kinds.Select(k => new NavLink(Address + "?kind=" + k.Name, k.Key, _kind == k.Name) { IconName = k.Icon }),
+            new NavLink(Address + "?kind=" + HistoryList.Undone, "steps.undone", _kind == HistoryList.Undone) { IconName = Ic.Undo }]));
         page.Add(new HistoryList(_view, _kind, _write));
     }
 
@@ -54,6 +55,9 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
 {
     private readonly Dictionary<Guid, ChoiceCategory> _byId = view.Categories.ToDictionary(c => c.Id);
 
+    /// <summary>The tab of what was taken back, whatever its kind.</summary>
+    public const string Undone = "undone";
+
     /// <summary>What the tabs show one at a time.</summary>
     public static readonly (string Name, string Key, string Icon, HistoryKind[] Of)[] Kinds =
     [
@@ -65,16 +69,21 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
     {
         h.Use(TidyShell.Css);
         var zone = h.Context.Zone;
-        var shown = kind is null ? view.Entries : [.. view.Entries.Where(e => Kinds.First(k => k.Name == kind).Of.Contains(e.Kind))];
+        var shown = kind is null ? view.Entries : kind == Undone ? [.. view.Entries.Where(e => e.UndoneAt is not null)] : [.. view.Entries.Where(e => Kinds.First(k => k.Name == kind).Of.Contains(e.Kind))];
         if (shown.Count == 0) { new Card(null, new EmptyState(Ic.Clock, "steps.none_title", "steps.none_kind")).Write(ref h); return; }
-        foreach (var day in shown.GroupBy(e => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(e.At, zone).DateTime)))
+        // today and yesterday on their own, what is older month by month with its day in the row
+        var yesterday = Day(h.Context.Now, zone).AddDays(-1);
+        foreach (var part in shown.GroupBy(e => Day(e.At, zone) is var d && d >= yesterday ? d : new DateOnly(d.Year, d.Month, 1)))
         {
+            var days = Day(part.First().At, zone) >= yesterday;
             h.Open(Tag.Section); h.Class("tu-day"u8);
-            h.Open(Tag.H2); h.DayName(day.First().At); h.Close(Tag.H2);
-            StartFrame.Tray(ref h, [.. day.Select(e => (IComponent)Row(e))]);
+            h.Open(Tag.H2); if (days) h.DayName(part.First().At); else { h.Text(BudgetPieces.Month(h, part.Key)); h.Text(" "); h.Number(part.Key.Year); } h.Close(Tag.H2);
+            StartFrame.Tray(ref h, [.. part.Select(e => (IComponent)Row(e, days ? null : Day(e.At, zone)))]);
             h.Close(Tag.Section);
         }
     }
+
+    private static DateOnly Day(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
     private ChoiceCategory? Of(Guid? id) => id is { } g && _byId.TryGetValue(g, out var c) ? c : null;
 
@@ -105,8 +114,8 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
         _ => h.Plain("steps.two"),
     };
 
-    private IComponent? End(HistoryEntry e) => e.UndoneAt is null && write ? new PostButton(HistoryPage.Undo(e), "common.undo") { IconName = Ic.Undo, Mini = true } : null;
+    private IComponent? End(HistoryEntry e) => e.UndoneAt is not null ? Badge.Neutral("steps.undone") : write ? new PostButton(HistoryPage.Undo(e), "common.undo") { IconName = Ic.Undo, Mini = true } : null;
 
-    private ListRow Row(HistoryEntry e) => new(Mark(e), new Piece((ref Html h) => h.Text(Name(h, e))),
-        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); h.Clock(e.At); if (e.UndoneAt is not null) { h.Text(" · "); h.T("steps.undone"); } }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
+    private ListRow Row(HistoryEntry e, DateOnly? day) => new(Mark(e), new Piece((ref Html h) => h.Text(Name(h, e))),
+        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); if (day is { } d) { h.Text(BudgetPieces.Day(h, d)); h.Text(", "); } h.Clock(e.At); }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
 }

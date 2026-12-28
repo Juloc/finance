@@ -25,8 +25,8 @@ public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Lar
     public static DateOnly From(DateOnly deadline, int reminder) => reminder == TwoWeeks ? deadline.AddDays(-14) : deadline.AddMonths(-reminder);
 
     /// <summary>The kinds with a switch of their own, in the order of the page.</summary>
-    public const string Short = "short", Debit = "debit", Budget = "budget", Owed = "owed", Contract = "contract", Price = "price", Bank = "bank";
-    public static readonly string[] Kinds = [Short, Debit, Budget, Owed, Contract, Price, Bank];
+    public const string Short = "short", Debit = "debit", Budget = "budget", Owed = "owed", Rare = "rare", Contract = "contract", Price = "price", Bank = "bank";
+    public static readonly string[] Kinds = [Short, Debit, Budget, Owed, Rare, Contract, Price, Bank];
 
     public static readonly NoticeChoice Usual = new();
 

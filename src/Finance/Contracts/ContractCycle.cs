@@ -28,6 +28,9 @@ public static class ContractCycle
         return cycle switch { "weekly" => 52m, "quarterly" => 4m, "yearly" => 1m, _ => 12m } / interval;
     }
 
+    /// <summary>Whether it is paid less often than once a month: such a payment is easily forgotten.</summary>
+    public static bool Rare(string cycle, int interval) => PeriodsPerYear(cycle, interval) < 12m;
+
     /// <summary>The cost of one payment per month, derived and never stored: rounded to the minor unit, half away from zero.</summary>
     public static decimal PerMonth(decimal amount, string cycle, int interval, int digits = 2) => Math.Round(amount * PeriodsPerYear(cycle, interval) / 12m, digits, MidpointRounding.AwayFromZero);
 

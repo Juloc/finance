@@ -24,7 +24,7 @@
 .nt-days-list summary .icon { transition: rotate 0.2s var(--ease); }
 .nt-days-list details[open] > summary .icon { rotate: 180deg; }
 .nt-days-list ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
-.nt-line { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 4px var(--s3); min-height: 56px; padding: 8px 14px 8px 10px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); color: var(--text); text-decoration: none; }
+.nt-line { display: grid; grid-template-columns: 34px auto minmax(0, 1fr) auto; align-items: center; gap: 4px var(--s3); min-height: 56px; padding: 8px 14px 8px 10px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); color: var(--text); text-decoration: none; }
 .nt-line:not(:has(> .nt-told)) > :is(.nt-what, .nt-sum) { grid-row: 1 / span 2; }
 a.nt-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nt-day { grid-row: 1 / span 2; display: grid; justify-items: center; line-height: 1.15; }
@@ -33,9 +33,20 @@ a.nt-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
 .nt-what { display: grid; justify-items: start; gap: 2px; min-width: 0; }
 .nt-what > b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .nt-what > small { color: var(--text-2); font-size: var(--text-s); }
-.nt-told { grid-column: 2 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 12px; background: color-mix(in oklab, var(--warn) 18%, transparent); color: var(--text); font-size: var(--text-s); font-weight: 600; }
-.nt-told .icon { flex: none; color: var(--warn); }
+.nt-line > .dot { grid-row: 1 / span 2; }
+.nt-told { grid-column: 3 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 12px; background: color-mix(in oklab, var(--cat, var(--text-3)) 18%, transparent); color: var(--text); font-size: var(--text-s); font-weight: 600; }
+.nt-told .icon { flex: none; color: var(--cat, var(--text-2)); }
 .nt-sum { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* a narrow one: the name has the whole width, the reason and the amount share the line under it */
+@media (max-width: 599px) {
+  .nt-line { gap: 2px var(--s2); }
+  .nt-line:not(:has(> .nt-told)) > .nt-sum { grid-row: auto; }
+  .nt-line > :is(.nt-day, .dot) { grid-row: 1 / span 3; }
+  .nt-what { display: contents; }
+  .nt-what > b { grid-column: 3 / -1; }
+  .nt-what > small { grid-column: 3; }
+  .nt-sum { grid-column: 4; }
+}
 @media (min-width: 1100px) {
   .nt-days-list summary { cursor: default; }
   .nt-days-list summary .icon { display: none; }

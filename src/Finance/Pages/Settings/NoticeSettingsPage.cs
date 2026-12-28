@@ -93,7 +93,7 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
     private void Sorts(ref Html h)
     {
         h.Open(Tag.Div); h.Class("nt-sorts"u8);
-        Sort(ref h, "money", [NoticeChoice.Short, NoticeChoice.Owed, NoticeChoice.Budget], (ref Html w) =>
+        Sort(ref h, "money", [NoticeChoice.Short, NoticeChoice.Owed, NoticeChoice.Rare, NoticeChoice.Budget], (ref Html w) =>
         {
             new FormCheck(NoticeSettingsPage.EarlyField, "notices.early", state, Choice.Early).Write(ref w);
             w.Open(Tag.Div); w.Class("nt-days"u8);
@@ -178,14 +178,17 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
         h.Open(Tag.Small); h.T("fmt.weekday." + (((int)n.Day.DayOfWeek + 6) % 7 + 1).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Small);
         h.Open(Tag.B); h.Number(n.Day.Day); h.Close(Tag.B);
         h.Close(Tag.Span);
+        // the sign and the colour of the kind of warning it belongs to; what belongs to none is grey
+        if (n.Notice is { } kind) new Lead(Look(kind).Icon, "cat-" + Look(kind).Cat.ToString(CultureInfo.InvariantCulture) + " cat-soft").Write(ref h);
+        else new Lead(n.Why switch { ComingWhy.Contract => Ic.Repeat, ComingWhy.Salary => Ic.Coin, ComingWhy.Deadline => Ic.Clock, ComingWhy.Instalment or ComingWhy.Later => "card", _ => Ic.Calendar }, "cat-soft").Write(ref h);
         h.Open(Tag.Span); h.Class("nt-what"u8);
         h.Open(Tag.B); h.Text(n.Name); h.Close(Tag.B);
-        if (n.Kind is ComingKind.Deadline or ComingKind.Salary) { h.Open(Tag.Small); h.T(n.Kind == ComingKind.Deadline ? "notices.coming_cancel" : "notices.coming_salary"); h.Close(Tag.Small); }
+        h.Open(Tag.Small); h.Text(Why(h, n)); h.Close(Tag.Small);
         h.Close(Tag.Span);
         if (n.Amount is { } amount) { h.Open(Tag.Span); h.Class("nt-sum"u8); h.Text(MoneyText.Signed(ref h, amount, n.Currency)); h.Close(Tag.Span); }
         if (n.Told.Count > 0 || n.Large)
         {
-            h.Open(Tag.Span); h.Class("nt-told"u8);
+            h.Open(Tag.Span); h.Class("nt-told"u8); if (n.Notice is { } sort) h.Class("cat-" + Look(sort).Cat.ToString(CultureInfo.InvariantCulture));
             Icon.WriteSmall(ref h, Ic.Bell);
             h.Open(Tag.Span);
             var words = new List<string>();
@@ -199,8 +202,18 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
         h.Close(Tag.Li);
     }
 
+    /// <summary>Why it stands in the calendar, in words.</summary>
+    private static string Why(in Html h, Coming n) => n.Why switch
+    {
+        ComingWhy.Contract when n.Amount > 0 => h.Plain("notices.why.income"),
+        ComingWhy.Contract when n is { Cycle: { } cycle, Interval: <= 1 } => h.Plain("notices.why.contract." + cycle),
+        ComingWhy.Contract when n.Cycle is { } cycle => h.Plain("notices.why.contract").Replace("{cycle}", ContractWords.Rhythm(h, cycle, n.Interval), StringComparison.Ordinal),
+        ComingWhy.Contract => h.Plain("notices.why.contract.monthly"),
+        _ => h.Plain("notices.why." + n.Why.ToString().ToLowerInvariant()),
+    };
+
     private static (string Icon, int Cat) Look(string kind) => kind switch
     {
-        NoticeChoice.Short => ("bank", 8), NoticeChoice.Debit => ("arrow-up", 5), NoticeChoice.Budget => ("gauge", 1), NoticeChoice.Owed => ("card", 4), NoticeChoice.Contract => ("clock", 7), NoticeChoice.Price => ("tag", 3), _ => ("link", 6),
+        NoticeChoice.Short => ("bank", 8), NoticeChoice.Debit => ("arrow-up", 5), NoticeChoice.Budget => ("gauge", 1), NoticeChoice.Owed => ("card", 4), NoticeChoice.Rare => (Ic.Repeat, 2), NoticeChoice.Contract => ("clock", 7), NoticeChoice.Price => ("tag", 3), _ => ("link", 6),
     };
 }
