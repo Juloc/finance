@@ -1,59 +1,112 @@
+using System.Globalization;
 using Base.Ui;
 using Finance.Owed;
 
 namespace Finance.Pages;
 
-/// <summary>The page: the figures, then the purchases and how the payments and what is open change at the left, the months at the right; one under the other on a narrow window.</summary>
-internal sealed class OwedCourse(OwedMoney o) : IComponent
+/// <summary>
+/// The page "Raten" in one of three looks (<see cref="Services.Looks.OwedPage"/>); in each a purchase has its own colour, and the pictures reach until everything is paid. A: what goes off per month over a timetable, a bar per purchase from now
+/// to its last instalment. B: a card per purchase with its own falling line. C: the purchases as a list, beside it both pictures with all of them. Under it, month by month what goes off. To give up a look, delete its method.
+/// </summary>
+internal sealed class OwedCourse(OwedMoney o, char look) : IComponent
 {
+    // colours that stay apart from each other; the open purchases without instalments keep their own
+    private static readonly int[] Colours = [4, 5, 0, 3, 2, 1, 7];
+    private readonly Dictionary<OwedItem, int> _cats = new(ReferenceEqualityComparer.Instance);
+    private int Months => o.Lines.Count == 0 ? 0 : o.Lines.Max(l => l.Pays.Count);
+
+    private int Cat(OwedItem? i) => i is not null && _cats.TryGetValue(i, out var c) ? c : OwedWords.LaterCat;
+    private DateOnly Month(int i) => o.Months[0].Month.AddMonths(i);
+
     public void Write(ref Html h)
     {
+        foreach (var l in o.Lines) if (l.Item is { } i) _cats[i] = Colours[_cats.Count % Colours.Length];
         OwedWords.Tiles(h, o, new Amounts(false), links: false).Write(ref h);
-        h.Open(Tag.Div); h.Class("ow-page"u8);
-        h.Open(Tag.Div); h.Class("stack"u8);
-        Items(ref h, "owed.rates", [.. o.Items.Where(i => i.Plan is not null)]);
-        Items(ref h, "owed.later", [.. o.Items.Where(i => i.Plan is null)]);
-        Charts(ref h);
-        h.Close(Tag.Div);
-        Months(ref h);
-        h.Close(Tag.Div);
+        switch (look) { case 'b': Cards(ref h); break; case 'c': Lines(ref h); break; default: Timetable(ref h); break; }
+        MonthList(ref h);
     }
 
-    private void Items(ref Html h, string key, IReadOnlyList<OwedItem> items)
+    // ---- A ----
+    private void Timetable(ref Html h)
     {
-        if (items.Count == 0) return;
-        Part(ref h, key);
-        StartFrame.Tray(ref h, [.. items.Select(i => (IComponent)new ListRow(OwedWords.Mark(i), new Piece((ref Html w) => w.Text(OwedWords.Name(i))), new Piece((ref Html w) => w.Text(OwedRows.Line(w, o, i))),
-            new Piece((ref Html w) => { w.Open(Tag.B); w.Class("ow-end"u8); w.Text(OwedRows.Rest(w, i)); w.Close(Tag.B); }))
-            { Href = OwedWords.Link(i), Extra = i.Plan is { } p ? [new Meter(p.Paid, p.Months) { LabelKey = "cards.paid", Bare = true, Cat = OwedWords.Cat }] : [] })]);
+        Pays(ref h);
+        Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
+        PartRow.Tray(ref h, [.. Plans().Select(l => Row(l, (0, l.Lasts * 100.0 / Math.Max(1, Months), Cat(l.Item))))], bars: true);
         h.Close(Tag.Section);
     }
 
-    private static void Part(ref Html h, string key)
+    // ---- B ----
+    private void Cards(ref Html h)
+    {
+        Pays(ref h);
+        Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
+        var (n, rows) = (0, new List<IComponent>());
+        foreach (var l in Plans())
+        {
+            if (l.Item?.Plan is null) { rows.Add(Row(l, null)); continue; }
+            var course = Course("owed-c" + (n++).ToString(CultureInfo.InvariantCulture), [l], ChartKind.Area, l.Lasts, 130, h);
+            rows.Add(Row(l, null, new El(Tag.Div, course).Class("ow-chart")));
+        }
+        PartRow.Tray(ref h, rows, two: true);
+        h.Close(Tag.Section);
+    }
+
+    // ---- C ----
+    private void Lines(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("ow-page"u8);
+        Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
+        PartRow.Tray(ref h, [.. Plans().Select(l => Row(l, null))]);
+        h.Close(Tag.Section);
+        h.Open(Tag.Div); h.Class("stack"u8);
+        Pays(ref h);
+        if (o.Lines.Any(l => l.Item is not null)) One(ref h, "owed.open", Course("owed-course", [.. o.Lines.Where(l => l.Item is not null)], ChartKind.Lines, Months, 220, h));
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+    }
+
+    // the plans, then each purchase without instalments by itself
+    private IEnumerable<OwedLine> Plans() => [.. o.Lines.Where(l => l.Item is not null), .. o.Items.Where(i => i.Plan is null).Select(i => new OwedLine(i, [.. Enumerable.Range(0, 1 + (i.Next.Year - Month(0).Year) * 12 + i.Next.Month - Month(0).Month).Select(n => 1m)]))];
+
+    private PartRow Row(OwedLine l, (double, double, int)? bar, IComponent? below = null)
+    {
+        var i = l.Item!;
+        return new(PartRow.Tile(i.Plan is null ? Ic.Clock : OwedWords.Icon, Cat(i)), new Piece((ref Html h) => h.Text(OwedWords.Name(i))), new Piece((ref Html h) => h.Text(OwedRows.Line(h, o, i))),
+            new Piece((ref Html h) => h.Text(PlanText.Whole(h, i.Rest, i.Currency)))) { Href = OwedWords.Link(i), Bar = bar, Below = below };
+    }
+
+    /// <summary>What goes off in each month, purchase upon purchase, until everything is paid.</summary>
+    private void Pays(ref Html h)
+    {
+        if (Months < 2) return;
+        var (language, currency, later) = (h.Texts.Language, o.Currency, h.Plain("owed.later"));
+        // the one that lasts longest lies at the bottom, so what ends goes off the top
+        List<OwedLine> lines = [.. o.Lines.Reverse()];
+        var points = new Base.Ui.ChartPoint[Months];
+        for (var i = 0; i < points.Length; i++) points[i] = new(Label(h, i), [.. lines.Select(l => (double)l.Pays[i])], ContractWords.MonthYear(h, Month(i)));
+        One(ref h, "owed.per_month", new Chart("owed-pays", [.. lines.Select(l => new ChartSeries(l.Item is { } i ? OwedWords.Name(i) : later) { Cat = Cat(l.Item) })], points)
+            { Kind = ChartKind.BarsStacked, Height = 220, Format = v => PlanText.Whole(language, (decimal)v, currency) });
+    }
+
+    /// <summary>What is open of the purchases after each month, from today down to nothing.</summary>
+    private Chart Course(string id, IReadOnlyList<OwedLine> lines, ChartKind kind, int months, int height, in Html h)
+    {
+        var (language, currency) = (h.Texts.Language, o.Currency);
+        var left = lines.Select(l => l.Left).ToList();
+        var points = new Base.Ui.ChartPoint[months + 1];
+        points[0] = new(h.Plain("fmt.today"), [.. lines.Select(l => (double)l.Pays.Sum())]);
+        for (var i = 0; i < months; i++) points[i + 1] = new(Label(h, i), [.. left.Select(l => (double)l[i])], ContractWords.MonthYear(h, Month(i)));
+        return new Chart(id, [.. lines.Select(l => new ChartSeries(OwedWords.Name(l.Item!)) { Cat = Cat(l.Item) })], points) { Kind = kind, Height = height, Format = v => PlanText.Whole(language, (decimal)v, currency) };
+    }
+
+    // over more than a year a month alone does not say when
+    private string Label(in Html h, int i) => Months <= 12 ? BudgetPieces.ShortMonth(h, Month(i)) : Month(i).ToString("MM/yy", CultureInfo.InvariantCulture);
+
+    private static void Part(ref Html h, string key, bool guessed = false)
     {
         h.Open(Tag.Section); h.Class("ow-part"u8);
         h.Open(Tag.H2); h.T(key); h.Close(Tag.H2);
-    }
-
-    /// <summary>What goes off in each month as bars, and what is open after it as a line that falls.</summary>
-    private void Charts(ref Html h)
-    {
-        if (o.Months.Count < 2) return;
-        var (language, currency) = (h.Texts.Language, o.Currency);
-        var pays = new Base.Ui.ChartPoint[o.Months.Count];
-        var open = new Base.Ui.ChartPoint[o.Months.Count + 1];
-        open[0] = new(h.Plain("fmt.today"), [(double)o.Total]);
-        for (var i = 0; i < o.Months.Count; i++)
-        {
-            var (label, title) = (BudgetPieces.ShortMonth(h, o.Months[i].Month), ContractWords.MonthYear(h, o.Months[i].Month));
-            pays[i] = new(label, [(double)o.Months[i].Amount], title);
-            open[i + 1] = new(label, [(double)o.Months[i].Left], title);
-        }
-        string Format(double v) => PlanText.Whole(language, (decimal)v, currency);
-        h.Open(Tag.Div); h.Class("ow-charts"u8);
-        One(ref h, "owed.per_month", new Chart("owed-pays", [ChartSeries.Keyed("owed.per_month") with { Cat = 5 }], pays) { Kind = ChartKind.Bars, Height = 180, Format = Format });
-        One(ref h, "owed.open", new Chart("owed-course", [ChartSeries.Keyed("owed.open") with { Cat = OwedWords.Cat }], open) { Kind = ChartKind.Area, Height = 180, Format = Format });
-        h.Close(Tag.Div);
+        if (guessed) { h.Open(Tag.P); h.T("owed.later_hint"); h.Close(Tag.P); }
     }
 
     private static void One(ref Html h, string key, Chart chart)
@@ -63,41 +116,45 @@ internal sealed class OwedCourse(OwedMoney o) : IComponent
         h.Close(Tag.Section);
     }
 
-    /// <summary>Every month with what goes off in it and what is open after it; a month in which less goes off than before says why. Its payments fold open.</summary>
-    private void Months(ref Html h)
+    /// <summary>The next months with what goes off in each and what is open after it; one in which less goes off than before says why. Its payments fold open.</summary>
+    private void MonthList(ref Html h)
     {
         Part(ref h, "owed.months");
-        h.Open(Tag.Div); h.Class("ow-months"u8);
         OwedMonth? before = null;
+        var rows = new List<IComponent>();
         foreach (var m in o.Months)
         {
-            if (m.Parts.Count > 0) Month(ref h, m, before);
+            if (m.Parts.Count > 0) rows.Add(Month(m, before));
             before = m;
         }
-        h.Close(Tag.Div);
+        PartRow.Tray(ref h, rows, two: true);
         h.Close(Tag.Section);
     }
 
-    private void Month(ref Html h, OwedMonth m, OwedMonth? before)
+    private PartRow Month(OwedMonth m, OwedMonth? before) => new(null, new Piece((ref Html h) => h.Text(ContractWords.Capital(ContractWords.Month(h, m.Month, o.Today)))), new Piece((ref Html h) =>
     {
-        h.Open(Tag.Details); h.Class("ow-month"u8);
-        h.Open(Tag.Summary);
-        h.Open(Tag.Span); h.Open(Tag.B); h.Text(ContractWords.Capital(ContractWords.Month(h, m.Month, o.Today))); h.Close(Tag.B);
-        h.Open(Tag.Span); h.Text(h.Plain(m.Left == 0 ? "owed.after_none" : "owed.after").Replace("{amount}", PlanText.Whole(h, m.Left, o.Currency), StringComparison.Ordinal)); h.Close(Tag.Span);
-        if (before is not null && m.Amount < before.Amount && OwedRows.Ended(before) is { Length: > 0 } ended)
+        h.Text(h.Plain(m.Left == 0 ? "owed.after_none" : "owed.after").Replace("{amount}", PlanText.Whole(h, m.Left, o.Currency), StringComparison.Ordinal));
+        if (before is null || m.Amount >= before.Amount || OwedRows.Ended(before) is not { Length: > 0 } ended) return;
+        h.Open(Tag.Span); h.Class("ow-less"u8); Icon.WriteSmall(ref h, Ic.Check); h.Open(Tag.Span);
+        h.Text(h.Plain("owed.less").Replace("{amount}", PlanText.Money(h, before.Amount - m.Amount, o.Currency), StringComparison.Ordinal).Replace("{name}", ended, StringComparison.Ordinal));
+        h.Close(Tag.Span); h.Close(Tag.Span);
+    }), new Piece((ref Html h) => h.Text(PlanText.Money(h, m.Amount, o.Currency)))) { Body = new Piece((ref Html h) => Payments(ref h, m)) };
+
+    // the payments of a month in four columns that stand under each other in every month
+    private void Payments(ref Html h, OwedMonth m)
+    {
+        h.Open(Tag.Div); h.Class("ow-pays"u8);
+        foreach (var p in m.Parts)
         {
-            h.Open(Tag.Span); h.Class("ow-less"u8); Icon.WriteSmall(ref h, Ic.Check); h.Open(Tag.Span);
-            h.Text(h.Plain("owed.less").Replace("{amount}", PlanText.Money(h, before.Amount - m.Amount, o.Currency), StringComparison.Ordinal).Replace("{name}", ended, StringComparison.Ordinal));
-            h.Close(Tag.Span); h.Close(Tag.Span);
+            var item = o.Items.FirstOrDefault(i => i.RefId == p.RefId && i.Name == p.Name && (i.Plan?.Months ?? 0) == p.Of);
+            h.Open(Tag.A); h.Set(Attr.Href, p.Number == 0 ? "/bookings/" + p.RefId : "/accounts/" + p.RefId + CardWords.Part);
+            h.Open(Tag.I); h.Class("cat-" + Cat(item).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.I);
+            h.Open(Tag.Span); h.Text(p.Number == 0 ? p.Name : CardWords.Merchant(p.Name)); h.Close(Tag.Span);
+            h.Open(Tag.Small); h.Text(p.Number == 0 ? ContractWords.Near(h, p.Day, o.Today) : OwedWords.Rate(h, p.Number, p.Of)); h.Close(Tag.Small);
+            h.Open(Tag.B); h.Text(PlanText.Money(h, p.Amount, p.Currency)); h.Close(Tag.B);
+            h.Close(Tag.A);
         }
-        h.Close(Tag.Span);
-        h.Open(Tag.Strong); h.Text(PlanText.Money(h, m.Amount, o.Currency)); h.Close(Tag.Strong);
-        Icon.WriteSmall(ref h, Ic.Down);
-        h.Close(Tag.Summary);
-        new RowList([.. m.Parts.Select(p => new ListRow(new Avatar(p.Name) { IconName = p.Number == 0 ? Ic.Clock : OwedWords.Icon, Cat = p.Number == 0 ? OwedWords.LaterCat : OwedWords.Cat, Square = true },
-            new Piece((ref Html w) => w.Text(p.Number == 0 ? p.Name : CardWords.Merchant(p.Name))), new Piece((ref Html w) => w.Text(ContractWords.Near(w, p.Day, o.Today) + " · " + OwedWords.Rate(w, p.Number, p.Of))),
-            new Piece((ref Html w) => w.Text(PlanText.Money(w, p.Amount, p.Currency)))) { Href = p.Number == 0 ? "/bookings/" + p.RefId : "/accounts/" + p.RefId + CardWords.Part })]).Write(ref h);
-        h.Close(Tag.Details);
+        h.Close(Tag.Div);
     }
 }
 

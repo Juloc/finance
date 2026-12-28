@@ -94,47 +94,25 @@ internal sealed class FreeOverview(FreeMoney f, char look, string? chosen) : ICo
     {
         h.Open(Tag.Section); h.Class("fp-side"u8);
         h.Open(Tag.H2); h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span); h.Open(Tag.B); h.Text(PlanText.Money(h, sum, f.Currency)); h.Close(Tag.B); h.Close(Tag.H2);
-        h.Open(Tag.Div); h.Class("fp-list"u8);
-        foreach (var p in parts) Fold(ref h, p, null);
-        h.Close(Tag.Div);
+        PartRow.Tray(ref h, [.. parts.Select(p => Fold(p))]);
         h.Close(Tag.Section);
     }
 
     // one part as a row that folds open, what comes in open from the start; one without lines is only the row
-    private void Fold(ref Html h, FreePart p, (double From, double To)? bar)
-    {
-        var folds = p.Lines.Count > 0;
-        if (folds) { h.Open(Tag.Details); h.Class("fp-part"u8); if (p.Name == FreeMoney.Income) h.Flag(Attr.Open); h.Open(Tag.Summary); } else { h.Open(Tag.Div); h.Class("fp-part"u8); h.Open(Tag.Div); }
-        h.Class("fp-head"u8);
-        Head(ref h, p, bar);
-        if (folds) { Base.Ui.Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary); new RowList(p.Lines).Write(ref h); h.Close(Tag.Details); } else { h.Close(Tag.Div); h.Close(Tag.Div); }
-    }
+    private PartRow Fold(FreePart p, (double, double, int)? bar = null) => new(PartRow.Tile(p.Icon, p.Cat), new T(p.Key), Sub(p), End(p))
+        { Body = p.Lines.Count > 0 ? new RowList(p.Lines) : null, Open = p.Name == FreeMoney.Income, Quiet = p.Instead is not null, Bar = bar };
 
-    private void Head(ref Html h, FreePart p, (double From, double To)? bar = null)
-    {
-        new Lead(p.Icon, "cat-" + p.Cat.ToString(CultureInfo.InvariantCulture) + " cat-soft").Write(ref h);
-        h.Open(Tag.Span); h.Class("fp-name"u8);
-        h.Open(Tag.B); h.T(p.Key); h.Close(Tag.B);
-        if (p.Sub is not null) { h.Open(Tag.Span); h.Text(p.Sub); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
-        if (bar is { } b) Bar(ref h, b.From, b.To, p.Cat);
-        h.Open(Tag.Span); h.Class("fp-sum"u8); if (p.Instead is not null) h.Class("fp-off"u8); p.Amount(ref h, f); h.Close(Tag.Span);
-    }
+    private static Piece? Sub(FreePart p) => p.Sub is { } sub ? new Piece((ref Html h) => h.Text(sub)) : null;
+    private Piece End(FreePart p) => new((ref Html h) => p.Amount(ref h, f));
 
     // ---- B ----
     private void Beside(ref Html h, List<FreePart> parts)
     {
         var now = parts.FirstOrDefault(p => p.Name == chosen && p.Lines.Count > 0) ?? parts[0];
         h.Open(Tag.Div); h.Class("fp-beside"u8);
-        h.Open(Tag.Nav); h.Class("fp-list"u8); h.AttrT(Attr.AriaLabel, "free.parts");
-        foreach (var p in parts)
-        {
-            if (p.Lines.Count == 0) { h.Open(Tag.Div); h.Class("fp-part"u8); h.Class("fp-head"u8); Head(ref h, p); h.Close(Tag.Div); continue; }
-            h.Open(Tag.A); h.Class("fp-part"u8); h.Class("fp-head"u8); h.Set(Attr.Href, FreeWords.Href + "?part=" + p.Name + "#part"); if (p == now) h.Set(Attr.AriaCurrent, "true");
-            Head(ref h, p);
-            Base.Ui.Icon.WriteSmall(ref h, Ic.Right);
-            h.Close(Tag.A);
-        }
+        h.Open(Tag.Nav); h.AttrT(Attr.AriaLabel, "free.parts");
+        PartRow.Tray(ref h, [.. parts.Select(p => new PartRow(PartRow.Tile(p.Icon, p.Cat), new T(p.Key), Sub(p), End(p))
+            { Href = p.Lines.Count > 0 ? FreeWords.Href + "?part=" + p.Name + "#part" : null, Current = p == now, Quiet = p.Instead is not null })]);
         h.Close(Tag.Nav);
         h.Open(Tag.Section); h.Class("fp-side"u8); h.Set(Attr.Id, "part");
         h.Open(Tag.H2); h.Open(Tag.Span); h.T(now.Key); h.Close(Tag.Span); h.Open(Tag.B); now.Amount(ref h, f); h.Close(Tag.B); h.Close(Tag.H2);
@@ -148,24 +126,14 @@ internal sealed class FreeOverview(FreeMoney f, char look, string? chosen) : ICo
     {
         var (top, low, at) = (Math.Max(f.Held + f.In, 1), Math.Min(0, Math.Min(f.Free, f.Held)), 0m);
         double X(decimal v) => (double)((v - low) / (Math.Max(top, f.Held) - low)) * 100;
-        h.Open(Tag.Div); h.Class("fp-list"u8); h.Class("fp-steps"u8);
+        var rows = new List<IComponent>();
         foreach (var p in plus.Concat(minus))
         {
-            Fold(ref h, p, (X(Math.Min(at, at + p.Sum)), X(Math.Max(at, at + p.Sum))));
+            rows.Add(Fold(p, (X(Math.Min(at, at + p.Sum)), X(Math.Max(at, at + p.Sum)), p.Cat)));
             at += p.Sum;
         }
-        h.Open(Tag.Div); h.Class("fp-part"u8); h.Class("fp-end"u8); h.Open(Tag.Div); h.Class("fp-head"u8);
-        Head(ref h, new FreePart("free", "free.left", FreeWords.Icon, f.Free < 0 ? 8 : 2, f.Free, FreeWords.Until(h, f), []), (X(Math.Min(0, f.Free)), X(Math.Max(0, f.Free))));
-        h.Close(Tag.Div); h.Close(Tag.Div);
-        h.Close(Tag.Div);
-    }
-
-    // drawn with attributes, never a style (SEC-02)
-    private static void Bar(ref Html h, double from, double to, int cat)
-    {
-        static string Percent(double v) => Math.Clamp(v, 0, 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
-        h.Open(Tag.Svg); h.Class("fp-bar"u8); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true"); h.Set(Attr.Focusable, "false");
-        if (to > from) { h.Open(Tag.Rect); h.Set(Attr.X, Percent(Math.Min(from, 99.2))); h.Set(Attr.Width, Percent(Math.Max(to - from, 0.8))); h.Set(Attr.Height, "100%"); h.Set(Attr.Rx, "6"); h.Close(Tag.Rect); }
-        h.Close(Tag.Svg);
+        var left = new FreePart("free", "free.left", FreeWords.Icon, f.Free < 0 ? 8 : 2, f.Free, FreeWords.Until(h, f), []);
+        rows.Add(Fold(left, (X(Math.Min(0, f.Free)), X(Math.Max(0, f.Free)), left.Cat)));
+        PartRow.Tray(ref h, rows, bars: true);
     }
 }

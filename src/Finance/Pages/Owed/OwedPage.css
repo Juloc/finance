@@ -4,25 +4,23 @@
 .ow-link { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; color: inherit; text-decoration: none; }
 .ow-note { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--warn-soft); font-size: var(--text-s); }
 .ow-note .icon { flex: none; width: 1.2em; height: 1.2em; color: var(--warn); }
-.ow-end { display: inline-block; min-width: 4.5rem; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ow-part { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.ow-part > h2 { margin: 0; padding-inline-start: var(--s3); font-size: var(--text-m); font-weight: 700; }
+.ow-part > h2 { margin: 0; padding-inline-start: var(--s3); font-size: var(--text-l); font-weight: 700; }
+.ow-part > p { margin: 0; padding-inline: var(--s3); color: var(--text-2); font-size: var(--text-s); }
 .ow-page { display: grid; gap: var(--s4); align-items: start; }
-.ow-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--s4); min-width: 0; }
 .card.ow-chart { margin: 0; }
 .ow-chart .panel.chart { margin: 0; border-radius: 0; padding: 0 var(--s3) 0 0; border: 0; background: none; box-shadow: none; }
 .ow-chart .ch-legend { display: none; }
-/* the months in one tray, each a raised row that folds open */
-.ow-months { display: grid; gap: 6px; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.ow-month { border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
-.ow-month > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 20px; align-items: center; gap: var(--s3); min-height: 60px; padding: var(--s2) var(--s4); list-style: none; cursor: pointer; }
-.ow-month > summary::-webkit-details-marker { display: none; }
-.ow-month > summary > span { display: flex; flex-direction: column; min-width: 0; }
-.ow-month > summary > span > span { font-size: var(--text-s); color: var(--text-2); }
-.ow-month > summary > span > .ow-less { display: flex; align-items: baseline; gap: 5px; color: var(--ok); }
+.prw > .ow-chart { padding: 0 var(--s2) var(--s2); }
+.ow-less { display: flex; align-items: baseline; gap: 5px; color: var(--ok); }
 .ow-less > .icon { flex: none; align-self: center; width: 14px; height: 14px; }
-.ow-month > summary > strong { font-size: var(--text-m); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ow-month > summary > .icon { width: 20px; height: 20px; color: var(--text-3); transition: rotate 0.2s var(--ease); }
-.ow-month[open] > summary > .icon { rotate: 180deg; }
-.ow-month > .list { padding: 0 var(--s4) var(--s3); }
-@media (min-width: 1100px) { .ow-page { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* the payments of a month: the same columns in every month */
+.ow-pays { display: grid; padding: 0 var(--s2) var(--s2); }
+.ow-pays > a { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 5.5rem; align-items: center; gap: var(--s3); min-height: var(--touch); padding: 4px 38px 4px 10px; border-radius: var(--r-m); color: inherit; text-decoration: none; }
+.ow-pays > a:hover { background: var(--surface-2); }
+.ow-pays > a > i { width: 10px; height: 10px; border-radius: 50%; background: var(--cat); }
+.ow-pays > a > span { overflow-wrap: anywhere; line-height: 1.3; }
+.ow-pays > a > small { color: var(--text-2); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.ow-pays > a > b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+@media (width < 600px) { .ow-pays > a { padding-inline-end: 10px; } .ow-pays > a > small { grid-column: 2; grid-row: 2; } .ow-pays > a > b { grid-column: 4; grid-row: 1 / 3; } .ow-pays > a { row-gap: 0; } }
+@media (width >= 1100px) { .ow-page { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }

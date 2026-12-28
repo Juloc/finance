@@ -27,37 +27,13 @@
 
 /* the page: the bar under the figure, then the parts (fp-) in one of three looks */
 .fm-top { display: grid; gap: var(--s4); align-items: center; }
-.fp-list { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.fp-part { display: block; min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); color: inherit; text-decoration: none; }
-.fp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 20px; align-items: center; gap: var(--s3); min-height: 60px; padding: 8px 14px 8px 10px; border-radius: 18px; }
-summary.fp-head { list-style: none; cursor: pointer; }
-summary.fp-head::-webkit-details-marker { display: none; }
-:is(summary, a).fp-head:hover { background: var(--surface-2); }
-:is(summary, a).fp-head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.fp-head > .icon { width: 20px; height: 20px; color: var(--text-3); transition: rotate .2s var(--ease); }
-details[open] > .fp-head > .icon { rotate: 180deg; }
-.fp-name { display: grid; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
-.fp-name > span, .fp-off { color: var(--text-2); font-size: var(--text-s); }
-.fp-sum { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
-.fp-off { font-weight: 400; }
-.fp-part > .list { padding: 0 var(--s2) var(--s2); }
 .fp-side { display: grid; align-content: start; gap: var(--s2); min-width: 0; scroll-margin-top: 80px; }
 .fp-side > h2 { display: flex; justify-content: space-between; gap: var(--s3); margin: 0; padding: 0 var(--s4); font-size: var(--text-l); }
 .fp-side > h2 > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fp-sides, .fp-beside { margin-top: var(--s2); display: grid; gap: var(--s5) var(--s4); align-items: start; min-width: 0; }
-a.fp-part[aria-current] { box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.fp-bar { grid-column: 2 / 4; grid-row: 2; width: 100%; height: 12px; border-radius: 6px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.fp-bar > rect { fill: var(--cat); }
-.fp-steps .fp-head > .fp-sum { grid-column: 3; grid-row: 1; }
-.fp-steps .fp-head > .icon { grid-column: 4; grid-row: 1; }
-.fp-end .fp-sum { font-size: var(--text-l); }
 @media (width >= 1100px) {
   .fp-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .fp-beside { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .fp-steps .fp-head { grid-template-columns: auto 13rem minmax(0, 1fr) 8rem 20px; }
-  .fp-steps .fp-bar { grid-column: 3; grid-row: 1; height: 26px; border-radius: 8px; }
-  .fp-steps .fp-head > .fp-sum { grid-column: 4; }
-  .fp-steps .fp-head > .icon { grid-column: 5; }
 }
 
 /* "Anpassen": the span and what stays on top, then what counts in areas of their own; on a computer the window keeps its size and each of the two sides scrolls, on a phone the window does */

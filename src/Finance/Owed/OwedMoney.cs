@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Finance.Cards;
 using Finance.Expected;
 using Finance.Rates;
@@ -23,14 +24,27 @@ public sealed record OwedMonth(DateOnly Month, decimal Amount)
 /// <summary>One payment of a month in its own currency; <see cref="Number"/> of <see cref="Of"/>: which instalment it is, 0 for a purchase paid at once.</summary>
 public sealed record OwedPart(Guid RefId, string Name, DateOnly Day, decimal Amount, string Currency, int Number, int Of);
 
+/// <summary>What one purchase takes in each month from the first of <see cref="OwedMoney.Months"/> until everything is paid, in the report currency; the open purchases without instalments are one line together (<see cref="Item"/> null).</summary>
+public sealed record OwedLine(OwedItem? Item, IReadOnlyList<decimal> Pays)
+{
+    /// <summary>What is still open after each month.</summary>
+    public IReadOnlyList<decimal> Left { get { var left = Pays.Sum(); return [.. Pays.Select(p => left -= p)]; } }
+
+    /// <summary>In how many months from the first on it is paid.</summary>
+    public int Lasts => Pays.Count - Pays.Reverse().TakeWhile(p => p == 0).Count();
+}
+
 /// <summary>
 /// "Raten und später bezahlen" (ARCHITECTURE 14.16), pure: what the person has bought and not paid yet, from the instalments of the cards (14.15) and the open purchases of "pay later" (13.2). The sums are in the report currency; an
 /// amount without a rate is left out and its currency named in <see cref="Missing"/>. The loans have a page of their own and are not in it. <see cref="Short"/>: the account a debit of these goes off will not hold.
 /// </summary>
 public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, IReadOnlyList<OwedItem> Items, IReadOnlyList<OwedMonth> Months, ExpectedItem? NextDebit, ShortAccount? Short, IReadOnlyList<string> Missing)
 {
-    /// <summary>How many months the picture shows at most.</summary>
-    public const int MonthsShown = 12;
+    /// <summary>How many months are named one by one, and how many the picture until everything is paid has at most.</summary>
+    public const int MonthsShown = 12, MonthsDrawn = 120;
+
+    /// <summary>Purchase by purchase until everything is paid, the one that ends first on top. Only for the picture.</summary>
+    [JsonIgnore] public IReadOnlyList<OwedLine> Lines { get; init; } = [];
 
     /// <summary>The coming debits of the cards something is paid off with, the next one first.</summary>
     public IReadOnlyList<ExpectedItem> Debits { get; init; } = [];
@@ -43,6 +57,7 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
         var items = new List<OwedItem>();
         var months = new SortedDictionary<DateOnly, decimal>();
         var parts = new List<OwedPart>();
+        var single = new List<(OwedItem? Item, DateOnly Day, decimal Amount)>();
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         decimal Worth(decimal amount, string from)
         {
@@ -66,6 +81,7 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
                 for (var n = next; n <= p.Left; n++)
                 {
                     Goes(c.DebitOn.AddMonths(n), p.Due(n), c.Currency);
+                    single.Add((items[^1], c.DebitOn.AddMonths(n), Worth(p.Due(n), c.Currency)));
                     parts.Add(new(c.CardId, p.Merchant, c.DebitOn.AddMonths(n), p.Due(n), c.Currency, p.Paid + n, p.Months));
                 }
             }
@@ -74,6 +90,7 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
             var due = b.DueOn < today ? today : b.DueOn;
             items.Add(new(b.Id, b.Name, "", b.Amount, b.Amount, b.Currency, due, due, true));
             Goes(due, b.Amount, b.Currency);
+            single.Add((null, due, Worth(b.Amount, b.Currency)));
             parts.Add(new(b.Id, b.Name, due, b.Amount, b.Currency, 0, 0));
         }
         if (items.Count == 0) return null;
@@ -88,10 +105,18 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
             line.Add(new(m, amount) { Left = Math.Max(0, left), Parts = [.. parts.Where(p => p.Day.Year == m.Year && p.Day.Month == m.Month).OrderBy(p => p.Day).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)] });
         }
 
+        var drawn = Math.Min(MonthsDrawn, (last.Year - first.Year) * 12 + last.Month - first.Month + 1);
+        var lines = single.GroupBy(s => s.Item, ReferenceEqualityComparer.Instance).Select(g =>
+        {
+            var pays = new decimal[drawn];
+            foreach (var s in g) if ((s.Day.Year - first.Year) * 12 + s.Day.Month - first.Month is var at && at < drawn) pays[at] += s.Amount;
+            return new OwedLine((OwedItem?)g.Key, pays);
+        }).OrderBy(l => l.Lasts).ThenBy(l => l.Item?.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
         var with = cards.Where(c => c.Plans.Any(p => p.Open)).ToList();
         var debit = debits.Where(d => d.Source == ExpectedGenerator.CardSource && with.Any(c => c.CardId == d.RefId)).OrderBy(d => d.Day).ToList();
         var paying = with.Select(c => c.PaidFrom).OfType<Guid>().ToHashSet();
         return new(currency, today, items.Sum(i => Worth(i.Rest, i.Currency)), [.. items.OrderBy(i => i.Next).ThenBy(i => i.Last).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)], line, debit.FirstOrDefault(),
-            shorts.FirstOrDefault(s => paying.Contains(s.AccountId)), [.. missing]) { Debits = debit };
+            shorts.FirstOrDefault(s => paying.Contains(s.AccountId)), [.. missing]) { Debits = debit, Lines = lines };
     }
 }
