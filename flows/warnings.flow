@@ -1,9 +1,12 @@
-# The warnings: every change is saved at once, and an amount of nothing is refused.
+# The warnings: every change is saved at once when one leaves the field, and an amount of nothing is refused.
 open /settings/notices
 expect text An account will not hold
 fill A large debit is from = 0
+fill Remind me again, days before = 5
+expect text This is not valid
 fill A large debit is from = 750
 fill Prices* = no
-fill Remind me again, days before = 5
+expect no text This is not valid
+expect text Saved
 open /owed
 expect text Instalments and pay later

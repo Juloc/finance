@@ -71,15 +71,17 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan p
 }
 
 /// <summary>The three sorts of warnings with their times, and beside them the calendar.</summary>
-internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, FormState state) : IComponent
+internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, FormState posted) : IComponent
 {
+    // the fields never leave the page while one types in the next one: what a save changes is the calendar and what was wrong, in parts of their own
+    private readonly FormState state = FormState.New();
     private NoticeChoice Choice => now.Choice;
 
     public void Write(ref Html h)
     {
         h.Use("p/NoticeSettingsPage.css"); h.Use("p/WideOpen.css");
         h.Open(Tag.Div); h.Class("nt"u8);
-        new Form(NoticeSettingsPage.Address, new Piece(Sorts)) { Id = NoticeSettingsPage.FormId, Layout = "", Autosave = true, SwapParts = ["sorts", "coming"] }.Write(ref h);
+        new Form(NoticeSettingsPage.Address, new Piece(Sorts)) { Id = NoticeSettingsPage.FormId, Layout = "", Autosave = true, SwapParts = ["wrong-near", "wrong-large", "coming"] }.Write(ref h);
         h.Open(Tag.Section); h.Class("nt-coming"u8); h.Set(Swap.PartAttr, "coming");
         h.Open(Tag.H2); h.T("notices.coming"); h.Close(Tag.H2);
         if (outlook.Coming.Count == 0) new EmptyState(Ic.Bell, "notices.none", "notices.none_text").Write(ref h);
@@ -90,13 +92,14 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
 
     private void Sorts(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("nt-sorts"u8); h.Set(Swap.PartAttr, "sorts");
+        h.Open(Tag.Div); h.Class("nt-sorts"u8);
         Sort(ref h, "money", [NoticeChoice.Short, NoticeChoice.Owed, NoticeChoice.Budget], (ref Html w) =>
         {
             new FormCheck(NoticeSettingsPage.EarlyField, "notices.early", state, Choice.Early).Write(ref w);
             w.Open(Tag.Div); w.Class("nt-days"u8);
             new FormControl(NoticeSettingsPage.NearField, "notices.near", state, ControlKind.Number, 2, Choice.NearDays.ToString(CultureInfo.InvariantCulture)).Range("1", NoticeChoice.MostNearDays.ToString(CultureInfo.InvariantCulture)).Hint("notices.near_hint").Write(ref w);
             w.Close(Tag.Div);
+            Wrong(ref w, "wrong-near", [NoticeSettingsPage.NearField]);
         });
         Sort(ref h, "contracts", [NoticeChoice.Contract, NoticeChoice.Price], (ref Html w) =>
         {
@@ -110,7 +113,19 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
             new AmountField(NoticeSettingsPage.LargeField, "notices.large", state, now.Currency, FormAmount.Easy(Choice.Large, now.Currency)).Write(ref w);
             foreach (var other in now.Others)
                 new AmountField(NoticeSettingsPage.LargeIn(other), "notices.large", state, other, Said(other) is { } own ? FormAmount.Easy(own, other) : "") { HideLabel = true }.Write(ref w);
+            Wrong(ref w, "wrong-large", [NoticeSettingsPage.LargeField, .. now.Others.Select(NoticeSettingsPage.LargeIn)]);
         });
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>What a save refused of these fields; nothing when all of them were taken.</summary>
+    private void Wrong(ref Html h, string part, string[] fields)
+    {
+        h.Open(Tag.Div); h.Class("nt-wrong"u8); h.Set(Swap.PartAttr, part); h.Set(Attr.Role, "alert");
+        if (fields.Select(posted.Error).FirstOrDefault(e => e is not null) is { } wrong)
+        {
+            h.Open(Tag.P); h.Class("field-error"u8); Icon.WriteSmall(ref h, Ic.Alert); h.Open(Tag.Span); h.T("form.error." + wrong); h.Close(Tag.Span); h.Close(Tag.P);
+        }
         h.Close(Tag.Div);
     }
 

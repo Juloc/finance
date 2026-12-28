@@ -9,6 +9,7 @@
 .nt-kinds, .nt-when { min-width: 0; }
 .nt-when { display: grid; align-content: start; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: 18px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 .nt-when .field { margin: 0; }
+.nt-wrong:empty { display: none; }
 .nt-before { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: var(--s1) var(--s4); white-space: nowrap; }
 .nt-before > p { grid-column: 1 / -1; white-space: normal; margin: 0; color: var(--text-2); font-size: var(--text-s); }
 @container nt (min-width: 560px) {
