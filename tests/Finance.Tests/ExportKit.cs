@@ -90,7 +90,7 @@ internal static class ExportKit
     public static async Task EraseAsync(this FinanceApp app, Guid id)
     {
         foreach (var table in new[] { "budgets", "accounts", "securities", "contracts", "loans", "assets", "category_rules", "categories", "merchants", "collections", "account_groups", "category_seeds", "transfer_rules",
-                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead" })
+                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows" })
             await app.Db.ExecAsync($"delete from {table} where user_id = $1", CancellationToken.None, id);
     }
 
@@ -150,6 +150,9 @@ internal static class ExportKit
         await db.ExecAsync("insert into savings_goal_steps (id, user_id, goal_id, at, saved) values (gen_random_uuid(), $1, $2, now() - interval '40 days', 100.00), (gen_random_uuid(), $1, $2, now(), 250.50)", ct, p.Id, goal);
         await db.ExecAsync("insert into planned_payments (id, user_id, direction, amount, currency, is_about, planned_month, name, account_id, category_id, contract_id, note, created_at, updated_at) values (gen_random_uuid(), $1, 'income', 300, 'EUR', true, '2027-03-01', 'Rückzahlung Beispiel', $2, $3, $4, 'Notiz', now(), now())", ct, p.Id, a1, tree["food"], contract);
         await db.ExecAsync("insert into contract_changes_ahead (id, user_id, contract_id, day, amount, created_at, updated_at) values (gen_random_uuid(), $1, $2, '2027-04-09', 12.99, now(), now())", ct, p.Id, contract);
+        var statement = Guid.NewGuid();
+        await db.ExecAsync("insert into card_statements (id, user_id, account_id, starts_on, ends_on, currency, owed_before, owed_after, debit_on, debit_amount, debit_last4, read_at) values ($1, $2, $3, '2026-09-24', '2026-10-23', 'EUR', -300, -240.50, '2026-11-02', 60.50, '2051', now())", ct, statement, p.Id, a1);
+        await db.ExecAsync("insert into card_statement_rows (user_id, statement_id, sort, kind, merchant, amount, paid, months, day, interest) values ($1, $2, 0, 'rate', 'MOEBELHAUS BEISPIEL', 40.25, 3, 12, null, 0), ($1, $2, 1, 'start', 'LAMPENLADEN BEISPIEL', 90, null, 3, '2026-10-20', 0)", ct, p.Id, statement);
         await db.ExecAsync("insert into net_worth_parts (user_id, day, kind, account_id, currency, amount, captured_at) values ($1, '2026-11-01', 'account', $2, 'EUR', 500.50, now())", ct, p.Id, a1);
         return a1;
     }

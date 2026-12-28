@@ -15,12 +15,12 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ChooseCardPlans choose, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
-    private static readonly string[] Parts = ["bookings", "details", "fetch"];
+    private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
     private string _part = "bookings";
-    private bool _write;
+    private bool _write, _admin;
     private DateOnly _today;
 
     private AccountDto Account => _view.Account;
@@ -29,18 +29,25 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        _admin = c.Allows(FinanzenHost.Perm.Admin);
         _part = c.Query("part") is { } p && Parts.Contains(p) ? p : "bookings";
         _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        if (_view.Card is null && _part == "rates") _part = "bookings";
         if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _view = _view with { Account = DepotValues.On(Account, d.Value) };
     }
 
-    /// <summary>The switch "Zählt in der Summe mit": the same field as the check mark of its card on Konten.</summary>
+    /// <summary>The switch "Zählt in der Summe mit" (the same field as the check mark of its card on Konten), and the version of "Ratenkäufe" an administrator looks at.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
+        if (form.Get(CardRates.VersionField) is { Length: > 0 } version)
+        {
+            var chosen = await c.Run(choose, new CardPlansChoice(version == "2" ? 2 : 1));
+            return chosen.Ok ? PageResult.Redirect(CardWords.Href(id)) : PageResult.Fail(chosen.Error!);
+        }
         var done = await c.Run(setInSum, new AccountInSum(id, form.Get("inSum") == "1"));
         return done.Ok ? PageResult.Redirect(AccountLinks.Page(id) + "?part=details") : PageResult.Fail(done.Error!);
     }
@@ -72,18 +79,19 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         {
             h.Use(AccountCards.Css);
             PlaceBack.Write(ref h, p._write ? new Menu("shell.head_more", p.Actions()) : null);
-            h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part);
+            h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part); if (p._view.Card is not null) h.Class("has-rates"u8);
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
             if (p._write) p.Keys(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-choice"u8);
-            new Capsule("place.parts", [.. Parts.Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
+            new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
             if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = "/wealth" })) { Flush = true }).Write(ref h);
             else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
             h.Close(Tag.Div);
+            if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today, p._admin, p.Here)) { Name = "rates" }.Write(ref h);
             p.Details().Write(ref h);
             p.Fetch().Write(ref h);
             if (p._write) p.End(ref h);

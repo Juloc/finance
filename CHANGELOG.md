@@ -16,6 +16,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## 1.0.5 (not released)
 - Import takes the monthly credit card statement of Ikano Bank as a PDF: a card account that is right to the cent, every purchase on the day it was made, and nothing is taken when the statement does not add up.
+- The instalment purchases of such a card: how many rates are paid, what is left and when each ends, on the card's page and at the purchase. The next debit is part of what is coming on the account it is taken from.
 - The newest shared base (2.0.1-dev.146): wide windows on a computer, the font no longer swaps after the first picture, and no page goes through the service worker.
 - The pictures of banks and merchants also load when the app is open in a window of JulOS.
 - Connecting a bank: a fault at the bank or the provider is called that, with what the bank said, and no longer "not allowed"; the page has a key to try again and nothing is cut off on a phone.

@@ -156,7 +156,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, counting!, today, ct)) : null;
         var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
-        var rows = snapshot is null || preview ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, d.Planned, today), snapshot, null, today)));
+        var rows = snapshot is null || preview ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, d.Planned, d.Cards, today), snapshot, null, today)));
         var contractRows = await Part("contracts", () => Task.FromResult(d.Contracts.Rows())) ?? [];
         var coming = d.Coming.Items;
 

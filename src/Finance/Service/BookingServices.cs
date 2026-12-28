@@ -29,6 +29,9 @@ public sealed record BookingView(
 {
     /// <summary>The planned payment this booking met (14.13).</summary>
     public ContractName? Planned { get; init; }
+
+    /// <summary>The instalments this purchase is paid in (14.15), with their currency and the account of the card.</summary>
+    public (Guid Account, string Currency, Finance.Cards.CardPlan Plan)? Rates { get; init; }
 }
 
 /// <summary>One source that touched a booking (<c>booking_origins</c>) with what the page names it by: the file's name of an import, the bank's name of a read. Never a value of the booking, only names of fields.</summary>
@@ -146,6 +149,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var refunds = batch.Add(Linked + "refund_of_id = $2 order by day, id", Link, c.UserId, c.In.Id);
         var contract = batch.Add("select k.id, k.name from contracts k where k.user_id = $1 and k.id = (select contract_id from bookings where user_id = $1 and id = $2)", r => new ContractName(r.GetGuid(0), r.GetString(1)), c.UserId, c.In.Id);
         var planned = batch.Add("select id, name from planned_payments where user_id = $1 and booking_id = $2", r => new ContractName(r.GetGuid(0), r.GetString(1)), c.UserId, c.In.Id);
+        var rates = Finance.Cards.CardStore.AddPlanOf(batch, c.UserId, c.In.Id);
         var seen = batch.Add($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", SharedReadStore.ReadBooking, c.UserId, c.In.Id, (object)hidden);
         var seenLines = batch.Add("select id, amount, category_id, note from shared_booking_lines where person_id = $1 and booking_id = $2 order by sort, id",
             r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
@@ -176,7 +180,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var stored = own.Items[0];
         var later = booking.Value < 0 && (stored.TransferSource == "auto" || provider.Items.Count > 0)
             ? await Finance.Transfers.PayLaterStore.OtherAsync(new Finance.Logic.ScopeDb(c.Sql), c.UserId, c.In.Id, booking.Value, c.Ct) : null;
-        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split, later) { Planned = planned.Items.FirstOrDefault() };
+        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split, later) { Planned = planned.Items.FirstOrDefault(), Rates = rates.Items.Count > 0 ? rates.Items[0] : null };
     }
 }
 

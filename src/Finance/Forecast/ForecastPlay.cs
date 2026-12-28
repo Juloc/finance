@@ -11,6 +11,9 @@ public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, d
     /// <summary>A payment the person planned and that is stored (14.13), not one played through in the address.</summary>
     public bool Planned { get; init; }
 
+    /// <summary>The debits of a card (14.15): the id is its account's.</summary>
+    public bool Card { get; init; }
+
     public bool Changed => Figure != Was;
 }
 
@@ -40,7 +43,7 @@ public static class ForecastPlay
 
     public static string Kind(Move m) => m.Source switch
     {
-        ExpectedGenerator.PendingSource => Noted,
+        ExpectedGenerator.PendingSource or ExpectedGenerator.CardSource => Noted,
         ExpectedGenerator.ContractSource => m.Amount > 0 ? Salary : Contracts,
         ExpectedGenerator.BudgetSource => Budgets,
         ForecastSeries.BehaviourSource => Rest,

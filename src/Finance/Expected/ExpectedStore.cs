@@ -4,6 +4,7 @@ using Base.Data;
 using Finance.Bookings;
 using Finance.Services;
 using Finance.Budgets;
+using Finance.Cards;
 using Finance.Contracts;
 using Finance.Planned;
 using Npgsql;
@@ -23,12 +24,12 @@ public sealed record AheadPage(IReadOnlyList<AheadRow> Items, string? Next, Date
 public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, string? Direction = null, Guid[]? CategoryIds = null, Guid? ContractId = null,
     Guid[]? AccountIds = null, bool Uncategorised = false, decimal? Min = null, decimal? Max = null, bool WithContract = false);
 
-/// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' with the planned payments among them (<see cref="ExpectedGenerator.PlannedSource"/>), and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
+/// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' with the planned payments (<see cref="ExpectedGenerator.PlannedSource"/>) and the debits of cards (<see cref="ExpectedGenerator.CardSource"/>) among them, and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
 public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
 
 /// <summary>
 /// The expected future in the same list as the real bookings (ARCHITECTURE 14.4): the pending and future-dated bookings, the contracts' expected payments, the planned ones and the rest of
-/// every budget, ascending by day, then by source (pending, contract, planned, budget), then by id. The first answer looks a year ahead from today (or from <c>from</c>); the
+/// every budget, ascending by day, then by source (pending, contract, planned, card, budget), then by id. The first answer looks a year ahead from today (or from <c>from</c>); the
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
 /// A read asks in the batches of its caller (<see cref="AddContracts"/>, then <see cref="BudgetStore.AddSnapshot"/> and <see cref="BudgetStore.AddSnapshotLedger"/>), so a page that shows the future costs no trip of its own.
 /// </summary>
@@ -38,10 +39,13 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <summary>The contracts the generator reads, the payments linked to them and the planned payments: statements of a batch of the caller's.</summary>
-    public sealed class ContractsRead(ContractStore.Standing standing, SqlBatch.Rows<PlannedPayment> planned, DateOnly today)
+    public sealed class ContractsRead(ContractStore.Standing standing, SqlBatch.Rows<PlannedPayment> planned, CardStore.OutlookRead cards, DateOnly today)
     {
         /// <summary>The planned payments that are open.</summary>
         public IReadOnlyList<PlannedPayment> Planned => planned.Items;
+
+        /// <summary>What the banks of the person's cards will collect up to a day (14.15).</summary>
+        public IEnumerable<ExpectedItem> Cards(DateOnly to) => cards.Rows(today, to);
 
         /// <summary>The contracts with the payments met to them (call after the batch ran); one whose payments stopped is not among them.</summary>
         public List<ExpectedContract> Contracts() => standing.Expected(today.AddDays(-7));
@@ -50,7 +54,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
         public HashSet<Guid> Explained() => standing.Explained(today.AddDays(-7));
     }
 
-    public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, time.LocalTimeZone), PlannedStore.AddOpen(batch, userId), today);
+    public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, time.LocalTimeZone), PlannedStore.AddOpen(batch, userId), CardStore.AddOutlook(batch, userId, today), today);
 
     /// <summary>
     /// What the generator gives from the first late day to the snapshot's last day, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
@@ -62,6 +66,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
         var contractRows = ExpectedGenerator.Contracts(contracts.Contracts(), today, snapshot.Until);
         if (skip is { Count: > 0 }) contractRows = [.. contractRows.Where(r => !skip.Contains(r.RefId))];
         contractRows.AddRange(PlannedRules.Rows(contracts.Planned, today, snapshot.Until).Where(r => skip?.Contains(r.RefId) != true));
+        contractRows.AddRange(contracts.Cards(snapshot.Until).Where(r => skip?.Contains(r.RefId) != true));
         // a budget needs the contract rows of its whole current period, which may begin before today
         var plans = budgets.Plans(snapshot);
         return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));

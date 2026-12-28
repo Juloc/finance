@@ -180,8 +180,10 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         foreach (var r in rows.Contracts)
         {
             if (r.AccountId is { } acc && !chosenIds.Contains(acc)) continue;
-            // a payment the person planned themselves counts as they planned it, a late one too (14.13)
-            var planned = r.Source == ExpectedGenerator.PlannedSource;
+            // the debit of a card only moves money from one account to the other: with both looked at, the sum stays (14.15)
+            if (r.Source == ExpectedGenerator.CardSource && chosenIds.Contains(r.RefId)) continue;
+            // a payment the person planned themselves counts as they planned it, a late one too (14.13), and so does the debit of a card
+            var planned = r.Source is ExpectedGenerator.PlannedSource or ExpectedGenerator.CardSource;
             if (!planned && r.AccountId is null && others && !assumptions.Any(a => a.Code == "unassigned_contracts")) assumptions.Add(new("unassigned_contracts", null));
             var lateIncome = !planned && r.Late && r.Amount > 0;      // a salary that did not arrive widens the band instead of being trusted
             if (lateIncome) assumptions.Add(new("late_income_not_trusted", r.RefId.ToString()));

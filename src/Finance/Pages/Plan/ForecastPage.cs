@@ -289,7 +289,7 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
         var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
         h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8); if (g.Kind == ForecastPlay.Once && !x.Planned && write) h.Class("fc-extra"u8);
         h.Open(Tag.Span); h.Class("fc-name"u8);
-        h.Open(Tag.B); if (x.Planned) { h.Open(Tag.A); h.Set(Attr.Href, "/planned/" + x.Id); h.Text(name); h.Close(Tag.A); } else h.Text(name); h.Close(Tag.B);
+        h.Open(Tag.B); if (x.Planned || x.Card) { h.Open(Tag.A); h.Set(Attr.Href, x.Card ? CardWords.Href(Guid.Parse(x.Id)) : "/planned/" + x.Id); h.Text(name); h.Close(Tag.A); } else h.Text(name); h.Close(Tag.B);
         h.Open(Tag.Small); Says(ref h, g, x); h.Close(Tag.Small);
         h.Close(Tag.Span);
         if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
@@ -315,6 +315,7 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
     private void Says(ref Html h, PlayGroup g, PlayItem x)
     {
         if (x.Planned) { h.T("booking.planned_mark"); h.Text(" · "); }
+        if (x.Card) { h.T("booking.card_mark"); h.Text(" · "); }
         if (!x.On) h.T("forecast.not_counted");
         else if (x.Changed) h.T("forecast.else", "sum", ForecastText.Figure(h, x.Was, x.Currency));
         else if (x.Late) h.T("forecast.late");

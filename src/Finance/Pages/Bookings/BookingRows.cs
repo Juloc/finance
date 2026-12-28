@@ -45,7 +45,7 @@ public static class BookingRows
             SubHiddenInColumns = static (ref Html h, BRow r) => SubCategory(ref h, r),
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = cards ? static (ref Html h, BRow r) => Lead(ref h, r.B, square: true) : static (ref Html h, BRow r) => Lead(ref h, r.B),
-            Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source switch { ExpectedGenerator.BudgetSource => "/budgets/", ExpectedGenerator.PlannedSource => "/planned/", _ => "/contracts/" }, plan.RefId); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
+            Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source switch { ExpectedGenerator.BudgetSource => "/budgets/", ExpectedGenerator.PlannedSource => "/planned/", ExpectedGenerator.CardSource => "/accounts/", _ => "/contracts/" }, plan.RefId, plan.Source == ExpectedGenerator.CardSource ? CardWords.Part : ""); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
             Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,
             DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
@@ -71,7 +71,7 @@ public static class BookingRows
         if (r.Plan is { } plan)
         {
             // what comes by itself: its source in one word, and "überfällig" when its day has passed
-            Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
+            Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.CardSource ? "booking.card_mark" : plan.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
             if (plan.About) { Dot(ref h, ref first); h.T("planned.about"); }
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
             return;

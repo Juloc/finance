@@ -53,6 +53,7 @@ internal sealed class StartData
     public Func<int> Offers { get; private set; } = null!;
     public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedPayment> Planned { get; private set; } = null!;
+    public Finance.Cards.CardStore.OutlookRead Cards { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedCandidate> PlannedBookings { get; private set; } = null!;
     /// <summary>Read only for a board that has the card: none else has rows.</summary>
     public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
@@ -141,6 +142,7 @@ internal sealed class StartData
         {
             Contracts = ContractStore.AddStanding(batch, userId, today, zone);
             Planned = PlannedStore.AddOpen(batch, userId);
+            Cards = Finance.Cards.CardStore.AddOutlook(batch, userId, today);
             Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId);
         }),
         ("answers", "answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),

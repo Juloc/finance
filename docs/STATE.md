@@ -1,11 +1,11 @@
 # State
 
-As of 27 Dec 2026.
+As of 28 Dec 2026.
 
 ## What runs
 
 - v1.0.5-dev.70, since 27 Dec 2026. Last release: 1.0.0.
-- Banks and file import, bookings, categories and rules, contracts (with changes ahead and a cancellation with its end), planned payments, budgets, start page with cards the person arranges, forecast, wealth with depot and loans, tax, sharing, AI tools (off until the person turns them on).
+- Banks and file import, credit card statements with their instalment purchases, bookings, categories and rules, contracts (with changes ahead and a cancellation with its end), planned payments, budgets, start page with cards the person arranges, forecast, wealth with depot and loans, tax, sharing, AI tools (off until the person turns them on).
 
 ## Open
 

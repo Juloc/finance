@@ -24,7 +24,7 @@ public sealed record ExpectedContract(Guid Id, string Name, string Direction, de
 /// </summary>
 public static class ExpectedGenerator
 {
-    public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending", PlannedSource = "planned";
+    public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending", PlannedSource = "planned", CardSource = "card";
 
     /// <summary>The rows of the contracts from the first late day to <paramref name="to"/>. Nothing before today minus the longest window is asked for.</summary>
     /// <param name="since">A day from which an unmet payment stays in the list however late it is (the month a person looks at); without it a payment is given up after its window.</param>
@@ -77,6 +77,6 @@ public static class ExpectedGenerator
         return rows;
     }
 
-    /// <summary>The order of a day: pending bookings first, then contracts, then planned payments, then budgets, then by their id (the cursor of a page is this place).</summary>
-    public static int Rank(string source) => source switch { PendingSource => 0, ContractSource => 1, PlannedSource => 2, _ => 3 };
+    /// <summary>The order of a day: pending bookings first, then contracts, then planned payments, then the debits of cards, then budgets, then by their id (the cursor of a page is this place).</summary>
+    public static int Rank(string source) => source switch { PendingSource => 0, ContractSource => 1, PlannedSource => 2, CardSource => 3, _ => 4 };
 }

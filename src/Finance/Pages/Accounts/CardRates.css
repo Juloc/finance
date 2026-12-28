@@ -1,0 +1,32 @@
+/* The instalment purchases of a card: where the parts stand and their own surfaces */
+.cr { display: grid; gap: var(--s4); min-width: 0; }
+.cr > * { margin: 0; }
+
+/* two figures above the purchases, tinted so they part from the list */
+.cr-band { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.cr-band:empty { display: none; }
+.card .cr-band { margin-top: var(--s3); }
+.cr-figure { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); align-content: start; padding: var(--s4); border-radius: 24px; background: color-mix(in oklab, var(--accent) 12%, var(--surface)); }
+.cr-figure > * { grid-column: 2; min-width: 0; }
+.cr-figure > .cr-sign { grid-area: 1 / 1 / span 3; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
+.cr-say, .cr-figure small { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.cr-figure b { font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+
+.cr-name { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.cr-name a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+
+/* version 1: rows with a thin bar */
+.cr-rows { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); }
+.cr-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s4); row-gap: 4px; padding: 12px 16px; border-radius: 18px; background: var(--surface); }
+.cr-rows .cr-sum { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cr-rows b.cr-sum { font-size: 15px; }
+.cr-rows small { font-size: 13px; color: var(--text-2); }
+.cr-bar { grid-column: 1 / -1; padding-block: 4px; }
+
+/* version 2: cards side by side */
+.cr-cards { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); list-style: none; margin: 0; padding: 0; }
+.cr-cards > li { display: grid; grid-template-rows: auto 1fr auto auto; gap: 6px; padding: var(--s4); border-radius: 24px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.cr-big { display: flex; align-items: baseline; gap: var(--s2); color: var(--text-2); font-size: 13px; }
+.cr-big b { font-size: 40px; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
+.cr-line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--s3); font-size: 14px; font-variant-numeric: tabular-nums; }
+.cr-cards small { font-size: 13px; color: var(--text-2); }

@@ -98,6 +98,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
             foreach (var kind in ExportKinds.All)
                 if (await run.KindAsync(kind, token) is { } error) return error;
             await run.FirstStepsAsync(token);
+            await Finance.Cards.CardStore.RebuildAllAsync(new Finance.Logic.ConnDb(conn, tx), userId, token);
             var plan = run.Plan();
             if (digest is not null && digest == plan.Digest)
             {

@@ -8,6 +8,8 @@
 /accounts/00000000-0000-7000-8000-000000000201/details?part=details
 /accounts/00000000-0000-7000-8000-000000000201/details?part=fetch
 /accounts/00000000-0000-7000-8000-000000000210/details
+/accounts/00000000-0000-7000-8000-000000000203/details
+/accounts/00000000-0000-7000-8000-000000000203/details?part=rates
 /accounts/banks/00000000-0000-7000-8000-000000000501
 /accounts/banks/00000000-0000-7000-8000-000000000501?runs=errors
 /accounts/banks/00000000-0000-7000-8000-000000000504
@@ -27,6 +29,7 @@
 /bookings/{{select id from bookings where key = 'walk3'}}
 /bookings/{{select id from bookings where key = 'walk3'}}/category
 /bookings/00000000-0000-7000-8000-0000000007a1/edit
+/bookings/00000000-0000-7000-8000-00000000ca01
 /bookings/{{select id from bookings where key = 'walk3'}}/split
 /bookings/{{select id from bookings where key = 'walk3'}}/transfer
 /bookings/{{select id from bookings where key = 'walk3'}}/refund

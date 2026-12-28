@@ -40,11 +40,11 @@ public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
 
 /// <summary>What the page of an account shows: where it stands, its latest bookings, its bank and the last file. One trip.</summary>
 [NoTool("only feeds a page; read_accounts and read_bookings have the same figures")]
-public sealed class ReadAccountPlace(SettingRules rules) : Service<ById, AccountPlace>
+public sealed class ReadAccountPlace(SettingRules rules, TimeProvider time) : Service<ById, AccountPlace>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, c.UserId, c.In.Id, c.Ct);
+    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, c.UserId, c.In.Id, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
 }
 
 [Tool]

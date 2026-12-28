@@ -5,6 +5,8 @@ using Base.Web.Settings;
 using Finance.Accounts;
 using Finance.Balances;
 using Finance.Banks;
+using Finance.Cards;
+using Finance.Services;
 
 namespace Finance.Bookings;
 
@@ -15,7 +17,11 @@ public sealed record LatestBookings(IReadOnlyList<BookingDto> Noted, IReadOnlyLi
 public sealed record LastFile(string Name, DateTimeOffset At);
 
 /// <summary>What the page of an account shows: the account with where it stands and its bank, its group, its latest bookings, whether banks are read by themselves, and the last file.</summary>
-public sealed record AccountPlace(AccountDto Account, string? Group, LatestBookings Bookings, bool AutoSync, LastFile? File);
+public sealed record AccountPlace(AccountDto Account, string? Group, LatestBookings Bookings, bool AutoSync, LastFile? File)
+{
+    /// <summary>The instalment purchases of a card of which a statement was read (14.15).</summary>
+    public CardPlace? Card { get; init; }
+}
 
 /// <summary>A read of a bank with what it brought to each account.</summary>
 public sealed record BankRun(SyncRun Run, IReadOnlyList<(Guid AccountId, int New)> New);
@@ -64,7 +70,7 @@ public static class PlacesRead
 
     internal static string NotedOf(string accounts) => Standing.NotedSql.Replace("where user_id = $1", $"where user_id = $1 and account_id in ({accounts})");
 
-    public static async Task<Result<AccountPlace>> AccountAsync(SqlScope sql, SettingRules rules, Guid userId, Guid id, CancellationToken ct)
+    public static async Task<Result<AccountPlace>> AccountAsync(SqlScope sql, SettingRules rules, Guid userId, Guid id, DateOnly today, CancellationToken ct)
     {
         const string one = "$2::uuid";
         var batch = sql.Batch();
@@ -79,12 +85,23 @@ public static class PlacesRead
             """, r => new BankNote(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.Time(2), r.IsDBNull(3) ? null : r.Time(3), r.TextOrNull(4), r.GetGuid(5)), userId, id);
         var latest = AddLatest(batch, one, userId, id);
         var file = batch.Add("select file_name, applied_at from import_runs where user_id = $1 and account_id = $2 and state = 'applied' and applied_at is not null order by applied_at desc limit 1", r => new LastFile(r.GetString(0), r.Time(1)), userId, id);
+        var totals = CardStore.AddTotals(batch, userId, id);
+        var plans = CardStore.AddPlans(batch, userId, id);
+        var outlook = CardStore.AddOutlook(batch, userId, today, id);
+        var names = batch.Add("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId);
         var person = batch.AddPerson(userId);
         await batch.RunAsync(ct);
         if (account.Items.Count == 0) return Error.NotFound();
         var a = account.Items[0];
         return new AccountPlace(AccountDto.Of(a, CurrentBalance.Choose(balances.Items, a.Currency)) with { Bank = bank.Items.FirstOrDefault(), Standings = Standing.Of(balances.Items, a.Currency, noted.Items) },
-            group.Items.FirstOrDefault(), latest.Value, Auto(person, rules), file.Items.FirstOrDefault());
+            group.Items.FirstOrDefault(), latest.Value, Auto(person, rules), file.Items.FirstOrDefault()) { Card = totals.Items.Count == 0 ? null : Card() };
+
+        CardPlace Card()
+        {
+            var next = outlook.Rows(today, today.AddYears(1)).FirstOrDefault();
+            return new(plans.Items, a.Currency, next is null ? null : new(next.Day, -next.Amount, next.About, next.Late, next.AccountId is { } from ? names.Items.FirstOrDefault(x => x.Id == from).Name : null),
+                CardPlans.Gaps(totals.Items), SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(CardPlansVersion.Key) == "2" ? 2 : 1);
+        }
     }
 
     public static async Task<Result<BankPlace>> BankAsync(SqlScope sql, SettingRules rules, Guid userId, Guid id, DateTimeOffset from, CancellationToken ct)

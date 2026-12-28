@@ -227,7 +227,11 @@ public sealed class ReadImportDryRun(ImportFlow flow) : Service<ById, DryRunDto>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c) => await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
+    protected override async ValueTask<Result<DryRunDto>> Run(Call<ById> c)
+    {
+        var dry = await flow.DryRunAsync(c.UserId, c.In.Id, c.Ct);
+        return dry.Ok ? await DryCardDto.WithOwnAsync(c.Sql, c.UserId, dry.Value, c.Ct) : dry;
+    }
 }
 
 /// <summary>One list of a dry run, a page of it (the coming days beyond a cursor, the rows probably the same, the rows refused). A cursor cut from other plans is refused (409), never read against a list it does not belong to.</summary>

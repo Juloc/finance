@@ -402,6 +402,13 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     where not exists (select 1 from balances where user_id = $2 and account_id = $3 and currency = $5 and source = 'file' and as_of = $7 and amount = $4)
                     """, ct, Ids.New(), userId, account, card.After, card.Currency, Ingest.FileBalanceType, card.To, now, runId);
 
+            // what the statement says beside its bookings, and the instalment purchases made from it (14.15)
+            if (card is not null)
+            {
+                await Finance.Cards.CardStore.SaveAsync(inDb, userId, account, card, runId, now, ct);
+                await Finance.Cards.CardStore.RebuildAsync(inDb, userId, account, ct);
+            }
+
             var counts = plan.Counts(keep.Count);
             var ended = makeAccount ? account : accountId;
             await conn.ExecAsync(tx,
@@ -517,6 +524,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 from import_effects e where e.user_id = $1 and e.run_id = $2 and e.effect = 'named' and b.user_id = $1 and b.id = e.booking_id
                 """, ct, userId, runId);
             await conn.ExecAsync(tx, "delete from balances where user_id = $1 and import_run_id = $2", ct, userId, runId);
+            await Finance.Cards.CardStore.ForgetAsync(new Finance.Logic.ConnDb(conn, tx), userId, runId, ct);
             // the account this run made goes with it, unless something else is on it now (a later import, a figure the person entered)
             var accountDeleted = madeAccount && accountId is { } made && await accounts.DeleteIfEmptyAsync(conn, tx, userId, made, ct);
             var keptForBudget = madeAccount && !accountDeleted && accountId is { } scoped && await accounts.InBudgetScopeAsync(conn, tx, userId, scoped, ct);

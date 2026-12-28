@@ -418,6 +418,8 @@ Built in `src/Finance/Imports/Readers/` (`ImportFile`, `CsvReader`, `Mt940Reader
 - **All or nothing:** total before + every booking = "Saldo gesamt", to the cent. When it is not, or a row inside the blocks is not understood, the file is refused, and the page says which total or which row (`CardProblem`: shown once, never logged or stored). The shown "Saldo alt / neu" of the blocks are not checked: the bank's corrections move between them.
 - **The account** is found by the token of the contract number (as an IBAN's, 5.1) and is made with the kind `credit_card`. The total before is the opening figure, "Saldo gesamt" the balance of the statement's last day; a statement in which nothing was booked still makes the account and its balance.
 - **The payment on the card** is a transfer (`is_transfer`, source `import`) and carries the token of the account the statement says the bank collects from, so the detection (13.5) links it with the debit there: a purchase counts once, on its day.
+- **A dash in a row** can come out of the text layer as a piece of its own, or two as one piece ("- -"): `PdfText` puts one that stands inside the words back between them, so it is never taken for the sign of the amount.
+- **By name** a statement is only offered an account of the same bank, and that is always asked ("Kreditkarte" is what most cards are called).
 - The whole text goes through the app's own process only; the file is written to a private temporary file for `IOcr` and removed at once.
 
 ## 6. Bank connections (milestone 2)
@@ -1450,7 +1452,7 @@ Nothing is stored for the future: expected payments are computed when read (14.4
 
 `Expected` (a pure generator and `ExpectedStore`) is what Buchungen shows after today, **in the same list as the real bookings, not as something to fold away** (PAGES), and what milestone 6's forecast reads, so there is one source of "what is coming".
 
-**A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `planned` (a payment the person planned, 14.13), `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
+**A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `planned` (a payment the person planned, 14.13), `card` (what the bank collects for a credit card, 14.15), `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
 
 - **Pending and future-dated bookings** are real rows (`bookings`): those with status `pending`, or with a day after today, and they come first in their day.
 - **Contracts:** every active contract with `counts_as_fixed_cost` produces its occurrences (`anchor + n cycles`) from `today − window` up to the horizon, **minus the met ones** (14.2) and minus those after `ends_on`. A late occurrence (unmet, within its window of the past) stays, dated its own day, marked late. The row says the contract's name and its amount; the category and the account are the contract's.
@@ -1590,6 +1592,20 @@ What a contract costs, or which account pays it, from a day up to ten years ahea
 - **Before its day** it can be edited (`replaces`) and taken out. A second change for a day takes the place of the first; one that changes nothing is not kept; none after the end of the contract; at most 24 per contract. Another currency takes the amounts ahead out.
 - **A payment that has the amount already** is no new price proposal.
 - **Merging** keeps the changes of the contract with the newest payment, like its amount; taking the merge back gives all back. Deleting a contract takes its changes along; a deleted account leaves the rest of the change.
+
+### 14.15 Instalment purchases of a credit card, and its next debit (2026-12-28)
+
+What a card's statement (5.2) says beside its bookings. Migration 068: `card_statements` (days, totals, next debit; of the account it is taken from only the token and the last four characters), `card_statement_rows` (the "RATE … (n/N)" and "RATENKAUF, N MONATE" rows) and `card_plans`, the purchases made from them.
+
+- **The statements are kept, the plans are made anew** (`CardPlans.Of`, pure; `CardStore.RebuildAsync`) after every import, rollback and restore. So the order in which statements are read makes no difference and an older one never moves a plan back. The export holds the statements, not the plans (EXPORT-FORMAT, version 6). A second statement with the same last day is not kept.
+- **Which rate is which plan:** merchant, amount and N, and n grows with the statements; the last rate may differ by cents. A plan is done at N of N, or when the newest statement no longer lists it (paid off early).
+- **The purchase** is the one of the price and the merchant that "RATENKAUF" names. A plan that began before the first statement has none. Then, and with interest, what is left is rate × rates to come and said with "etwa"; else it is the price less what was paid, to the cent.
+- **The balance is the debt.** The plans explain it; their sum is nowhere shown as a second debt.
+- **The next debit** (`CardDebits`, pure) is a row of the future with source `card`: the day and amount of the newest statement, and in the months after it only the rates still due, since new purchases are not known ("mindestens"). It stands on the account of the token, else on the only one with those last digits, else on none. It is a transfer to the card: no budget counts it, and a forecast that holds the card account as well leaves it out. A booking takes its place when it is linked with the card, or has the amount named, or comes from the card's bank with at least that amount, from 6 days before to 14 days after; after that the row is given up.
+- **Missing statement:** when the total before is not the last total of the statement before it, the dry run and the page say between which days one is missing; the rows are taken, the balance stays the one of the newest statement.
+- **Counted twice?** The dry run names a loan or a contract of the same bank with a link; nothing is changed.
+- **A shared card account:** a guest sees bookings and balance, not the purchases or the debit (they name another account of the owner).
+- **Two versions of the part "Ratenkäufe"** (`CardRatesOne` rows with a bar, `CardRatesTwo` cards), chosen by an administrator (`cards.plans` in `user_settings`), until one is given up.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 
