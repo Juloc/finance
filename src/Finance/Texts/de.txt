@@ -429,6 +429,7 @@ err.import.dups_open = Entscheide erst alle Doppelten: ein paar sind noch offen.
 import.history_empty = Noch kein Import.
 import.rolled_back_done_counts = Import zurückgenommen: {deleted} Buchungen entfernt, {restored} wiederhergestellt, {kept} geändert und darum geblieben.
 import.done_title = Übernommen
+import.done_none = Alles übernommen. Neue Buchungen gab es keine.
 import.partial = {done} Konten übernommen, {rest} noch nicht. Die offenen stehen wieder in der Vorschau.
 import.go_back = Zurück
 import.another = Noch eine Datei

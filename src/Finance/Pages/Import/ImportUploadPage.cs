@@ -265,8 +265,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 break;
             case State.Applied:
                 var done = (ApplyResult)_job!.Result!;
+                var written = done.Counts.New + done.Counts.Enriched + done.Counts.Kept;
                 if (done.NotApplied.Count > 0) page.Add(NotAppliedNotice(done));
-                page.Add(new Card("import.done_title", new El(Tag.P, new Say("import.done", ("n", (done.Counts.New + done.Counts.Enriched + done.Counts.Kept).ToString(CultureInfo.InvariantCulture)))),
+                page.Add(new Card("import.done_title", new El(Tag.P, written == 0 ? new T("import.done_none") : new Say("import.done", ("n", written.ToString(CultureInfo.InvariantCulture)))),
                     new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false) { IconName = Ic.Plus }).Class("cluster").Class("end")));
                 break;
             case State.Columns: Columns(page, here); break;
