@@ -15,6 +15,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- "Tidy up": one place that asks payee by payee which category fits, for all of its bookings at once or only the chosen ones. One key orders and goes on, the next bookings of the payee follow by themselves, and every step can be taken back.
 - Import takes the monthly credit card statement of Ikano Bank as a PDF: a card account that is right to the cent, every purchase on the day it was made, and nothing is taken when the statement does not add up.
 - The instalment purchases of such a card: how many rates are paid, what is left and when each ends, on the card's page and at the purchase. The next debit is part of what is coming on the account it is taken from.
 - The newest shared base (2.0.1-dev.146): wide windows on a computer, the font no longer swaps after the first picture, and no page goes through the service worker.

@@ -1,0 +1,16 @@
+# A booking without a category (made-up data) is ordered on "Tidy up" with one key, what was done stands on the page, and goes back.
+open /bookings/new
+fill Amount = -12.34
+fill Counterparty = Flow garden ${run}
+press Save
+expect text Booking saved.
+open /tidy
+press Flow garden ${run}*
+expect url /tidy?p=*
+expect text Which category fits?
+press Leisure | Freizeit
+expect url /tidy?*
+expect text Flow garden ${run}:
+press Undo
+expect no text Flow garden ${run}:
+expect text Flow garden ${run}

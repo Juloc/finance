@@ -91,6 +91,7 @@ public static class FinanzenHost
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
+            new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
@@ -98,7 +99,7 @@ public static class FinanzenHost
         [
             new("/", "nav.start", "home", Perm.Read),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
-            new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/categories", "/rules", "/merchants"]),
+            new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),

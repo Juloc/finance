@@ -105,14 +105,8 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
                 page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { IconName = Ic.Trash, Fields = pairs });
                 return;
             case "category":
-            {
-                // the picker of the base cannot carry the ids of the rows, so the category is chosen from a list that can: the person's own, "Parent › child"
-                var byId = _choices.Categories.ToDictionary(x => x.Id);
-                var options = new List<Choice> { new("", "picker.none") };
-                options.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
-                page.Title("bulk.category").AddDialog(Dialog("bulk.category", [new Form(action, [.. hidden, new FormSelect("category", "booking.category", Form, [.. options], "") { Search = true }]) { Id = id }], id, true));
+                page.Title("bulk.category").Back(_back).Layout("narrow stack").Add(new CategoryPicker(action, "category", Picker.Items(_choices)) { Fields = [.. pairs], CancelHref = _back, Recent = [.. _choices.Recent.Select(x => x.ToString())] });
                 return;
-            }
             case "collection":
                 IComponent body = _choices.Collections.Count == 0
                     ? new Notice("", new T("bulk.no_collections"))

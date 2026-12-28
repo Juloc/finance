@@ -1310,6 +1310,14 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **NAT64** (`64:ff9b::/96`) is judged by the IPv4 inside; `64:ff9b:1::/48` is refused. The logo fetch gives a person at most one of its slots, and its per-person history is pruned.
 - **Transfers.** A pending booking cannot be linked (`transfer.pending`); marking a booking reads its linked state under the account's lock.
 
+### 13.12 Tidy up (2026-12-28)
+
+- **What waits** is grouped by *payee and direction* (`PayeeKey`: the merchant, else the normalized name, else the single booking): bookings without a category, or, under "Erraten", those the catalogue guessed (`category_source = 'catalog'`). Money in and money out of one payee are two rows, because they never mean the same category. At most 60 payees and 100 bookings of the open one are read.
+- **The offer** (`TidySuggest`) is a count, not a guess of the app: the category most bookings of this payee have, else of payees with the same first word (four letters or more); a tie offers nothing.
+- **One step** (`OrderPayee`) gives the chosen bookings the category (`manual`) and, with "Künftig immer so", teaches the same rule a single booking teaches (13.4) and lets it work on the rest. Ids of another payee, account or person are left out without a word.
+- **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
+- **Two versions** of the page stand side by side until the owner has chosen (`tidy.version`, an administrator's setting; everybody else sees the first).
+
 ## 14. Milestone 4: contracts and budgets, and the expected future
 
 Designed in D0 (2026-11-30, under the owner's mandate) from FullWorth #200 and #199 (questions only; answered here and in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)), #223 for the future's place in the list, inventory data 1.5, 2.8 and 3, and FullWorth's code at 0.90.0. The scripts are `018_contracts.sql` and `019_budgets.sql`. Code lives in `src/Finance/Contracts/`, `Budgets/` and `Expected/`. It builds on section 13: `counted_rows`, the one writer, the category tree and the merchants.

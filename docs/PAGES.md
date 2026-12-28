@@ -298,6 +298,14 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - A category the app guessed is not marked in the picker; the picker is only about choosing.
 - **Wish for the base** (the rule "Komponenten immer in base"): a part that Belege needs too, for its own categories. Until the base has it, Finanzen builds it in `lib.js` with a mark ("Stopgap until base: picker"), and replaces it when the part arrives.
 
+### Aufräumen (`/tidy`, first tab of Kategorien, Händler, Regeln), as built (2026-12-28)
+
+- **One payee after the other.** On top how many bookings wait and of how many payees, and the choice "Ohne Kategorie" or "Erraten". Left the payees, most bookings first, with sum, last day and what probably fits; right the open one. On a phone the list and the payee are two pages.
+- **The payee:** up to eight category keys (six on a phone), what probably fits first and framed; "Andere Kategorie" with search; "Künftig immer so" (on); below the bookings, all ticked, each can be left out. A key orders and opens the next payee; "Überspringen" only goes on.
+- **What was just done** stands under the keys with "Zurück", never over the next name. The last steps stand at the foot of the list, each with its way back.
+- **Version 2** (only an administrator sees the switch): every payee a card with up to four keys.
+- **Several bookings of the list** ("Auswählen", Kategorie) get theirs through the same picker as a single one.
+
 ### Kategorien (`/categories`), as built (2026-12-24)
 
 The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with its main category, "Zusammenlegen" and "Beide behalten" (the question about this pair stays away, "Zurück" in the message; kept in `hint_answers` as `tidy:<source key>:<target key>`), and a link to all of them when there are more. A phone says under a group how many bookings it has and what is left of its budget. Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.

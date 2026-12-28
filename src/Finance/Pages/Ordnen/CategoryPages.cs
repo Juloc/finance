@@ -33,7 +33,7 @@ internal static class CategoryLook
 public sealed class OrderCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>
-        new Capsule("categories.title", new NavLink("/categories", "categories.title", current == "categories"), new NavLink("/merchants", "merchants.title", current == "merchants"), new NavLink("/rules", "rules.title", current == "rules")).Write(ref h);
+        new Capsule("categories.title", new NavLink("/tidy", "tidyup.title", current == "tidyup"), new NavLink("/categories", "categories.title", current == "categories"), new NavLink("/merchants", "merchants.title", current == "merchants"), new NavLink("/rules", "rules.title", current == "rules")).Write(ref h);
 }
 
 /// <summary>
@@ -198,7 +198,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         h.Close(Tag.Ul);
         if (month.OpenCount > month.Open.Count)
         {
-            h.Open(Tag.A); h.Class("kg-more"u8); h.Set(Attr.Href, BookingsAddress.Href("/bookings", new BookingsQuery(null, null, null, null, null, null, null, null, null, false, false, true, true, true, null, false)));
+            h.Open(Tag.A); h.Class("kg-more"u8); h.Set(Attr.Href, "/tidy");
             h.T("categories.all_open", "n", month.OpenCount.ToString(CultureInfo.InvariantCulture)); Icon.Write(ref h, Ic.Right); h.Close(Tag.A);
         }
         h.Close(Tag.Section);
