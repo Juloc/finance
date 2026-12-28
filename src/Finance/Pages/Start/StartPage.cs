@@ -104,7 +104,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             (what, row, col) = ("place", Math.Max(0, at.Row!.Value + (form.Get("to") switch { "up" => -1, "down" => 1, _ => 0 })), Math.Max(0, at.Col!.Value + (form.Get("to") switch { "left" => -1, "right" => 1, _ => 0 })));
         }
         if (what is not ("place" or "width" or "remove" or "add" or "reset")) return PageResult.Fail(Base.Core.Error.Invalid("invalid", "Unknown action."));
-        var done = await c.Run(edit, new StartLayoutEdit(what, device, id, form.Get("kind") is { Length: > 0 } kind ? kind : null, Width: Whole("width"), Row: row, Col: col, Insert: form.Get("insert") == "1"));
+        var done = await c.Run(edit, new StartLayoutEdit(what, device, id, form.Get("kind") is { Length: > 0 } kind ? kind : null, Width: Whole("width"), Row: row, Col: col, Insert: form.Get("insert") == "1", Height: Whole("height")));
         // a card that is not there any more (two tabs): the board is shown as it is
         if (!done.Ok && done.Error!.Kind != ErrorKind.NotFound)
             return done.Error.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.Fail(done.Error);

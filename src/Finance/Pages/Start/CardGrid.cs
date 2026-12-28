@@ -24,6 +24,7 @@ internal sealed class CardGrid(IReadOnlyList<GridCard> cards) : IComponent
     public static void Place(ref Html h, BoardItem at, string device)
     {
         h.Class(Of(device + "r", at.Row!.Value + 1)); h.Class(Of(device + "c", at.Col!.Value + 1)); h.Class(Of(device + "w", at.Width));
+        if (at.Height is { } height) { h.Class("gr-" + device + "high"); h.Class(Of(device + "h", height)); }
     }
 
     public void Write(ref Html h)
@@ -49,13 +50,13 @@ internal sealed class CardGrid(IReadOnlyList<GridCard> cards) : IComponent
 internal sealed record StoreCard(string Kind, string Name, int Width, IComponent Body, bool There);
 
 /// <summary>
-/// Arranging the cards on the page itself: a card is dragged (a finger holds it first) and the others make room at once, its size is one of three keys or its corner, it goes away with a key and its content opens in a window. The store beside
+/// Arranging the cards on the page itself: a card is dragged (a finger holds it first) and the others make room at once, its edges and its corner make it wider, narrower, higher or lower (a finger has keys for the width too), it goes away with a key and its content opens in a window. The store beside
 /// the board holds every card as it will look, with a search; one is dragged in or added with its key. Every change is one post of <c>do</c> and is kept at once (<c>CardGrid.js</c>); without script the same forms and four keys that move a
 /// card do it. The store is a drawer, on a phone a sheet from the bottom.
 /// </summary>
 internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<StoreCard> store, bool phone, string ownHref) : IComponent
 {
-    private static readonly Attr Id = Attr.Data("id"), Name = Attr.Data("name"), Row = Attr.Data("row"), Col = Attr.Data("col"), Width = Attr.Data("w"), Kind = Attr.Data("kind"), Device = Attr.Data("device"), Close = Attr.Data("ge-close"),
+    private static readonly Attr Id = Attr.Data("id"), Name = Attr.Data("name"), Row = Attr.Data("row"), Col = Attr.Data("col"), Width = Attr.Data("w"), Height = Attr.Data("h"), Pull = Attr.Data("pull"), Kind = Attr.Data("kind"), Device = Attr.Data("device"), Close = Attr.Data("ge-close"),
         Find = Attr.Data("ge-find"), Token = Attr.Data("token"), Moved = Attr.Data("moved"), Sized = Attr.Data("sized"), Inert = Attr.Of("inert");
 
     private string Wire => phone ? "phone" : "pc";
@@ -79,7 +80,7 @@ internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<
     private void Card(ref Html h, GridCard c, BoardItem at)
     {
         h.Open(Tag.Div); h.Class("gr-card"u8); h.Class("ge-card"u8); CardGrid.Place(ref h, at, "");
-        h.Set(Id, c.Id); h.Set(Name, c.Name); Number(ref h, Row, at.Row!.Value); Number(ref h, Col, at.Col!.Value); Number(ref h, Width, at.Width); h.Set(Attr.Tabindex, "0"); h.Set(Attr.Role, "group"); h.Set(Attr.AriaLabel, c.Name);
+        h.Set(Id, c.Id); h.Set(Name, c.Name); Number(ref h, Row, at.Row!.Value); Number(ref h, Col, at.Col!.Value); Number(ref h, Width, at.Width); Number(ref h, Height, at.Height ?? 0); h.Set(Attr.Tabindex, "0"); h.Set(Attr.Role, "group"); h.Set(Attr.AriaLabel, c.Name);
         h.Open(Tag.Div); h.Class("ge-tools"u8);
         Form(ref h, "width", c.Id, "ge-sizes");
         foreach (var (key, width) in phone ? new[] { ("s", 1), ("l", 2) } : [("s", 1), ("m", 2), ("l", 4)])
@@ -98,7 +99,8 @@ internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<
         h.Close(Tag.Form);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("ge-body"u8); h.Flag(Inert); h.Open(Tag.Div); c.Body?.Write(ref h); h.Close(Tag.Div); h.Close(Tag.Div);
-        h.Open(Tag.Span); h.Class("ge-corner"u8); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span);
+        // its edges and its corner change the size
+        foreach (var pull in new[] { "w", "h", "wh" }) { h.Open(Tag.Span); h.Class("ge-pull"u8); h.Class("ge-pull-" + pull); h.Set(Pull, pull); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span); }
         h.Close(Tag.Div);
     }
 

@@ -48,7 +48,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var (status, html) = await GetAsync(p, "/accounts");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(3, Regex.Matches(html, @"<section class=""ak-card").Count);
-        Assert.Contains($"href=\"/accounts/{giro}#today\"", html);                  // a tap on a card leads to the bookings of the account
+        Assert.Contains($"href=\"/accounts/{giro}/details\"", html);                // a tap on a card leads to the page of the account
         Assert.Contains($"href=\"/accounts/{bare}/balance\"", html);                // an account without a figure offers the way to enter one
         Assert.Contains("100,50", SumOf(html));                                      // the currencies stand beside each other and are never added
         Assert.Contains("7,00", SumOf(html));

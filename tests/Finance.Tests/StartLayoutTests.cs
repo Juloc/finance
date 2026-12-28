@@ -199,6 +199,11 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Equal((2, 1, 1), await WhereAsync(p, "left"));
         await PostAsync(p, "/", ("do", "width"), ("device", "pc"), ("id", "wealth"), ("width", "4"));
         Assert.Equal(4, (await WhereAsync(p, "wealth")).Width);
+        // a height of its own, in steps; 0 gives it back to what the card shows, and a size there is not is refused
+        async Task<string> PlacedAsync(string height) => (await PostAsync(p, "/", ("do", "place"), ("device", "pc"), ("id", "left"), ("row", "2"), ("col", "1"), ("height", height))).Status == HttpStatusCode.SeeOther ? await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None) : "refused";
+        Assert.Contains("gr-high gr-h6", await PlacedAsync("6"));
+        Assert.DoesNotContain("gr-high", await PlacedAsync("0"));
+        Assert.Equal("refused", await PlacedAsync("99"));
         // out of the store into a row of its own on top
         Assert.EndsWith("&focus=recent", (await PostAsync(p, "/", ("do", "add"), ("device", "pc"), ("kind", "recent"), ("row", "0"), ("col", "2"), ("width", "2"), ("insert", "1"))).Location);
         Assert.Equal((0, 2, 2), await WhereAsync(p, "recent"));

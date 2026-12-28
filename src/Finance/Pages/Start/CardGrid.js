@@ -1,4 +1,4 @@
-// Arranging the cards of Start (CardGridEdit). A card is dragged at once with a mouse and after a short hold with a finger; the others make room while it is carried, its corner sets its width, and what is let go is kept at once: one post
+// Arranging the cards of Start (CardGridEdit). A card is dragged at once with a mouse and after a short hold with a finger; the others make room while it is carried, its edges and its corner set its size, and what is let go is kept at once: one post
 // after the other, each the same step the server works out by itself (BoardGrid.Place), so what is seen is what is kept. The store narrows while one types and a card is dragged out of it onto the board.
 // Everything listens on the document, so it works for a board that comes in later.
 import { dragGesture } from '../c/Drag.js';
@@ -9,7 +9,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const say = (ge, key, words) => announce((ge.dataset[key] || '').replace(/\{(\w+)\}/g, (m, k) => words[k] ?? m));
 const boardOf = (ge) => ge.querySelector('.ge-board');
 const columns = (ge) => (ge.dataset.device === 'phone' ? 2 : 4);
-const read = (ge) => [...boardOf(ge).querySelectorAll('.ge-card')].map((el) => ({ id: el.dataset.id, row: +el.dataset.row, col: +el.dataset.col, w: +el.dataset.w, el }));
+const read = (ge) => [...boardOf(ge).querySelectorAll('.ge-card')].map((el) => ({ id: el.dataset.id, row: +el.dataset.row, col: +el.dataset.col, w: +el.dataset.w, h: +el.dataset.h, el }));
 
 // ---- where the cards go: BoardGrid.Place ----
 // rows says of each row of the answer which row it was, or that it is a new one before that row
@@ -53,7 +53,9 @@ function paint(ge, cards) {
   const before = still.matches ? null : new Map(cards.map((c) => [c, c.el.getBoundingClientRect()]));
   for (const c of cards) {
     Object.assign(c.el.style, { gridRow: c.row + 1, gridColumn: `${c.col + 1} / span ${c.w}` });
-    Object.assign(c.el.dataset, { row: c.row, col: c.col, w: c.w });
+    Object.assign(c.el.dataset, { row: c.row, col: c.col, w: c.w, h: c.h });
+    c.el.classList.toggle('gr-high', c.h > 0);
+    c.el.style.setProperty('--gr-h', c.h);
     for (const key of c.el.querySelectorAll('.ge-size')) key.setAttribute('aria-pressed', +key.value === c.w);
   }
   if (!before) return;
@@ -93,14 +95,15 @@ async function anew(ge, id) {
   const card = boardOf(ge).querySelector(`[data-id="${CSS.escape(id)}"]`);
   card?.scrollIntoView({ block: 'nearest', behavior: still.matches ? 'auto' : 'smooth' });
   card?.focus({ preventScroll: true });
+  if (!still.matches) card?.animate([{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
 }
 
-function put(ge, id, to, w) {
+function put(ge, id, to, w, h) {
   const cards = read(ge), card = cards.find((c) => c.id === id);
   if (!card) return;
-  paint(ge, place(cards, { ...card, w: w ?? card.w }, to.row, to.col, to.insert ?? false, columns(ge)).cards);
+  paint(ge, place(cards, { ...card, w: w ?? card.w, h: h ?? card.h }, to.row, to.col, to.insert ?? false, columns(ge)).cards);
   settle(ge);
-  keep(ge, { do: 'place', id, row: to.row, col: to.col, width: w ?? card.w, ...(to.insert ? { insert: '1' } : {}) });
+  keep(ge, { do: 'place', id, row: to.row, col: to.col, width: w ?? card.w, height: h ?? card.h, ...(to.insert ? { insert: '1' } : {}) });
 }
 
 // ---- carrying ----
@@ -157,7 +160,7 @@ function lift(e, ge, source, offer) {
       if (offer) {
         const el = document.createElement('div');
         el.className = 'gr-card ge-card ge-hole ge-new';
-        card = { id: '', row: 0, col: 0, w: Math.min(+offer.dataset.w, columns(ge)), el };
+        card = { id: '', row: 0, col: 0, w: Math.min(+offer.dataset.w, columns(ge)), h: 0, el };
       }
       drag = { cards, card, w: card.w, fresh: !!offer, hand, dx: p0.x - box.left, dy: Math.min(p0.y - box.top, 280), to: null, last: p0, home, now: { cards, rows: home }, at: p,
         grip: offer ? 0 : Math.min(Math.max(Math.floor((p0.x - box.left) / ((board.width + 12) / columns(ge))), 0), card.w - 1) };
@@ -196,21 +199,49 @@ function lift(e, ge, source, offer) {
   });
 }
 
-// the corner: as wide as the pointer is, in whole columns
-function pull(e, ge, el) {
-  const cards = read(ge), card = cards.find((c) => c.el === el), cols = columns(ge), step = boardOf(ge).getBoundingClientRect().width / cols, left = el.getBoundingClientRect().left;
-  let w = card.w;
-  const show = (n) => { w = n; paint(ge, place(cards, { ...card, w: n }, card.row, card.col, false, cols).cards); };
+// an edge or the corner: the card is as large as the pointer makes it, and under it lies the place it will take, in whole columns and steps of 40 px; near the height of what it shows it is as high as that
+const HIGH = 40, LOW = 3, TOP = 20;
+function pull(e, ge, el, side) {
+  const cards = read(ge), card = cards.find((c) => c.el === el), cols = columns(ge), body = el.querySelector('.ge-body'), inner = body.firstElementChild;
+  const step = boardOf(ge).getBoundingClientRect().width / cols, was = el.getBoundingClientRect(), p0 = { x: e.clientX, y: e.clientY };
+  let { w, h } = card, all = 0;
+  const show = () => paint(ge, place(cards, { ...card, w, h }, card.row, card.col, false, cols).cards);
   dragGesture(e, {
     hold: 0,
-    onStart() { el.classList.add('ge-pull'); },
-    onMove(p) { const n = Math.min(Math.max(Math.round((p.x - left) / step), 1), cols); if (n !== w) show(n); },
+    onStart() {
+      body.style.alignSelf = 'start'; body.style.height = 'max-content';
+      all = body.offsetHeight;
+      body.style.alignSelf = body.style.height = '';
+      el.classList.add('ge-pulled');
+      Object.assign(body.style, { width: `${was.width}px`, height: `${was.height}px` });
+      document.documentElement.style.cursor = getComputedStyle(e.target).cursor;
+    },
+    onMove(p) {
+      let nw = w, nh = h;
+      if (side.includes('w')) {
+        const wide = Math.max(was.width + p.x - p0.x, 90);
+        body.style.width = `${wide}px`;
+        nw = Math.min(Math.max(Math.round(wide / step), 1), cols - card.col);
+      }
+      if (side.includes('h') && Math.abs(p.y - p0.y) > 6) {
+        const high = Math.max(was.height + p.y - p0.y, 60);
+        body.style.height = `${high}px`;
+        nh = Math.abs(high - all) < HIGH / 2 ? 0 : Math.min(Math.max(Math.round(high / HIGH), LOW), TOP);
+      }
+      if (nw !== w || nh !== h) { w = nw; h = nh; show(); }
+    },
     onEnd(p, cancelled) {
-      el.classList.remove('ge-pull');
-      if (cancelled || w === card.w) { show(card.w); return; }
+      document.documentElement.style.cursor = '';
+      const from = body.getBoundingClientRect();
+      el.classList.remove('ge-pulled');
+      body.style.width = body.style.height = '';
+      if (cancelled) { ({ w, h } = card); show(); return; }
+      const to = body.getBoundingClientRect();
+      if (!still.matches) body.animate([{ width: `${from.width}px`, height: `${from.height}px` }, { width: `${to.width}px`, height: `${to.height}px` }], { duration: 170, easing: 'ease-out' });
+      if (w === card.w && h === card.h) return;
       settle(ge);
       say(ge, 'sized', { name: el.dataset.name, w });
-      keep(ge, { do: 'place', id: card.id, row: card.row, col: card.col, width: w });
+      keep(ge, { do: 'place', id: card.id, row: card.row, col: card.col, width: w, height: h });
     },
   });
 }
@@ -219,7 +250,8 @@ document.addEventListener('pointerdown', (e) => {
   const ge = e.target.closest?.('.ge');
   if (!ge || e.button) return;
   const card = e.target.closest('.ge-card');
-  if (e.target.closest('.ge-corner')) { e.preventDefault(); pull(e, ge, card); return; }
+  const edge = e.target.closest('.ge-pull');
+  if (edge) { e.preventDefault(); pull(e, ge, card, edge.dataset.pull); return; }
   if (e.target.closest('button, a, input')) return;
   const offer = e.target.closest('.ge-offer');
   if (!card && !offer) return;
@@ -252,7 +284,15 @@ document.addEventListener('keydown', (e) => {
   if (!card || card !== e.target || e.altKey || e.ctrlKey || e.metaKey) { if (e.key === 'Escape') document.querySelector('.ge.ge-open:not(.ge-carry)')?.classList.remove('ge-open'); return; }
   const ge = card.closest('.ge'), at = { row: +card.dataset.row, col: +card.dataset.col }, w = +card.dataset.w, cols = columns(ge);
   const move = { ArrowLeft: { col: at.col - 1 }, ArrowRight: { col: at.col + 1 }, ArrowUp: { row: at.row - 1 }, ArrowDown: { row: at.row + 1 } }[e.key];
-  if (move) {
+  if (move && e.shiftKey) {
+    // with Shift the arrows change the size
+    e.preventDefault();
+    const nw = Math.min(Math.max(w + (move.col ?? at.col) - at.col, 1), cols - at.col), by = (move.row ?? at.row) - at.row;
+    const nh = by ? Math.min(Math.max((+card.dataset.h || Math.round(card.offsetHeight / HIGH)) + by, LOW), TOP) : +card.dataset.h;
+    if (nw === w && nh === +card.dataset.h) return;
+    put(ge, card.dataset.id, at, nw, nh);
+    say(ge, 'sized', { name: card.dataset.name, w: nw });
+  } else if (move) {
     e.preventDefault();
     const to = { ...at, ...move };
     if (to.col < 0 || to.col + w > cols || to.row < 0) return;

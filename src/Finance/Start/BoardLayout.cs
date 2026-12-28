@@ -10,6 +10,9 @@ public sealed record BoardItem(string Id, string Kind, int Width, string? Title,
     /// <summary>Where the card stands (<see cref="BoardGrid"/>): its row and its first column, both from 0. Null only before the board is laid.</summary>
     public int? Row { get; init; }
     public int? Col { get; init; }
+
+    /// <summary>How high the person made the card, in steps of 40 pixels; what does not fit scrolls inside it. Null: as high as what it shows.</summary>
+    public int? Height { get; init; }
 }
 
 /// <summary>A kind of card: its symbol, whether it is one figure (added narrow) and its choices. The name is the text <c>start.w.{kind}</c>.</summary>
@@ -33,7 +36,7 @@ public sealed record BoardLayout
 
     public const string Key = "start.board";
     public const string FreeCard = "free", OwedCard = "owed";
-    public const int MaxCards = 24, MaxTitle = 60, MaxId = 32;
+    public const int MaxCards = 24, MaxTitle = 60, MaxId = 32, MinHeight = 3, MaxHeight = 20;
 
     public BoardBefore? Before { get; init; }
 
@@ -152,10 +155,11 @@ public sealed record BoardLayout
         width >= 1 && width <= BoardGrid.Columns(phone) && Of(phone).FirstOrDefault(c => c.Id == id) is { } card ? Place(phone, id, card.Row!.Value, card.Col!.Value, false, width) : With(phone, Of(phone));
 
     /// <summary>Puts a card at a row and column, or into a new row before that one; the others make room (<see cref="BoardGrid.Place"/>).</summary>
-    public BoardLayout Place(bool phone, string id, int row, int col, bool insert = false, int? width = null)
+    /// <param name="height">0: as high as what it shows; null: as it is.</param>
+    public BoardLayout Place(bool phone, string id, int row, int col, bool insert = false, int? width = null, int? height = null)
     {
         var cards = Of(phone);
-        return cards.FirstOrDefault(c => c.Id == id) is not { } card ? With(phone, cards) : With(phone, BoardGrid.Place(cards, width is { } w ? card with { Width = w } : card, row, col, insert, BoardGrid.Columns(phone)));
+        return cards.FirstOrDefault(c => c.Id == id) is not { } card ? With(phone, cards) : With(phone, BoardGrid.Place(cards, card with { Width = width ?? card.Width, Height = height is { } h ? h == 0 ? null : h : card.Height }, row, col, insert, BoardGrid.Columns(phone)));
     }
 
     /// <summary>"Zurück" brings the card back.</summary>
@@ -168,7 +172,7 @@ public sealed record BoardLayout
         var cards = Of(phone);
         if (Find(kind) is not { } k || cards.Count >= MaxCards) return null;
         var width = WidthOf(k);
-        var card = kind != OwnCard.Kind && Of(!phone).FirstOrDefault(o => o.Kind == kind && cards.All(c => c.Id != o.Id)) is { } other ? other with { Width = width } : null;
+        var card = kind != OwnCard.Kind && Of(!phone).FirstOrDefault(o => o.Kind == kind && cards.All(c => c.Id != o.Id)) is { } other ? other with { Width = width, Height = null } : null;
         // a new card stands under the others; one that is to stand elsewhere is put there next (Place)
         var last = cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1;
         if (card is null)
@@ -196,7 +200,7 @@ public sealed record BoardLayout
         if (old is null && cards.Count >= MaxCards) return null;
         var name = OwnCard.Kind;
         for (var n = 2; Pc.Concat(Phone).Any(c => c.Id == name); n++) name = OwnCard.Kind + "-" + n;
-        var made = new BoardItem(name, OwnCard.Kind, width, title, settings) { Row = old?.Row ?? (cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1), Col = 0 };
+        var made = new BoardItem(name, OwnCard.Kind, width, title, settings) { Row = old?.Row ?? (cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1), Col = 0, Height = old?.Height };
         if (old is null) return (With(phone, [.. cards, made]) with { Before = before }, name);
         // the new card stands where the old one stood, first as wide as that one: then nothing else moves unless it needs more room
         var next = With(phone, [.. cards.Select(c => c.Id == old.Id ? made with { Width = old.Width, Col = old.Col } : c)]);
@@ -230,6 +234,7 @@ public sealed record BoardLayout
         if (c.Id.Length is < 1 or > MaxId || !c.Id.All(x => char.IsAsciiLetterOrDigit(x) || x == '-')) return "id";
         if (Find(c.Kind) is not { } kind) return "kind";
         if (c.Width < 1 || c.Width > (phone ? 2 : 4)) return "width";
+        if (c.Height is < MinHeight or > MaxHeight) return "height";
         if (c.Title is { } t && (t.Trim().Length > (c.Kind == OwnCard.Kind ? OwnCard.MaxName : MaxTitle) || t.Any(char.IsControl))) return "title";
         if (c.Kind == OwnCard.Kind) return OwnCard.Why(c.Settings) is { } bad ? "settings." + bad : null;
         foreach (var (key, value) in c.Settings)
@@ -284,7 +289,7 @@ public sealed record BoardLayout
             if (item.ValueKind != JsonValueKind.Object) return null;
             string? id = null, kind = null, title = null;
             var width = 0;
-            int? row = null, col = null;
+            int? row = null, col = null, height = null;
             var settings = new Dictionary<string, string>();
             foreach (var p in item.EnumerateObject())
             {
@@ -295,6 +300,7 @@ public sealed record BoardLayout
                     case "width" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var w): width = w; break;
                     case "row" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var r) && r is >= 0 and < MaxCards: row = r; break;
                     case "col" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var l) && l is >= 0 and < 4: col = l; break;
+                    case "height" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var tall): height = tall; break;
                     case "title" when p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null: title = p.Value.GetString(); break;
                     case "settings" when p.Value.ValueKind == JsonValueKind.Object:
                         foreach (var s in p.Value.EnumerateObject())
@@ -306,7 +312,7 @@ public sealed record BoardLayout
                     default: field = $"{at}.{p.Name}"; return null;
                 }
             }
-            var card = new BoardItem(id ?? "", kind ?? "", width, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), settings) { Row = row, Col = col };
+            var card = new BoardItem(id ?? "", kind ?? "", width, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), settings) { Row = row, Col = col, Height = height };
             if (Why(card, phone) is { } bad) { field = $"{at}.{bad}"; return null; }
             if (list.Any(c => c.Id == card.Id)) { field = $"{at}.id"; return null; }
             // a place is both or none (a board from before the places), inside the columns, and no other card's
@@ -321,6 +327,7 @@ public sealed record BoardLayout
     {
         var o = new JsonObject { ["id"] = c.Id, ["kind"] = c.Kind, ["width"] = c.Width };
         if (c is { Row: { } row, Col: { } col }) { o["row"] = row; o["col"] = col; }
+        if (c.Height is { } height) o["height"] = height;
         if (c.Title is not null) o["title"] = c.Title;
         if (c.Settings.Count > 0) o["settings"] = new JsonObject(c.Settings.OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => KeyValuePair.Create(s.Key, (JsonNode?)s.Value)));
         return (JsonNode)o;

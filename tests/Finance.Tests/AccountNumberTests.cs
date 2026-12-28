@@ -81,7 +81,9 @@ public class AccountNumberTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(kept.Keep);
         Assert.Equal(Bic, kept.Bic);
         Assert.DoesNotContain("0532013000", Encoding.UTF8.GetString(kept.Sealed!));
-        Assert.Contains(FinanzguruWorkbook.SampleIban, (await GetAsync(p, place)).Html);
+        Assert.Contains($"data-iban=\"{FinanzguruWorkbook.SampleIban}\"", (await GetAsync(p, place)).Html);
+        Assert.Equal($"/accounts/{account}/details", (await p.RawGetAsync("/first/account", withCookie: true)).Headers.Location?.ToString());
+        Assert.DoesNotContain(FinanzguruWorkbook.SampleIban, (await GetAsync(p, "/accounts")).Html);
 
         // in no list, no answer of a tool and no export; another person finds nothing
         Assert.DoesNotContain("0532013000", (await p.OkAsync(p.Get("/api/accounts"))).ToString());

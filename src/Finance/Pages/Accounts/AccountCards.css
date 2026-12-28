@@ -120,6 +120,20 @@
 .ak-big .ak-sum { font-size: clamp(32px, 3vw, 40px); }
 .ak-over-sum, .ak-line { font-size: 13px; color: rgb(255 255 255 / .92); font-variant-numeric: tabular-nums; }
 .ak-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the IBAN on the card: covered, the eye uncovers it, a tap copies it */
+.ak-iban { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; margin-top: var(--s2); border-radius: 999px; background: rgb(255 255 255 / .16); color: #fff; }
+.ak-iban-key { flex: 1 1 auto; display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 40px; padding: 0 0 0 14px; border: 0; border-radius: inherit; background: none; color: inherit; font: 600 13px/1 var(--font); font-variant-numeric: tabular-nums; text-align: start; white-space: nowrap; cursor: pointer; }
+.ak-iban-key > .icon { flex: none; margin-inline-start: auto; }
+.ak-iban-key > span { overflow: hidden; text-overflow: ellipsis; }
+.ak-iban-done { display: inline-flex; align-items: center; gap: 6px; }
+.ak-iban:has(:checked) .ak-iban-hid, .ak-iban:not(:has(:checked)) .ak-iban-all, .ak-iban-key:not(.done) > .ak-iban-done, .ak-iban-key.done > :not(.ak-iban-done), .ak-iban:has(:checked) .ak-eye > .icon:first-of-type, .ak-iban:not(:has(:checked)) .ak-eye > .icon:last-of-type { display: none; }
+.ak-eye { position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 40px; border-radius: 50%; cursor: pointer; }
+.ak-eye > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ak-eye > .icon { width: 19px; height: 19px; }
+.ak-iban-key:focus-visible, .ak-eye:has(:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+.ak-iban-ask { position: relative; z-index: 1; margin-top: var(--s2); font-size: 13px; color: rgb(255 255 255 / .92); }
+.ak-iban-ask form { margin: 0; }
+.ak-iban-ask .btn { width: 100%; }
 .ak-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: var(--s2); min-width: 0; }
 .ak-tools > *, .ak-tools form > .btn { width: 100%; min-width: 0; white-space: nowrap; }
 

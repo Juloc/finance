@@ -40,8 +40,8 @@ internal static class AccountCards
 }
 
 /// <summary>
-/// One account of Konten as a card in its colour: the plate with the bank, the check mark (counts in the sum on top), the gear to the account's page, the name, the amount that is left after the noted bookings, a line that says how it
-/// comes about, and the last digits. A tap anywhere else opens the account's bookings (a depot's positions). Without script the check mark is a form and the rest are links; with script the mark swaps the card and the sum in place.
+/// One account of Konten as a card in its colour: the plate with the bank, the check mark (counts in the sum on top), the name, the amount that is left after the noted bookings, a line that says how it
+/// comes about, and the last digits. A tap anywhere else opens the account's page. Without script the check mark is a form and the rest are links; with script the mark swaps the card and the sum in place.
 /// </summary>
 public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPictures pictures) : IComponent
 {
@@ -50,7 +50,6 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
 
     public void Write(ref Html h)
     {
-        var bookings = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
         h.Open(Tag.Section); h.Class("ak-card"u8); h.Class(BankLook.Class(a.Institution, a.Kind)); if (!a.InSum) h.Class("off"u8); h.Set(Swap.PartAttr, PartOf(a.Id));
         h.Open(Tag.Div); h.Class("ak-top"u8);
         var bankName = a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind);
@@ -59,12 +58,11 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
         {
             h.Open(Tag.Div); h.Class("ak-keys"u8);
             TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", PartOf(a.Id)]);
-            new LinkButton(AccountLinks.Page(a.Id), "accounts.settings", ButtonKind.Quiet) { IconName = Ic.Settings, IconOnly = true }.Write(ref h);
             h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
         if (write && a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } concern && concern.Days < 0) Problem(ref h, bank, concern);
-        h.Open(Tag.A); h.Class("ak-name"u8); h.Set(Attr.Href, bookings); h.Text(a.Name); h.Close(Tag.A);
+        h.Open(Tag.A); h.Class("ak-name"u8); h.Set(Attr.Href, AccountLinks.Page(a.Id)); h.Text(a.Name); h.Close(Tag.A);
         var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
         h.Open(Tag.B); h.Class("ak-sum"u8);
         if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));

@@ -131,8 +131,9 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("ak-foot"u8);
         h.Open(Tag.Span); Read(ref h, a.Bank); h.Close(Tag.Span);
-        if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
+        if (_view.Number.Iban is null && a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
         h.Close(Tag.Div);
+        AccountNumberPart.OnCard(ref h, _view, Here, _write ? EditHref : null);
         h.Close(Tag.Section);
     }
 

@@ -41,7 +41,7 @@ public class AccountPlaceTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("ak-place show-bookings", html);
         Assert.Contains("ak-place show-fetch", (await GetAsync(p, $"/accounts/{account}/details?part=fetch")).Html);
         Assert.Contains("ak-place show-bookings", (await GetAsync(p, $"/accounts/{account}/details?part=nothing")).Html);   // an unknown part is the first one
-        Assert.Contains($"/accounts/{account}/details\"", (await GetAsync(p, "/accounts")).Html);     // the gear of its card leads here
+        Assert.Contains($"/accounts/{account}/details\"", (await GetAsync(p, "/accounts")).Html);     // its card leads here
         // an account with bookings cannot be deleted: it can be hidden, and an empty one by hand has the red key
         Assert.DoesNotContain($"href=\"/accounts/{account}/delete\"", html);
         var empty = await p.AccountAsync("Leer Einzeln");

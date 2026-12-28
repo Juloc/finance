@@ -17,5 +17,6 @@ Every stopgap of Finanzen that waits on a base part, with the steps for the day 
 | 11 | category picker, `Components/MarkChoice.cs` | being checked by the second base chief | to be filled in when the base answers |
 | 12 | the runner of Finanzen's timed jobs (`Jobs/`) | the base's jobs part (timed jobs with tick lock, back-off, health, wake; second base chief, being built) | the bank reads, rates and depot prices register as base jobs; delete the app's runner |
 | 13 | none: the AI page says what there is (`Pages/Ordnen/TidyAiPage.cs`) | a model per person (today one for the installation, `ai.model`); an AI access of one's own typed into the app without a hub (today only the variables the server is started with); both per person | when base has them: the choice goes onto the AI page of the person, "Zugang" leads there |
+| 14 | `Pages/Accounts/AccountIban.js` and `.ak-iban*` in `AccountCards.css` | `CopyText` with a number shown in groups and copied without spaces, a copy key alone, and a covered text with an eye (asked for 2026-12-28) | the card uses the base's part; delete the script and its CSS |
 
 The unfinished move to base 1.0 (`Op.Execute` wrappers, `Legacy.cs`, `Jobs/LegacyJobs.cs`, `Pages/Moving/`) is Finanzen's own work, done by the slices M6b, M6c, M7 and the end of the move; it is listed in `docs/MOVE-1.0.md`.

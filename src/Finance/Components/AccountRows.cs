@@ -8,11 +8,9 @@ namespace Finance.Pages;
 /// <summary>An account as a row of a list: where Konten shows no card of its own for it (the hidden ones), with its round mark, the bank and kind, what is wrong with the bank, and the balance(s).</summary>
 public static class AccountRows
 {
-    /// <summary>One account: the whole row leads to its bookings.</summary>
+    /// <summary>One account: the whole row leads to its page.</summary>
     internal static ListRow Row(AccountDto a, bool twin = false)
     {
-        // a depot has no bookings of its own: its row leads to its positions
-        var href = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today";
         IComponent name = twin && a.IbanLast4 is { } digits
             ? new Piece((ref Html h) => { h.Text(a.Name); h.Text(" "); new QuietMark("…" + digits).Write(ref h); })
             : new Text(a.Name);
@@ -40,7 +38,7 @@ public static class AccountRows
             foreach (var b in a.Balances) MoneyText.Write(ref h, b.Value, b.Currency);
             h.Close(Tag.Span);
         });
-        return new ListRow(Mark(a.Id, a.Name, KindIcon(a.Kind)), name, sub, balances) { Href = href, Extra = [concern] };
+        return new ListRow(Mark(a.Id, a.Name, KindIcon(a.Kind)), name, sub, balances) { Href = AccountLinks.Page(a.Id), Extra = [concern] };
     }
 
     /// <summary>The symbol of a kind of account.</summary>

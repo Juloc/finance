@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Arranging Start: a card follows the pointer while it is pulled larger or smaller, in both directions, over a frame that shows the place it will take; a card made lower scrolls inside, and a new card comes in softly
+- A tap on an account opens its page, where the IBAN stands covered on the card, with an eye to show it and a key to copy it
 - A loan and a savings goal open with their figures and their course; the form is behind "Edit"
 - "Money flow" under Analysis draws where the money of a period came from and where it went; a category opens to what it was spent on
 - The whole IBAN and the BIC of an account can be kept, encrypted, and copied with one press; asked for when a bank is connected, a file is read or an account is made, and off until then

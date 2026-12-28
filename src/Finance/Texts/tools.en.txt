@@ -310,6 +310,7 @@ edit_start_layout.id = The card, for place, width, remove, set and put; the ids 
 edit_start_layout.kind = For add: worth, income, spending, left, balance, important, budgets, categories, wealth, flow, sofar, upcoming, recent, accounts, goals, available, hints or month.
 edit_start_layout.title = For set and put: an own heading; empty for the name of the kind.
 edit_start_layout.width = For width, and where wanted for place and add: 1 to 4 quarters on a computer, 1 or 2 halves on a phone.
+edit_start_layout.height = For place: how high the card is, 3 to 20 steps of 40 pixels, what does not fit scrolls in it; 0: as high as what it shows.
 edit_start_layout.settings = For set: rows (all lists) or days (upcoming: 7 or 30), as texts. For put and an own card: what (accounts, worth, inout, spending, income, budgets, contracts, goals, depot), how (number, line, bars, pie, meters), split (apart), ids (comma separated), months (3, 6, 12), compare (month, year), target, colour (0 to 9).
 edit_start_layout.row = For place, and where wanted for add: the row the card goes to, from 0; the others make room.
 edit_start_layout.col = For place and add with row: the first column it stands in, from 0.

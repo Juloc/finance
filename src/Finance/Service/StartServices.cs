@@ -28,7 +28,7 @@ public sealed class ReadOwnCard(StartService start) : StoreRead<OwnCard, OwnLook
 /// One change of the board: <see cref="Do"/> is <c>order</c> (the ids in <see cref="Order"/> come first), <c>width</c> and <c>remove</c> (the card <see cref="Id"/>), <c>add</c> (a <see cref="Kind"/>), <c>set</c> (the <see cref="Title"/>,
 /// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>; the kind <c>own</c> takes both with <c>add</c>, see <see cref="OwnCard"/>), <c>put</c> (an own card of those settings in place of the card <see cref="Id"/>, or added; see <see cref="BoardLayout.Put"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
 /// </summary>
-public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null, int? Row = null, int? Col = null, bool Insert = false);
+public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null, int? Row = null, int? Col = null, bool Insert = false, int? Height = null);
 
 /// <summary>The person's cards on the computer and on the phone, in their order.</summary>
 public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone)
@@ -79,7 +79,8 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
             case "place":
                 if (edit.Row is not >= 0 || edit.Col is not >= 0) return BoardLayout.Invalid("row");
                 if (edit.Width is { } wide && (wide < 1 || wide > BoardGrid.Columns(phone))) return BoardLayout.Invalid("width");
-                changed = board.Place(phone, card!.Id, edit.Row.Value, edit.Col.Value, edit.Insert, edit.Width);
+                if (edit.Height is { } tall && tall != 0 && tall is < BoardLayout.MinHeight or > BoardLayout.MaxHeight) return BoardLayout.Invalid("height");
+                changed = board.Place(phone, card!.Id, edit.Row.Value, edit.Col.Value, edit.Insert, edit.Width, edit.Height);
                 break;
             case "width":
                 if (edit.Width is not { } width || width < 1 || width > (phone ? 2 : 4)) return BoardLayout.Invalid("width");
