@@ -12,7 +12,7 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Einstellungen › Warnungen (PAGES.md): what the bell and the phone tell, a tick for each kind, and when: before a cancellation, once the salary is there, shortly before. Beside it what is to come in the next three months and when
-/// it is told. The phone itself is switched on in the settings of the base, where the link leads.
+/// it is told; a change saves at once and the server writes both anew. The phone itself is switched on in the settings of the base, where the link leads.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 4096)]
 public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save) : Page
@@ -66,7 +66,7 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan p
     {
         page.Title("notices.title").Back("/settings").Layout("stack");
         page.Add(new NoticeParts(_s, _outlook, Form));
-        page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }, new LinkButton("/account", "notices.phone_open", ButtonKind.Quiet) { IconName = Ic.Phone }) { Pill = true });
+        page.Add(new ActionBar(null, null, new LinkButton("/account", "notices.phone_open", ButtonKind.Primary) { IconName = Ic.Phone }) { Pill = true });
     }
 }
 
@@ -79,8 +79,8 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
     {
         h.Use("p/NoticeSettingsPage.css"); h.Use("p/WideOpen.css");
         h.Open(Tag.Div); h.Class("nt"u8);
-        new Form(NoticeSettingsPage.Address, new Piece(Sorts)) { Id = NoticeSettingsPage.FormId, Layout = "" }.Write(ref h);
-        h.Open(Tag.Section); h.Class("nt-coming"u8);
+        new Form(NoticeSettingsPage.Address, new Piece(Sorts)) { Id = NoticeSettingsPage.FormId, Layout = "", Autosave = true, SwapParts = ["sorts", "coming"] }.Write(ref h);
+        h.Open(Tag.Section); h.Class("nt-coming"u8); h.Set(Swap.PartAttr, "coming");
         h.Open(Tag.H2); h.T("notices.coming"); h.Close(Tag.H2);
         if (outlook.Coming.Count == 0) new EmptyState(Ic.Bell, "notices.none", "notices.none_text").Write(ref h);
         else Calendar(ref h);
@@ -90,7 +90,7 @@ internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, For
 
     private void Sorts(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("nt-sorts"u8);
+        h.Open(Tag.Div); h.Class("nt-sorts"u8); h.Set(Swap.PartAttr, "sorts");
         Sort(ref h, "money", [NoticeChoice.Short, NoticeChoice.Owed, NoticeChoice.Budget], (ref Html w) =>
         {
             new FormCheck(NoticeSettingsPage.EarlyField, "notices.early", state, Choice.Early).Write(ref w);

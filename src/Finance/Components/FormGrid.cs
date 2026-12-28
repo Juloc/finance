@@ -14,9 +14,9 @@ public sealed class FormGrid(params IComponent[] fields) : IComponent
     public void Write(ref Html h)
     {
         h.Use("p/FormGrid.css");
-        h.Open(Tag.Div); h.Class("fg"u8); if (Line) h.Class("fg-line"u8);
+        h.Open(Tag.Div); h.Class("ff"u8); if (Line) h.Class("ff-line"u8);
         foreach (var f in fields)
-            if (f is FormSwitch or FormCheck or Notice or Muted or MarkChoice or Base.Ui.MarkChoice or FoldCard) new FormWide(f).Write(ref h);
+            if (f is FormSwitch or FormCheck or Notice or Muted or MarkChoice or FoldCard) new FormWide(f).Write(ref h);
             else f.Write(ref h);
         h.Close(Tag.Div);
     }
@@ -25,7 +25,7 @@ public sealed class FormGrid(params IComponent[] fields) : IComponent
 /// <summary>A field over both columns of <see cref="FormGrid"/>.</summary>
 public sealed class FormWide(IComponent field) : IComponent
 {
-    public void Write(ref Html h) { h.Open(Tag.Div); h.Class("fg-wide"u8); field.Write(ref h); h.Close(Tag.Div); }
+    public void Write(ref Html h) { h.Open(Tag.Div); h.Class("ff-wide"u8); field.Write(ref h); h.Close(Tag.Div); }
 }
 
 /// <summary>The other things one can do with what the dialog shows, as a row of keys that wraps.</summary>
@@ -35,7 +35,7 @@ public sealed class KeyRow(params IComponent[] keys) : IComponent
     {
         if (keys.Length == 0) return;
         h.Use("p/FormGrid.css");
-        h.Open(Tag.Div); h.Class("fg-keys"u8);
+        h.Open(Tag.Div); h.Class("ff-keys"u8);
         foreach (var k in keys) k.Write(ref h);
         h.Close(Tag.Div);
     }

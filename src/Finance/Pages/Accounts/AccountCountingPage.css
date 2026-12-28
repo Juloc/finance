@@ -1,5 +1,5 @@
 /* "Was zählt wo" (AccountCountingPage): tokens only; the class names start with cn- */
-.cn-banks { display: grid; gap: var(--s3); align-items: start; }
+.cn-banks { display: grid; gap: var(--s3); }
 .card.cn-bank, .card.cn-legend { margin: 0; }
 .cn-name { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .cn-name > span:not([class]), .cn-legend li > span:not([class]) { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -28,4 +28,4 @@ form:has(.cn-worth input:not(:checked)) :is(.cn-free, .cn-forecast) { opacity: 0
   .cn-head > .cn-name { padding-bottom: var(--s2); }
   .cn-legend { grid-template-columns: minmax(0, 1fr); order: 9; }
 }
-@media (min-width: 1100px) { .cn-banks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .cn-banks { grid-template-columns: repeat(auto-fill, minmax(30rem, 1fr)); } }

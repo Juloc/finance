@@ -36,7 +36,7 @@ public sealed class HistoryPage(ReadHistory read) : Page
     {
         page.Title("steps.title").Back(TidyPage.Href(TidyWhat.Open)).Layout("stack");
         if (_view.Entries.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Clock, "steps.none_title", "steps.none"))); return; }
-        page.Add(new Capsule("steps.kinds", [new NavLink(Address, "steps.all", _kind is null), .. HistoryList.Kinds.Select(k => new NavLink(Address + "?kind=" + k.Name, k.Key, _kind == k.Name))]));
+        page.Add(new Capsule("steps.kinds", [new NavLink(Address, "steps.all", _kind is null) { IconName = Ic.List }, .. HistoryList.Kinds.Select(k => new NavLink(Address + "?kind=" + k.Name, k.Key, _kind == k.Name) { IconName = k.Icon })]));
         page.Add(new HistoryList(_view, _kind, _write));
     }
 
@@ -55,10 +55,10 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
     private readonly Dictionary<Guid, ChoiceCategory> _byId = view.Categories.ToDictionary(c => c.Id);
 
     /// <summary>What the tabs show one at a time.</summary>
-    public static readonly (string Name, string Key, HistoryKind[] Of)[] Kinds =
+    public static readonly (string Name, string Key, string Icon, HistoryKind[] Of)[] Kinds =
     [
-        ("category", "steps.kind_category", [HistoryKind.Category, HistoryKind.Transfer]), ("merchant", "steps.kind_merchant", [HistoryKind.Merchant, HistoryKind.Apart]),
-        ("double", "steps.kind_double", [HistoryKind.OnePayment, HistoryKind.TwoPayments]),
+        ("category", "steps.kind_category", Sym.Tag, [HistoryKind.Category, HistoryKind.Transfer]), ("merchant", "steps.kind_merchant", "cart", [HistoryKind.Merchant, HistoryKind.Apart]),
+        ("double", "steps.kind_double", Ic.Copy, [HistoryKind.OnePayment, HistoryKind.TwoPayments]),
     ];
 
     public void Write(ref Html h)
@@ -105,8 +105,8 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
         _ => h.Plain("steps.two"),
     };
 
-    private IComponent? End(HistoryEntry e) => e.UndoneAt is not null ? new Badge("steps.undone", BadgeKind.Neutral) : write ? new PostButton(HistoryPage.Undo(e), "common.undo") { IconName = Ic.Undo, Mini = true } : null;
+    private IComponent? End(HistoryEntry e) => e.UndoneAt is null && write ? new PostButton(HistoryPage.Undo(e), "common.undo") { IconName = Ic.Undo, Mini = true } : null;
 
     private ListRow Row(HistoryEntry e) => new(Mark(e), new Piece((ref Html h) => h.Text(Name(h, e))),
-        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); h.Clock(e.At); }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
+        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); h.Clock(e.At); if (e.UndoneAt is not null) { h.Text(" · "); h.T("steps.undone"); } }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
 }

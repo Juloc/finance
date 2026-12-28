@@ -96,7 +96,8 @@ internal sealed class CountingTable(IReadOnlyList<Account> all) : IComponent
         var named = AccountStore.Named(all);
         CountingWords.Legend(ref h);
         h.Open(Tag.Div); h.Class("cn-banks"u8);
-        foreach (var (bank, rows) in AccountGroups.ByBank(all, a => a.Institution))
+        // the bank with the most accounts first, so tables of one height stand beside each other
+        foreach (var (bank, rows) in AccountGroups.ByBank(all, a => a.Institution).OrderByDescending(b => b.Item2.Count()))
         {
             h.Open(Tag.Section); h.Class("card"u8); h.Class("cn-bank"u8);
             h.Open(Tag.Div); h.Class("cn-line"u8); h.Class("cn-head"u8);

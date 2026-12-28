@@ -4,6 +4,7 @@ using Base.Service;
 using Base.Ui;
 using Finance.Bookings;
 using Finance.Collections;
+using Finance.Categories;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -146,7 +147,7 @@ internal static class CollectionForm
                 new FormSelect("status", "collection.status", state, [.. CollectionLimits.States.Select(s => new Choice(s, "collection.state." + s))], c?.Status ?? "active"),
                 new FormControl("startsOn", "collection.from", state, ControlKind.Date, start: c?.StartsOn?.ToString("yyyy-MM-dd") ?? ""),
                 new FormControl("endsOn", "collection.to", state, ControlKind.Date, start: c?.EndsOn?.ToString("yyyy-MM-dd") ?? ""),
-                new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
+                new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""),
                 new FormWide(new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")))) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');

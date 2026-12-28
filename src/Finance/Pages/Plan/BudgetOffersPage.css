@@ -1,10 +1,7 @@
 /* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv-. One markup of a row: a list on a wide window, tiles on a narrow one */
-.bv-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
-.bv-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); min-width: 0; }
-.bv-total p { margin: 0; }
-.bv-total b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bv-total span { color: var(--text-2); font-size: var(--text-s); }
-.bv-key { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); }
+/* what the ticked ones come to: a raised strip that stays on top while the list is gone through */
+.fg-list.bv-total { position: sticky; top: var(--s3); z-index: 15; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: var(--s3) var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.bv-key { list-style: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s1) var(--s4); margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); }
 .bv-key li { display: inline-flex; align-items: center; gap: var(--s2); }
 .bv-key li::before { content: ""; width: 22px; border-top: 2px dashed var(--text-2); }
 .bv-key li.now::before { border-top: 3px solid var(--text); }
@@ -51,7 +48,7 @@
   .bv-row > .bv-amount:has(.field-error) { width: auto; }
 }
 @media (max-width: 599px) {
-  .bv-total { display: grid; grid-template-columns: auto auto 1fr; gap: var(--s4); }
-  .bv-total p { display: grid; }
-  .bv-total b { font-size: 24px; }
+  .fg-list.bv-total { top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); gap: var(--s2); align-items: end; }
+  .fg-list.bv-total > li { grid-template-columns: minmax(0, 1fr); }
+  .fg-list.bv-total > li > .avatar { display: none; }
 }

@@ -107,4 +107,7 @@ public static class CategoryDefaults
         "school", "ticket", "bank", "receipt", "gift", "piggy", "coins", "debt", "briefcase", "arrows", "refund", "tag", "home", "shield", "refresh", "play",
         "cloud", "activity", "globe", "eye", "bookmark", "wallet", "card", "safe", "chart", "house-loan", "star", "bolt", "folder", "bell", "key", "sun", "moon",
     };
+
+    /// <summary>The same symbols in the order a form shows them.</summary>
+    public static readonly IReadOnlyList<string> Marks = [.. Symbols.Order(StringComparer.Ordinal)];
 }

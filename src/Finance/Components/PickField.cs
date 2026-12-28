@@ -8,6 +8,8 @@ namespace Finance.Pages;
 /// <summary>One thing to choose in a <see cref="PickField"/>: a category, an account, a contract. <paramref name="ParentId"/> is the entry it stands under.</summary>
 internal sealed record PickEntry(string Id, string Name, IComponent Mark, string? ParentId = null, string? Sub = null)
 {
+    /// <summary>The name as a text of the app instead (a currency).</summary>
+    public string? NameKey { get; init; }
     /// <summary>False: only the heading of what stands under it (a bank over its accounts).</summary>
     public bool Choosable { get; init; } = true;
     /// <summary>Where the entry is changed: the pen at its row.</summary>
@@ -111,7 +113,7 @@ internal static class Faces
     {
         e.Mark.Write(ref h);
         h.Open(Tag.Span); h.Class("pf-name"u8);
-        h.Open(Tag.Span); h.Text(e.Name); h.Close(Tag.Span);
+        h.Open(Tag.Span); if (e.NameKey is { } key) h.T(key); else h.Text(e.Name.Length > 0 ? e.Name : e.Id); h.Close(Tag.Span);
         if (!string.IsNullOrEmpty(sub)) { h.Open(Tag.Span); h.Class("pf-sub"u8); h.Text(sub); h.Close(Tag.Span); }
         h.Close(Tag.Span);
     }
@@ -165,6 +167,15 @@ internal sealed class PickField(string name, string labelKey, FormState state, I
         var label = "pf-" + name;
         h.Open(Tag.Div); h.Class("pf"u8);
         h.Open(Tag.Span); h.Class("pf-label"u8); h.Set(Attr.Id, label); h.T(labelKey); h.Close(Tag.Span);
+        if (entries is [{ Choosable: true } only] && NoneKey is null && NewHref is null && error is null)
+        {
+            // nothing to choose: it stands there and is sent
+            h.Open(Tag.Div); h.Class("pf-key"u8); h.Class("one"u8); h.Open(Tag.Span); h.Class("pf-now"u8); Faces.Of(ref h, only, only.Sub); h.Close(Tag.Span); h.Close(Tag.Div);
+            new HiddenField(name, only.Id).Write(ref h);
+            if (HintKey is not null) { h.Open(Tag.P); h.Class("field-hint"u8); h.T(HintKey); h.Close(Tag.P); }
+            h.Close(Tag.Div);
+            return;
+        }
         h.Open(Tag.Button); h.Class("pf-key"u8); h.Set(Attr.Type, "button"); h.Flag(Attr.Data("pf-open")); h.Set(Attr.AriaHasPopup, "dialog"); h.Set(Attr.AriaLabelledBy, label + " " + label + "-now"); if (error is not null) h.Set(Attr.AriaInvalid, "true");
         h.Open(Tag.Span); h.Class("pf-now"u8); h.Set(Attr.Id, label + "-now");
         if (now is not null) Faces.Of(ref h, now, now.ParentId is { } p && entries.FirstOrDefault(x => x.Id == p) is { Choosable: true } parent ? parent.Name : now.Sub);

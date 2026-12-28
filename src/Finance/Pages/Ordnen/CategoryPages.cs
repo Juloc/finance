@@ -454,8 +454,8 @@ internal static class CategoryForm
             [new El(Tag.Div, new Form(action, new FormGrid(
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
                 new PickField("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { NoneKey = "category.root", NoneIcon = Ic.Folder },
-                new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
-                new Muted("category.color_hint"))) { Id = id }, new KeyRow(more)).Class("stack")],
+                new Muted("category.color_hint"),
+                new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""))) { Id = id }, new KeyRow(more)).Class("stack")],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }

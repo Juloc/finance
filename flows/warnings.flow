@@ -1,13 +1,9 @@
-# The warnings: a kind is switched off and an amount of nothing is refused.
+# The warnings: every change is saved at once, and an amount of nothing is refused.
 open /settings/notices
 expect text An account will not hold
 fill A large debit is from = 0
-press Save
-expect no text Saved
 fill A large debit is from = 750
 fill Prices* = no
 fill Remind me again, days before = 5
-press Save
-expect text Saved
 open /owed
 expect text Instalments and pay later

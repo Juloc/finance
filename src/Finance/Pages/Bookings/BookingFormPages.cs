@@ -106,12 +106,13 @@ internal sealed class BookingNewForm : IComponent
         var start = manual.Where(a => a.Id.ToString() == preset).Concat(manual).First().Id;
         // a transfer needs two accounts of one's own, one of them filled by hand
         var moves = own.Count > 1 && own.Any(a => a.Extra == "manual");
+        var one = manual.Concat(moves ? own : []).Select(a => a.Currency ?? "EUR").Distinct().Count() == 1;
         var kinds = new List<Choice> { new("expense", "booking.kind.expense", Ic.ArrowUp), new("income", "booking.kind.income", Ic.ArrowDown) };
         if (moves) kinds.Add(new("transfer", "booking.kind.transfer", Sym.Arrows));
 
         var plain = new FormGrid(
             new FormControl("counterparty", "booking.counterparty", form, maxLength: BookingLimits.Counterparty).Hints("off"),
-            Picks.Account("accountId", "booking.account", form, manual, start),
+            Picks.Account("accountId", "booking.account", form, manual, start, hintKey: own.Any(a => a.Extra != "manual") ? "booking.account_hint" : null),
             new FormWide(Picks.Category("categoryId", "booking.category", form, choices.Categories, null, recent: choices.Recent)));
         IComponent spent = moves ? new ShownWhen(form, "kind", ["expense", "income"], plain) : plain;
         IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new FormGrid(
@@ -122,7 +123,7 @@ internal sealed class BookingNewForm : IComponent
         _form = new Form("/bookings/new", [.. ahead ? new IComponent[] { new Notice("", new T("planned.offer")) } : [],
             new FormGrid(
                 new FormWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
-                new AmountField("amount", "booking.amount", form, manual.First(a => a.Id == start).Currency ?? "EUR") { Required = true, Autofocus = true },
+                new AmountField("amount", "booking.amount", form, one ? manual[0].Currency ?? "EUR" : "") { HintKey = one ? null : "booking.amount_currency", Required = true, Autofocus = true },
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
             new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),

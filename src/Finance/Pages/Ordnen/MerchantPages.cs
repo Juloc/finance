@@ -74,7 +74,7 @@ internal static class MerchantForm
         [
             new FormControl("name", "merchant.name", state, maxLength: 100, start: m?.Name ?? "").Required().Autofocus(),
             Picks.Category("categoryId", "merchant.category", state, categories, m?.CategoryId, "category.none", hintKey: "merchant.category_hint"),
-            new MarkChoice(state.Value("color", m?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", m?.Icon ?? "")),
+            new MarkChoice(state, CategoryDefaults.Marks, m?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", m?.Icon ?? ""),
         ];
         if (m is null) fields.Add(new FormControl("spelling", "merchant.spelling_as", state, maxLength: 200, start: firstSpelling).Hint("merchant.spelling_as_hint"));
         return new DialogCard(titleKey, back, [new Form(action, new FormGrid([.. fields])) { Id = id }, .. more],

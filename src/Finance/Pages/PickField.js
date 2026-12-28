@@ -37,7 +37,7 @@ function narrow(win, text) {
   list.classList.toggle('finding', q !== '');
   const recent = win.querySelector('.pf-recent');
   if (recent) recent.hidden = q !== '';
-  const has = (el) => [...el.querySelectorAll('.pf-name > span:first-child')].some((n) => fold(n.textContent).includes(q));
+  const has = (el) => [...el.querySelectorAll('.pf-name')].some((n) => fold(n.textContent).includes(q));
   const whole = new Set();                                                  // the name of one that holds others shows all of them
   let any = false;
   for (const item of list.querySelectorAll('.pf-item')) {

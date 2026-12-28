@@ -2,11 +2,13 @@
 .pf { display: grid; gap: 6px; min-width: 0; }
 .pf-label { color: var(--text-2); font: 400 12px/1.45 var(--font); }
 .pf-key { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: var(--input-h); padding: 4px 14px 4px 8px; border: 0; border-radius: calc(var(--input-h) / 2); background: var(--set-in-fill); box-shadow: var(--set-in); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.pf-key.one { cursor: default; }
 .pf-key:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .pf-key[aria-invalid] { box-shadow: var(--set-in), 0 0 0 2px var(--red); }
 .pf-key > .icon { flex: none; color: var(--text-3); }
 .pf-now { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
 :is(.pf, .pf-form) .avatar { flex: none; width: 32px; height: 32px; border-radius: 10px; }
+.pf .flag { flex: none; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); }
 .pf .ak-plate.small { height: 32px; }
 .pf-key .ak-plate.small { width: 82px; }
 .pf-name { flex: 1 1 auto; display: grid; min-width: 0; line-height: 1.3; }
@@ -17,11 +19,13 @@
 .pf-sub { color: var(--text-2); font-size: var(--text-s); }
 .pf-win > .sheet-head > .icon-only { flex: none; }
 /* the list scrolls by itself, the search and the keys of the window stay where they are */
+.pf-body, .sheet-body:has(> .pf-form) { padding-block-start: var(--s2); }
 .pf-body, .sheet-body:has(> .pf-form), .pf-form { display: flex; flex-direction: column; gap: var(--s4); overflow: hidden; }
 .pf-form { flex: 0 1 auto; min-height: 0; padding: 0; }
 :is(.pf-body, .pf-form) > * { flex: none; }
 .sheet-body > .pf-form { flex: 0 1 auto; }
 :is(.pf-body, .pf-form) > .pf-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.pf-win:not(:has(> .sheet-foot)) > .pf-body { padding-block-end: var(--s5); }
 /* a long list takes the height there is from the start: the window stays as it is while one searches */
 :is(.pf-body, .pf-form) > .pf-list.long { flex-basis: 100dvh; }
 .pf-recent { display: grid; gap: var(--s2); }
@@ -32,21 +36,21 @@
 .pf-item { position: relative; min-width: 0; border-radius: var(--r-row); }
 .pf-list > .pf-item { background: var(--surface); box-shadow: var(--raised); }
 .pf-head { display: flex; align-items: center; min-width: 0; border-radius: var(--r-row); }
-.pf-group > .pf-head { padding-inline-end: 68px; }
+.pf-group > .pf-head { padding-inline-end: 60px; }
 .pf-row { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 6px 12px 6px 8px; border-radius: var(--r-row); cursor: pointer; }
 .pf-title { cursor: default; }
 .pf-list > .pf-item > .pf-head > .pf-row > .pf-name > span:first-child { font-weight: 600; }
 .pf-head > .btn { flex: none; }
-.pf-head:has(> .pf-row > input:checked) { background: var(--accent-soft); color: var(--on-accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.pf-head:has(> .pf-row > input:checked) .pf-sub { color: inherit; }
-.pf-head:has(> .pf-row > input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-@media (hover: hover) { .pf-head:has(> .pf-row:not(.pf-title):hover):not(:has(> .pf-row > input:checked)) { background: var(--set-in-fill); } }
+.pf-row:has(> input:checked) { background: var(--accent-soft); color: var(--on-accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.pf-row:has(> input:checked) .pf-sub { color: inherit; }
+.pf-row:has(> input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+@media (hover: hover) { .pf-row:not(.pf-title, :has(> input:checked)):hover { background: var(--set-in-fill); } }
 /* what an entry holds folds open under it; the key for it stands at the end of the entry's own row */
-.pf-fold > summary { position: absolute; top: 0; inset-inline-end: 0; display: flex; align-items: center; justify-content: center; gap: 6px; width: 64px; min-height: 48px; border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-s); list-style: none; cursor: pointer; }
+.pf-fold > summary { position: absolute; top: 0; inset-inline-end: 0; display: flex; align-items: center; justify-content: center; gap: 4px; width: 56px; min-height: 48px; border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-s); list-style: none; cursor: pointer; }
 .pf-fold > summary::-webkit-details-marker { display: none; }
 .pf-fold > summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 .pf-fold[open] > summary .icon { rotate: 180deg; }
-@media (hover: hover) { .pf-fold > summary:hover { background: var(--set-in-fill); color: var(--text); } }
+@media (hover: hover) { .pf-fold > summary:hover { color: var(--text); } }
 .pf-kids { display: grid; gap: 2px; padding: 0 var(--s1) var(--s2) 26px; }
 .pf-kids > .btn { justify-self: start; max-width: 100%; }
 .pf-kids > .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

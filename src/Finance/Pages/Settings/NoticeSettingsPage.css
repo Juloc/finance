@@ -1,6 +1,6 @@
 /* The warnings (NoticeSettingsPage): tokens only; the class names start with nt-. The settings at the left, what is to come at the right, below each other on a narrow window */
 .nt { display: grid; gap: var(--s5); align-items: start; min-width: 0; }
-.nt > form { container: nt / inline-size; min-width: 0; }
+.nt > b-swap { display: block; container: nt / inline-size; min-width: 0; }
 .nt-sorts { display: grid; gap: var(--s4); }
 .nt-sort { display: grid; align-content: start; gap: var(--s3) var(--s5); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
 .nt h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }

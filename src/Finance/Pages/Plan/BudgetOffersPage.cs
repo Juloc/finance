@@ -92,13 +92,12 @@ internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormSt
     public void Write(ref Html h)
     {
         h.Use(BudgetPieces.Css); h.Use("p/BudgetOffersPage.css"); h.Use("p/BudgetOffersPage.js");
-        h.Open(Tag.Div); h.Class("bv-top"u8);
+        h.Use(FigureTile.Css);
         Total(ref h);
         h.Open(Tag.Ul); h.Class("bv-key"u8);
         h.Open(Tag.Li); h.Class("usual"u8); h.T("budget.offers_line_usual"); h.Close(Tag.Li);
         h.Open(Tag.Li); h.Class("now"u8); h.T("budget.offers_line_now"); h.Close(Tag.Li);
         h.Close(Tag.Ul);
-        h.Close(Tag.Div);
         new Form(BudgetOffersPage.Address, new Piece(List)) { Id = BudgetOffersPage.FormId, Layout = "" }.Write(ref h);
     }
 
@@ -108,19 +107,19 @@ internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormSt
         var taken = offers.SelectMany(o => o.Parts.Where(On) is var parts && parts.Any() && !On(o) ? parts : On(o) ? [o] : []).ToList();
         var one = offers.Select(o => o.Currency).Distinct().Count() == 1;
         var sum = taken.Sum(o => FormAmount.Read(state.Value(BudgetOffersPage.AmountOf + o.Key), o.Currency, out _) ?? o.Amount);
-        h.Open(Tag.Div); h.Class("bv-total"u8); if (one) h.Set(Attr.Data("currency"), MoneyText.Sign(offers[0].Currency));
-        Figure(ref h, DataCount, taken.Count.ToString(CultureInfo.InvariantCulture), "budget.offers_count");
+        h.Open(Tag.Ul); h.Class("fg-list"u8); h.Class("bv-total"u8); if (one) h.Set(Attr.Data("currency"), MoneyText.Sign(offers[0].Currency));
+        Figure(ref h, DataCount, taken.Count.ToString(CultureInfo.InvariantCulture), "budget.offers_count", Ic.Check, 0);
         if (one)
         {
-            Figure(ref h, DataSum, PlanText.Whole(h, sum, offers[0].Currency), "budget.offers_sum");
-            Figure(ref h, DataSaved, PlanText.Whole(h, Math.Max(0m, taken.Sum(o => o.Usual) - sum), offers[0].Currency), "budget.offers_saved");
+            Figure(ref h, DataSum, PlanText.Whole(h, sum, offers[0].Currency), "budget.offers_sum", Ic.Calendar, 5);
+            Figure(ref h, DataSaved, PlanText.Whole(h, Math.Max(0m, taken.Sum(o => o.Usual) - sum), offers[0].Currency), "budget.offers_saved", Sym.Piggy, 2);
         }
-        h.Close(Tag.Div);
+        h.Close(Tag.Ul);
     }
 
-    private static void Figure(ref Html h, Attr mark, string value, string key)
+    private static void Figure(ref Html h, Attr mark, string value, string key, string icon, int cat)
     {
-        h.Open(Tag.P); h.Open(Tag.B); h.Flag(mark); h.Text(value); h.Close(Tag.B); h.Gap(); h.Open(Tag.Span); h.T(key); h.Close(Tag.Span); h.Close(Tag.P);
+        h.Open(Tag.Li); new Avatar("") { IconName = icon, Cat = cat, Square = true }.Write(ref h); h.Open(Tag.Span); h.T(key); h.Close(Tag.Span); h.Open(Tag.B); h.Flag(mark); h.Text(value); h.Close(Tag.B); h.Close(Tag.Li);
     }
 
     private void List(ref Html h)

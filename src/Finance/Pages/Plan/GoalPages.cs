@@ -68,7 +68,7 @@ internal static class GoalForm
         ];
         fields.Add(new AmountField("saved", "goal.saved", state, currency, g is null ? "" : FormAmount.Show(PlanText.Num(g.Saved), currency)) { HintKey = "goal.saved_hint" });
         fields.Add(new FormControl("due", "goal.due_field", state, ControlKind.Date, start: g?.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
-        fields.Add(new Base.Ui.MarkChoice(state, Symbols, icon: g?.Icon ?? "").SymbolsOnly("icon", "goal.symbol").NoneShows("piggy"));
+        fields.Add(new MarkChoice(state, Symbols, icon: g?.Icon ?? "").SymbolsOnly("icon", "goal.symbol").NoneShows("piggy"));
         return [.. fields];
     }
 

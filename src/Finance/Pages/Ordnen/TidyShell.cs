@@ -27,9 +27,9 @@ internal static class TidyShell
     {
         h.Use(Css); h.Use(Js);
         h.Open(Tag.Div); h.Class("tu-head"u8);
-        NavLink To(string href, string key) => new(href, key, here == href);
-        new Capsule("tidyup.kinds", To(TidyPage.Href(TidyWhat.Open), "tidyup.open"), To(TidyPage.Href(TidyWhat.Offers), "tidyup.offers"), To(TidyPage.Href(TidyWhat.Guessed), "tidyup.guessed"),
-            To(TidyNamesPage.Address, "tidyup.names"), To(TidyDoublesPage.Address, "tidyup.doubles")).Write(ref h);
+        NavLink To(string href, string key, string icon) => new(href, key, here == href) { IconName = icon };
+        new Capsule("tidyup.kinds", To(TidyPage.Href(TidyWhat.Open), "tidyup.open", Sym.Tag), To(TidyPage.Href(TidyWhat.Offers), "tidyup.offers", Ic.Spark), To(TidyPage.Href(TidyWhat.Guessed), "tidyup.guessed", Ic.Eye),
+            To(TidyNamesPage.Address, "tidyup.names", "cart"), To(TidyDoublesPage.Address, "tidyup.doubles", Ic.Copy)).Write(ref h);
         count?.Write(ref h);
         h.Close(Tag.Div);
     });

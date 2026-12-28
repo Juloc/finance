@@ -26,9 +26,11 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
     public static IReadOnlyList<string> Offer(IEnumerable<string?> own, string now) => [.. own.OfType<string>().Append(now).Concat(Usual).Where(c => c.Length == 3).Distinct(StringComparer.Ordinal)];
 
     /// <summary>The currency alone, for a form with more than one amount in it.</summary>
-    public static FormSelect Currency(string name, string labelKey, FormState state, IEnumerable<string?> own, string now) => new(name, labelKey, state, Choices(Offer(own, now)), now) { Dropdown = true, Search = true };
+    public static PickField Currency(string name, string labelKey, FormState state, IEnumerable<string?> own, string now) => Picker(name, labelKey, state, Offer(own, now), now);
 
-    private static Choice[] Choices(IEnumerable<string> currencies) => [.. currencies.Select(c => new Choice(c, "", Text: MoneyText.Sign(c) is var sign && sign == c ? c : c + " " + sign))];
+    // the first two letters of a currency are its country, or eu
+    private static PickField Picker(string name, string labelKey, FormState state, IEnumerable<string> currencies, string now) =>
+        new(name, labelKey, state, [.. currencies.Select(c => new PickEntry(c, "", new Flag(c[..2]) { Label = "", Width = 28 }, Sub: c) { NameKey = Usual.Contains(c) ? "currency." + c.ToLowerInvariant() : null })], now);
 
     public void Write(ref Html h)
     {
@@ -39,10 +41,10 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
         if (Autofocus) field.Autofocus();
         h.Open(Tag.Div); h.Class("am"u8);
         if (!HideLabel) { h.Open(Tag.Span); h.Class("am-label"u8); h.Set(Attr.AriaHidden, "true"); h.T(labelKey); h.Close(Tag.Span); }
-        h.Open(Tag.Div); h.Class("am-one"u8); if (Currencies.Count > 1) h.Class("two"u8);
+        h.Open(Tag.Div); h.Class("am-one"u8); if (Currencies.Count > 1) h.Class("two"u8); else if (currency.Length > 0) h.Class("sign"u8);
         field.Write(ref h);
-        if (Currencies.Count > 1) new FormSelect(CurrencyName, "contract.currency", state, Choices(Currencies), currency) { HideLabel = true, Dropdown = true }.Write(ref h);
-        else { h.Open(Tag.Span); h.Class("am-sign"u8); h.Text(MoneyText.Sign(currency)); h.Close(Tag.Span); }
+        if (Currencies.Count > 1) Picker(CurrencyName, "contract.currency", state, Currencies, currency).Write(ref h);
+        else if (currency.Length > 0) { h.Open(Tag.Span); h.Class("am-sign"u8); h.Text(MoneyText.Sign(currency)); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
