@@ -47,16 +47,16 @@ internal static class ContractForm
         // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
         string[] folded = ["direction", "matchText", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
         var more = new Grid(
-            new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
+            new FormSegmented("direction", "contract.direction", state, [new Choice("expense", "contract.expense", Ic.ArrowUp), new Choice("income", "contract.income", Ic.ArrowDown)], c?.Direction ?? "expense"),
             new FormControl("interval", "contract.every", state, ControlKind.Number, 2, (c?.Interval ?? 1).ToString(CultureInfo.InvariantCulture)).Range("1", "52"),
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Placeholder("contract.match_text_as_name"),
             new FormControl("endsOn", "contract.ends_on", state, ControlKind.Date, start: Day(c?.EndsOn)),
             new FormControl("minTermEndsOn", "contract.min_term", state, ControlKind.Date, start: Day(c?.MinTermEndsOn)),
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
-            new FormSelect("noticeUnit", "contract.notice_unit", state, [new Choice("days", "contract.unit.days"), new Choice("weeks", "contract.unit.weeks"), new Choice("months", "contract.unit.months")], c?.NoticeUnit ?? "months"),
+            new FormSelect("noticeUnit", "contract.notice_unit", state, [new Choice("days", "contract.unit.days"), new Choice("weeks", "contract.unit.weeks"), new Choice("months", "contract.unit.months")], c?.NoticeUnit ?? "months") { Dropdown = true },
             new FormSwitch("autoRenews", "contract.auto_renews", state, c?.AutoRenews ?? false),
             new ShownWhen(state, "autoRenews", ["1"], new FormControl("renewMonths", "contract.renew_months", state, ControlKind.Number, 3, c?.RenewMonths?.ToString(CultureInfo.InvariantCulture) ?? "").Range("1", "120").Hint("contract.renew_months_hint")),
-            new FormSelect("cancelState", "contract.cancel_state", state, [.. ContractStore.CancelStates.Select(x => new Choice(x, "contract.state." + x))], c?.CancelState ?? "none"),
+            new FormSelect("cancelState", "contract.cancel_state", state, [.. ContractStore.CancelStates.Select(x => new Choice(x, "contract.state." + x))], c?.CancelState ?? "none") { Dropdown = true },
             new FormControl("cancelSentOn", "contract.sent_on", state, ControlKind.Date, start: Day(c?.CancelSentOn)),
             new FormControl("cancelConfirmedOn", "contract.confirmed_on", state, ControlKind.Date, start: Day(c?.CancelConfirmedOn)),
             new FormControl("customerNumber", "contract.customer", state, maxLength: 100, start: c?.CustomerNumber ?? ""),

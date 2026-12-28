@@ -118,21 +118,21 @@ internal static class RuleForm
         merchants.AddRange(merchantNames.Select(m => new Choice(m.Key.ToString(), "", Text: m.Value)).OrderBy(c => c.Text, StringComparer.OrdinalIgnoreCase));
         // what is asked follows what the rule looks at: words, a merchant or an account number (the conditions are registered before the choice that marks them is written)
         var words = new ShownWhen(state, "matchField", ["any", "counterparty", "purpose", "mcc"], new FormGrid(
-            new FormSelect("matchMode", "rule.mode", state, modes, r?.MatchMode ?? "contains"),
+            new FormSelect("matchMode", "rule.mode", state, modes, r?.MatchMode ?? "contains") { Dropdown = true },
             new FormControl("pattern", "rule.text", state, maxLength: 200, start: r?.Pattern ?? "").Hint("rule.text_hint")));
         var merchant = new ShownWhen(state, "matchField", ["merchant"], new FormSelect("merchantId", "rule.pick_merchant", state, [.. merchants], r?.MerchantId?.ToString() ?? "") { Search = true });
         var iban = new FormControl("iban", "rule.field.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters");
         var account = new ShownWhen(state, "matchField", ["iban"], r?.IbanLast4 is { } last ? iban.Hint("rule.iban_kept", ("last4", last)) : iban.Hint("rule.iban_hint"));
-        var field = new FormSelect("matchField", "rule.applies_to", state, fields, r?.MatchField is { } at && at != "counterparty_norm" ? at : "counterparty");
+        var field = new FormSelect("matchField", "rule.applies_to", state, fields, r?.MatchField is { } at && at != "counterparty_norm" ? at : "counterparty") { Dropdown = true };
         var narrowed = r is { Direction: not "any" } or { MinAmount: not null } or { MaxAmount: not null } or { Mcc.Length: > 0 } || new[] { "minAmount", "maxAmount", "mcc" }.Any(n => state.Value(n, "").Length > 0) || state.Value("direction", "any") != "any";
         return new DialogCard(titleKey, "/rules",
             [new El(Tag.Div, new Form(action, new FormGrid(
                 field, Picks.Category("categoryId", "rule.target", state, choices.Categories, r?.CategoryId, "rule.no_category", choices.Recent),
                 new FormWide(new El(Tag.Div, words, merchant, account)),
                 new FoldCard("rule.only_when", new FormGrid(
-                    new FormControl("minAmount", "rule.min_amount", state, maxLength: 30, start: r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
-                    new FormControl("maxAmount", "rule.max_amount", state, maxLength: 30, start: r?.MaxAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
-                    new FormSelect("direction", "rule.direction", state, directions, r?.Direction ?? "any"),
+                    new AmountField("minAmount", "rule.min_amount", state, "", r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? ""),
+                    new AmountField("maxAmount", "rule.max_amount", state, "", r?.MaxAmount?.ToString(CultureInfo.InvariantCulture) ?? ""),
+                    new FormSelect("direction", "rule.direction", state, directions, r?.Direction ?? "any") { Dropdown = true },
                     new FormControl("mcc", "rule.field.mcc", state, maxLength: 10, start: r?.Mcc ?? ""))) { Open = narrowed },
                 new FormSwitch("markTransfer", "rule.mark_transfer", state, r?.MarkTransfer ?? false),
                 new FormSwitch("more", "rule.more_rules", state, !(r?.Stop ?? true)),

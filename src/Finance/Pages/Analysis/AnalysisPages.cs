@@ -536,7 +536,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
             new FormControl("to", "analysis.to", Form, ControlKind.Date, start: _address.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
         page.Title("analysis.period_label").AddDialog(new DialogCard("analysis.period_label", back,
             [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""), new FormGrid(
-                new El(Tag.Div, new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k))], _address.Period), own).Class("stack"),
+                new El(Tag.Div, new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k))], _address.Period) { Dropdown = true }, own).Class("stack"),
                 new El(Tag.Div, new CheckList("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))]),
                     new Muted("analysis.accounts_hint")).Class("stack"))) { Id = id, Layout = "" }],
             [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));

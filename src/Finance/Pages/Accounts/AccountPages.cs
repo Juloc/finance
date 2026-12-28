@@ -19,13 +19,13 @@ internal static class AccountForm
         List<IComponent> fields =
         [
             new FormControl("name", "account.name", state, maxLength: AccountRequest.MaxName, start: existing?.Name ?? "").Required().Autofocus(),
-            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? (kind is not null && AccountStore.Kinds.Contains(kind) ? kind : "current"))
+            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? (kind is not null && AccountStore.Kinds.Contains(kind) ? kind : "current")) { Dropdown = true }
                 : existing!.Kind is "depot" or "loan" ? new Notice("", new Say("account.kind_fixed", ("kind", existing.Kind)))
-                : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Where(k => k != "cash" || existing.Source == "file" || existing.Kind == "cash").Select(k => new Choice(k, "kind." + k))], existing.Kind).Hint("account.own_kind_hint"),
+                : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Where(k => k != "cash" || existing.Source == "file" || existing.Kind == "cash").Select(k => new Choice(k, "kind." + k))], existing.Kind) { Dropdown = true }.Hint("account.own_kind_hint"),
         ];
         if (manual) fields.Add(new FormControl("institution", "account.institution", state, maxLength: AccountRequest.MaxInstitution, start: existing?.Institution ?? ""));
         if (existing is null) fields.Add(AmountField.Currency("currency", "account.currency", state, [], "EUR"));
-        if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? ""));
+        if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? "") { Dropdown = true });
         fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters") is var iban && existing?.IbanLast4 is { } last ? iban.Hint("account.iban_kept", ("last4", last)) : iban.Hint("account.iban_hint"));
         if (existing is null || AccountNumberPart.Fits(existing.Kind))
         {

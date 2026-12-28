@@ -21,7 +21,7 @@ public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amo
 }
 
 /// <summary>A transfer by hand between two accounts of the person's own: the amount is what moves, always positive.</summary>
-public sealed record TransferRequest(Guid? FromId, Guid? ToId, DateOnly? Day, decimal? Amount, string? Currency, string? Purpose = null, string? Note = null)
+public sealed record TransferRequest(Guid? FromId, Guid? ToId, DateOnly? Day, decimal? Amount, string? Currency, string? Purpose = null, string? Note = null, decimal? Arrived = null)
 {
     public Error? Check(DateOnly today, out Money? money, out string purpose, out string note)
     {
@@ -33,6 +33,7 @@ public sealed record TransferRequest(Guid? FromId, Guid? ToId, DateOnly? Day, de
         else if (day > today) v.Fail("day", "booking.future");
         if (Amount == 0) v.Fail("amount", "booking.zero");
         else if (Amount < 0) v.Fail("amount", Validator.NotValid);
+        if (Arrived <= 0) v.Fail("arrived", Arrived == 0 ? "booking.zero" : Validator.NotValid);
         money = MoneyJson.Read(v, Amount, Currency);
         purpose = v.OptionalText("purpose", Purpose, BookingLimits.Purpose, multiline: true);
         note = v.OptionalText("note", Note, BookingLimits.Note, multiline: true);

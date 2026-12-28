@@ -43,7 +43,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
         page.Title("banks.pick.title").Back(BankLinks.All).Layout("narrow stack");
         if (BankPageParts.Problem(Form.Problem) is { } problem) page.Add(problem);
         page.Add(new Card(null, new Form("/settings/banks/connect",
-            new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "banks.country." + x.ToLowerInvariant()))], _country) { Search = true },
+            new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "country." + x.ToLowerInvariant()))], _country) { Search = true },
             new FormSegmented("psu", "banks.pick.type", Form, [new Choice("personal", "banks.psu.personal"), new Choice("business", "banks.psu.business")], _psu),
             new FormControl("q", "banks.pick.search", Form, ControlKind.Search, 100, _q).LabelHidden().Hints("off"),
             new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("cluster").Class("end")) { Get = true }));
@@ -147,7 +147,7 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
         List<IComponent> fields = [new Muted(new Say("banks.sign.text", ("bank", _bank.Name)))];
         if (BankPageParts.Problem(Form.Problem) is { } problem) fields.Add(problem);
         if (methods.Count > 1)
-            fields.Add(new FormSelect("auth_method", "banks.sign.method", Form, [.. methods.Select(m => new Choice(m.Name, "", Text: m.Title))], methods[0].Name));
+            fields.Add(new FormSelect("auth_method", "banks.sign.method", Form, [.. methods.Select(m => new Choice(m.Name, "", Text: m.Title))], methods[0].Name) { Dropdown = true });
         for (var m = 0; m < methods.Count; m++)
         {
             List<IComponent> group = [];

@@ -15,24 +15,53 @@ public sealed partial class AllPagesTests(FinanceApp app) : IClassFixture<Financ
     [GeneratedRegex(@"\{\{(.+?)\}\}")]
     private static partial Regex Asked();
 
+    // one page part for one thing: a choice is the base's list or a pick field, never the browser's own list, and an amount of money is an AmountField, so a page cannot bring its own
+    [GeneratedRegex("<select[^>]*?name=\"([^\"]*)\"")]
+    private static partial Regex Choice();
+    [GeneratedRegex("<input[^>]*inputmode=\"decimal\"[^>]*>")]
+    private static partial Regex Figure();
+    [GeneratedRegex("name=\"([^\"]*)\"")]
+    private static partial Regex Name();
+    // figures that are no money: a rate, a share of a whole, a count of papers
+    private static readonly string[] NoMoney = ["interestRate", "sharePercent", "quantity", "percent"];
+
+    /// <summary>The fields of a page that are not the app's own parts. The pages of the base (language, time zone) and its large field in the head of a booking are the base's matter.</summary>
+    private static IEnumerable<string> Foreign(string path, string html)
+    {
+        if (path is "/settings/appearance" or "/settings/installation") yield break;
+        foreach (Match m in Choice().Matches(html))
+        {
+            var (open, close) = (html.LastIndexOf("<b-dropdown", m.Index, StringComparison.Ordinal), html.LastIndexOf("</b-dropdown", m.Index, StringComparison.Ordinal));
+            if (open < 0 || open < close) yield return $"{path}: the choice {m.Groups[1].Value} is the browser's list (Dropdown = true, FormSegmented or PickField)";
+        }
+        foreach (Match m in Figure().Matches(html))
+        {
+            var name = Name().Match(m.Value).Groups[1].Value;
+            if (name.Length > 0 && !m.Value.Contains("am-in", StringComparison.Ordinal) && !m.Value.Contains("head-field", StringComparison.Ordinal) && !NoMoney.Contains(name) && !name.StartsWith("loan_", StringComparison.Ordinal))
+                yield return $"{path}: the amount {name} is no AmountField";
+        }
+    }
+
     [Fact]
-    public async Task Every_page_opens_with_filled_data()
+    public async Task Every_page_opens_with_filled_data_and_asks_with_the_same_fields()
     {
         FinanceApp.SkipIfMissing();
         await using (var seed = app.Db.CreateCommand(await File.ReadAllTextAsync(Path.Combine(Repository.Root, "scripts", "walkthrough-seed.sql"), None))) await seed.ExecuteNonQueryAsync(None);
 
         string[] places = ["/", "/accounts", "/bookings", "/contracts", "/budgets", "/goals", "/forecast", "/wealth", "/analysis", "/categories", "/merchants", "/rules", "/collections", "/tax"];
         var listed = (await File.ReadAllLinesAsync(Path.Combine(Repository.Root, "scripts", "walkthrough-pages.txt"), None)).Select(l => l.Trim()).Where(l => l.StartsWith('/'));
-        var (opened, broken) = (0, new List<string>());
+        var (opened, broken, foreign) = (0, new List<string>(), new List<string>());
         foreach (var line in places.Concat(listed).Distinct())
         {
             var path = line;
             foreach (Match ask in Asked().Matches(line)) path = path.Replace(ask.Value, (await app.Db.ScalarAsync<object?>(ask.Groups[1].Value, None))?.ToString() ?? "none", StringComparison.Ordinal);
-            var status = (await app.Anna.RawGetAsync(path, withCookie: true)).StatusCode;
-            if (status == HttpStatusCode.OK) opened++;
+            var page = await app.Anna.RawGetAsync(path, withCookie: true);
+            var status = page.StatusCode;
+            if (status == HttpStatusCode.OK) { opened++; foreign.AddRange(Foreign(path, await page.Content.ReadAsStringAsync(None))); }
             else if (status >= HttpStatusCode.InternalServerError) broken.Add($"{(int)status} {path}");
         }
         Assert.True(broken.Count == 0, "pages that are an error: " + string.Join(", ", broken));
+        Assert.True(foreign.Count == 0, string.Join("\n", foreign.Distinct()));
         Assert.True(opened > 100, $"only {opened} pages opened: the rows did not go in for the person who looks");
     }
 

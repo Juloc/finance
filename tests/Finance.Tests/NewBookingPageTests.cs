@@ -68,7 +68,7 @@ public class NewBookingPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal([(bank, -60m, false), (cash, 60m, true)], rows.Select(x => (x.Account, x.Amount, x.Moves)));
         Assert.All(rows, x => Assert.Null(x.Pair));
 
-        // nothing to book: the same account, two accounts of banks, another currency, an amount below zero, somebody else's account
+        // nothing to book: the same account, two accounts of banks, another currency without what arrives there, an amount below zero, somebody else's account
         var franc = await p.AccountAsync("Franken Beispiel", "CHF");
         var other = await (await app.NewPersonAsync("fremd" + Guid.NewGuid().ToString("N")[..6])).AccountAsync("Fremdes Konto");
         foreach (var (from, to, amount) in new[] { (cash, cash, "5"), (bank, second, "5"), (cash, franc, "5"), (cash, box, "-5"), (cash, box, "0") })
@@ -76,5 +76,16 @@ public class NewBookingPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotEqual(HttpStatusCode.SeeOther, (await PostAsync(p, Move(cash, other, "5"))).Status);
         Assert.Equal(4, (await RowsAsync(p)).Count);
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1", None, other));
+
+        // into another currency the person says both amounts: each leg stands in the currency of its account, and the two are one transfer
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, [.. Move(cash, franc, "50"), ("arrived", "46,75")])).Status);
+        rows = [.. (await RowsAsync(p)).Where(x => x.Amount is -50m or 46.75m)];
+        Assert.Equal([(cash, -50m), (franc, 46.75m)], rows.Select(x => (x.Account, x.Amount)));
+        Assert.NotNull(rows[0].Pair);
+        Assert.Equal(rows[0].Pair, rows[1].Pair);
+        Assert.Equal("CHF", await app.Db.ScalarAsync<string>("select currency from bookings where account_id = $1", None, franc));
+        // in one currency nothing else can arrive, and what is typed there counts for nothing
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, [.. Move(cash, box, "7"), ("arrived", "6")])).Status);
+        Assert.Equal([-7m, 7m], (await RowsAsync(p)).Where(x => Math.Abs(x.Amount) == 7m).Select(x => x.Amount));
     }
 }

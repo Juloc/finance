@@ -110,7 +110,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
             case "collection":
                 IComponent body = _choices.Collections.Count == 0
                     ? new Notice("", new T("bulk.no_collections"))
-                    : new Form(action, [.. hidden, new FormSelect("collectionId", "bulk.to_collection", Form, [.. _choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], _choices.Collections[0].Id.ToString()),
+                    : new Form(action, [.. hidden, new FormSelect("collectionId", "bulk.to_collection", Form, [.. _choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], _choices.Collections[0].Id.ToString()) { Dropdown = true },
                         new FormSegmented("mode", "bulk.mode", Form, [new Choice("add", "bulk.add"), new Choice("remove", "bulk.remove")], "add")]) { Id = id };
                 page.Title("bulk.to_collection").AddDialog(Dialog("bulk.to_collection", [body], id, _choices.Collections.Count > 0));
                 return;

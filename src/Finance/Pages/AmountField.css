@@ -1,7 +1,14 @@
-/* An amount with its currency (AmountField): tokens only; the class names start with am-. The sign lies in the end of the field, a choice of the currency stands beside it */
+/* An amount with its currency (AmountField): tokens only; the class names start with am-. The sign lies in the end of the field; where the currency can be chosen the sign is a small key beside it */
 .am { display: grid; gap: 6px; min-width: 0; }
+.am[hidden] { display: none; }
 .am-one { position: relative; display: grid; gap: var(--s2); min-width: 0; }
-.am-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s2); min-width: 0; }
+.am-two { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: start; gap: var(--s2); min-width: 0; }
 .am-in { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 .am-one.sign .am-in { padding-inline-end: 52px; }
 .am-sign { position: absolute; top: 0; inset-inline-end: 0; display: grid; place-items: center; width: 52px; height: var(--input-h); color: var(--text-2); font-weight: 600; pointer-events: none; }
+/* a currency: its flag in the list, its sign in the small key, which has no room for the name */
+.am-cur { display: grid; place-items: center; flex: none; min-width: 28px; }
+.am-cur-sign { display: none; }
+.am-pick [data-pf-open] .am-cur { width: 40px; }
+.am-pick [data-pf-open] .am-cur-flag { display: none; }
+.am-pick [data-pf-open] .am-cur-sign { display: block; font-weight: 600; }

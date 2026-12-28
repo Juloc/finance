@@ -69,9 +69,9 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
     /// <summary>
     /// A transfer by hand between two of the person's OWN accounts, in the call's transaction. A manual account gets its leg; between two manual ones both legs are made and linked. The leg of an account a bank or a file fills is
     /// never made here, it would stand twice when the bank reports it: the manual leg is marked as a transfer to that account, and its partner is linked or offered as any other pair is (a purchase of the same amount could be meant, so nothing is linked on the amount alone). Between two such accounts there is
-    /// nothing to book by hand.
+    /// nothing to book by hand. <paramref name="money"/> leaves the first account in its currency; with another currency on the second one <paramref name="arrived"/> is what reaches it (the person says both, no rate is guessed).
     /// </summary>
-    public async ValueTask<Result<BookingDto>> TransferAsync(SqlTx tx, Guid me, Guid fromId, Guid toId, DateOnly day, Money money, string purpose, string note, CancellationToken ct)
+    public async ValueTask<Result<BookingDto>> TransferAsync(SqlTx tx, Guid me, Guid fromId, Guid toId, DateOnly day, Money money, decimal? arrived, string purpose, string note, CancellationToken ct)
     {
         var db = new TxDb(tx);
         await PersonLock.TakeAsync(db, me, ct);
@@ -81,7 +81,9 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         var (from, to) = (rows.Single(a => a.Id == fromId), rows.Single(a => a.Id == toId));
         var v = new Validator();
         if (!from.Manual && !to.Manual) v.Fail("toId", "booking.transfer_by_bank");
-        else if (!string.Equals(from.Currency, to.Currency, StringComparison.OrdinalIgnoreCase)) v.Fail("toId", "booking.transfer_currency");
+        var reached = money;
+        if (!string.Equals(from.Currency, to.Currency, StringComparison.OrdinalIgnoreCase)) reached = MoneyJson.Read(v, arrived, to.Currency, "arrived") ?? money;
+        else if (arrived is { } same && same != money.Amount) v.Fail("arrived", Validator.NotValid);
         if (v.Error is { } wrong) return wrong;
 
         Booking? sent = null, got = null;
@@ -93,7 +95,7 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         }
         if (to.Manual)
         {
-            var made = await bookings.AddManualInAsync(db, me, to.Id, day, money, from.Name, purpose, note, null, ct);
+            var made = await bookings.AddManualInAsync(db, me, to.Id, day, reached, from.Name, purpose, note, null, ct);
             if (!made.Ok) return made.Error!;
             got = made.Value;
         }

@@ -268,6 +268,7 @@ delete_group = Deletes a group of accounts that is not the default one; its acco
 delete_account = Deletes a manual account that has no bookings; an account from a file or a bank is hidden instead. This deletes data.
 create_booking = Adds one booking by hand to an account of the person (day, amount, counterparty, purpose, note). This changes data.
 create_transfer = Books a transfer by hand between two of the person's own accounts: name the account the money leaves, the one it reaches, the day and the amount (always positive). At least one account must be a manual one; the leg of an account that a bank fills is never made here, the bank brings it, and the two are then linked or offered as a pair. Use this instead of two calls of create_booking.
+create_transfer.arrived = Only when the two accounts have different currencies: the amount that reaches the second account, in its currency (positive). The amount itself is in the currency of the account the money leaves.
 update_booking = Changes the note, the ignored mark or the amount of one booking that was made by hand. This changes data.
 set_booking_lines = Splits one booking into lines with their own category and amount, or sets them back. This changes data.
 delete_booking = Deletes one booking that was made by hand, or a pending one the bank dropped. This deletes data.

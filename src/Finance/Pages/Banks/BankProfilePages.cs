@@ -57,7 +57,7 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
         ];
         body.Add(new Form("/settings/banks/profile", new FormGrid(
             new FormControl("appId", "banks.app.id", Form, maxLength: 100, start: _profile.AppId ?? "").Required().Autofocus().Raw(),
-            new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox"),
+            new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox") { Dropdown = true },
             new FormWide(new FormControl("privateKey", "banks.app.key", Form, ControlKind.Multiline, 0).NoEcho().Hint("banks.app.key_hint").Raw()),
             new FormWide(new Piece(KeyFilePicker)))) { Id = id });
         page.Title("banks.app.title").AddDialog(new DialogCard("banks.app.title", "/settings/banks", [new El(Tag.Div, [.. body]).Class("stack")], [],

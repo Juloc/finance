@@ -42,7 +42,12 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
         static Guid? Id(string text) => Guid.TryParse(text, out var g) ? g : null;
         if (moves)
         {
-            var moved = await c.Run(transfer, new TransferRequest(Id(form.Get("fromId")), Id(form.Get("toId")), day, amount, currency, form.Get("purpose"), form.Get("note")));
+            // between two currencies the form asks for both amounts; what stands in the second one counts for nothing else
+            var there = Account(r.Value, form.Get("toId"))?.Currency ?? currency;
+            var lost = false;
+            decimal? arrived = there == currency ? null : FormAmount.Read(form.Get("arrived"), there, out lost);
+            var moved = await c.Run(transfer, new TransferRequest(Id(form.Get("fromId")), Id(form.Get("toId")), day, amount, currency, form.Get("purpose"), form.Get("note"), arrived));
+            if (!moved.Ok && lost) return PageResult.From(FormAmount.Wrong(moved.Error!, "arrived"));
             return moved.Ok ? PageResult.Redirect("/bookings", "booking.moved", action: new HintAction("/bookings/" + moved.Value.Id.ToString("D"), "planned.show")) : PageResult.From(wrong ? FormAmount.Wrong(moved.Error!, "amount") : moved.Error!);
         }
         // the kind says where the money goes: an expense typed with or without its minus is the same; an income with a minus is a slip
@@ -91,7 +96,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
 internal sealed class BookingNewForm : IComponent
 {
     public const string FormId = "dialog-form";
-    public static readonly string[] Fields = [FormState.FormField, "kind", "amount", "counterparty", "day", "accountId", "categoryId", "fromId", "toId", "purpose", "note"];
+    public static readonly string[] Fields = [FormState.FormField, "kind", "amount", "arrived", "counterparty", "day", "accountId", "categoryId", "fromId", "toId", "purpose", "note"];
     private readonly Form _form;
 
     /// <summary>The accounts a booking by hand can go on: the person's own manual ones that are shown, and the manual ones shared with them for change.</summary>
@@ -106,7 +111,11 @@ internal sealed class BookingNewForm : IComponent
         var start = manual.Where(a => a.Id.ToString() == preset).Concat(manual).First().Id;
         // a transfer needs two accounts of one's own, one of them filled by hand
         var moves = own.Count > 1 && own.Any(a => a.Extra == "manual");
-        var one = manual.Concat(moves ? own : []).Select(a => a.Currency ?? "EUR").Distinct().Count() == 1;
+        // the account says the currency: the sign at the amount follows the account that is chosen
+        var from = own.Any(a => a.Id == start) ? start : own.FirstOrDefault(a => a.Extra == "manual")?.Id ?? start;
+        var currencies = manual.Concat(own).DistinctBy(a => a.Id).ToDictionary(a => a.Id.ToString(), a => a.Currency ?? "EUR");
+        var starts = new Dictionary<string, string> { ["accountId"] = start.ToString(), ["fromId"] = from.ToString() };
+        var several = currencies.Values.Distinct().Count() > 1;
         var kinds = new List<Choice> { new("expense", "booking.kind.expense", Ic.ArrowUp), new("income", "booking.kind.income", Ic.ArrowDown) };
         if (moves) kinds.Add(new("transfer", "booking.kind.transfer", Sym.Arrows));
 
@@ -116,14 +125,15 @@ internal sealed class BookingNewForm : IComponent
             new FormWide(Picks.Category("categoryId", "booking.category", form, choices.Categories, null, recent: choices.Recent)));
         IComponent spent = moves ? new ShownWhen(form, "kind", ["expense", "income"], plain) : plain;
         IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new FormGrid(
-            Picks.Account("fromId", "booking.from", form, own, own.Any(a => a.Id == start) ? start : own.First(a => a.Extra == "manual").Id),
+            Picks.Account("fromId", "booking.from", form, own, from),
             Picks.Account("toId", "booking.to", form, own, null, "tidyup.other_none"),
+            several ? new AmountField("arrived", "booking.arrived", form, "") { Of = ["toId"], Accounts = currencies, Starts = starts, Unlike = "fromId", HintKey = "booking.arrived_hint" } : new Piece((ref Html h) => { }),
             new FormWide(new Muted(new T("booking.transfer_hint")))));
 
         _form = new Form("/bookings/new", [.. ahead ? new IComponent[] { new Notice("", new T("planned.offer")) } : [],
             new FormGrid(
                 new FormWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
-                new AmountField("amount", "booking.amount", form, one ? manual[0].Currency ?? "EUR" : "") { HintKey = one ? null : "booking.amount_currency", Required = true, Autofocus = true },
+                new AmountField("amount", "booking.amount", form, currencies[start.ToString()]) { Of = several ? form.Value("kind") == "transfer" ? ["fromId", "accountId"] : ["accountId", "fromId"] : [], Accounts = currencies, Starts = starts, Required = true, Autofocus = true },
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
             new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),

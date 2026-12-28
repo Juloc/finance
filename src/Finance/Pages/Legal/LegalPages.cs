@@ -143,7 +143,7 @@ public sealed class LegalSettingsPage(ReadLegal read, SaveLegal save, ResetLegal
         page.Add(new Form(_key is null ? "/settings/legal" : "/settings/legal?setup=" + Uri.EscapeDataString(_key),
             new Card("legal.you", new Column(
                 new Muted(new T("legal.you_text")),
-                new FormSelect("lang", "legal.lang", Form, [new(LegalTemplates.De, "legal.lang.de"), new(LegalTemplates.En, "legal.lang.en")], _view.Lang).Hint("legal.lang_hint"),
+                new FormSelect("lang", "legal.lang", Form, [new(LegalTemplates.De, "legal.lang.de"), new(LegalTemplates.En, "legal.lang.en")], _view.Lang) { Dropdown = true }.Hint("legal.lang_hint"),
                 new FormControl("name", "legal.name", Form, ControlKind.Text, 200, _view.Name).Hints("name"),
                 new FormControl("address", "legal.address", Form, ControlKind.Multiline, 500, _view.Address).Hint("legal.address_hint"),
                 new FormControl("email", "legal.email", Form, ControlKind.Text, 200, _view.Email).Hints("email"))),

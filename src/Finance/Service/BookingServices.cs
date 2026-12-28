@@ -105,7 +105,7 @@ public sealed class CreateTransfer(SharedWrites writes, TimeProvider time) : Ser
     protected override async ValueTask<Result<BookingDto>> Run(Call<TransferRequest> c)
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var purpose, out var note);
-        return await writes.TransferAsync(c.Tx, c.UserId, c.In.FromId!.Value, c.In.ToId!.Value, c.In.Day!.Value, money!, purpose, note, c.Ct);
+        return await writes.TransferAsync(c.Tx, c.UserId, c.In.FromId!.Value, c.In.ToId!.Value, c.In.Day!.Value, money!, c.In.Arrived, purpose, note, c.Ct);
     }
 }
 

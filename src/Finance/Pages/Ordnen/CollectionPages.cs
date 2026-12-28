@@ -144,7 +144,7 @@ internal static class CollectionForm
         return new DialogCard(titleKey, back,
             [new Form(action, new FormGrid(
                 new FormControl("name", "collection.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
-                new FormSelect("status", "collection.status", state, [.. CollectionLimits.States.Select(s => new Choice(s, "collection.state." + s))], c?.Status ?? "active"),
+                new FormSelect("status", "collection.status", state, [.. CollectionLimits.States.Select(s => new Choice(s, "collection.state." + s))], c?.Status ?? "active") { Dropdown = true },
                 new FormControl("startsOn", "collection.from", state, ControlKind.Date, start: c?.StartsOn?.ToString("yyyy-MM-dd") ?? ""),
                 new FormControl("endsOn", "collection.to", state, ControlKind.Date, start: c?.EndsOn?.ToString("yyyy-MM-dd") ?? ""),
                 new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""),

@@ -70,7 +70,9 @@ public static class TransfersLogic
         // a pending row may still change or vanish when the bank books it, and a transfer is a pair of two settled legs
         if (free.Any(x => x)) return Error.Conflict("transfer.pending", "A pending booking cannot be part of a transfer yet.");
         if (a.Account == b.Account) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
-        if (a.Amount != -b.Amount || !string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase)) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are equal and opposite, in one currency.");
+        // in one currency the two amounts are equal and opposite; between two currencies only the person knows that they belong together, and one leg leaves what the other gets
+        var one = string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase);
+        if (one ? a.Amount != -b.Amount : source != "manual" || Math.Sign(a.Amount) * Math.Sign(b.Amount) != -1) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are opposite, and equal when they are in one currency.");
         var now = time.GetUtcNow();
         var transfer = Ids.New();
         await tx.ExecAsync(

@@ -78,7 +78,7 @@ public sealed class TaxCasePage(ReadTaxCandidate read, ChangeTaxCandidate change
             var fields = new List<IComponent>
             {
                 new HiddenField("back", _back), new HiddenField("year", c.Year.ToString(CultureInfo.InvariantCulture)),
-                new FormSelect("code", "tax.dialog.code", Form, codes, c.Code),
+                new FormSelect("code", "tax.dialog.code", Form, codes, c.Code) { Dropdown = true },
                 new FormControl("percent", "tax.dialog.percent", Form, ControlKind.Number, 6, PlanText.Num(c.Percent).ToString("0.##", CultureInfo.InvariantCulture)).Range("0", "100").Hint("tax.dialog.percent_hint"),
                 new FormControl("note", "tax.dialog.note", Form, ControlKind.Multiline, 500, c.Note),
             };
@@ -287,9 +287,9 @@ public sealed class TaxAddFormPage(ReadBooking read, AddTaxCandidate add) : Page
             {
                 var lines = new List<Choice>();
                 foreach (var x in _view.Lines) lines.Add(new(x.Id.ToString("D"), "tax.manual.line", null, (lines.Count + 1).ToString(CultureInfo.InvariantCulture) + " · " + PlanText.Money(h, PlanText.Num(x.Amount), b.Currency)));
-                new FormSelect("line", "tax.manual.line", Form, [.. lines], _view.Lines[0].Id.ToString("D")).Write(ref h);
+                new FormSelect("line", "tax.manual.line", Form, [.. lines], _view.Lines[0].Id.ToString("D")) { Dropdown = true }.Write(ref h);
             }));
-        fields.Add(new FormSelect("code", "tax.dialog.code", Form, [.. GermanyTax.Catalogue.Select(e => new Choice(e.Code, "tax.code." + e.Code))], GermanyTax.Catalogue[0].Code));
+        fields.Add(new FormSelect("code", "tax.dialog.code", Form, [.. GermanyTax.Catalogue.Select(e => new Choice(e.Code, "tax.code." + e.Code))], GermanyTax.Catalogue[0].Code) { Dropdown = true });
         fields.Add(new FormControl("percent", "tax.dialog.percent", Form, ControlKind.Number, 6, "100").Range("0", "100").Hint("tax.dialog.percent_hint"));
         page.Title("tax.manual.title").AddDialog(new DialogCard("tax.manual.title", back + "/add", [new Form(action, [.. fields]) { Id = "tax-add" }], [],
             [new LinkButton(back + "/add", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.dialog.confirm", ButtonKind.Primary) { FormId = "tax-add", IconName = Ic.Check }]));

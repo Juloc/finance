@@ -20,7 +20,7 @@ internal static class LoanForm
         List<IComponent> fields =
         [
             (l is null ? new FormControl("name", "loan.name", state, maxLength: 100, start: pre?.Name ?? "").Required().Autofocus() : new FormControl("name", "loan.name", state, maxLength: 100, start: l.Name).Required()),
-            new FormSelect("kind", "loan.kind", state, [.. LoanStore.Kinds.Select(k => new Choice(k, "loan.kind." + k))], l?.Kind ?? "installment"),
+            new FormSelect("kind", "loan.kind", state, [.. LoanStore.Kinds.Select(k => new Choice(k, "loan.kind." + k))], l?.Kind ?? "installment") { Dropdown = true },
         ];
         if (pre is not null) { fields.Add(new HiddenField("contractId", pre.ContractId.ToString("D"))); fields.Add(new HiddenField("interval", pre.Interval.ToString(CultureInfo.InvariantCulture))); }
         else if (l is not null) fields.Add(new HiddenField("interval", l.Interval.ToString(CultureInfo.InvariantCulture)));
@@ -38,7 +38,7 @@ internal static class LoanForm
         }
         fields.Add(new FormControl("interestRate", "loan.rate", state, ControlKind.Text, 8, l?.Rate ?? "").Hints("off", "decimal").Hint("loan.plan_hint"));
         fields.Add(new AmountField("payment", "loan.payment", state, currency, l?.Payment is { } p ? FormAmount.Show(PlanText.Num(p), currency) : pre is not null ? FormAmount.Show(PlanText.Num(pre.Payment), currency) : ""));
-        fields.Add(new FormSelect("cycle", "loan.cycle", state, [new Choice("", "loan.no_plan"), .. LoanStore.Cycles.Select(k => new Choice(k, "loan.cycle." + k))], l?.Cycle ?? pre?.Cycle ?? ""));
+        fields.Add(new FormSelect("cycle", "loan.cycle", state, [new Choice("", "loan.no_plan"), .. LoanStore.Cycles.Select(k => new Choice(k, "loan.cycle." + k))], l?.Cycle ?? pre?.Cycle ?? "") { Dropdown = true });
         fields.Add(new FormControl("firstPaymentOn", "loan.first_payment", state, ControlKind.Date, start: Day(l?.FirstPaymentOn ?? pre?.FirstPaymentOn)));
         if (l is not null)
         {

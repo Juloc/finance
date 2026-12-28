@@ -19,3 +19,20 @@ document.addEventListener('compositionend', (e) => {
   const input = field(e);
   if (input && kept(input, input.value) !== input.value) input.value = kept(input, input.value);
 });
+
+// the sign follows the account that is chosen (AmountField.Of); an amount for the other side of a transfer is only asked for when its currency is another one
+const signOf = (form, signs, names) => {
+  for (const name of names) {
+    const at = form.querySelector(`[name="${name}"]:is(:checked, [type="hidden"])`);
+    if (at && at.closest('b-choose, .field').checkVisibility()) return signs.get(at.value) ?? '';
+  }
+  return '';
+};
+document.addEventListener('change', (e) => {
+  for (const field of e.target.form?.querySelectorAll('[data-am-of]') ?? []) {
+    const signs = new Map(field.dataset.amAccounts.split(' ').map((pair) => pair.split('=')));
+    const sign = signOf(e.target.form, signs, field.dataset.amOf.split(' '));
+    field.querySelector('.am-sign').textContent = sign;
+    if (field.dataset.amUnlike) field.hidden = !sign || sign === signOf(e.target.form, signs, [field.dataset.amUnlike]);
+  }
+});

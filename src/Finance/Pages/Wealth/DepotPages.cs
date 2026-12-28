@@ -24,8 +24,8 @@ internal static class TradeForm
         choices.AddRange(securities.Select(s => new Choice(s.Id.ToString("D"), "trade.security", null, SecurityName.Readable(s.Name))));
         return
         [
-            new FormSelect("type", "trade.type", state, [.. TradeTypes.All.Select(x => new Choice(x, "trade.type." + x))], t?.Type ?? "buy"),
-            new FormSelect("securityId", "trade.security", state, [.. choices], t?.SecurityId?.ToString("D") ?? ""),
+            new FormSelect("type", "trade.type", state, [.. TradeTypes.All.Select(x => new Choice(x, "trade.type." + x))], t?.Type ?? "buy") { Dropdown = true },
+            new FormSelect("securityId", "trade.security", state, [.. choices], t?.SecurityId?.ToString("D") ?? "") { Dropdown = true },
             new FormControl("isin", "trade.isin", state, ControlKind.Text, 12, "").Raw("characters").Hint("trade.isin_hint"),
             new FormControl("name", "trade.name", state, ControlKind.Text, 200, ""),
             new FormControl("day", "trade.day", state, ControlKind.Date, start: t?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Required(),

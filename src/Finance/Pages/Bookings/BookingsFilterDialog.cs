@@ -286,8 +286,8 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         new Chips("filter.amount", [.. chips]).Write(ref h);
         h.Close(Tag.Div);
         Open(ref h, Tag.Div, "bf-pair", "amounts");
-        new FormControl("min", "filter.amount_min", _state, ControlKind.Text, 20, Field(h, _q.Min)).Hints("off", "decimal").Placeholder("filter.any_amount").Write(ref h);
-        new FormControl("max", "filter.amount_max", _state, ControlKind.Text, 20, Field(h, _q.Max)).Hints("off", "decimal").Placeholder("filter.any_amount").Write(ref h);
+        new AmountField("min", "filter.amount_min", _state, _view.Currency, Field(h, _q.Min)) { EmptyKey = "filter.any_amount" }.Write(ref h);
+        new AmountField("max", "filter.amount_max", _state, _view.Currency, Field(h, _q.Max)) { EmptyKey = "filter.any_amount" }.Write(ref h);
         h.Close(Tag.Div);
     }
 

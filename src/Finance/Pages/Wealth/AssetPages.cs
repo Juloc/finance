@@ -33,7 +33,7 @@ internal static class AssetForm
         {
             fields.Add(new AmountField("amount", "asset.first_value", state, currency) { HintKey = "asset.first_value_hint" });
             fields.Add(new FormControl("valuedOn", "asset.valued_on", state, ControlKind.Date, start: "").Hint("asset.valued_on_hint"));
-            fields.Add(new FormSelect("method", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"));
+            fields.Add(new FormSelect("method", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true });
         }
         fields.Add(new FormSwitch("inNetWorth", "asset.in_net_worth", state, a?.InNetWorth ?? true));
         fields.Add(new FormControl("note", "asset.note", state, ControlKind.Text, 500, a?.Note ?? ""));
@@ -198,7 +198,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
         page.Title("asset.new_value").AddDialog(new DialogCard("asset.new_value", back, [new Form(back + "/value", new FormGrid(
                 new AmountField("amount", "asset.value", Form, _asset.Currency) { Required = true, Autofocus = true },
                 new FormControl("valuedOn", "asset.valued_on", Form, ControlKind.Date, start: "").Required().Hint("asset.valued_on_hint"),
-                new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"),
+                new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true },
                 new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
