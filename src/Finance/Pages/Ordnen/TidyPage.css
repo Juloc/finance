@@ -19,6 +19,7 @@
 .tu-key.likely { flex-basis: 100%; border-color: var(--text); background: var(--surface); box-shadow: var(--raised-small); }
 .tu-keys.few { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(50% - var(--s2)), 1fr)); }
 .tu-keys.few .tu-key { min-width: 0; gap: 8px; min-height: 48px; padding: 6px 8px 6px 6px; font-size: 14px; }
+.tu-keys.few .tu-key.likely { grid-column: 1 / -1; }
 .tu-keys.few .avatar { width: 30px; height: 30px; }
 .tu-keys.few .avatar .icon { width: 17px; height: 17px; }
 .tu-other { display: flex; }

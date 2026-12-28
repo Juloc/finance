@@ -13,6 +13,7 @@
 /planned/new
 /budgets
 /budgets/new
+/budgets/offers
 /forecast
 /goals
 /wealth

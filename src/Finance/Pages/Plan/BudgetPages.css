@@ -49,6 +49,7 @@
 .bg-offer > .bg-rest { grid-area: auto; }
 .bg-answers { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--s2); }
 .bg-answers .btn { min-height: 36px; }
+@container bg (min-width: 480px) { .bg-offer > .bg-answers { grid-column: 3; } }
 /* an amount at the end of a row is half bold */
 .bg-tray .money { font-weight: 600; }
 

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Suggested budgets for every category money is spent on, a little below what is usual, by subcategory where wanted, made all at once and taken back at once; in three looks
 - "Tidy up" has one row of tabs, its actions in the bar, a check box in front of every row and three looks an administrator can switch; every step says what it did with the way to undo it
 - The AI page in three looks: the accounts it may see are ticked bank by bank, and what is sent and what never stands as two short lists
 - A history of what was done in "Tidy up", where every step can be undone later

@@ -524,7 +524,31 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     }
 
     /// <summary>Makes the budget in the call's transaction; the id of it, or "not found" for a scope that names a row of somebody else.</summary>
-    public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct = default)
+    /// <summary>Several at once, all with the same instant, which names them for <see cref="UndoManyAsync"/>. The first that is refused refuses all.</summary>
+    public async Task<Result<long>> CreateManyAsync(IWriteDb db, Guid userId, IReadOnlyList<BudgetFields> many, CancellationToken ct = default)
+    {
+        var at = DateTimeOffset.UnixEpoch.AddTicks((time.GetUtcNow() - DateTimeOffset.UnixEpoch).Ticks / 10 * 10);      // what the database keeps: microseconds
+        foreach (var f in many)
+        {
+            var made = await CreateAsync(db, userId, f, ct, at);
+            if (!made.Ok) return made.Error!;
+        }
+        return (at - DateTimeOffset.UnixEpoch).Ticks / 10;
+    }
+
+    /// <summary>Takes back what was made at one instant of the last day, as long as nobody changed it since: a changed budget stays. Gives how many are gone.</summary>
+    public async Task<int> UndoManyAsync(IWriteDb db, Guid userId, long made, CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        if (made <= 0 || made > (now - DateTimeOffset.UnixEpoch).Ticks / 10) return 0;
+        var at = DateTimeOffset.UnixEpoch.AddTicks(made * 10);
+        if (now - at > TimeSpan.FromDays(1)) return 0;
+        var ids = await db.QueryAsync("delete from budgets where user_id = $1 and created_at = $2 and updated_at = $2 returning id", r => r.GetGuid(0), ct, userId, at);
+        foreach (var id in ids) await audit.AddAsync(db, userId, "budget.deleted", id, null, ct);
+        return ids.Count;
+    }
+
+    public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct = default, DateTimeOffset? at = null)
     {
         var id = Ids.New();
         try
@@ -538,7 +562,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
                 """
                 insert into budgets (id, user_id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, updated_at, carry_cap, rest_goal_id, rest_since)
                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16, $17, $18)
-                """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow(), f.CarryCap, f.RestGoalId, f.RestGoalId is null ? null : Today);
+                """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, at ?? time.GetUtcNow(), f.CarryCap, f.RestGoalId, f.RestGoalId is null ? null : Today);
             await WriteScopeAsync(db, userId, id, f.Scope, ct);
             await audit.AddAsync(db, userId, "budget.created", id, null, ct);
             return id;
@@ -626,29 +650,32 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     // ---- the proposals of the Budgets page
 
     /// <summary>
-    /// The budgets Budgets offers (<see cref="BudgetProposals"/>): one trip. The spend per category and closed month reads <c>counted_rows</c> (transfers and ignored rows are not in it), without the bookings linked to a contract
-    /// (fixed costs have their own page); the categories a budget counts and the ones the person said no to are left out.
+    /// The budgets the app offers (<see cref="BudgetProposals"/>): one trip. The spend per category and closed month reads <c>counted_rows</c> as a budget does (transfers and ignored rows are not in it, a refund is taken off),
+    /// with the part of it that belongs to contracts.
+    /// An archived category stays out: nobody can choose it any more.
     /// </summary>
-    public async Task<List<BudgetOffer>> ProposalsAsync(SqlScope sql, Guid userId, CancellationToken ct = default)
+    public async Task<List<BudgetOffer>> ProposalsAsync(SqlScope sql, Guid userId, int less = BudgetProposals.Less, CancellationToken ct = default)
     {
         var months = BudgetProposals.ClosedMonths(Today);
         var (from, to) = (months[0], months[^1].AddMonths(1).AddDays(-1));
         var batch = sql.Batch();
         var rows = batch.Add(
             """
-            select cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)::date, -sum(cr.amount)
+            select cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)::date, -sum(cr.amount), coalesce(-sum(cr.amount) filter (where b.contract_id is not null), 0)
             from counted_rows cr
             join categories c on c.id = cr.category_id and c.user_id = cr.user_id
             join bookings b on b.id = cr.booking_id and b.user_id is not distinct from cr.user_id
-            where cr.user_id = $1 and cr.status = 'booked' and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null)
-              and b.contract_id is null and c.archived_at is null
+            where cr.user_id = $1 and cr.status = 'booked' and cr.day between $2 and $3 and (cr.amount < 0 or cr.original_account_id is not null) and c.archived_at is null
             group by cr.category_id, c.name, cr.currency, date_trunc('month', cr.day)
-            """, r => new CategorySpend(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetDecimal(4)), userId, from, to);
+            """, r => new CategorySpend(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetDecimal(4), r.GetDecimal(5)), userId, from, to);
         var covered = batch.Add("select category_id, include_children from budget_categories where user_id = $1", r => new ScopeCategory(r.GetGuid(0), r.GetBoolean(1)), userId);
-        var tree = batch.Add("select id, parent_id from categories where user_id = $1 and parent_id is not null", r => (Id: r.GetGuid(0), Parent: r.GetGuid(1)), userId);
+        var categories = batch.Add(
+            "select c.id, c.name, c.parent_id, coalesce(c.icon, p.icon), coalesce(c.color, p.color) from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1",
+            r => new CategoryNode(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), new BudgetSign(r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt16(4))), userId);
         var dismissed = batch.Add("select category_id from budget_proposal_dismissals where user_id = $1", r => r.GetGuid(0), userId);
         await batch.RunAsync(ct);
-        return BudgetProposals.Pick(rows.Items, Today, BudgetProposals.Covered(covered.Items, tree.Items.ToLookup(p => p.Parent, p => p.Id)), dismissed.Items.ToHashSet());
+        var tree = categories.Items.Where(c => c.Parent is not null).ToLookup(c => c.Parent!.Value, c => c.Id);
+        return BudgetProposals.All(rows.Items, categories.Items, Today, BudgetProposals.Covered(covered.Items, tree), dismissed.Items.ToHashSet(), less);
     }
 
     /// <summary>"Nein" to the proposal of one category; the same answer twice is the same answer, a category of somebody else is "not found".</summary>

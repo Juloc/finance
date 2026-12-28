@@ -298,10 +298,10 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         {
             h.Open(Tag.Li);
             h.Open(Tag.Div); h.Class("bg-offer"u8);
-            BudgetPieces.Sign(ref h, o.Name, o.CategoryId, view.Look?.Categories.GetValueOrDefault(o.CategoryId) ?? new BudgetSign(null, null));
+            BudgetPieces.Sign(ref h, o.Name, o.CategoryId, o.Sign);
             h.Open(Tag.Span); h.Class("bg-name"u8);
             h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(o.Name); h.Close(Tag.Span);
-            h.Open(Tag.Span); h.Class("bg-note"u8); h.T("budget.proposal_line", "amount", PlanText.Whole(h, o.Amount, o.Currency)); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("bg-note"u8); h.T("budget.proposal_line", ("amount", PlanText.Whole(h, o.Amount, o.Currency)), ("usual", PlanText.Whole(h, o.Usual, o.Currency))); h.Close(Tag.Span);
             h.Close(Tag.Span);
             h.Open(Tag.Span); h.Class("bg-answers"u8);
             new PostButton("/budgets", "budget.proposal_yes") { IconName = Ic.Check, Mini = true, Fields = [("do", "accept"), ("categoryId", o.CategoryId.ToString("D"))] }.Write(ref h);

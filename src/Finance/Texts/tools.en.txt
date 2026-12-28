@@ -330,7 +330,8 @@ dismiss_fill = Hides the notice about what the app filled in; what it filled in 
 preview_rule = Shows which bookings a category rule would match, without changing anything. Use before create_rule or start_reapply.
 # part B
 read_budget_scope = Reads what a budget can be tied to (the categories or merchants of a kind), to fill in a new budget. No change.
-read_budget_proposals = Lists the budgets the app suggests from the person's spending, one per category. No change.
+read_budget_proposals = Lists the budgets the app suggests from the last six closed months: one per category that has no budget yet, with its subcategories as parts, the usual amount and one a little lower. No change.
+read_budget_proposals.less = How much below the usual amount to suggest, in percent. Leave it out for 10.
 dismiss_budget_proposal = Sets a suggested budget aside so it is not offered again. This changes data.
 create_budget = Makes a new budget with a name, an amount, a period and what it covers. Returns its id. This changes data.
 update_budget = Changes the fields of one budget; the id says which. Send the whole set of fields as the page would. This changes data.

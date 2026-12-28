@@ -102,13 +102,61 @@ public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) :
     }
 }
 
-/// <summary>The categories a budget could be offered for (the proposals on Budgets): regular spending, no budget yet, not fixed costs, not said no to. One trip. Only the page asks, and only a person who may write.</summary>
+/// <summary>How much less than usual the offered budgets are, in percent; without it the usual tenth.</summary>
+public sealed record BudgetOffersQuery(int? Less = null);
+
+/// <summary>The budgets the app offers: one for every category something was spent on lately, no budget yet, not only contracts. One trip. Only the pages ask, and only a person who may write.</summary>
 [Tool]
-public sealed class ReadBudgetProposals(BudgetStore budgets) : Service<None, IReadOnlyList<BudgetOffer>>
+public sealed class ReadBudgetProposals(BudgetStore budgets) : Service<BudgetOffersQuery, IReadOnlyList<BudgetOffer>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Write);
 
-    protected override async ValueTask<Result<IReadOnlyList<BudgetOffer>>> Run(Call<None> c) => await budgets.ProposalsAsync(c.Sql, c.UserId, c.Ct);
+    protected override Error? Validate(BudgetOffersQuery input)
+    {
+        var v = new Validator();
+        if (input.Less is < 0 or > 50) v.Fail("less", Validator.OutOfRange);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<IReadOnlyList<BudgetOffer>>> Run(Call<BudgetOffersQuery> c) => await budgets.ProposalsAsync(c.Sql, c.UserId, c.In.Less ?? BudgetProposals.Less, c.Ct);
+}
+
+public sealed record BudgetsRequest(IReadOnlyList<BudgetRequest> Budgets);
+
+/// <summary>Several budgets at once, all or none. Gives what <see cref="UndoBudgets"/> takes them back with.</summary>
+[NoTool("the page's way to make several at once; a tool makes them one by one with create_budget")]
+public sealed class CreateBudgets(BudgetStore budgets, TimeProvider time) : Service<BudgetsRequest, long>
+{
+    private const int Most = 100;
+
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(BudgetsRequest input)
+    {
+        if (input.Budgets.Count is 0 or > Most) return Error.Invalid("invalid", "The request is not valid.");
+        foreach (var b in input.Budgets)
+        {
+            BudgetInput.Fields(b, Today, out var error);
+            if (error is not null) return error;
+        }
+        return null;
+    }
+
+    protected override async ValueTask<Result<long>> Run(Call<BudgetsRequest> c) =>
+        await budgets.CreateManyAsync(new TxDb(c.Tx), c.UserId, [.. c.In.Budgets.Select(b => BudgetInput.Fields(b, Today, out _)!)], c.Ct);
+
+    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+}
+
+public sealed record BudgetsMade(long Made);
+
+/// <summary>Takes back the budgets one press made; one that was changed since stays. "Not found" when none is left.</summary>
+[NoTool("the undo key of the page's message")]
+public sealed class UndoBudgets(BudgetStore budgets) : Service<BudgetsMade, int>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<int>> Run(Call<BudgetsMade> c) => await budgets.UndoManyAsync(new TxDb(c.Tx), c.UserId, c.In.Made, c.Ct) is > 0 and var n ? n : Error.NotFound();
 }
 
 public sealed record BudgetProposalAnswer(Guid CategoryId);

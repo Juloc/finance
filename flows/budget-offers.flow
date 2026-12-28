@@ -1,0 +1,9 @@
+# Budgets for what is spent anyway: the regular ones are ticked, one press makes them and one takes them back.
+open /budgets/offers
+expect text less than so far
+press Create budgets
+expect url /budgets
+expect text created
+press Undo
+expect url /budgets/offers
+expect text Undone.

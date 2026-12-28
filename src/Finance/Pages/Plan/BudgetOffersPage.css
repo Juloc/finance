@@ -1,0 +1,65 @@
+/* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv-. One markup of a row, laid out by the look: rows (A), tiles (B), short (C) */
+.bv-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.bv-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); min-width: 0; }
+.bv-total p { margin: 0; }
+.bv-total b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bv-total span { color: var(--text-2); font-size: var(--text-s); }
+.bv-levels { display: grid; justify-items: start; gap: var(--s2); }
+.bv-levels h2 { margin: 0; font-size: var(--text-m); font-weight: 600; }
+
+.bv-offers, .bv-parts ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.bv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s4); min-width: 0; }
+.bv-who { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: 44px; cursor: pointer; }
+.bv-who > input { flex: none; }
+.bv-who > .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
+.bv-name { display: grid; min-width: 0; }
+.bv-name b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.bv-name small { color: var(--text-2); font-size: var(--text-s); }
+.bv-spark { min-width: 0; }
+.bv-spark .spark.f-b { height: 40px; }
+.bv-amount { display: grid; grid-template-columns: 104px auto; align-items: center; gap: var(--s2); }
+.bv-amount .field { margin: 0; }
+.bv-amount .input { padding-inline: 14px; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bv-amount > span { align-self: start; line-height: 44px; font-weight: 600; }
+/* the words of a wrong amount need more room than its figures */
+.bv-row > .bv-amount:has(.field-error) { grid-template-columns: 172px auto; }
+.bv-parts > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; list-style: none; cursor: pointer; color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+.bv-parts > summary::-webkit-details-marker { display: none; }
+.bv-parts > summary .icon { transition: rotate 0.2s var(--ease); }
+.bv-parts[open] > summary .icon { rotate: 180deg; }
+.bv-parts ul { gap: var(--s1); padding: var(--s2) var(--s3); border-radius: 16px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+
+/* A: raised rows in a set-in tray */
+.bv-offers.rows { gap: 6px; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.bv-offers.rows > li { padding: 8px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
+.rows > li > .bv-parts { margin-inline-start: 34px; }
+@media (max-width: 899px) { .bv-offers.rows { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
+.bv-room { container: bv / inline-size; min-width: 0; }
+.rows .bv-spark { display: none; }
+@container bv (min-width: 560px) {
+  .rows .bv-spark { display: block; }
+  .rows > li > .bv-row { grid-template-columns: minmax(0, 1fr) clamp(140px, 24cqi, 240px) auto; }
+}
+@media (max-width: 599px) {
+  .bv-total { display: grid; grid-template-columns: auto auto 1fr; gap: var(--s4); }
+  .bv-total p { display: grid; }
+  .bv-total b { font-size: 24px; }
+  .bv-amount { grid-template-columns: 84px auto; }
+  .bv-offers.rows > li { padding: 8px 12px; }
+  /* no room beside the name: under it */
+  .bv-row:has(.bv-amount .field-error) { grid-template-columns: minmax(0, 1fr); }
+  .bv-row > .bv-amount:has(.field-error) { grid-template-columns: minmax(0, 1fr) auto; }
+  .rows > li > .bv-parts { margin-inline-start: 0; }
+}
+
+/* B: a tile for each */
+.bv-offers.tiles { gap: var(--s4); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.bv-offers.tiles > li { display: grid; gap: var(--s2); padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.tiles > li > .bv-row { gap: var(--s3); }
+.tiles > li > .bv-row > .bv-who { grid-column: 1 / -1; }
+.tiles .bv-spark .spark.f-b { height: 48px; }
+.tiles .bv-amount { grid-template-columns: 84px auto; }
+
+/* C: short rows, two beside each other where there is room */
+.bv-offers.short { gap: var(--s2) var(--s4); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); }
+.bv-offers.short > li { padding: 6px 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }

@@ -26,7 +26,7 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
         // the proposals are for a person who can make the budget; a reader never asks
-        if (_write && await c.Run(proposals, new None()) is { Ok: true } offered) _offers = offered.Value;
+        if (_write && await c.Run(proposals, new BudgetOffersQuery()) is { Ok: true } offered) _offers = offered.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -37,10 +37,10 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
             case "accept":
             {
                 // found again by its category: the list may have changed since the page drew it, and the amount is the server's, never the form's
-                var offered = await c.Run(proposals, new None());
+                var offered = await c.Run(proposals, new BudgetOffersQuery());
                 if (!offered.Ok) return PageResult.Fail(offered.Error!);
                 if (offered.Value.FirstOrDefault(o => o.CategoryId == category) is not { } o) return PageResult.Redirect("/budgets", "err.budget.proposal_gone");
-                var made = await c.Run(create, new BudgetRequest(o.Name, o.Amount, o.Currency, "monthly", null, null, null, null, "off", "first", null, true, [new ScopeCategoryRequest(o.CategoryId, false)], [], [], []));
+                var made = await c.Run(create, BudgetOffersPage.Request(o, o.Amount));
                 return made.Ok ? PageResult.Redirect("/budgets", "budget.added") : PageResult.Fail(made.Error!);
             }
             case "dismiss":
@@ -57,9 +57,12 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
     {
         page.Title("plan.budgets").HeadUnseen();
         page.Add(new PlanCapsule("budgets"));
-        if (_view.Items.Count == 0 && _view.Shared.Count == 0) page.Add(new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", _write ? "/budgets/new" : null, "budget.new"));
-        if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Count > 0)) page.Add(new BudgetsScreen(_view, _offers, _write));
-        if (_write) page.Add(new ActionBar(null, null, new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
+        if (_view.Items.Count == 0 && _view.Shared.Count == 0) page.Add(new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", !_write ? null : _offers.Count > 0 ? BudgetOffersPage.Address : "/budgets/new", _offers.Count > 0 ? "budget.offers_see" : "budget.new"));
+        if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Any(o => o.Regular))) page.Add(new BudgetsScreen(_view, BudgetProposals.First(_offers), _write));
+        if (_write)
+            page.Add(new ActionBar(null, null,
+                [new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                .. _offers.Count > 0 ? [new LinkButton(BudgetOffersPage.Address, "budget.proposals", ButtonKind.Quiet) { IconName = Ic.Spark }] : Array.Empty<IComponent>()]) { Pill = true });
     }
 }
 
