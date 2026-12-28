@@ -1282,6 +1282,7 @@ planned.goes_out = Geht raus
 planned.comes_in = Kommt rein
 planned.amount = Betrag
 planned.about = ungefähr
+planned.about_switch = Betrag nur ungefähr
 planned.about_amount = ungefähr {amount}
 planned.name = Name
 planned.name_example = z. B. Nachzahlung Strom
