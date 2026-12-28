@@ -68,13 +68,16 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     }
 
     /// <summary>
-    /// After a write (an apply, a page of a sync, a booking by hand): links what links by itself among the bookings of those accounts and the unpaired ones of the others. Best effort: the write has happened, and a failure of the
+    /// After a write (an apply, a page of a sync, a booking by hand): links what links by itself among the bookings of those accounts and the unpaired ones of the others, and the planned payments that came. Best effort: the write has happened, and a failure of the
     /// detection must never undo or fail it; the person can run it again.
     /// </summary>
     public async Task DetectAfterAsync(Guid userId, Guid[] accounts)
     {
         try { await DetectAsync(userId, accounts, true); }
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Looking for transfers failed: {Kind}", e.GetType().Name); }
+        // after the transfers, which are never a planned payment (ARCHITECTURE 14.13)
+        try { await Finance.Planned.PlannedStore.MatchAsync(db, time, userId); }
+        catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Looking for planned payments failed: {Kind}", e.GetType().Name); }
     }
 
     /// <summary>How many pairs are offered (the hint of the start page): the pairs the app is not sure of, that the person did not dismiss, among the bookings of the last <see cref="TransfersLogic.OfferMonths"/> months.</summary>

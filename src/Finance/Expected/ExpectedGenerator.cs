@@ -3,8 +3,10 @@ using Finance.Contracts;
 
 namespace Finance.Expected;
 
-/// <summary>One row of the expected future that is not a booking: computed, never stored (ARCHITECTURE 14.4). The amount is signed. <see cref="PeriodStart"/> is the first day of the period a budget's row closes: the forecast spreads the row over its days (16.3), the list ignores it.</summary>
-public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decimal Amount, string Currency, Guid? AccountId, Guid? CategoryId, string Label, bool Late, DateOnly? PeriodStart = null);
+/// <summary>One row of the expected future that is not a booking: computed, never stored (ARCHITECTURE 14.4). The amount is signed. <see cref="PeriodStart"/> is the first day of the period a budget's row closes: the forecast spreads the row over its days (16.3), the list ignores it.
+/// Of a planned payment <see cref="ContractId"/> is the contract it belongs to, and <see cref="About"/> says that its amount is known only roughly.</summary>
+public sealed record ExpectedItem(string Source, Guid RefId, DateOnly Day, decimal Amount, string Currency, Guid? AccountId, Guid? CategoryId, string Label, bool Late, DateOnly? PeriodStart = null,
+    Guid? ContractId = null, bool About = false);
 
 /// <summary>An active contract that counts as a fixed cost, as the generator needs it; <see cref="Payments"/> are the bookings linked to it in the last weeks and in the future.</summary>
 public sealed record ExpectedContract(Guid Id, string Name, string Direction, decimal Amount, string Currency, string Cycle, int Interval, DateOnly Anchor, DateOnly? EndsOn, Guid? AccountId, Guid? CategoryId,
@@ -13,12 +15,12 @@ public sealed record ExpectedContract(Guid Id, string Name, string Direction, de
 /// <summary>
 /// What is coming, as rows (ARCHITECTURE 14.4). Pure: the same answer for the same inputs, with no clock and no database. A contract gives its occurrences minus the
 /// ones a booking met and minus those after its end; a late one (unmet, within its window of the past) stays, dated its own day. A budget gives <b>one row per period on the
-/// period's last day</b>: what is left of it after what was spent and after the contracts' rows inside its scope, so a budget and the contracts it covers are never counted
+/// period's last day</b>: what is left of it after what was spent and after the contracts' rows and the planned payments inside its scope, so a budget and what it covers are never counted
 /// twice. A booking that arrives is linked or counted, so the row that stood for it is simply not generated any more: there is nothing to clean up.
 /// </summary>
 public static class ExpectedGenerator
 {
-    public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending";
+    public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending", PlannedSource = "planned";
 
     /// <summary>The rows of the contracts from the first late day to <paramref name="to"/>. Nothing before today minus the longest window is asked for.</summary>
     /// <param name="since">A day from which an unmet payment stays in the list however late it is (the month a person looks at); without it a payment is given up after its window.</param>
@@ -49,11 +51,11 @@ public static class ExpectedGenerator
     {
         var rows = new List<ExpectedItem>();
         // a late payment is still to come, and the forecast counts it today (16.3): it is covered in the period that holds today, wherever its own day lies
-        var payments = contractRows.Where(r => r.Source == ContractSource && r.Amount < 0).Select(r => (Day: r.Late ? today : r.Day, r.Amount, r.Currency, r.CategoryId, r.AccountId)).OrderBy(r => r.Day).ToList();      // sorted once for every budget
+        var payments = contractRows.Where(r => r.Source is ContractSource or PlannedSource && r.Amount < 0).Select(r => (Day: r.Late ? today : r.Day, r.Amount, r.Currency, r.CategoryId, r.AccountId)).OrderBy(r => r.Day).ToList();      // sorted once for every budget
         foreach (var (plan, current, effective, spent, spentIn) in plans)
         {
             if (plan.EndsOn is { } finished && finished < today) continue;
-            // the expected payments of contracts inside this scope are already a row of their own: found once per plan, in day order, and walked with the periods
+            // the expected payments of contracts and the planned ones inside this scope are already a row of their own: found once per plan, in day order, and walked with the periods
             var claimed = payments.Where(r => r.Currency == plan.Currency && plan.Scope.ClaimsContract(r.CategoryId, r.AccountId)).ToList();
             var first = 0;
             for (var period = current; period.Start <= to && (plan.EndsOn is not { } end || period.Start <= end); period = plan.Cycle.Current(period.EndExclusive))
@@ -70,6 +72,6 @@ public static class ExpectedGenerator
         return rows;
     }
 
-    /// <summary>The order of a day: pending bookings first, then contracts, then budgets, then by their id (the cursor of a page is this place).</summary>
-    public static int Rank(string source) => source switch { PendingSource => 0, ContractSource => 1, _ => 2 };
+    /// <summary>The order of a day: pending bookings first, then contracts, then planned payments, then budgets, then by their id (the cursor of a page is this place).</summary>
+    public static int Rank(string source) => source switch { PendingSource => 0, ContractSource => 1, PlannedSource => 2, _ => 3 };
 }

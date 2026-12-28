@@ -103,6 +103,7 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
             if (b.IncomePerDay != 0) Add(ForecastPlay.Income, "", decimal.Round(b.IncomePerDay * ForecastMath.BlockDays, 2), plan.Currency, true, today, i => i with { PerMonth = i.Figure });
         }
         foreach (var (raw, perMonth) in goals) Add(raw.Id.ToString("D"), raw.Name, ForecastPlay.Figure(perMonth!) ?? 0, raw.Currency, false, today, i => i with { Until = raw.Due, PerMonth = i.Figure });
+        foreach (var m in plan.Moves.Where(m => m.Source == ExpectedGenerator.PlannedSource).OrderBy(m => m.Day)) Add(ForecastPlay.Id(m), m.Label, Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day, i => i with { Planned = true });
         foreach (var m in ForecastPlay.Extras(a, today, DateOnly.MaxValue, plan.Currency))
             items.Add(new(ForecastPlay.Id(m), m.Label, ForecastPlay.Counts(a with { Off = null }, m), Math.Abs(m.Amount), Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day));
         return items;

@@ -48,13 +48,18 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         var me = caller.UserId;
         var who = await Access.ForAccountAsync(db, me, accountId, SharedAction.Book, ct, await reach.HiddenOwnersAsync(caller, ct));
         if (!who.Ok) return who.Error!;
-        if (who.Value.IsOwner) await AccountLock.TakeAllAsync(db, me, ct);
+        if (who.Value.IsOwner)
+        {
+            await PersonLock.TakeAsync(db, me, ct);      // before the accounts' (the order every writer keeps): a planned payment may be met
+            await AccountLock.TakeAllAsync(db, me, ct);
+        }
         var made = await bookings.AddManualInAsync(db, who.Value.OwnerId, accountId, day, money, counterparty, purpose, note, me, ct);
         if (!made.Ok) return made.Error!;
         await AuditAsync(db, me, who.Value, made.Value.Id, "created", ct);
         if (who.Value.IsOwner)
         {
             await TransfersLogic.LinkAutoAsync(tx, time, me, [accountId], ct);
+            await Finance.Planned.PlannedStore.MatchAsync(db, time, me, ct);
             return new Written<BookingDto>(who.Value, BookingDto.Of(made.Value));
         }
         var seen = await db.QueryAsync($"select {SharedReadStore.BookingColumns} from shared_bookings where person_id = $1 and id = $2", SharedReadStore.ReadBooking, ct, me, made.Value.Id);

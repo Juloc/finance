@@ -188,6 +188,15 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         var future = await PostAsync(p, "/bookings/new", ("accountId", account.ToString()), ("day", "2999-01-01"), ("amount", "-5,00"), ("counterparty", "Zukunft"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, future.Status);
         Assert.Contains("f-day-error", future.Html);
+        // a day ahead that can be planned is offered as a planned payment with what was typed, and "Einplanen" stores it as one: no booking is made
+        (string, string)[] ahead = [("accountId", account.ToString()), ("day", DateTime.Now.AddDays(20).ToString("yyyy-MM-dd")), ("amount", "-5,00"), ("counterparty", "Zukunft")];
+        var offer = await PostAsync(p, "/bookings/new", ahead);
+        Assert.Equal(HttpStatusCode.OK, offer.Status);
+        Assert.Contains("value=\"Zukunft\"", offer.Html);
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from planned_payments where user_id = $1", None, p.Id));
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/bookings/new", [.. ahead, ("do", "plan")])).Status);
+        Assert.Equal(("expense", 5m), (await app.Db.QueryAsync("select direction, amount from planned_payments where user_id = $1", r => (r.GetString(0), r.GetDecimal(1)), None, p.Id)).Single());
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and counterparty = 'Zukunft'", None, p.Id));
         var made = await PostAsync(p, "/bookings/new", ("accountId", account.ToString()), ("day", "2026-11-12"), ("amount", "-5,25"), ("counterparty", "Per Formular"));
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
         Assert.Equal(-5.25m, await app.Db.ScalarAsync<decimal>("select amount from bookings where user_id = $1 and counterparty = 'Per Formular'", None, p.Id));

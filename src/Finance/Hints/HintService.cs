@@ -29,6 +29,9 @@ public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<
 {
     /// <summary>The bookings the question "the same payment?" looks at (<see cref="SamePaymentStore"/>).</summary>
     public IReadOnlyList<PaymentRow> Payments { get; init; } = [];
+
+    /// <summary>The planned payments that are open and the bookings that can be one of them (<see cref="Finance.Planned.PlannedRules"/>).</summary>
+    public (IReadOnlyList<Finance.Planned.PlannedPayment> Open, IReadOnlyList<Finance.Planned.PlannedCandidate> Bookings) Planned { get; init; } = ([], []);
 }
 
 /// <summary>
@@ -59,7 +62,8 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var asked = shared?.Pre is { } known ? Task.FromResult(known.Answered) : store.AnsweredAsync(userId, today, ct);
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, shared, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, shared, ct)),
             Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
-            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)), Family("payments", async () => await PaymentsAsync(userId, today, shared, await asked, ct)));
+            Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)), Family("payments", async () => await PaymentsAsync(userId, today, shared, await asked, ct)),
+            Family("planned", async () => await PlannedAsync(userId, today, shared, await asked, ct)));
         var answers = await asked;
         return new([.. answers.Apply(families.SelectMany(f => f ?? [])).Where(h => h.Answer is not null == answered).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
@@ -67,6 +71,13 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     /// <summary>"Ist das dieselbe Zahlung?" (<see cref="SamePayment"/>).</summary>
     private async Task<List<Hint>> PaymentsAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct) =>
         [.. SamePayment.Hints(shared?.Pre?.Payments ?? await SamePaymentStore.ReadAsync(db, userId, today, ct), answered.Keys(), today)];
+
+    /// <summary>"Ist das die geplante Zahlung?" and "kam noch nicht" (ARCHITECTURE 14.13).</summary>
+    private async Task<List<Hint>> PlannedAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct)
+    {
+        var (open, bookings) = shared?.Pre is { } pre ? pre.Planned : await Finance.Planned.PlannedStore.ForHintsAsync(db, userId, ct);
+        return [.. Finance.Planned.PlannedRules.Hints(open, bookings, answered.Keys(), today)];
+    }
 
     /// <summary>"Steuerjahr prüfen" in December and January, while the assistant is on and suggestions of that year are open; the key names the year, so the next year's is a new hint (ARCHITECTURE 20.6).</summary>
     private async Task<List<Hint>> TaxAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)

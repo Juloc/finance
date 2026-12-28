@@ -74,6 +74,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("transfer_dismissals", TransferLimits.MaxDismissals, "select count(*) from transfer_dismissals where user_id = $1"),
         ("tax_candidates", TaxStore.MaxCandidates, "select count(*) from tax_candidates where user_id = $1"),
         ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
+        ("planned_payments", Finance.Planned.PlannedInput.MaxPlanned, "select count(*) from planned_payments where user_id = $1"),
         ("savings_goals", SavingsGoals.MaxPerPerson, "select count(*) from savings_goals where user_id = $1"),
     ];
 

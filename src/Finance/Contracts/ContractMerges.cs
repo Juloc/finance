@@ -95,6 +95,10 @@ public sealed partial class ContractStore
             update loans set contract_id = $3, updated_at = $4
             where user_id = $1 and id = (select id from loans where user_id = $1 and contract_id = any($2) order by created_at, id limit 1) and not exists (select 1 from loans where user_id = $1 and contract_id = $3)
             """, ct, userId, ids, survivorId, now);
+        // what was planned for them goes on: the single payments with the one that stays (14.13), and like the amount the changes ahead are those of the one with the newest payment (14.14)
+        await db.ExecAsync("update planned_payments set contract_id = $3 where user_id = $1 and contract_id = any($2)", ct, userId, ids, survivorId);
+        await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and contract_id = any($2) and contract_id is distinct from $3", ct, userId, all, newest.Id);
+        await db.ExecAsync("update contract_changes_ahead set contract_id = $3 where user_id = $1 and contract_id = $2", ct, userId, newest.Id, survivorId);
         await db.ExecAsync("delete from contracts where user_id = $1 and id = any($2)", ct, userId, ids);
         await db.ExecAsync("delete from contract_price_changes where user_id = $1 and contract_id = $2 and status = 'pending'", ct, userId, survivorId);
         var other = before ?? members.FirstOrDefault(m => m != newest && m.Fields.Amount != merged.Amount);
@@ -115,6 +119,8 @@ public sealed partial class ContractStore
           'prices', (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from contract_price_changes p where p.user_id = $1 and p.contract_id = any($2)),
           'changes', (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from contract_changes h where h.user_id = $1 and h.contract_id = any($2)),
           'merges', (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from contract_merges m where m.user_id = $1 and m.contract_id = any($2) and m.contract_id <> $4),
+          'planned', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'contract_id', p.contract_id)), '[]') from planned_payments p where p.user_id = $1 and p.contract_id = any($2)),
+          'ahead', (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from contract_changes_ahead h where h.user_id = $1 and h.contract_id = any($2)),
           'loans', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'contract_id', l.contract_id)), '[]') from loans l where l.user_id = $1 and l.contract_id = any($2)),
           'bookings', (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'contract_id', b.contract_id, 'contract_source', b.contract_source)), '[]') from bookings b where b.user_id = $1 and (b.contract_id = any($2) or b.id = any($3)))
         )::text
@@ -145,6 +151,7 @@ public sealed partial class ContractStore
             select count(*) from contract_merges g join contracts k on k.user_id = g.user_id and k.id = g.contract_id
             where g.user_id = $1 and g.id = $2 and (k.updated_at <> g.created_at
               or exists (select 1 from contract_changes h where h.user_id = $1 and h.contract_id = g.contract_id and h.created_at > g.created_at)
+              or exists (select 1 from contract_changes_ahead h where h.user_id = $1 and h.contract_id = g.contract_id and h.updated_at > g.created_at)
               or exists (select 1 from contract_merges n where n.user_id = $1 and n.contract_id = g.contract_id and n.created_at > g.created_at and n.undone_at is null)
               or exists (select 1 from app_audit t where t.user_id = $1 and t.subject = g.contract_id and t.action in ('contract.price_confirmed', 'contract.price_ignored') and t.at > g.created_at))
             """, r => r.GetInt64(0), ct, userId, mergeId);
@@ -167,7 +174,7 @@ public sealed partial class ContractStore
             update bookings b set contract_id = (e->>'contract_id')::uuid, contract_source = e->>'contract_source'
             from jsonb_array_elements(($2::text::jsonb)->'bookings') e where b.user_id = $1 and b.id = (e->>'id')::uuid and b.contract_id = $3 and b.contract_source = 'manual'
             """, ct, userId, s, survivor);
-        foreach (var table in new[] { "contract_aliases", "contract_price_changes", "contract_changes" })
+        foreach (var table in new[] { "contract_aliases", "contract_price_changes", "contract_changes", "contract_changes_ahead" })
             await db.ExecAsync($"delete from {table} where user_id = $1 and contract_id = any($2)", ct, userId, ids);
         await db.ExecAsync("insert into contract_aliases select r.* from jsonb_populate_recordset(null::contract_aliases, ($2::text::jsonb)->'aliases') r where r.user_id = $1", ct, userId, s);
         await db.ExecAsync(
@@ -182,6 +189,16 @@ public sealed partial class ContractStore
             update loans l set contract_id = (e->>'contract_id')::uuid, updated_at = $4
             from jsonb_array_elements(($2::text::jsonb)->'loans') e where l.user_id = $1 and l.id = (e->>'id')::uuid and l.contract_id = $3
             """, ct, userId, s, survivor, now);
+        await db.ExecAsync(
+            """
+            update planned_payments p set contract_id = (e->>'contract_id')::uuid
+            from jsonb_array_elements(coalesce(($2::text::jsonb)->'planned', '[]')) e where p.user_id = $1 and p.id = (e->>'id')::uuid and p.contract_id = $3
+            """, ct, userId, s, survivor);
+        await db.ExecAsync(
+            """
+            insert into contract_changes_ahead select (jsonb_populate_record(null::contract_changes_ahead, e || jsonb_build_object('account_id', (select a.id from accounts a where a.user_id = $1 and a.id = (e->>'account_id')::uuid)))).*
+            from jsonb_array_elements(coalesce(($2::text::jsonb)->'ahead', '[]')) e where (e->>'user_id')::uuid = $1
+            """, ct, userId, s);
         await db.ExecAsync("update contract_merges set undone_at = $3 where user_id = $1 and id = $2", ct, userId, mergeId, now);
         await RelinkAsync(db, userId, ct);
         await audit.AddAsync(db, userId, "contract.merge_undone", survivor, new Dictionary<string, string> { ["restored"] = (ids.Length - 1).ToString() }, ct);

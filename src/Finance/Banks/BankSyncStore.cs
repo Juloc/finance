@@ -239,6 +239,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     private async Task MergeCopyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, StoredBankRow copy, Guid keptId, DateTimeOffset now, SyncCounts counts, CancellationToken ct)
     {
         counts.Add("merged");
+        await Finance.Planned.PlannedStore.MoveAsync(new Finance.Logic.ConnDb(conn, tx), userId, copy.Id, keptId, ct);
         if (copy.Untouched)
         {
             await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, copy.Id);
@@ -294,6 +295,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             foreach (var (pendingId, bookedId) in PendingSupersession.Pair([.. pending.Select(p => p.Candidate)], booked))
             {
                 var p = pending.Single(x => x.Candidate.Id == pendingId);
+                await Finance.Planned.PlannedStore.MoveAsync(new Finance.Logic.ConnDb(conn, tx), userId, pendingId, bookedId, ct);
                 if (p.Untouched)
                 {
                     await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and id = $2", ct, userId, pendingId);

@@ -143,6 +143,9 @@ public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<Contract
     /// <summary>The last day "Ist gekündigt" proposes: the one the contract has already, else the end of the term that can still be left, else the day before the next payment. Null for a contract that has ended or is cancelled.</summary>
     public DateOnly? SuggestedEnd { get; init; }
 
+    /// <summary>The open planned payments that belong to the contract (14.13).</summary>
+    public IReadOnlyList<Finance.Services.PlannedView> Planned { get; init; } = [];
+
     /// <summary>The payments of this year, newest first, and the first day anything was paid; for the page, not part of the answer of the tool.</summary>
     [JsonIgnore] public IReadOnlyList<ContractPayment> ThisYear { get; init; } = [];
 
@@ -174,10 +177,12 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
 
     /// <summary>
     /// SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts
-    /// nowhere; a debit that came back (one booked refund of it, <c>refund_of_id</c>, of at least its amount) was not paid.
+    /// nowhere; a debit that came back (one booked refund of it, <c>refund_of_id</c>, of at least its amount) was not paid. A booking that is a planned payment (14.13) is a single one: it meets no regular payment, is no
+    /// price change and says nothing about the rhythm.
     /// </summary>
     public static string Paid(string b) => $"{b}.ended_at is null and not exists (select 1 from bookings back where back.user_id = {b}.user_id and back.refund_of_id = {b}.id "
-        + $"and back.status = 'booked' and not back.is_ignored and back.ended_at is null and back.amount >= -{b}.amount)";
+        + $"and back.status = 'booked' and not back.is_ignored and back.ended_at is null and back.amount >= -{b}.amount) "
+        + $"and not exists (select 1 from planned_payments one where one.user_id = {b}.user_id and one.booking_id = {b}.id)";
 
     private static readonly string Columns =
         $"""
@@ -480,6 +485,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var digits = batch.Add("select a.iban_last4 from contracts c join accounts a on a.user_id = c.user_id and a.id = c.account_id where c.user_id = $1 and c.id = $2 and a.iban_last4 is not null",
             r => r.GetString(0), userId, id);
+        var planned = Finance.Planned.PlannedStore.AddList(batch, userId, id, open: true);
         await batch.RunAsync(ct);
         var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
         var raw = standing.Raws.FirstOrDefault(r => r.Id == id);
@@ -489,7 +495,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var hints = answers.Apply(ContractHints.Of(rows, changes.Items, today))
             .Where(h => h.Answer is null && (asked.Contains(h.Key) || (h.Key.StartsWith("contract:", StringComparison.Ordinal) || h.Key.StartsWith("rename:", StringComparison.Ordinal)) && h.Key.Contains(own, StringComparison.Ordinal))).ToList();
         return new(rows.First(r => r.Id == id), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Planned = [.. planned.Items.Select(p => Finance.Services.PlannedView.Of(p, today))], Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
     }
 
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)

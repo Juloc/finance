@@ -15,6 +15,8 @@ using Finance.Transfers;
 using Finance.Wealth;
 using Npgsql;
 
+using Finance.Planned;
+
 namespace Finance.Start;
 
 /// <summary>A category as the start page needs it: its place in the tree, its name and mark.</summary>
@@ -50,6 +52,8 @@ internal sealed class StartData
     public SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; private set; } = null!;
     public Func<int> Offers { get; private set; } = null!;
     public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
+    public SqlBatch.Rows<Finance.Planned.PlannedPayment> Planned { get; private set; } = null!;
+    public SqlBatch.Rows<Finance.Planned.PlannedCandidate> PlannedBookings { get; private set; } = null!;
     /// <summary>Read only for a board that has the card: none else has rows.</summary>
     public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
     public SqlBatch.Rows<SavingsGoals.Raw> Goals { get; private set; } = null!;
@@ -136,6 +140,7 @@ internal sealed class StartData
         ("contracts", "contracts", batch =>
         {
             Contracts = ContractStore.AddStanding(batch, userId, today, zone);
+            Planned = PlannedStore.AddOpen(batch, userId);
             Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId);
         }),
         ("answers", "answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),
@@ -150,7 +155,11 @@ internal sealed class StartData
         ("expected", "expected", batch => Coming = BookingStore.AddComing(batch, userId, today)),
         ("month", "month", batch => Cells = AnalysisStore.AddDayCells(batch, userId, from, today)),
         ("transfers", "transfers", batch => Offers = transfers.AddOffers(batch, userId)),
-        ("payments", "payments", batch => Payments = SamePaymentStore.Add(batch, userId, today)),
+        ("payments", "payments", batch =>
+        {
+            Payments = SamePaymentStore.Add(batch, userId, today);
+            PlannedBookings = PlannedStore.AddCandidates(batch, userId);
+        }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
         ("goals", "goals", batch =>
         {
