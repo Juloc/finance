@@ -217,6 +217,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
         private static List<IComponent> Body(string bank, string action, string id)
         {
             List<IComponent> body = [];
+            body.Add(new El(Tag.Div, new Piece((ref Html w) => { w.Use(AccountCards.Css); new BankPlate(bank).Write(ref w); })).Class("cluster"));
             body.Add(new Muted(new Say("banks.renew_text", ("bank", bank))));
             body.Add(new Form(action) { Id = id, Layout = "" });
             return body;
@@ -226,7 +227,7 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
         {
             const string id = "dialog-form";
             new DialogCard("banks.renew_title", back,
-                [.. Body(bank, action, id)], [],
+                [new El(Tag.Div, [.. Body(bank, action, id)]).Class("stack")], [],
                 [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
         }
     }

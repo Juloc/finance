@@ -81,7 +81,7 @@ public sealed class BankFinTsPage(ConnectFinTs connect, ReadFinTsLimit limit, Ti
             new FormControl("tanMedium", "banks.fints.medium", Form, maxLength: 100).Hint("banks.fints.medium_hint").Raw().Hints("off"),
             // the bank is asked and may take a while: the sentence holds its room from the start and shows when the form is sent
             new El(Tag.Div, new Notice("", new T("banks.fints.asking"))).Class("bank-asking")) { Id = id });
-        page.Title("banks.fints.title").AddDialog(new DialogCard("banks.fints.title", BankLinks.All, [.. body], [],
+        page.Title("banks.fints.title").AddDialog(new DialogCard("banks.fints.title", BankLinks.All, [new El(Tag.Div, [.. body]).Class("stack")], [],
             [new LinkButton(BankLinks.All, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit(_key is null ? "banks.fints.connect" : "guide.save_next", id, _note)], 's'));
     }
 }
@@ -114,7 +114,7 @@ public sealed class BankPinPage(ChangeFinTsPin change, ReadFinTsLimit limit, Tim
         body.Add(new Muted(new T("banks.fints.pin_text")));
         body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
-        page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", BankLinks.Page(_id), [.. body], [],
+        page.Title("banks.fints.pin_title").AddDialog(new DialogCard("banks.fints.pin_title", BankLinks.Page(_id), [new El(Tag.Div, [.. body]).Class("stack")], [],
             [new LinkButton(BankLinks.Page(_id), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("common.save", id, _note)], 's'));
     }
 }
@@ -148,7 +148,7 @@ public sealed class BankReloginPage(ReloginFinTs relogin, ReadFinTsLimit limit, 
         body.Add(new Muted(new T("banks.fints.relogin_text")));
         body.AddRange(AttemptNotes.Of(_note, time));
         body.Add(new Form("", new FormControl("pin", "banks.fints.pin", Form, ControlKind.Password, 100).Required().Autofocus().NoEcho().Hints("off")) { Id = id });
-        page.Title("banks.action.relogin").AddDialog(new DialogCard("banks.action.relogin", BankLinks.Page(_id), [.. body], [],
+        page.Title("banks.action.relogin").AddDialog(new DialogCard("banks.action.relogin", BankLinks.Page(_id), [new El(Tag.Div, [.. body]).Class("stack")], [],
             [new LinkButton(BankLinks.Page(_id), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, AttemptNotes.Submit("banks.action.relogin", id, _note)], 's'));
     }
 }
