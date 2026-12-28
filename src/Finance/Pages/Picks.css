@@ -1,0 +1,6 @@
+/* What the app adds to the base's choice (Picks): tokens only; the class names start with pk- */
+/* the box over a list of categories: do so from now on */
+.pk-always { align-self: start; padding: 6px 16px 6px 10px; border-radius: 999px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+/* the only one there is, in the place of the field */
+.pk-one { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: var(--input-h); padding: 4px 14px 4px 8px; border-radius: var(--r-field); background: var(--set-in-fill); }
+.pk-one > b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }

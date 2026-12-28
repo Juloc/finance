@@ -130,7 +130,7 @@ internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<
             h.Open(Tag.Div); h.Class("ge-body"u8); h.Flag(Inert); h.Open(Tag.Div); s.Body.Write(ref h); h.Close(Tag.Div); h.Close(Tag.Div);
             h.Close(Tag.Div);
         }
-        h.Open(Tag.P); h.Class("ge-none"u8); h.Flag(Attr.Hidden); h.T("choose.nothing"); h.Close(Tag.P);
+        h.Open(Tag.P); h.Class("ge-none"u8); h.Flag(Attr.Hidden); h.T("picklist.nothing"); h.Close(Tag.P);
         h.Close(Tag.Div);
         h.Close(Tag.Section);
     }

@@ -122,14 +122,16 @@ internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayC
 
     private void Hint(ref Html h) => new Muted(now.Accounts.Count == 0 ? "tidyai.no_accounts" : "tidyai.accounts_hint").Write(ref h);
 
-    private static IComponent Sign(TidyAccount a) => new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Square = true };
-
     private void Accounts(ref Html h)
     {
         if (now.Accounts.Count == 0) return;
         var kinds = new Dictionary<string, string>();
         foreach (var a in now.Accounts) kinds.TryAdd(a.Kind, h.Plain("kind." + a.Kind));
-        new CheckTree("", TidyAiPage.See, "tidyai.accounts", state, AccountGroups.Of(now.Accounts, a => a.Bank, (a, mark) => new Tick(a.Id.ToString("D"), a.Name, a.Seen, mark, kinds[a.Kind]), Sign)) { Titled = false }.Write(ref h);
+        new CheckTree(TidyAiPage.See, "tidyai.accounts", AccountGroups.Of(now.Accounts, a => a.Bank, a => new PickRow(a.Id.ToString("D"), a.Name)
+        {
+            Icon = AccountRows.KindIcon(a.Kind), Colour = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Sub = kinds[a.Kind],
+        }))
+        { State = state, Selected = [.. now.Accounts.Where(a => a.Seen).Select(a => a.Id.ToString("D"))], Titled = false }.Write(ref h);
     }
 
     private void Week(ref Html h) => new FormSwitch(TidyAiPage.Weekly, "tidyai.weekly", state, now.Weekly, "tidyai.weekly_hint").Write(ref h);

@@ -21,7 +21,7 @@ internal static class CategoryLook
     }
 
     /// <summary>The categories to choose a parent among: "Hauptkategorie" first, then the tree with a child named under its parent.</summary>
-    public static List<PickEntry> Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except) =>
+    public static List<PickRow> Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except) =>
         [.. Picks.Categories([.. categories.Where(x => !x.Archived && x.Id != except && (x.ParentId is null || x.ParentId != except))]).Select(x => x with { EditHref = null, AddHref = null })];
 }
 
@@ -453,7 +453,7 @@ internal static class CategoryForm
         return new DialogCard(titleKey, "/categories",
             [new El(Tag.Div, new Form(action, new FormGrid(
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
-                new PickField("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { NoneKey = "category.root", NoneIcon = Ic.Folder },
+                new PickField("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id)) { Start = c?.ParentId?.ToString() ?? parent?.ToString() ?? "", NoneKey = "category.root", NoneIcon = Ic.Folder },
                 new Muted("category.color_hint"),
                 new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""))) { Id = id }, new KeyRow(more)).Class("stack")],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
@@ -476,7 +476,7 @@ public sealed class CategoryPickPage(ReadBookingChoices choices) : Page
         _choices = all.Value;
     }
 
-    public override void Define(PageBody page) => page.Title("categories.title").Back("/categories").Add(new PickList("category", Picks.Categories(_choices.Categories), "", "page-title"));
+    public override void Define(PageBody page) => page.Title("categories.title").Back("/categories").Add(new PickList("category", Picks.Categories(_choices.Categories)));
 }
 
 [Page("/categories/new", FinanzenHost.Perm.Write)]

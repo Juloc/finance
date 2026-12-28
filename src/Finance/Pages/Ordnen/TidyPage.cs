@@ -224,7 +224,7 @@ internal sealed class TidyWords(TidyPageView view)
     /// <summary>"Kategorien": opens the window with all of them over the page, with what the form holds.</summary>
     public static void More(ref Html h, string label, string? form = null)
     {
-        h.Use("c/DialogHost.js"); h.Use("c/CategoryPicker.js");
+        h.Use("c/DialogHost.js"); h.Use("c/PickField.js");
         h.Open(Tag.Button); h.Class("btn"u8); h.Class("tonal"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "do"); h.Set(Attr.Value, "choose"); h.Flag(Attr.Data("dialog")); if (form is not null) h.Set(Attr.FormId, form);
         Icon.WriteSmall(ref h, Sym.Tag); h.Open(Tag.Span); h.T(label); h.Close(Tag.Span);
         h.Close(Tag.Button);

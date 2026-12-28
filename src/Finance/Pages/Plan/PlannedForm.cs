@@ -44,7 +44,7 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
             new El(Tag.Div,
                 Picks.Account("accountId", "contract.account", state, choices.Accounts, start.AccountId, "contract.no_account"),
                 Picks.Category("categoryId", "contract.category", state, choices.Categories, start.CategoryId, recent: choices.Recent),
-                new PickField("contractId", "planned.contract", state, Picks.Contracts(choices.Contracts, choices.Categories), start.ContractId?.ToString() ?? "") { NoneKey = "planned.no_contract", NoneIcon = Ic.Clock }).Class("bf-three").Write(ref h);
+                new PickField("contractId", "planned.contract", state, Picks.Contracts(choices.Contracts, choices.Categories)) { Start = start.ContractId?.ToString() ?? "", NoneKey = "planned.no_contract", NoneIcon = Ic.Clock }).Class("bf-three").Write(ref h);
             h.Close(Tag.Div);
         });
     }

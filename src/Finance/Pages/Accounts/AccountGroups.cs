@@ -11,13 +11,11 @@ internal static class AccountGroups
     public static List<(string Bank, List<T> Rows)> ByBank<T>(IEnumerable<T> all, Func<T, string> bank) =>
         [.. all.GroupBy(a => bank(a).Trim(), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Select(g => (g.Key, g.ToList()))];
 
-    /// <summary>The groups for a list of check boxes. A bank with one account has no head: its row carries the plate of the bank.</summary>
-    public static List<TickGroup> Of<T>(IEnumerable<T> all, Func<T, string> bank, Func<T, IComponent, Tick> row, Func<T, IComponent> alone)
-    {
-        return [.. ByBank(all, bank).SelectMany(g => g.Bank.Length > 0 && g.Rows.Count > 1
-            ? [new TickGroup(null, g.Bank, true, new BankPlate(g.Bank, true), [.. g.Rows.Select(r => row(r, alone(r)))])]
-            : g.Rows.Select(r => TickGroup.Plain(row(r, g.Bank.Length > 0 ? new BankPlate(g.Bank, true) : alone(r)))))];
-    }
+    /// <summary>The rows for a list of check boxes. A bank with one account has no head: its row carries the plate of the bank.</summary>
+    public static List<PickRow> Of<T>(IEnumerable<T> all, Func<T, string> bank, Func<T, PickRow> row) =>
+        [.. ByBank(all, bank).SelectMany(g => g.Bank.Length > 0 && g.Rows.Count > 1
+            ? [new PickRow("bank-" + g.Bank, g.Bank) { Sign = new BankPlate(g.Bank, true), Choosable = false }, .. g.Rows.Select(r => row(r) with { ParentId = "bank-" + g.Bank })]
+            : g.Rows.Select(r => g.Bank.Length > 0 ? row(r) with { Sign = new BankPlate(g.Bank, true) } : row(r)))];
 
     public const string Icon = "bank";
 

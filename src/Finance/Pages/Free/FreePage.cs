@@ -57,11 +57,7 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
 {
     private const string FormId = "free-form", UntilField = "until", DayField = "day", KeepField = "keep", AccountField = "account", KindField = "kind", LineField = "line", ShownField = "shown";
     private FreeView _view = null!;
-    private FormData? _posted;
     private IReadOnlyDictionary<Guid, Sign> _signs = new Dictionary<Guid, Sign>();
-
-    // after a refused post the ticks are the person's, not the stored ones
-    private bool Ticked(string field, string value, bool stored) => _posted is null ? stored : _posted.GetAll(field).Contains(value);
 
     public override async ValueTask Load(PageContext c)
     {
@@ -77,7 +73,6 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
     {
         await Load(c);
         if (c.Error is not null) return PageResult.Fail(c.Error);
-        _posted = form;
         if (_view.Money is not { } money) return PageResult.Redirect(FreeWords.Href);
         var until = FreeChoice.Ends.Contains(form.Get(UntilField)) ? form.Get(UntilField) : FreeChoice.Salary;
         var day = 1;
@@ -91,7 +86,9 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
         List<(Guid, bool)> accounts = money.Accounts.All(a => ticked.Contains(a.Id.ToString("D")) == a.On) ? [] : [.. money.Accounts.Select(a => (a.Id, ticked.Contains(a.Id.ToString("D"))))];
         // a line that was left out and does not fall due in this span stays left out: only what the form showed is decided by it
         var shown = form.GetAll(ShownField).ToHashSet(StringComparer.Ordinal);
-        var (kinds, lines) = (form.GetAll(KindField), form.GetAll(LineField));
+        var lines = form.GetAll(LineField);
+        // a kind with nothing in it has no rows, so its box is one of the lines
+        List<string> kinds = [.. form.GetAll(KindField), .. lines.Where(FreeMoney.Kinds.Contains)];
         List<string> off = [.. FreeMoney.Kinds.Where(k => !kinds.Contains(k)), .. (_view.Choice.Off ?? []).Where(x => !FreeMoney.Kinds.Contains(x) && !shown.Contains(x)),
             .. shown.Where(x => Guid.TryParseExact(x, "D", out _) && !lines.Contains(x) && (kinds.Contains(KindOf(money, x)) || !_view.Choice.Takes(x)))];
         var done = await c.Run(save, new FreeChange(new(until, day, off.Count == 0 ? null : [.. off.TakeLast(FreeChoice.MostOff)], keep ?? 0), accounts));
@@ -118,44 +115,42 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
                 new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
                 new AmountField(KeepField, "free.keep", Form, f.Currency, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency))).Class("fe-top"),
             new El(Tag.Div,
-                new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, Accounts(h, f)).Write(ref h)),
+                new Piece((ref Html h) => new CheckTree(AccountField, "free.accounts", Accounts(h, f)) { State = Form, Selected = [.. f.Accounts.Where(a => a.On).Select(a => a.Id.ToString("D"))] }.Write(ref h)),
                 new El(Tag.Div,
-                    new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.comes", Form, [Kind(h, f, choice, "income")]).Write(ref h)),
+                    new Piece((ref Html h) => Kinds(h, f, choice, "free.comes", ["income"]).Write(ref h)),
                     new Piece((ref Html h) => { if (f.Waits.Count > 0) StartFrame.Tray(ref h, [.. f.Waits.Select(w => FreePart.Waiting(f, w))]); }),
-                    new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.goes", Form, Goes(h, f, choice)).Write(ref h))).Class("fe-kinds")).Class("fe-areas"),
+                    new Piece((ref Html h) => Kinds(h, f, choice, "free.goes", [.. FreeMoney.Kinds.Where(k => k != "income")]).Write(ref h))).Class("fe-kinds")).Class("fe-areas"),
             .. f.Groups.SelectMany(g => g.Lines).Select(l => new HiddenField(ShownField, l.Id)),
         ];
         page.AddDialog(new DialogCard("free.edit_title", FreeWords.Href, [new Form(FreeWords.Edit, parts) { Id = FormId, Layout = "fe" }], [],
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 
-    private List<TickGroup> Accounts(in Html h, FreeMoney f)
+    private static List<PickRow> Accounts(in Html h, FreeMoney f)
     {
         var amounts = new Dictionary<Guid, string>();
         foreach (var a in f.Accounts) amounts[a.Id] = a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : h.Plain("free.no_balance");
-        return AccountGroups.Of(f.Accounts, a => a.Bank, (a, mark) => new Tick(a.Id.ToString("D"), a.Name, Ticked(AccountField, a.Id.ToString("D"), a.On), mark, null, amounts[a.Id]),
-            a => new Avatar(a.Name) { IconName = "bank", Cat = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Square = true });
+        return AccountGroups.Of(f.Accounts, a => a.Bank, a => new PickRow(a.Id.ToString("D"), a.Name) { Icon = "bank", Colour = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), End = amounts[a.Id] });
     }
 
-    private TickGroup[] Goes(in Html h, FreeMoney f, FreeChoice choice)
+    /// <summary>Some kinds with their lines, each with the sign of its category or its own; one without shows the sign of the kind.</summary>
+    private CheckTree Kinds(in Html h, FreeMoney f, FreeChoice choice, string labelKey, IReadOnlyList<string> kinds)
     {
-        List<TickGroup> all = [];
-        foreach (var kind in FreeMoney.Kinds) if (kind != "income") all.Add(Kind(h, f, choice, kind));
-        return [.. all];
-    }
-
-    /// <summary>One kind with its lines, each with the sign of its category or its own; one without shows the sign of the kind.</summary>
-    private TickGroup Kind(in Html h, FreeMoney f, FreeChoice choice, string kind)
-    {
-        var takes = Ticked(KindField, kind, choice.Takes(kind));
-        var look = FreeWords.Look(kind);
-        List<Tick> under = [];
-        foreach (var l in f.Groups.FirstOrDefault(g => g.Kind == kind)?.Lines ?? [])
+        List<PickRow> rows = [];
+        List<string> on = [];
+        foreach (var kind in kinds)
         {
-            var sign = Guid.TryParseExact(l.Id, "D", out var id) ? _signs.GetValueOrDefault(id) : null;
-            under.Add(new Tick(l.Id, l.Name, takes && Ticked(LineField, l.Id, choice.Takes(l.Id)),
-                new Avatar(l.Name) { IconName = sign?.Icon is { } icon && IconSprite.Has(icon) ? icon : look.Icon, Cat = (sign?.Color ?? look.Cat) % 10, Square = true }, null, PlanText.Money(h, l.Amount, f.Currency)));
+            var (takes, look) = (choice.Takes(kind), FreeWords.Look(kind));
+            var lines = f.Groups.FirstOrDefault(g => g.Kind == kind)?.Lines ?? [];
+            rows.Add(new PickRow(kind, h.Plain("free.k." + kind)) { Icon = look.Icon, Colour = look.Cat });
+            if (takes && (lines.Count == 0 || lines.Any(l => choice.Takes(l.Id)))) on.Add(kind);
+            foreach (var l in lines)
+            {
+                var sign = Guid.TryParseExact(l.Id, "D", out var id) ? _signs.GetValueOrDefault(id) : null;
+                rows.Add(new PickRow(l.Id, l.Name, kind) { Icon = sign?.Icon is { } icon && IconSprite.Has(icon) ? icon : look.Icon, Colour = (sign?.Color ?? look.Cat) % 10, End = PlanText.Money(h, l.Amount, f.Currency) });
+                if (takes && choice.Takes(l.Id)) on.Add(l.Id);
+            }
         }
-        return new TickGroup(kind, h.Plain("free.k." + kind), takes, new Avatar(h.Plain("free.k." + kind)) { IconName = look.Icon, Cat = look.Cat, Square = true }, under);
+        return new CheckTree(LineField, labelKey, rows) { ParentName = KindField, State = Form, Selected = on, Search = false };
     }
 }

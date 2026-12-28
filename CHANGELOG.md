@@ -4,6 +4,14 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Free until payday" shows income that is due and not there yet, and the page comes in three looks an administrator can switch
+- "What is owed" draws every plan until it is paid off, with the amount of each month, in three looks an administrator can switch
+- The warnings save at once and the calendar beside them follows
+- The currency is chosen from a list with flags and names, found by its name or its code; a booking has the currency of its account
+- "What counts where" begins with the banks that have the most accounts and leaves no empty places
+- A wrong currency in the form of an account says so instead of failing
+- A press right after hovering over a tab, and a press while a page changes, is no longer lost (base)
+
 - Arranging Start: cards are dragged with the mouse or a held finger while the others move aside, stay where they are put, and get their size at the corner or by a tap; new cards are chosen from how they will look, and the content of every card opens in one window with the card beside it
 - "Adjust" of "Free until payday" shows the accounts under the sign of their bank and every line with its own sign, in two sides that scroll by themselves; the whole head of a group opens it
 - One window to choose a category, an account or a contract, in every form: with search, signs, groups to fold and what was used last; every category has its pen and a key for a new one under it

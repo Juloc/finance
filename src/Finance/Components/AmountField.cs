@@ -26,11 +26,15 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
     public static IReadOnlyList<string> Offer(IEnumerable<string?> own, string now) => [.. own.OfType<string>().Append(now).Concat(Usual).Where(c => c.Length == 3).Distinct(StringComparer.Ordinal)];
 
     /// <summary>The currency alone, for a form with more than one amount in it.</summary>
-    public static PickField Currency(string name, string labelKey, FormState state, IEnumerable<string?> own, string now) => Picker(name, labelKey, state, Offer(own, now), now);
+    public static IComponent Currency(string name, string labelKey, FormState state, IEnumerable<string?> own, string now) => Picker(name, labelKey, state, Offer(own, now), now);
 
-    // the first two letters of a currency are its country, or eu
-    private static PickField Picker(string name, string labelKey, FormState state, IEnumerable<string> currencies, string now) =>
-        new(name, labelKey, state, [.. currencies.Select(c => new PickEntry(c, "", new Flag(c[..2]) { Label = "", Width = 28 }, Sub: c) { NameKey = Usual.Contains(c) ? "currency." + c.ToLowerInvariant() : null })], now);
+    // the first two letters of a currency are its country, or eu; the code stands in the name because the search looks there
+    private static Piece Picker(string name, string labelKey, FormState state, IEnumerable<string> currencies, string now) => new((ref Html h) =>
+    {
+        List<PickRow> rows = [];
+        foreach (var c in currencies) rows.Add(new PickRow(c, Usual.Contains(c) ? c + " · " + h.Plain("currency." + c.ToLowerInvariant()) : c) { Sign = new Flag(c[..2]) { Label = "", Width = 28 } });
+        new PickField(name, labelKey, state, rows) { Start = now }.Write(ref h);
+    });
 
     public void Write(ref Html h)
     {
@@ -39,13 +43,15 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
         if (HintKey is not null) field.Hint(HintKey);
         if (Required) field.Required();
         if (Autofocus) field.Autofocus();
+        var choose = Currencies.Count > 1;
+        if (choose) { h.Open(Tag.Div); h.Class("am-two"u8); }
         h.Open(Tag.Div); h.Class("am"u8);
-        if (!HideLabel) { h.Open(Tag.Span); h.Class("am-label"u8); h.Set(Attr.AriaHidden, "true"); h.T(labelKey); h.Close(Tag.Span); }
-        h.Open(Tag.Div); h.Class("am-one"u8); if (Currencies.Count > 1) h.Class("two"u8); else if (currency.Length > 0) h.Class("sign"u8);
+        if (!HideLabel) { h.Open(Tag.Span); h.Class("field-label"u8); h.Set(Attr.AriaHidden, "true"); h.T(labelKey); h.Close(Tag.Span); }
+        h.Open(Tag.Div); h.Class("am-one"u8); if (!choose && currency.Length > 0) h.Class("sign"u8);
         field.Write(ref h);
-        if (Currencies.Count > 1) Picker(CurrencyName, "contract.currency", state, Currencies, currency).Write(ref h);
-        else if (currency.Length > 0) { h.Open(Tag.Span); h.Class("am-sign"u8); h.Text(MoneyText.Sign(currency)); h.Close(Tag.Span); }
+        if (!choose && currency.Length > 0) { h.Open(Tag.Span); h.Class("am-sign"u8); h.Text(MoneyText.Sign(currency)); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+        if (choose) { Picker(CurrencyName, "contract.currency", state, Currencies, currency).Write(ref h); h.Close(Tag.Div); }
     }
 }

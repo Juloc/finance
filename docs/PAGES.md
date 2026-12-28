@@ -77,7 +77,7 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 ## Was zählt wo (`/accounts/counting`, 2026-12-28)
 
-Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28).
+Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28). The banks with the most accounts come first, side by side in rows of one height on a wide window.
 
 An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
 
@@ -295,12 +295,13 @@ Since 1.0.5 the settings are laid out by the base (`SettingsBeside`): the areas 
 
 ### Choosing a category, an account or a contract (as built 2026-12-28; replaces the draft of the category picker)
 
-One part for all three (`PickField`): the field shows the chosen one with its sign, and a press opens a window with everything one can choose.
+The base's `PickField`, `PickList` and `CheckTree` for all three; `Picks` turns what the app has into their rows. The field shows the chosen one with its sign, and a press opens a window with everything one can choose.
 - **The window:** a search on top (from eight entries on), "Zuletzt verwendet" as chips where it is known, then the list in a tray. Categories fold under their parent, accounts under their bank with its plate, contracts carry the sign of their category. The list scrolls by itself; the search and the keys stay. Enter in the search takes the first match. "Keine" is the first row where nothing is a possible answer.
 - **Categories can be changed from there:** "Neue Kategorie" is always in reach at the foot and opens as a window over it; once saved, the choice is back with the new one chosen. Every row has a pen, with rename, move, put together, archive and delete behind it. The last row of what a category holds makes a new one with the same parent; a row that holds nothing has a plus for the first one under it.
 - **Where the choice is the only question** (the category of a booking, of several, of a payee in "Aufräumen", and where a category is merged into) the list stands in the window itself (`PickWindow`): a press on a row sends it. "Immer so zuordnen" stands above the list, so it is set before the choice.
+- **One choice only** (a booking by hand with one account of one's own) stands there without a window (`OnlyRow`), and a hint says why there is no other.
 - **What folds** is the browser's own `details`, however deep; a long list has its full height from the start, so the window stays as it is while one searches.
-- **An amount** (`AmountField`) takes figures only and has its currency beside it: to choose where the thing may be in another one, else as its sign.
+- **An amount** (`AmountField`) takes figures only and has its currency beside it: to choose where the thing may be in another one (a list with flag, code and name), else as its sign. A booking has the currency of its account, so there it is only said.
 
 ### Buchung von Hand (`/bookings/new`), as built (2026-12-28)
 
@@ -535,13 +536,13 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 ### Frei bis zum Gehalt (`/free`, on top of Start), as built (2026-12-28)
 
 - **On Start** a card of the board. One quarter wide it is one figure like "Vermögen" and "Einnahmen"; wider it shows more, in three looks an administrator chooses from: A the figure, one bar and "Bereits verplant" to fold open; B a ring with what is planned beside it; C three tiles.
-- **`/free`**: the figure with its bar, under it the accounts and each kind as a card; on a wide window all cards are open in two columns, on a phone they fold (chosen 2026-12-28). What one has to know (the salary is late, it does not last) stands on top.
+- **`/free`** in three looks an administrator chooses from (`Pages/Free/FreeLooks`), all with the same figures: what is there, what is still to come, what goes off, what is left. Income that is due and not there yet is shown and not counted, and says so. What one has to know (the salary is late, it does not last) stands on top.
 - **"Anpassen"** (`/free/edit`): a window with until when, what always stays, the accounts under the plate of their bank, what comes in and what goes out. A bank or a kind folds open to its single lines, each with its own sign (`Service/ReadSigns`): the whole head opens it, its box ticks all of it and has a dash when only some of them count (`CheckTree`). On a computer the accounts and what is counted are two sides that scroll by themselves, so the window keeps its size; on a phone only the window scrolls. No list scrolls inside a list.
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
 - **On Start** a card seen only while something is owed. One quarter wide it is one figure; wider in three looks: A the sum with how much is paid, B the next debits as rows, C three tiles.
-- **`/owed`**: three tiles on top; at the left the purchases with a bar each, then "Zahlung pro Monat" as columns and "Noch offen" as an area; at the right "Monat für Monat", each month folds open to its debits and says when it is less and why (chosen 2026-12-28). Purchases that are paid at once stand on their own. A warning that an account will not hold stands on top.
+- **`/owed`** in three looks an administrator chooses from (`Pages/Owed/OwedLooks`), all with a picture of every plan until it is paid off and with the amount of each month. The plans can fold and are folded at first where there are many. Purchases that are paid at once stand on their own. A warning that an account will not hold stands on top.
 
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 
@@ -622,7 +623,7 @@ Until these exist, **Finanzen draws the history as the stacked area of one serie
 
 ### Einstellungen › Warnungen (`/settings/notices`), as built (2026-12-28)
 
-- Three sorts below each other, each with its ticks and beside them its times: **Geld** (account, instalments, budget; "Beim Gehaltseingang erinnern" and how many days before again), **Verträge** (deadline or missing payment, prices; the reminders before a deadline as check boxes: 3 Monate, 2 Monate, 1 Monat, 2 Wochen), **Buchungen und Bank** (large debit with its amount, one field for each currency of the person's accounts; bank connection). "Speichern" and "Handy einschalten" (the account page of the base) are in the bar.
+- Three sorts below each other, each with its ticks and beside them its times: **Geld** (account, instalments, budget; "Beim Gehaltseingang erinnern" and how many days before again), **Verträge** (deadline or missing payment, prices; the reminders before a deadline as check boxes: 3 Monate, 2 Monate, 1 Monat, 2 Wochen), **Buchungen und Bank** (large debit with its amount, one field for each currency of the person's accounts; bank connection). Every change saves at once and the calendar follows; the fields themselves are never written anew, so nothing typed is lost. "Mitteilungen am Handy" (the account page of the base) is in the bar.
 - **"Kalender"** at the right, on a phone below: everything that is to come in the next three months (pending rows, contracts, planned payments, instalments, purchases paid later, last days to cancel), day by day under its month, and with a bell the days it is told. It scrolls by itself on a wide window; on a phone later months fold. Chosen by the owner, 2026-12-28.
 - A message holds no name and no amount.
 - The bell, its list and the quiet hours are the base's (ARCHITECTURE 19.5).
