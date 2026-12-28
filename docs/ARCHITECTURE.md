@@ -1634,7 +1634,7 @@ What a card's statement (5.2) says beside its bookings. Migration 068: `card_sta
 What a person bought and has not paid yet, as one sum with its months (`Owed/OwedMoney`, pure; `/owed`, and a card on Start only while something is owed).
 
 - **From two sources:** the open plans of the cards (14.15) and the purchases of PayPal "pay later" that no debit has paid (`Transfers/OpenPurchases`, the same matching as `PayLater`, read backwards). A loan has its own page and is not in it.
-- **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich".
+- **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich". A purchase of a file that the bank brought too (16.4, "dieselbe Zahlung") is asked about and not owed twice, and a row that names PayPal itself is PayPal settling an earlier purchase, not one of its own.
 - **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
 - **Two versions of the card on Start** (`owed.version`, administrator only) until one is given up. The tool `read_owed` reads the same.
 

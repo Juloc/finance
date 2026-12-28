@@ -114,11 +114,18 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
                 await p.BookingAsync(bank, Day(40), -25m, "PayPal Europe S.a.r.l. et Cie S.C.A.");
                 await app.Services.GetRequiredService<TransferService>().PayLaterAsync(p.Id, CancellationToken.None);
             }
-            await p.BookingAsync(paypal, Day(12), -64.90m, "Buchladen Beispiel");
+            var bought = await p.BookingAsync(paypal, Day(12), -64.90m, "Buchladen Beispiel");
+            // the same purchase from a file, under another name, and PayPal settling an earlier one: neither is owed
+            var twin = await p.BookingAsync(paypal, Day(12), -64.90m, "BUCHLADEN");
+            await p.BookingAsync(paypal, Day(10), -31m, "PayPal (Europe) S.a r.l. et Cie, S.C.A.");
+            await app.Db.ExecAsync("update bookings set key = case when id = $1 then 'er:' else 'finanzguru:' end || id where id in ($1, $2)", CancellationToken.None, bought, twin);
             return p;
         }
         var (used, never) = (await NewAsync(true), await NewAsync(false));
-        Assert.Contains("Buchladen Beispiel", await HtmlAsync(used, "/owed"));
+        var owed = await HtmlAsync(used, "/owed");
+        Assert.Contains("Buchladen Beispiel", owed);
+        Assert.DoesNotContain("BUCHLADEN", owed);
+        Assert.DoesNotContain("PayPal (Europe)", owed);
         Assert.Contains("href=\"/owed\"", await HtmlAsync(used, "/"));
         Assert.DoesNotContain("Buchladen Beispiel", await HtmlAsync(never, "/owed"));
         Assert.DoesNotContain("href=\"/owed\"", await HtmlAsync(never, "/"));

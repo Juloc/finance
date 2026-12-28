@@ -20,12 +20,22 @@ public static class OpenPurchases
 
     private const string PayPal = "(' ' || b.counterparty_norm || ' ') like '% PAYPAL %'";
 
+    /// <summary>
+    /// A purchase of a file that the bank brought too, under another name of the shop: the app asks "Ist das dieselbe Zahlung?" (16.4), and until that is answered the debit would pay one of the two and leave the other owed.
+    /// A row that names PayPal itself is no purchase but PayPal settling an earlier one.
+    /// </summary>
+    private static readonly string Twice =
+        $"""
+        (b.key like 'file:%' or b.key like 'finanzguru:%') and exists (select 1 from bookings o where o.user_id = b.user_id and o.account_id = b.account_id and o.amount = b.amount and o.currency = b.currency
+          and o.status = 'booked' and not o.is_ignored and o.day between b.day - {Finance.Hints.SamePayment.MaxDays} and b.day + {Finance.Hints.SamePayment.MaxDays} and (o.key like 'er:%' or o.key like 'fp:%' or o.key like 'fints:%'))
+        """;
+
     private static readonly string Sql =
         $"""
         select b.id, b.amount, b.currency, b.day, {PaymentProviders.AccountSql("a")}, b.is_transfer, b.transfer_id is not null, coalesce(b.transfer_source, ''), b.refund_of_id is not null, b.counterparty, m.name
         from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id left join merchants m on m.user_id = b.user_id and m.id = b.merchant_id
         where b.user_id = $1 and b.status = 'booked' and not b.is_ignored and b.amount <> 0 and b.day between $2 and $3
-          and ({PaymentProviders.AccountSql("a")} or b.amount < 0 and b.made_by is null and {PayPal})
+          and ({PaymentProviders.AccountSql("a")} and not (b.amount < 0 and ({PayPal} or {Twice})) or not {PaymentProviders.AccountSql("a")} and b.amount < 0 and b.made_by is null and {PayPal})
         order by b.day, b.id
         """;
 
