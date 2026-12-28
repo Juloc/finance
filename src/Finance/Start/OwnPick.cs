@@ -22,6 +22,13 @@ public sealed record OwnPick(string What, string How, bool Apart, IReadOnlyList<
         return Ready(card.Kind) is { } r ? New with { What = r.What, How = r.How, Title = card.Title is { Length: <= OwnCard.MaxName } t ? t : "" } : null;
     }
 
+    /// <summary>What a tree of check boxes posts, as a card keeps it: a group whose things are all ticked is the group itself, else its ticked things.</summary>
+    public static IReadOnlyList<string> Gather(IReadOnlyList<string> ids, OwnData data)
+    {
+        var whole = data.Parts.Where(p => p.Group is not null).GroupBy(p => p.Group!).Where(g => data.Parts.Any(p => p.Id == g.Key) && g.All(p => ids.Contains(p.Id))).ToDictionary(g => g.Key, g => g.Select(p => p.Id).ToHashSet());
+        return [.. whole.Keys, .. ids.Where(id => !whole.ContainsKey(id) && !whole.Values.Any(w => w.Contains(id)))];
+    }
+
     private static string[] Goes(string what) => OwnCard.Goes.First(g => g.What == what).How;
 
     /// <summary>The choice as it is read for the figures: the source and the parts that are asked for.</summary>

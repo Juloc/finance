@@ -95,6 +95,19 @@ public class StartOwnWindowTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public void A_group_whose_things_are_all_ticked_is_kept_as_the_group()
+    {
+        static OwnPart Part(string id, string? group = null) => new(id, id, null, "bank", 0, 1m, null, [], 1m, 1m, 1m) { Group = group, InAll = group is null };
+        var data = new OwnData(OwnCard.Worth, [Part("accounts"), Part("debts"), Part("a", "accounts"), Part("b", "accounts"), Part("c", "debts")]);
+
+        Assert.Equal(["accounts", "c-gone"], OwnPick.Gather(["a", "b", "c-gone"], data));
+        Assert.Equal(["a"], OwnPick.Gather(["a"], data));
+        Assert.Equal(["accounts", "debts"], OwnPick.Gather(["a", "b", "c"], data).Order());
+        Assert.Empty((OwnPick.New with { Ids = OwnPick.Gather(["a", "b", "c"], data) }).Shape(data).Card.Ids);
+        Assert.Empty(OwnPick.Gather([], data));
+    }
+
+    [Fact]
     public void The_shape_follows_the_choice()
     {
         static OwnPart Part(string id, bool inAll = true) => new(id, id, null, "bank", 0, 1m, null, [.. Enumerable.Repeat<decimal?>(1m, 12)], 1m, 1m, 1m) { InAll = inAll };

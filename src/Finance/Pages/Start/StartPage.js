@@ -1,4 +1,4 @@
-// "Karte zusammenstellen": every choice posts the form in the background; only the picture, the list "Welche" and what is locked or hidden are taken from the answer, so nothing jumps and the focus and a typed name stay.
+// "Karte zusammenstellen": every choice posts the form in the background; only the picture, a field whose choices are others now and what is hidden are taken from the answer, so nothing jumps and the focus and a typed name stay.
 // A newer choice stops the post of an older one, so an answer never puts back what was chosen since. Without script the key "Vorschau" does the same as a page.
 let asking, waiting;
 
@@ -10,6 +10,8 @@ const assets = (answer) => Promise.all(['X-Base-Styles', 'X-Base-Scripts'].flatM
   el.onload = el.onerror = done;
   document.head.append(el);
 })));
+
+const offered = (field) => [...field.querySelectorAll('option, input[type="radio"], input[type="checkbox"]')].map((o) => o.value).join('|');
 
 async function look(form) {
   asking?.abort();
@@ -32,22 +34,9 @@ async function look(form) {
   for (const field of fresh.querySelectorAll('[data-field]')) {
     const live = form.querySelector(`[data-field="${field.dataset.field}"]`);
     live.hidden = field.hidden;
-    const picks = field.querySelector('.sp-picks'), mineList = live.querySelector('.sp-picks');
-    if (field.dataset.field === 'ids') {
-      // another "Was": another list
-      if (picks.dataset.for !== mineList.dataset.for) {
-        take(mineList, picks);
-        mineList.dataset.for = picks.dataset.for;
-        const find = live.querySelector('.sp-find');
-        find.value = '';
-        find.hidden = field.querySelector('.sp-find').hidden;
-        continue;
-      }
-    }
-    for (const input of field.querySelectorAll('input[type="radio"], input[type="checkbox"]')) {
-      const to = live.querySelector(`input[value="${CSS.escape(input.value)}"]`);
-      if (to) { to.disabled = input.disabled; to.checked = input.hasAttribute('checked'); }
-    }
+    // other choices than before: the whole field; else only which one holds now (a way of showing that does not go is put right)
+    if (offered(field) !== offered(live)) take(live, field);
+    else for (const input of field.querySelectorAll('input[type="radio"][checked]')) live.querySelector(`input[value="${CSS.escape(input.value)}"]`).checked = true;
   }
   const title = form.elements.namedItem('title');
   if (title) title.placeholder = fresh.querySelector('input[name="title"]').placeholder;
@@ -55,28 +44,16 @@ async function look(form) {
   if (apply) apply.disabled = next.querySelector('button[value="own-apply"]').disabled;
 }
 
-const made = (e) => (e.target instanceof HTMLInputElement ? e.target.closest('#sp-make') : null);
+const made = (e) => e.target.closest?.('#sp-make');
 
-// a group of the net worth and one thing of it are not chosen together
-function oneOfBoth(form, box) {
-  if (box.name !== 'ids' || !box.checked) return;
-  const other = box.dataset.of ? `[value="${CSS.escape(box.dataset.of)}"]` : `[data-of="${CSS.escape(box.value)}"]`;
-  for (const input of form.querySelectorAll(`input[name="ids"]${other}`)) input.checked = false;
-}
-
-document.addEventListener('change', (e) => { const form = made(e); if (form && !e.target.classList.contains('sp-find')) { oneOfBoth(form, e.target); clearTimeout(waiting); look(form); } });
+document.addEventListener('change', (e) => { const form = made(e); if (form) { clearTimeout(waiting); look(form); } });
 document.addEventListener('input', (e) => {
   const form = made(e);
-  if (!form) return;
-  if (e.target.classList.contains('sp-find')) {
-    const q = e.target.value.trim().toLocaleLowerCase();
-    for (const pick of e.target.parentElement.querySelectorAll('.sp-pick:not([data-quick])')) pick.hidden = !pick.textContent.toLocaleLowerCase().includes(q);
-  } else if (e.target.name === 'title' || e.target.name === 'target') {
+  if (form && (e.target.name === 'title' || e.target.name === 'target')) {
     clearTimeout(waiting);
     waiting = setTimeout(() => look(form), 250);
   }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.classList.contains('sp-find')) e.preventDefault(); });
 // Enter in a field asks for the picture, it does not leave the window
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'sp-make' || e.submitter?.value === 'own-apply') return;
