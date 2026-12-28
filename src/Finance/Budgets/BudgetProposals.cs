@@ -28,9 +28,8 @@ public static class BudgetProposals
 {
     /// <summary>The closed months that are looked at, the months with spending that make a category a regular one, and how many Budgets shows.</summary>
     public const int Window = 6, MinMonths = 4, Most = 3;
-    /// <summary>How much less than usual is offered, in percent, and what a person can choose.</summary>
+    /// <summary>How much less than usual is offered, in percent.</summary>
     public const int Less = 10;
-    public static readonly int[] Levels = [0, 5, 10, 20];
     /// <summary>A smaller usual amount is no budget worth keeping ("etwa 2 € im Monat").</summary>
     public const decimal MinAmount = 10m;
 

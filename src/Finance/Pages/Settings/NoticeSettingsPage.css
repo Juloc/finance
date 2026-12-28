@@ -1,22 +1,44 @@
-/* The warnings (NoticeSettingsPage): tokens only; the class names start with nt-. The three sorts are the same in every look and stand below each other (A), beside each other (B) or beside what is to come (C) */
-.nt { container: nt / inline-size; min-width: 0; }
+/* The warnings (NoticeSettingsPage): tokens only; the class names start with nt-. The settings at the left, what is to come at the right, below each other on a narrow window */
+.nt { display: grid; gap: var(--s5); align-items: start; min-width: 0; }
+.nt > form { container: nt / inline-size; min-width: 0; }
 .nt-sorts { display: grid; gap: var(--s4); }
-.nt-sort { display: grid; align-content: start; gap: var(--s3) var(--s6); min-width: 0; padding: var(--s4) var(--s5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
-.nt-sort h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }
+.nt-sort { display: grid; align-content: start; gap: var(--s3) var(--s5); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.nt h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }
 /* a field for two digits */
-.nt-days { max-width: 260px; }
+.nt-days { max-width: 220px; }
 .nt-kinds, .nt-when { min-width: 0; }
-.nt-when { display: grid; align-content: start; gap: var(--s3); padding: var(--s4); border-radius: 18px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.nt-when { display: grid; align-content: start; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: 18px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 .nt-when .field { margin: 0; }
+.nt-before { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: var(--s1) var(--s4); white-space: nowrap; }
+.nt-before > p { grid-column: 1 / -1; white-space: normal; margin: 0; color: var(--text-2); font-size: var(--text-s); }
+@container nt (min-width: 560px) {
+  .nt-sort { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .nt-sort > h2 { grid-column: 1 / -1; }
+}
 
-@container nt (min-width: 760px) {
-  .list .nt-sort { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
-  .list .nt-sort h2 { grid-column: 1 / -1; }
+.nt-coming { display: grid; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.nt-days-list { min-width: 0; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.nt-days-list summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 var(--s3); list-style: none; cursor: pointer; color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+.nt-days-list summary::-webkit-details-marker { display: none; }
+.nt-days-list summary .icon { transition: rotate 0.2s var(--ease); }
+.nt-days-list details[open] > summary .icon { rotate: 180deg; }
+.nt-days-list ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; }
+.nt-line { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 4px var(--s3); min-height: 56px; padding: 8px 14px 8px 10px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); color: var(--text); text-decoration: none; }
+.nt-line:not(:has(> .nt-told)) > :is(.nt-what, .nt-sum) { grid-row: 1 / span 2; }
+a.nt-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nt-day { grid-row: 1 / span 2; display: grid; justify-items: center; line-height: 1.15; }
+.nt-day small { color: var(--text-2); font-size: 11px; }
+.nt-day b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.nt-what { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.nt-what > b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.nt-what > small { color: var(--text-2); font-size: var(--text-s); }
+.nt-told { grid-column: 2 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; border-radius: 12px; background: color-mix(in oklab, var(--warn) 18%, transparent); color: var(--text); font-size: var(--text-s); font-weight: 600; }
+.nt-told .icon { flex: none; color: var(--warn); }
+.nt-sum { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (min-width: 1100px) {
+  .nt-days-list summary { cursor: default; }
+  .nt-days-list summary .icon { display: none; }
+  .nt { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .nt-coming { position: sticky; top: var(--s4); }
+  .nt-days-list { max-height: max(20rem, calc(100dvh - 250px)); overflow-y: auto; overscroll-behavior: contain; }
 }
-@container nt (min-width: 700px) {
-  .cards .nt-sorts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: stretch; }
-  .cards .nt-sort { grid-template-rows: auto 1fr auto; padding: var(--s4); }
-}
-.nt.plan { display: grid; gap: var(--s4); align-items: start; }
-.nt-coming, .nt.plan > form { min-width: 0; }
-@media (min-width: 1100px) { .nt.plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s5); } }

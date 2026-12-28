@@ -69,7 +69,7 @@ public static class NoticeRules
         // the day of a purchase that is paid later is only the usual one, so once its day is near it is told once and not again
         foreach (var i in owed?.Items ?? []) if (i.Plan is null) Ahead(NoticeChoice.Owed, $"owed:{i.RefId:N}", i.Next, "/owed");
         foreach (var d in debits)
-            if (d.Amount < 0 && book.Convert(-d.Amount, d.Currency, currency, today).Value is { } worth && worth.Amount >= choice.Large) list.Add(new(NoticeChoice.Debit, "debit", DebitKey(d.Id), $"/bookings/{d.Id}"));
+            if (d.Amount < 0 && choice.IsLarge(-d.Amount, d.Currency, book, currency, today)) list.Add(new(NoticeChoice.Debit, "debit", DebitKey(d.Id), $"/bookings/{d.Id}"));
         return list;
     }
 

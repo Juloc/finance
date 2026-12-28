@@ -9,32 +9,24 @@ namespace Finance.Pages;
 
 /// <summary>
 /// "Budget-Vorschläge" (PAGES.md): a budget for every category something was spent on lately, the regular ones ticked, each amount a little below what is usual and free to change; a category folds open into its subcategories,
-/// which are then budgets of their own. One press makes all that are ticked, and the message takes them back. Three looks (<see cref="Looks.BudgetOffers"/>): A a list, B a tile for each, C how much less for all at once.
+/// which are then budgets of their own. One press makes all that are ticked, and the message takes them back. A list on a wide window, a tile for each on a narrow one; the columns of the last months carry two lines, the average and the amount that stands in the field.
 /// </summary>
-// the offers in one trip, and for an administrator the look
 [Page(Address, FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
-[Budget(Calls = 2, Trips = 3)]
-public sealed class BudgetOffersPage(ReadBudgetProposals read, CreateBudgets create, UndoBudgets undo, ReadLooks looks) : Page
+[Budget(Calls = 1, Trips = 2)]
+public sealed class BudgetOffersPage(ReadBudgetProposals read, CreateBudgets create, UndoBudgets undo) : Page
 {
     public const string Address = "/budgets/offers";
     internal const string FormId = "budget-offers", Take = "take", AmountOf = "amount-";
 
     private IReadOnlyList<BudgetOffer> _offers = [];
     private IReadOnlySet<string>? _ticked;
-    private char _look = Looks.First;
-    private int _less = BudgetProposals.Less;
-    private bool _admin;
 
     // after a post with a wrong amount the page is drawn with what that post read
-    public override ValueTask Load(PageContext c) => _ticked is null ? ReadAsync(c, c.Query("less")) : ValueTask.CompletedTask;
+    public override ValueTask Load(PageContext c) => _ticked is null ? ReadAsync(c) : ValueTask.CompletedTask;
 
-    private async ValueTask ReadAsync(PageContext c, string? less)
+    private async ValueTask ReadAsync(PageContext c)
     {
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.BudgetOffers];
-        // how much less is a choice of look C alone: the others always offer a tenth less
-        if (_look == 'c' && int.TryParse(less, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && BudgetProposals.Levels.Contains(n)) _less = n;
-        var r = await c.Run(read, new BudgetOffersQuery(_less));
+        var r = await c.Run(read, new BudgetOffersQuery());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _offers = r.Value;
     }
@@ -47,7 +39,7 @@ public sealed class BudgetOffersPage(ReadBudgetProposals read, CreateBudgets cre
             return back.Ok || back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, back.Ok ? "budget.offers_undone" : "budget.offers_undone_gone") : PageResult.Fail(back.Error);
         }
         // what an offer counts is read again, never taken from the form: only which ones and how much is the person's
-        await ReadAsync(c, form.Get("less"));
+        await ReadAsync(c);
         _ticked = form.GetAll(Take).ToHashSet(StringComparer.Ordinal);
         List<BudgetRequest> wanted = [];
         var wrong = new Dictionary<string, string>();
@@ -83,15 +75,15 @@ public sealed class BudgetOffersPage(ReadBudgetProposals read, CreateBudgets cre
             page.Add(new EmptyState(Ic.Spark, "budget.offers_empty", "budget.offers_empty_text", "/budgets/new", "budget.new"));
             return;
         }
-        page.Add(new BudgetOffersForm(_offers, Form, _look, _less, _ticked, _admin ? new LookSwitch(Looks.BudgetOffers, _look, Address) : null));
+        page.Add(new BudgetOffersForm(_offers, Form, _ticked));
         page.Add(new ActionBar(null, null, new Button("budget.offers_make", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }) { Pill = true });
     }
 }
 
-/// <summary>The offers with their boxes and amounts. The markup of a row is the same in every look; <c>BudgetOffersPage.css</c> lays it out, <c>BudgetOffersPage.js</c> keeps the count and the sum on top right.</summary>
-internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormState state, char look, int less, IReadOnlySet<string>? ticked, LookSwitch? looks) : IComponent
+/// <summary>The offers with their boxes and amounts. One markup at every width, <c>BudgetOffersPage.css</c> lays it out; <c>BudgetOffersPage.js</c> keeps the count, the sum and the line of the amount right while one types.</summary>
+internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormState state, IReadOnlySet<string>? ticked) : IComponent
 {
-    private static readonly Attr DataUsual = Attr.Data("usual"), DataAmount = Attr.Data("amount"), DataCount = Attr.Data("count"), DataSum = Attr.Data("sum"), DataSaved = Attr.Data("saved");
+    private static readonly Attr DataUsual = Attr.Data("usual"), DataAmount = Attr.Data("amount"), DataCount = Attr.Data("count"), DataSum = Attr.Data("sum"), DataSaved = Attr.Data("saved"), DataTop = Attr.Data("top");
 
     private bool On(BudgetOffer o) => ticked?.Contains(o.Key) ?? o.Regular;
     /// <summary>An offered amount is a whole figure, so it stands without cents.</summary>
@@ -102,10 +94,12 @@ internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormSt
         h.Use(BudgetPieces.Css); h.Use("p/BudgetOffersPage.css"); h.Use("p/BudgetOffersPage.js");
         h.Open(Tag.Div); h.Class("bv-top"u8);
         Total(ref h);
-        looks?.Write(ref h);
+        h.Open(Tag.Ul); h.Class("bv-key"u8);
+        h.Open(Tag.Li); h.Class("usual"u8); h.T("budget.offers_line_usual"); h.Close(Tag.Li);
+        h.Open(Tag.Li); h.Class("now"u8); h.T("budget.offers_line_now"); h.Close(Tag.Li);
+        h.Close(Tag.Ul);
         h.Close(Tag.Div);
-        if (look == 'c') Levels(ref h);
-        new Form(BudgetOffersPage.Address, new HiddenField("less", less.ToString(CultureInfo.InvariantCulture)), new Piece(List)) { Id = BudgetOffersPage.FormId, Layout = "" }.Write(ref h);
+        new Form(BudgetOffersPage.Address, new Piece(List)) { Id = BudgetOffersPage.FormId, Layout = "" }.Write(ref h);
     }
 
     /// <summary>What the ticked ones come to. Different currencies are never added up: then the count stands alone.</summary>
@@ -129,19 +123,10 @@ internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormSt
         h.Open(Tag.P); h.Open(Tag.B); h.Flag(mark); h.Text(value); h.Close(Tag.B); h.Gap(); h.Open(Tag.Span); h.T(key); h.Close(Tag.Span); h.Close(Tag.P);
     }
 
-    /// <summary>Look C: how much less than usual, for all at once.</summary>
-    private void Levels(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("bv-levels"u8);
-        h.Open(Tag.H2); h.T("budget.offers_less"); h.Close(Tag.H2);
-        new Capsule("budget.offers_less", [.. BudgetProposals.Levels.Select(n => new NavLink(BudgetOffersPage.Address + "?less=" + n.ToString(CultureInfo.InvariantCulture), "budget.less_" + n.ToString(CultureInfo.InvariantCulture), n == less))]).Write(ref h);
-        h.Close(Tag.Div);
-    }
-
     private void List(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("bv-room"u8);
-        h.Open(Tag.Ul); h.Class("bv-offers"u8); h.Class(look switch { 'b' => "tiles"u8, 'c' => "short"u8, _ => "rows"u8 });
+        h.Open(Tag.Div);
+        h.Open(Tag.Ul); h.Class("bv-offers"u8);
         foreach (var o in offers)
         {
             h.Open(Tag.Li);
@@ -174,17 +159,28 @@ internal sealed class BudgetOffersForm(IReadOnlyList<BudgetOffer> offers, FormSt
         h.Open(Tag.Small); h.T("budget.offers_usual", "amount", PlanText.Whole(h, o.Usual, o.Currency)); if (o.Months < BudgetProposals.MinMonths) { h.Text(" · "); h.T("budget.offers_months", ("n", o.Months.ToString(CultureInfo.InvariantCulture)), ("of", BudgetProposals.Window.ToString(CultureInfo.InvariantCulture))); } h.Close(Tag.Small);
         h.Close(Tag.Span);
         h.Close(Tag.Label);
-        if (of is null && look != 'c')
+        if (of is null)
         {
             h.Open(Tag.Div); h.Class("bv-spark"u8);
-            new Spark([.. o.Spends.Select(v => (double)v)]) { Form = PartForm.B, Cat = BudgetPieces.Colour(o.CategoryId, o.Sign), LabelKey = "budget.offers_spark" }.Write(ref h);
+            var now = FormAmount.Read(state.Value(name), o.Currency, out _) ?? o.Amount;
+            // room above the highest of them, so a line that is moved up stays in the picture
+            var top = Math.Max(Math.Max(o.Spends.Max(), o.Usual), Math.Max(o.Amount, now)) * 1.15m;
+            h.Set(DataTop, Number(top));
+            new Spark([.. o.Spends.Select(v => (double)v)]) { Max = (double)top, Form = PartForm.B, Cat = BudgetPieces.Colour(o.CategoryId, o.Sign), LabelKey = "budget.offers_spark" }.Write(ref h);
+            Line(ref h, "usual", o.Usual / top);
+            Line(ref h, "now", now / top);
             h.Close(Tag.Div);
         }
         h.Open(Tag.Div); h.Class("bv-amount"u8);
-        new FormControl(name, "budget.amount", state, ControlKind.Text, 30, Number(o.Amount)).LabelHidden().Hints("off", "decimal").Write(ref h);
-        h.Open(Tag.Span); h.Text(MoneyText.Sign(o.Currency)); h.Close(Tag.Span);
+        new AmountField(name, "budget.amount", state, o.Currency, FormAmount.Easy(o.Amount, o.Currency)) { HideLabel = true }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+    }
+
+    /// <summary>A line across the columns at a share of their height, by the steps the base's columns have.</summary>
+    private static void Line(ref Html h, string kind, decimal share)
+    {
+        h.Open(Tag.Span); h.Class("bv-line"u8); h.Class(kind); h.Class("sp-v-" + ((int)Math.Clamp(Math.Round(share * 100m), 0m, 100m)).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span);
     }
 
     private static string AmountName(BudgetOffer o) => BudgetOffersPage.AmountOf + o.Key;

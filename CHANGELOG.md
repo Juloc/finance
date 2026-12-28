@@ -5,13 +5,15 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - The chosen looks: "Free until payday" shows all its parts open on a computer, "What is owed" shows month by month what is to pay and when it gets less, "What counts where" is a table per bank, and the other looks of these pages are gone
+- The page of the warnings shows beside the settings what is to come in the next three months and when it is told, and a large debit has an amount for each currency of the accounts
+- The suggested budgets show the average and the chosen amount as lines across the last months
 - "Tidy up" on a phone: several payees can be ticked and get one category together
 - The history of "Tidy up" has tabs by kind and stands day by day
 - Cash that came with a file takes the next bookings by hand, and the form offers to make a purse when there is none
 - "Select all" in "Tidy up" is quick also with hundreds of rows
 - Every window opens over the page the person is on, also from a row, a card or a text, and closing it leads back to the same place
-- Warnings come earlier: a cancellation is reminded of 3, 2 and 1 month before its deadline, and an account that will not hold or an instalment as soon as the salary is there and again shortly before; in three looks
-- Suggested budgets for every category money is spent on, a little below what is usual, by subcategory where wanted, made all at once and taken back at once; in three looks
+- Warnings come earlier: a cancellation is reminded of 3, 2 and 1 month before its deadline, and an account that will not hold or an instalment as soon as the salary is there and again shortly before
+- Suggested budgets for every category money is spent on, a little below what is usual, by subcategory where wanted, made all at once and taken back at once
 - "Tidy up" has one row of tabs, its actions in the bar, a check box in front of every row and three looks an administrator can switch; every step says what it did with the way to undo it
 - The AI page in three looks: the accounts it may see are ticked bank by bank, and what is sent and what never stands as two short lists
 - A history of what was done in "Tidy up", where every step can be undone later

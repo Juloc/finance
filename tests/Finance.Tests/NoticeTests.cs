@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Base.Data;
+using Finance.Expected;
+using Finance.Forecast;
 using Finance.Hints;
 using Finance.Notices;
 using Finance.Owed;
@@ -67,9 +69,36 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
     public void What_is_still_to_be_told_stands_on_its_day()
     {
         var owed = new OwedMoney("EUR", Today, 40m, [new(Guid.NewGuid(), "Buchladen Beispiel", "", 40m, 40m, "EUR", new(2026, 12, 20), new(2026, 12, 20), true)], [], null, null, []);
-        Assert.Equal([(new DateOnly(2026, 12, 17), "Buchladen Beispiel"), (new DateOnly(2026, 12, 28), "")], NoticePlan.Of([], owed, new(2026, 12, 28), Today, NoticeChoice.Usual).Select(n => (n.Day, n.Name)));
-        Assert.Empty(NoticePlan.Of([], owed, new(2026, 12, 28), Today, new([NoticeChoice.Owed], Early: false)));
-        Assert.Empty(NoticePlan.Of([], owed, null, Today, new(NearDays: 10)));                    // its day to tell is today: it is no longer to come
+        var (job, rent, today) = (Guid.NewGuid(), Guid.NewGuid(), Today);
+        Move[] moves =
+        [
+            new(ExpectedGenerator.ContractSource, job, new(2026, 12, 14), "Gehalt Beispiel", 2000m, "EUR", false, true, true), new(ExpectedGenerator.ContractSource, job, new(2027, 1, 14), "Gehalt Beispiel", 2000m, "EUR", false, true, true),
+            new(ExpectedGenerator.ContractSource, rent, new(2026, 12, 30), "Miete Beispiel", -900m, "EUR", false, true, true), new(ExpectedGenerator.BudgetSource, Guid.NewGuid(), new(2026, 12, 31), "Alltag", -900m, "EUR", false, true, false),
+        ];
+        List<Coming> Plan(NoticeChoice choice, Guid? salary) => NoticePlan.Of([], moves, owed, salary, today, choice, Rates, "EUR");
+        DateOnly[] Told(NoticeChoice choice, Guid? salary) => [.. Plan(choice, salary).Single(n => n.Name == "Buchladen Beispiel").Told];
+
+        // everything that is to come stands there by its day, a budget is no payment; the salary is a look at the accounts, the rent a large debit
+        Assert.Equal(["Gehalt Beispiel", "Buchladen Beispiel", "Miete Beispiel", "Gehalt Beispiel"], Plan(NoticeChoice.Usual, job).Select(n => n.Name));
+        Assert.Equal([new DateOnly(2026, 12, 14)], Plan(NoticeChoice.Usual, job)[0].Told);
+        Assert.Equal((true, false), (Plan(NoticeChoice.Usual, job)[2].Large, Plan(new([NoticeChoice.Debit]), job)[2].Large));
+        // told with the salary and again shortly before, or only what is switched on; a day that is today or past is not to come
+        Assert.Equal([new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 17)], Told(NoticeChoice.Usual, job));
+        Assert.Equal([new DateOnly(2026, 12, 17)], Told(new(Early: false), job));
+        Assert.Empty(Told(new([NoticeChoice.Owed]), job));
+        Assert.Empty(Told(new(NearDays: 10), null));
+    }
+
+    [Fact]
+    public void A_currency_of_its_own_amount_counts_in_its_own_money()
+    {
+        var choice = new NoticeChoice(Large: 500m, Larges: new Dictionary<string, decimal> { ["IDR"] = 5_000_000m });
+        // no rate for it: the own amount needs none
+        Assert.True(choice.IsLarge(5_000_000m, "IDR", RateBook.Empty, "EUR", Today));
+        Assert.False(choice.IsLarge(4_999_999.99m, "IDR", RateBook.Empty, "EUR", Today));
+        Assert.False(new NoticeChoice(Large: 500m).IsLarge(9_000_000m, "IDR", RateBook.Empty, "EUR", Today));
+        var back = NoticeChoice.Read(choice.Write());
+        Assert.Equal((500m, 5_000_000m), (back.Large, back.Larges!["IDR"]));
     }
 
     [Fact]
@@ -104,7 +133,7 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal([3, 0], back.Reminded);
         Assert.Equal([3, 2, 1], NoticeChoice.Read("{\"large\":\"300\",\"cancel\":20,\"owed\":4}").Reminded);      // a choice from before the reminders is still one
         Assert.Equal(300m, NoticeChoice.Read("{\"large\":\"300\",\"cancel\":20,\"owed\":4}").Large);
-        foreach (var wrong in new[] { "[]", "{\"off\":[\"x\"]}", "{\"large\":\"0\"}", "{\"large\":5}", "{\"remind\":[4]}", "{\"early\":1}", "{\"owed\":0}", "{\"other\":1}" })
+        foreach (var wrong in new[] { "[]", "{\"off\":[\"x\"]}", "{\"large\":\"0\"}", "{\"large\":5}", "{\"remind\":[4]}", "{\"early\":1}", "{\"owed\":0}", "{\"other\":1}", "{\"larges\":{\"IDR\":\"0\"}}", "{\"larges\":{\"XXQ\":\"5\"}}", "{\"larges\":[]}" })
         {
             using var d = JsonDocument.Parse(wrong);
             Assert.Null(NoticeChoice.Normalize(d.RootElement));
@@ -137,7 +166,7 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal($"/bookings/{id}", one.Link);
         foreach (var hidden in new[] { "812", "Autohaus", "Alltag" }) Assert.DoesNotContain(hidden, one.Title + one.Body);
 
-        var fields = new[] { ("large", "600"), ("remind", "3"), ("early", "1"), ("owed", "3"), ("_", "1") }.Concat(NoticeChoice.Kinds.Where(k => k != NoticeChoice.Debit).Select(k => ("kind", k)));
+        var fields = new[] { ("large", "600"), ("remind3", "1"), ("early", "1"), ("owed", "3"), ("_", "1") }.Concat(NoticeChoice.Kinds.Where(k => k != NoticeChoice.Debit).Select(k => ("kind", k)));
         using var request = Person.Request(HttpMethod.Post, "/settings/notices", null, p.Cookie);
         request.Content = new FormUrlEncodedContent(fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)));
         var saved = await p.SendRawAsync(request);

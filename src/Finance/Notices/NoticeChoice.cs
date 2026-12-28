@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 using Finance.Forecast;
+using Finance.Rates;
 
 namespace Finance.Notices;
 
-/// <summary>What a person wants to be told about (<c>notices.choice</c>): the kinds that are switched off, from which amount a debit is a large one (the report currency), how long before
+/// <summary>What a person wants to be told about (<c>notices.choice</c>): the kinds that are switched off, from which amount a debit is a large one (the report currency; <see cref="Larges"/> says it for other currencies in their own money), how long before
 /// a cancellation is reminded of (<see cref="Reminders"/>), whether what the money must reach for is told as soon as the salary is there, and how many days before it is told (again).</summary>
-public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Large = NoticeChoice.UsualLarge, IReadOnlyList<int>? Remind = null, bool Early = true, int NearDays = 3)
+public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Large = NoticeChoice.UsualLarge, IReadOnlyList<int>? Remind = null, bool Early = true, int NearDays = 3,
+    IReadOnlyDictionary<string, decimal>? Larges = null)
 {
     public const string Key = "notices.choice";
     public const decimal UsualLarge = 500m;
@@ -27,6 +29,13 @@ public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Lar
     public static readonly string[] Kinds = [Short, Debit, Budget, Owed, Contract, Price, Bank];
 
     public static readonly NoticeChoice Usual = new();
+
+    /// <summary>More currencies than anybody has accounts in.</summary>
+    private const int MostCurrencies = 20;
+
+    /// <summary>Whether a debit of <paramref name="amount"/> (above zero) is a large one: by the amount said for its own currency, else by its worth in the report currency; without a rate it is not known and not told.</summary>
+    public bool IsLarge(decimal amount, string currency, RateBook book, string report, DateOnly day) =>
+        Larges is not null && Larges.TryGetValue(currency, out var own) ? amount >= own : book.Convert(amount, currency, report, day).Value is { } worth && worth.Amount >= Large;
 
     public bool Wants(string kind) => Off is null || !Off.Contains(kind);
 
@@ -57,6 +66,16 @@ public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Lar
                     if (p.Value.ValueKind != JsonValueKind.String || ForecastPlay.Figure(p.Value.GetString()!) is not { } large || large <= 0) return null;
                     c = c with { Large = large };
                     break;
+                case "larges":
+                    if (p.Value.ValueKind != JsonValueKind.Object) return null;
+                    var larges = new Dictionary<string, decimal>(StringComparer.Ordinal);
+                    foreach (var x in p.Value.EnumerateObject())
+                    {
+                        if (x.Value.ValueKind != JsonValueKind.String || ForecastPlay.Figure(x.Value.GetString()!) is not { } own || own <= 0 || !Money.Of(own, x.Name).Ok || larges.Count == MostCurrencies) return null;
+                        larges[x.Name] = own;
+                    }
+                    c = c with { Larges = larges.Count == 0 ? null : larges };
+                    break;
                 case "remind":
                     if (p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() > Reminders.Length) return null;
                     var remind = new List<int>();
@@ -79,5 +98,6 @@ public sealed record NoticeChoice(IReadOnlyList<string>? Off = null, decimal Lar
 
     private static int? Days(JsonElement value, int most) => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n >= 1 && n <= most ? n : null;
 
-    public string Write() => JsonSerializer.Serialize(new Dictionary<string, object> { ["off"] = Off ?? [], ["large"] = Large.ToString(CultureInfo.InvariantCulture), ["remind"] = Reminded, ["early"] = Early, ["owed"] = NearDays });
+    public string Write() => JsonSerializer.Serialize(new Dictionary<string, object> { ["off"] = Off ?? [], ["large"] = Large.ToString(CultureInfo.InvariantCulture), ["remind"] = Reminded, ["early"] = Early, ["owed"] = NearDays,
+        ["larges"] = (Larges ?? new Dictionary<string, decimal>()).ToDictionary(l => l.Key, l => l.Value.ToString(CultureInfo.InvariantCulture)) });
 }

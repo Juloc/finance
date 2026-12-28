@@ -5,35 +5,35 @@ using Base.Ui;
 using Base.Web.Pages;
 using Base.Web.Settings;
 using Finance.Notices;
+using Finance.Rates;
 using Finance.Services;
 
 namespace Finance.Pages;
 
 /// <summary>
-/// Einstellungen › Warnungen (PAGES.md): what the bell and the phone tell, a tick for each kind, and when: before a cancellation, once the salary is there, shortly before. Three looks (<see cref="Looks.Notices"/>): A one list, B a card for
-/// each sort, C what will be told on which day beside the settings. The phone itself is switched on in the settings of the base, where the link leads.
+/// Einstellungen › Warnungen (PAGES.md): what the bell and the phone tell, a tick for each kind, and when: before a cancellation, once the salary is there, shortly before. Beside it what is to come in the next three months and when
+/// it is told. The phone itself is switched on in the settings of the base, where the link leads.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 4096)]
-public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save, ReadLooks looks) : Page
+public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save) : Page
 {
     public const string Address = "/settings/notices";
     internal const string KindField = "kind", LargeField = "large", RemindField = "remind", EarlyField = "early", NearField = "owed", FormId = "notices";
-    private NoticeSettings _s = new(NoticeChoice.Usual, "EUR");
-    private List<NoticeComing> _coming = [];
-    private char _look = Looks.First;
-    private bool _admin;
+    private NoticeSettings _s = new(NoticeChoice.Usual, "EUR", []);
+    private NoticeOutlook _outlook = new(default, [], RateBook.Empty);
+
+    /// <summary>The field of the amount for another currency than the one the figures are in.</summary>
+    internal static string LargeIn(string currency) => LargeField + "-" + currency;
+    internal static string Remind(int months) => RemindField + months.ToString(CultureInfo.InvariantCulture);
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _s = r.Value;
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.Notices];
-        if (_look != 'c') return;
-        var coming = await c.Run(plan, _s.Choice);
-        if (!coming.Ok) { c.Fail(coming.Error!); return; }
-        _coming = coming.Value;
+        var outlook = await c.Run(plan, _s.Choice);
+        if (!outlook.Ok) { c.Fail(outlook.Error!); return; }
+        _outlook = outlook.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -42,10 +42,22 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan p
         if (c.Error is not null) return PageResult.Fail(c.Error);
         var large = FormAmount.Read(form.Get(LargeField), _s.Currency, out var wrong);
         if (wrong || large is not > 0) return PageResult.From(FormAmount.Refused(LargeField));
+        // what is said for a currency the person has no account in any more stays
+        var others = new Dictionary<string, decimal>(_s.Choice.Larges ?? new Dictionary<string, decimal>(), StringComparer.Ordinal);
+        foreach (var currency in _s.Others)
+        {
+            // left empty, such a debit counts by its worth in the report currency
+            if (FormAmount.Read(form.Get(LargeIn(currency)), currency, out wrong) is { } own)
+            {
+                if (own <= 0 || !Money.Of(own, currency).Ok) return PageResult.From(FormAmount.Refused(LargeIn(currency)));
+                others[currency] = own;
+            }
+            else if (wrong) return PageResult.From(FormAmount.Refused(LargeIn(currency)));
+            else others.Remove(currency);
+        }
         if (!int.TryParse(form.Get(NearField), NumberStyles.None, CultureInfo.InvariantCulture, out var near) || near is < 1 or > NoticeChoice.MostNearDays) return PageResult.From(FormAmount.Refused(NearField));
-        var (on, remind) = (form.GetAll(KindField), form.GetAll(RemindField));
-        var choice = new NoticeChoice([.. NoticeChoice.Kinds.Where(k => !on.Contains(k))], large.Value,
-            [.. NoticeChoice.Reminders.Where(m => remind.Contains(m.ToString(CultureInfo.InvariantCulture)))], form.Get(EarlyField) == "1", near);
+        var on = form.GetAll(KindField);
+        var choice = new NoticeChoice([.. NoticeChoice.Kinds.Where(k => !on.Contains(k))], large.Value, [.. NoticeChoice.Reminders.Where(m => form.Get(Remind(m)) == "1")], form.Get(EarlyField) == "1", near, others);
         var saved = await c.Run(save, new SaveSettingsInput([new SettingChange(NoticeChoice.Key, choice.Write())]));
         return saved.Ok ? PageResult.Redirect(Address, "notices.saved") : PageResult.From(saved.Error!);
     }
@@ -53,23 +65,26 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan p
     public override void Define(PageBody page)
     {
         page.Title("notices.title").Back("/settings").Layout("stack");
-        if (_admin) page.Add(new LookSwitch(Looks.Notices, _look, Address));
-        page.Add(new NoticeParts(_s, _coming, Form, _look));
+        page.Add(new NoticeParts(_s, _outlook, Form));
         page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }, new LinkButton("/account", "notices.phone_open", ButtonKind.Quiet) { IconName = Ic.Phone }) { Pill = true });
     }
 }
 
-/// <summary>The three sorts of warnings with their times, the same in every look; <c>NoticeSettingsPage.css</c> lays them out.</summary>
-internal sealed class NoticeParts(NoticeSettings now, IReadOnlyList<NoticeComing> coming, FormState state, char look) : IComponent
+/// <summary>The three sorts of warnings with their times, and beside them the calendar.</summary>
+internal sealed class NoticeParts(NoticeSettings now, NoticeOutlook outlook, FormState state) : IComponent
 {
     private NoticeChoice Choice => now.Choice;
 
     public void Write(ref Html h)
     {
-        h.Use("p/NoticeSettingsPage.css");
-        h.Open(Tag.Div); h.Class("nt"u8); h.Class(look switch { 'b' => "cards"u8, 'c' => "plan"u8, _ => "list"u8 });
-        if (look == 'c') { h.Open(Tag.Div); h.Class("nt-coming"u8); Coming(ref h); h.Close(Tag.Div); }
+        h.Use("p/NoticeSettingsPage.css"); h.Use("p/WideOpen.css");
+        h.Open(Tag.Div); h.Class("nt"u8);
         new Form(NoticeSettingsPage.Address, new Piece(Sorts)) { Id = NoticeSettingsPage.FormId, Layout = "" }.Write(ref h);
+        h.Open(Tag.Section); h.Class("nt-coming"u8);
+        h.Open(Tag.H2); h.T("notices.coming"); h.Close(Tag.H2);
+        if (outlook.Coming.Count == 0) new EmptyState(Ic.Bell, "notices.none", "notices.none_text").Write(ref h);
+        else Calendar(ref h);
+        h.Close(Tag.Section);
         h.Close(Tag.Div);
     }
 
@@ -80,18 +95,33 @@ internal sealed class NoticeParts(NoticeSettings now, IReadOnlyList<NoticeComing
         {
             new FormCheck(NoticeSettingsPage.EarlyField, "notices.early", state, Choice.Early).Write(ref w);
             w.Open(Tag.Div); w.Class("nt-days"u8);
-            new FormControl(NoticeSettingsPage.NearField, "notices.near", state, ControlKind.Number, 2, Choice.NearDays.ToString(CultureInfo.InvariantCulture)).Hint("notices.near_hint").Write(ref w);
+            new FormControl(NoticeSettingsPage.NearField, "notices.near", state, ControlKind.Number, 2, Choice.NearDays.ToString(CultureInfo.InvariantCulture)).Range("1", NoticeChoice.MostNearDays.ToString(CultureInfo.InvariantCulture)).Hint("notices.near_hint").Write(ref w);
             w.Close(Tag.Div);
         });
         Sort(ref h, "contracts", [NoticeChoice.Contract, NoticeChoice.Price], (ref Html w) =>
         {
-            var chips = new List<CheckChip>(NoticeChoice.Reminders.Length);
-            foreach (var m in NoticeChoice.Reminders) chips.Add(new(m.ToString(CultureInfo.InvariantCulture), w.Plain("notices.before." + m.ToString(CultureInfo.InvariantCulture))));
-            new CheckChips(NoticeSettingsPage.RemindField, "notices.remind", chips, [.. Choice.Reminded.Select(m => m.ToString(CultureInfo.InvariantCulture))]) { State = state }.Write(ref w);
+            w.Open(Tag.Div); w.Class("nt-before"u8); w.Set(Attr.Role, "group"); w.AttrT(Attr.AriaLabel, "notices.remind");
+            w.Open(Tag.P); w.T("notices.remind"); w.Close(Tag.P);
+            foreach (var m in NoticeChoice.Reminders) new FormCheck(NoticeSettingsPage.Remind(m), "notices.before." + m.ToString(CultureInfo.InvariantCulture), state, Choice.Reminded.Contains(m)).Write(ref w);
+            w.Close(Tag.Div);
         });
         Sort(ref h, "bookings", [NoticeChoice.Debit, NoticeChoice.Bank], (ref Html w) =>
-            new FormControl(NoticeSettingsPage.LargeField, "notices.large", state, ControlKind.Text, 30, FormAmount.Show(Choice.Large, now.Currency)).Amount(MoneyText.Sign(now.Currency)).Hint("notices.large_hint").Write(ref w));
+        {
+            new AmountField(NoticeSettingsPage.LargeField, "notices.large", state, now.Currency, FormAmount.Easy(Choice.Large, now.Currency)).Write(ref w);
+            foreach (var other in now.Others)
+                new AmountField(NoticeSettingsPage.LargeIn(other), "notices.large", state, other, Said(other) is { } own ? FormAmount.Easy(own, other) : "") { HideLabel = true }.Write(ref w);
+        });
         h.Close(Tag.Div);
+    }
+
+    /// <summary>The amount for another currency: what was said, else what the one of the report currency is worth, as a figure a person would write (two digits and noughts).</summary>
+    private decimal? Said(string currency)
+    {
+        if (Choice.Larges is { } said && said.TryGetValue(currency, out var own)) return own;
+        if (outlook.Book.Convert(Choice.Large, now.Currency, currency, outlook.Today).Value is not { Amount: >= 1 } worth) return null;
+        var step = 1m;
+        while (worth.Amount / step >= 100) step *= 10;
+        return decimal.Round(worth.Amount / step, 0, MidpointRounding.AwayFromZero) * step;
     }
 
     private void Sort(ref Html h, string name, string[] kinds, WriteTo when)
@@ -108,25 +138,51 @@ internal sealed class NoticeParts(NoticeSettings now, IReadOnlyList<NoticeComing
         h.Close(Tag.Section);
     }
 
-    /// <summary>Look C: the notices whose day is known.</summary>
-    private void Coming(ref Html h)
+    /// <summary>What is to come, day by day under its month, with a bell and the days it is told.</summary>
+    private void Calendar(ref Html h)
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        var days = new List<AgendaDay>();
-        foreach (var g in coming.GroupBy(n => n.Day))
+        h.Open(Tag.Div); h.Class("nt-days-list"u8); h.Class("wide-open"u8); h.Set(Attr.Tabindex, "0"); h.Set(Attr.Role, "region"); h.AttrT(Attr.AriaLabel, "notices.coming");
+        foreach (var month in outlook.Coming.GroupBy(n => new DateOnly(n.Day.Year, n.Day.Month, 1)))
         {
-            var entries = new List<AgendaEntry>();
-            foreach (var n in g) entries.Add(new(Title(h, n), About(h, n, today), Look(n.Kind).Cat, n.Link));
-            days.Add(new(g.Key, entries));
+            // a phone shows the nearest two months, the others fold open
+            h.Open(Tag.Details); if (month.Key <= outlook.Today.AddMonths(1)) h.Flag(Attr.Open);
+            h.Open(Tag.Summary); h.Text(BudgetPieces.Month(h, month.Key)); h.Text(" "); h.Text(month.Key.Year.ToString(CultureInfo.InvariantCulture)); Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary);
+            h.Open(Tag.Ul);
+            foreach (var n in month) Line(ref h, n);
+            h.Close(Tag.Ul);
+            h.Close(Tag.Details);
         }
-        if (days.Count == 0) { new EmptyState(Ic.Bell, "notices.none", "notices.none_text").Write(ref h); return; }
-        new Agenda("notices.coming", today, days) { Narrow = true }.Write(ref h);
+        h.Close(Tag.Div);
     }
 
-    private static string Title(in Html h, NoticeComing n) => n.Name.Length > 0 ? n.Name : h.Plain("notices.coming_salary");
-
-    private static string About(in Html h, NoticeComing n, DateOnly today) => n.About is not { } day ? h.Plain("notices.coming_salary_text")
-        : h.Plain(n.Kind == NoticeChoice.Contract ? "notices.coming_cancel" : "notices.coming_debit").Replace("{day}", ContractWords.Short(h, day, today), StringComparison.Ordinal);
+    private void Line(ref Html h, Coming n)
+    {
+        h.Open(Tag.Li);
+        h.Open(n.Link is null ? Tag.Div : Tag.A); h.Class("nt-line"u8); if (n.Link is not null) h.Set(Attr.Href, n.Link);
+        h.Open(Tag.Span); h.Class("nt-day"u8);
+        h.Open(Tag.Small); h.T("fmt.weekday." + (((int)n.Day.DayOfWeek + 6) % 7 + 1).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Small);
+        h.Open(Tag.B); h.Number(n.Day.Day); h.Close(Tag.B);
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("nt-what"u8);
+        h.Open(Tag.B); h.Text(n.Name); h.Close(Tag.B);
+        if (n.Kind is ComingKind.Deadline or ComingKind.Salary) { h.Open(Tag.Small); h.T(n.Kind == ComingKind.Deadline ? "notices.coming_cancel" : "notices.coming_salary"); h.Close(Tag.Small); }
+        h.Close(Tag.Span);
+        if (n.Amount is { } amount) { h.Open(Tag.Span); h.Class("nt-sum"u8); h.Text(MoneyText.Signed(ref h, amount, n.Currency)); h.Close(Tag.Span); }
+        if (n.Told.Count > 0 || n.Large)
+        {
+            h.Open(Tag.Span); h.Class("nt-told"u8);
+            Icon.WriteSmall(ref h, Ic.Bell);
+            h.Open(Tag.Span);
+            var words = new List<string>();
+            foreach (var d in n.Told) if (d != n.Day) words.Add(ContractWords.Short(h, d, outlook.Today));
+            if (n.Large || n.Told.Contains(n.Day)) words.Add(h.Plain("notices.same_day"));
+            h.T("notices.told", ("days", string.Join(" · ", words)));
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+        }
+        h.Close(n.Link is null ? Tag.Div : Tag.A);
+        h.Close(Tag.Li);
+    }
 
     private static (string Icon, int Cat) Look(string kind) => kind switch
     {

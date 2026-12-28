@@ -1,6 +1,14 @@
 // The offers of budgets: a category and its subcategories never count together, and the figures on top follow what is ticked and typed. Without script the server judges the same way.
 const read = (text) => { const t = text.trim().replace(/[\s.](?=\d{3}(\D|$))/g, '').replace(',', '.'); const n = Number(t); return Number.isFinite(n) && n > 0 ? n : 0; };
 
+// the line of the amount in the columns of its row; the heights are the hundred steps of the base's columns
+function draw(row) {
+  const plot = row.querySelector('.bv-spark'), line = plot?.querySelector('.bv-line.now');
+  if (!line) return;
+  const step = Math.min(100, Math.round((read(row.querySelector('.bv-amount input').value) / Number(plot.dataset.top)) * 100));
+  line.className = `bv-line now sp-v-${step}`;
+}
+
 function tell(form) {
   const total = document.querySelector('.bv-total');
   if (!total) return;
@@ -34,5 +42,6 @@ document.addEventListener('input', (e) => {
   // who writes an amount wants that budget
   const box = field.closest('.bv-row').querySelector('input[name="take"]');
   if (!box.checked) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); }
+  draw(field.closest('.bv-row'));
   tell(field.form);
 });

@@ -2796,7 +2796,7 @@ The base has the bell, its list, the push to a phone and the quiet hours (`Notif
 | `bank` | a connection needs the person |
 
 - **Once per occurrence.** The first look at a person only remembers, but for `short`. What was gone for three days and is so again is told again, counted from the last whole look, so a server that was off repeats nothing. After a look in which a family of hints failed, that look does not count. What is over settles its notification in the bell. What the person answered or hid (16.4) is not told.
-- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on. The reminders (`remind`), whether it is told with the salary (`early`) and the days before (`owed`) are in it too; `NoticePlan` says from the same rules what will be told on which day.
+- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on. The reminders (`remind`), whether it is told with the salary (`early`) and the days before (`owed`) are in it too; `larges` holds the amount of a large debit for single currencies, compared in their own money; every other currency counts by its worth in the report currency (`large`). `NoticePlan` lists what is to come in the next three months and says from the same rules on which days it is told.
 
 ### 19.6 The hub's start-page card, and the hub's view of the app
 

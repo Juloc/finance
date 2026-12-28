@@ -1,11 +1,13 @@
-/* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv-. One markup of a row, laid out by the look: rows (A), tiles (B), short (C) */
+/* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv-. One markup of a row: a list on a wide window, tiles on a narrow one */
 .bv-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
 .bv-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); min-width: 0; }
 .bv-total p { margin: 0; }
 .bv-total b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bv-total span { color: var(--text-2); font-size: var(--text-s); }
-.bv-levels { display: grid; justify-items: start; gap: var(--s2); }
-.bv-levels h2 { margin: 0; font-size: var(--text-m); font-weight: 600; }
+.bv-key { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: 0; color: var(--text-2); font-size: var(--text-s); }
+.bv-key li { display: inline-flex; align-items: center; gap: var(--s2); }
+.bv-key li::before { content: ""; width: 22px; border-top: 2px dashed var(--text-2); }
+.bv-key li.now::before { border-top: 3px solid var(--text); }
 
 .bv-offers, .bv-parts ul { list-style: none; margin: 0; padding: 0; display: grid; }
 .bv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s4); min-width: 0; }
@@ -15,51 +17,41 @@
 .bv-name { display: grid; min-width: 0; }
 .bv-name b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .bv-name small { color: var(--text-2); font-size: var(--text-s); }
-.bv-spark { min-width: 0; }
-.bv-spark .spark.f-b { height: 40px; }
-.bv-amount { display: grid; grid-template-columns: 104px auto; align-items: center; gap: var(--s2); }
-.bv-amount .field { margin: 0; }
-.bv-amount .input { padding-inline: 14px; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bv-amount > span { align-self: start; line-height: 44px; font-weight: 600; }
+/* the columns of the last months, over them the average (dashed) and the amount in the field (solid); 5 px is the inner edge of the columns */
+.bv-spark { position: relative; min-width: 0; }
+.bv-spark .spark.f-b { height: 60px; }
+.bv-line { position: absolute; inset-inline: 2px; bottom: calc(4px + (100% - 8px) * var(--v) / 100); height: 0; margin-bottom: -1px; border-top: 2px dashed var(--text-2); pointer-events: none; }
+.bv-line.now { border-top: 3px solid var(--text); transition: bottom 0.2s var(--ease); }
+.bv-amount { width: 148px; }
 /* the words of a wrong amount need more room than its figures */
-.bv-row > .bv-amount:has(.field-error) { grid-template-columns: 172px auto; }
+.bv-row > .bv-amount:has(.field-error) { width: 190px; }
 .bv-parts > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; list-style: none; cursor: pointer; color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
 .bv-parts > summary::-webkit-details-marker { display: none; }
 .bv-parts > summary .icon { transition: rotate 0.2s var(--ease); }
 .bv-parts[open] > summary .icon { rotate: 180deg; }
 .bv-parts ul { gap: var(--s1); padding: var(--s2) var(--s3); border-radius: 16px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 
-/* A: raised rows in a set-in tray */
-.bv-offers.rows { gap: 6px; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.bv-offers.rows > li { padding: 8px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
-.rows > li > .bv-parts { margin-inline-start: 34px; }
-@media (max-width: 899px) { .bv-offers.rows { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
-.bv-room { container: bv / inline-size; min-width: 0; }
-.rows .bv-spark { display: none; }
-@container bv (min-width: 560px) {
-  .rows .bv-spark { display: block; }
-  .rows > li > .bv-row { grid-template-columns: minmax(0, 1fr) clamp(140px, 24cqi, 240px) auto; }
+/* a wide window: raised rows in a set-in tray, the columns between the name and the amount */
+@media (min-width: 1100px) {
+  .bv-offers { gap: 6px; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+  .bv-offers > li { padding: 8px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
+  .bv-offers > li > .bv-row { grid-template-columns: minmax(0, 1fr) clamp(160px, 26vw, 420px) auto; gap: var(--s2) var(--s5); }
+  .bv-offers > li > .bv-parts { margin-inline-start: 34px; }
+}
+
+/* a narrow one: a tile for each, the columns under the name */
+@media (max-width: 1099px) {
+  .bv-offers { gap: var(--s3); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+  .bv-offers > li { display: grid; gap: var(--s2); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+  .bv-offers > li > .bv-row { gap: var(--s3); }
+  .bv-offers > li > .bv-row > .bv-who { grid-column: 1 / -1; }
+  .bv-amount { width: 124px; }
+  /* no room beside it: under it */
+  .bv-row:has(.bv-amount .field-error) { grid-template-columns: minmax(0, 1fr); }
+  .bv-row > .bv-amount:has(.field-error) { width: auto; }
 }
 @media (max-width: 599px) {
   .bv-total { display: grid; grid-template-columns: auto auto 1fr; gap: var(--s4); }
   .bv-total p { display: grid; }
   .bv-total b { font-size: 24px; }
-  .bv-amount { grid-template-columns: 84px auto; }
-  .bv-offers.rows > li { padding: 8px 12px; }
-  /* no room beside the name: under it */
-  .bv-row:has(.bv-amount .field-error) { grid-template-columns: minmax(0, 1fr); }
-  .bv-row > .bv-amount:has(.field-error) { grid-template-columns: minmax(0, 1fr) auto; }
-  .rows > li > .bv-parts { margin-inline-start: 0; }
 }
-
-/* B: a tile for each */
-.bv-offers.tiles { gap: var(--s4); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
-.bv-offers.tiles > li { display: grid; gap: var(--s2); padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
-.tiles > li > .bv-row { gap: var(--s3); }
-.tiles > li > .bv-row > .bv-who { grid-column: 1 / -1; }
-.tiles .bv-spark .spark.f-b { height: 48px; }
-.tiles .bv-amount { grid-template-columns: 84px auto; }
-
-/* C: short rows, two beside each other where there is room */
-.bv-offers.short { gap: var(--s2) var(--s4); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); }
-.bv-offers.short > li { padding: 6px 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
