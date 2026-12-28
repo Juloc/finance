@@ -70,12 +70,10 @@ internal static class MerchantForm
     public static DialogCard Dialog(string titleKey, string action, FormState state, MerchantRow? m, string firstSpelling, IReadOnlyList<ChoiceCategory> categories, string back, string? deleteHref, params IComponent[] more)
     {
         const string id = "dialog-form";
-        var choices = new List<Choice> { new("", "category.none") };
-        choices.AddRange(categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && categories.FirstOrDefault(y => y.Id == p) is { } parent ? parent.Name + " › " : "") + x.Name)));
         List<IComponent> fields =
         [
             new FormControl("name", "merchant.name", state, maxLength: 100, start: m?.Name ?? "").Required().Autofocus(),
-            new FormSelect("categoryId", "merchant.category", state, [.. choices], m?.CategoryId?.ToString() ?? "") { Search = true }.Hint("merchant.category_hint"),
+            Picks.Category("categoryId", "merchant.category", state, categories, m?.CategoryId, "category.none", hintKey: "merchant.category_hint"),
             new MarkChoice(state.Value("color", m?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", m?.Icon ?? "")),
         ];
         if (m is null) fields.Add(new FormControl("spelling", "merchant.spelling_as", state, maxLength: 200, start: firstSpelling).Hint("merchant.spelling_as_hint"));

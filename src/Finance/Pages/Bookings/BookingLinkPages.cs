@@ -69,15 +69,13 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
     {
         const string id = "dialog-form";
         var b = _view.Booking;
-        var choicesList = new List<Choice> { new("", "picker.none") };
-        choicesList.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p ? (_choices.Categories.FirstOrDefault(y => y.Id == p)?.Name + " › ") : "") + x.Name)));
         var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new HiddenField("currency", b.Currency), new Muted(new Piece((ref Html h) => h.T("booking.split_total", "amount", PlanText.Money(h, PlanText.Num(b.Amount), b.Currency)))) };
         for (var i = 0; i < _lines; i++)
         {
             var line = i < _view.Lines.Count ? _view.Lines[i] : null;
             fields.Add(new FormGrid(
-                new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Amount(MoneyText.Sign(b.Currency)),
-                new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true },
+                new AmountField($"lines.{i}.amount", "booking.split_amount", Form, b.Currency, line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)),
+                Picks.Category($"lines.{i}.category", "booking.category", Form, _choices.Categories, line?.CategoryId, "picker.none", _choices.Recent),
                 new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? "")) { Line = true });
         }
         var back = "/bookings/" + b.Id + "/edit";

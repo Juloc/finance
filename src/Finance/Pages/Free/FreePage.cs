@@ -103,7 +103,7 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
         [
             new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
             new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
-            new FormControl(KeepField, "free.keep", Form, ControlKind.Text, 30, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency)).Amount(MoneyText.Sign(f.Currency)).Hint("free.keep_hint"),
+            new AmountField(KeepField, "free.keep", Form, f.Currency, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency)) { HintKey = "free.keep_hint" },
             new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, AccountGroups.Of(h, f.Accounts, a => a.Bank, Row(h, f))) { Limited = true }.Write(ref h)),
             new Muted("free.accounts_hint"),
         ];

@@ -6,31 +6,12 @@ using Finance.Bookings;
 using Finance.Services;
 
 namespace Finance.Pages;
-
-/// <summary>The categories as the picker of the base takes them: the person's own, the archived ones left out, a root and its children (the tree has two levels), each with the colour and the symbol of its mark.</summary>
-internal static class Picker
-{
-    public static PickerItem[] Items(BookingChoices choices) => Items(choices.Categories);
-
-    public static PickerItem[] Items(IReadOnlyList<ChoiceCategory> categories)
-    {
-        var parentOf = categories.ToDictionary(x => x.Id);
-        return [.. categories.Where(x => !x.Archived).OrderBy(x => x.ParentId is null ? 0 : 1).Select(x =>
-        {
-            var colour = x.Color ?? (x.ParentId is { } p && parentOf.TryGetValue(p, out var parent) ? parent.Color : null) ?? -1;
-            var icon = x.Icon ?? (x.ParentId is { } q && parentOf.TryGetValue(q, out var par) ? par.Icon : null);
-            return new PickerItem(x.Id.ToString(), x.Name, x.ParentId?.ToString(), colour, icon is not null && Base.Ui.IconSprite.Has(icon) ? icon : null);
-        })];
-    }
-}
-
-/// <summary>The category of one booking: the picker of the base as a page, with "Immer so zuordnen" (the rule that gives the same category to this merchant's other bookings) for the person's own bookings.</summary>
+/// <summary>The category of one booking: one press chooses, with "Immer so zuordnen" over the list (the rule that gives the same category to this merchant's other bookings) for the person's own bookings.</summary>
 [Page("/bookings/{id:guid}/category", FinanzenHost.Perm.Write)]
 public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices choices, SetBookingCategory set) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _choices = new([], [], [], []);
-    private string? _search;
     private string _from = "";
 
     public override async ValueTask Load(PageContext c)
@@ -38,7 +19,6 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _search = c.Query("q");
         _from = From(c.Query("from"));
         var all = await c.Run(choices, new ChoiceQuery(_view.Booking.Id));
         if (all.Ok) _choices = all.Value;
@@ -66,12 +46,9 @@ public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices cho
     public override void Define(PageBody page)
     {
         var back = _from.Length > 0 ? _from : "/bookings/" + _view.Booking.Id + "/edit";
-        page.Add(new Piece((ref Html h) => h.Use("p/CategoryChoice.js")));
-        page.Title("booking.category").Back(back).Layout("narrow stack").Add(new CategoryPicker($"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), "category", Picker.Items(_choices))
-        {
-            Value = _view.Booking.CategoryId?.ToString(), CancelHref = back, AlwaysKey = _view.Shared is null ? "booking.learn" : null, NewHref = _view.Shared is null ? "/categories" : null,
-            SearchAction = $"/bookings/{_view.Booking.Id}/category", Query = _search, Recent = [.. _choices.Recent.Select(x => x.ToString())], Fields = _from.Length > 0 ? [("from", _from)] : [],
-        });
+        var own = _view.Shared is null;
+        page.Title("booking.category").AddDialog(PickWindow.Category("booking.category", $"/bookings/{_view.Booking.Id}/category" + VersionOf(_view), back, "category", _choices.Categories, _from.Length > 0 ? [("from", _from)] : [],
+            _view.Booking.CategoryId?.ToString(), _choices.Recent, "contract.no_category", own, top: own ? PickWindow.Always("booking.learn") : null));
     }
 }
 

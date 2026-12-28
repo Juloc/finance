@@ -123,16 +123,14 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
     {
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        var accounts = new List<Choice> { new("", "contract.change_keep_account") };
-        accounts.AddRange(_choices.Accounts.Where(a => !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal)).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
         var back = "/contracts/" + _row.Id;
         // an edited one starts with what holds from its day: its own amount and account, or what it leaves as it is by then
         var (amount, usual) = ChangesAhead.On(PlanText.Num(_row.Amount), _row.AccountId, _row.Ahead.Select(a => new ChangeAhead(a.Id, _row.Id, a.Day, a.Amount is { } to ? PlanText.Num(to) : null, a.AccountId)), _ahead?.Day ?? today);
         page.Title("contract.change_from").AddDialog(new DialogCard("contract.change_from", back,
             [new El(Tag.Div, new Muted("contract.change_text"),
              new Form(back + "/change" + (_ahead is null ? "" : "?ahead=" + _ahead.Id.ToString("D")),
-                new FormControl("amount", "contract.amount", Form, ControlKind.Text, 30, FormAmount.Show(amount, _row.Currency)).Amount(MoneyText.Sign(_row.Currency)),
-                new FormSelect("accountId", "contract.account", Form, [.. accounts], usual?.ToString() ?? "") { Search = accounts.Count > 10 },
+                new AmountField("amount", "contract.amount", Form, _row.Currency, FormAmount.Show(amount, _row.Currency)),
+                Picks.Account("accountId", "contract.account", Form, _choices.Accounts, usual, "contract.change_keep_account"),
                 new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: (_ahead?.Day ?? today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }).Class("stack")],
             _ahead is null ? [] : [new Button("contract.ahead_remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, FormId = id, Name = "do", Value = "remove" }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));

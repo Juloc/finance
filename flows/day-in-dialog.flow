@@ -16,6 +16,7 @@ open /budgets
 press Budget | New budget
 fill Name = Flow budget ${run}
 fill Amount = 50
+press More details*
 press Open the calendar*
 press *15 *20*
 press Save | Create

@@ -297,11 +297,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             var name = c.Headers[i].Length > 0 ? c.Headers[i] : "#" + (i + 1).ToString(CultureInfo.InvariantCulture);
             fields.Add(new NamedSelect("role." + i, name, roles, Form.Value("role." + i, i < c.Roles.Count ? c.Roles[i] : CsvReader.Ignore), sample.Length > 0 ? sample : null));
         }
-        var accountChoices = new List<Choice> { new("", "import.choose_account") };
-        accountChoices.AddRange(_accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name + (a.Currency is { } cur ? " (" + cur + ")" : ""))));
         IComponent account = _accounts.Count == 0
             ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false) { IconName = Ic.Plus }).Class("stack")
-            : new FormSelect("account", "import.csv_account", Form, [.. accountChoices], Form.Value("account", c.AccountId?.ToString() ?? "")).Hint("import.csv_account_hint");
+            : Picks.Account("account", "import.csv_account", Form, _accounts, c.AccountId, "import.choose_account", hintKey: "import.csv_account_hint");
         page.Add(new Card("import.columns", new Form(here, [.. fields, account]) { Id = "columns" }));
         page.Add(new FootBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "columns" }));
     }

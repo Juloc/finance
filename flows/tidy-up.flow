@@ -1,6 +1,6 @@
 # A booking without a category (made-up data) is ordered on "Tidy up" with one key, the message says so, and the history takes it back.
 open /bookings/new
-fill Amount = -12.34
+fill Amount = 12.34
 fill Counterparty = Flow garden ${run}
 press Save
 expect text Booking saved.

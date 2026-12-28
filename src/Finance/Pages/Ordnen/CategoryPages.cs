@@ -21,12 +21,8 @@ internal static class CategoryLook
     }
 
     /// <summary>The categories to choose a parent among: "Hauptkategorie" first, then the tree with a child named under its parent.</summary>
-    public static Choice[] Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except)
-    {
-        var byId = categories.ToDictionary(x => x.Id);
-        return [new("", "category.root"), .. categories.Where(x => !x.Archived && x.Id != except && x.ParentId is null).Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)),
-            .. categories.Where(x => !x.Archived && x.Id != except && x.ParentId is { } p && byId.ContainsKey(p) && byId[p].ParentId is null && byId[p].Id != except).Select(x => new Choice(x.Id.ToString(), "", Text: byId[x.ParentId!.Value].Name + " › " + x.Name))];
-    }
+    public static List<PickEntry> Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except) =>
+        [.. Picks.Categories([.. categories.Where(x => !x.Archived && x.Id != except && (x.ParentId is null || x.ParentId != except))]).Select(x => x with { EditHref = null })];
 }
 
 /// <summary>The three places that keep the data in order: the capsule on top of each says which one this is (the draft).</summary>
@@ -457,7 +453,7 @@ internal static class CategoryForm
         return new DialogCard(titleKey, "/categories",
             [new El(Tag.Div, new Form(action, new FormGrid(
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
-                new FormSelect("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { Search = true },
+                new PickField("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { NoneKey = "category.root", NoneIcon = Ic.Folder },
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
                 new Muted("category.color_hint"))) { Id = id }, new KeyRow(more)).Class("stack")],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
@@ -465,6 +461,22 @@ internal static class CategoryForm
     }
 
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
+}
+
+/// <summary>The rows of every category picker, written anew: what <c>PickField.js</c> asks for after a category was added or changed over the window it stands in.</summary>
+[Page(Picks.CategorySource, FinanzenHost.Perm.Write)]
+public sealed class CategoryPickPage(ReadBookingChoices choices) : Page
+{
+    private BookingChoices _choices = new([], [], [], []);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var all = await c.Run(choices, new ChoiceQuery());
+        if (!all.Ok) { c.Fail(all.Error!); return; }
+        _choices = all.Value;
+    }
+
+    public override void Define(PageBody page) => page.Title("categories.title").Back("/categories").Add(new PickList("category", Picks.Categories(_choices.Categories), "", "page-title"));
 }
 
 [Page("/categories/new", FinanzenHost.Perm.Write)]
@@ -483,7 +495,8 @@ public sealed class CategoryNewPage(ReadBookingChoices choices, CreateCategory c
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var made = await c.Run(create, CategoryForm.Read(form, false));
-        return made.Ok ? PageResult.Redirect("/categories", "category.added") : PageResult.From(made.Error!);
+        // a picker the window was opened from reads the new one from the address (PickField.js)
+        return made.Ok ? PageResult.Redirect("/categories?made=" + made.Value.Id.ToString("D"), "category.added") : PageResult.From(made.Error!);
     }
 
     public override void Define(PageBody page) => page.Title("category.new").AddDialog(CategoryForm.Dialog("category.new", "/categories/new", Form, null, _choices.Categories, _parent, null));
@@ -531,7 +544,6 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
 public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices choices, MergeCategory merge) : Page
 {
     private Category _category = null!;
-    private string? _search;
     private BookingChoices _choices = new([], [], [], []);
 
     public override async ValueTask Load(PageContext c)
@@ -540,7 +552,6 @@ public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices ch
         if (!r.Ok) { c.Fail(r.Error!); return; }
         if (r.Value.Items.FirstOrDefault(x => x.Id == c.RouteGuid("id")) is not { } found) { c.Fail(Error.NotFound()); return; }
         _category = found;
-        _search = c.Query("q");
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
     }
@@ -553,9 +564,8 @@ public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices ch
     }
 
     public override void Define(PageBody page) =>
-        page.Title("category.merge_title").Back("/categories").Layout("narrow stack").Add(new Piece((ref Html h) => h.Use("p/CategoryChoice.js")))
-            .Add(new Say("category.merge_into", ("name", _category.Name)))
-            .Add(new CategoryPicker($"/categories/{_category.Id}/merge", "target", Picker.Items(_choices.Categories.Where(x => x.Id != _category.Id).ToList())) { SearchAction = $"/categories/{_category.Id}/merge", Query = _search, Recent = [.. _choices.Recent.Where(x => x != _category.Id).Select(x => x.ToString())], AllowNone = false, CancelHref = "/categories", AlwaysKey = "category.merge_archive", TitleKey = "category.merge_title" });
+        page.Title("category.merge_title").AddDialog(PickWindow.Category("category.merge_title", $"/categories/{_category.Id}/merge", "/categories", "target", [.. _choices.Categories.Where(x => x.Id != _category.Id)], [],
+            recent: [.. _choices.Recent.Where(x => x != _category.Id)], canAdd: false, top: new El(Tag.Div, new Say("category.merge_into", ("name", _category.Name)), PickWindow.Always("category.merge_archive")).Class("stack")));
 }
 
 /// <summary>The question before a category is deleted; one that is still in use says what uses it and offers to merge or archive it instead.</summary>

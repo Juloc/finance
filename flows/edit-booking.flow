@@ -1,7 +1,7 @@
 # A booking entered by hand (made-up data) gets a new amount, a note and another category; the change is on its page and in the list.
 # The note stands in a field of the page, which a flow cannot read; the tests of the server look at it.
 open /bookings/new
-fill Amount = -12.34
+fill Amount = 12.34
 fill Counterparty = Flow shop ${run}
 press Save
 expect url /bookings

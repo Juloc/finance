@@ -42,21 +42,14 @@ internal static class ContractForm
 
     public static IComponent[] Fields(FormState state, ContractRow? c, BookingChoices choices, DateOnly today, Guid? usual = null)
     {
-        var accounts = new List<Choice>();
-        accounts.AddRange(choices.Accounts.Where(a => !Hidden(a)).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
-        accounts.Add(new("", "contract.no_account"));
-        var byId = choices.Categories.ToDictionary(x => x.Id);
-        var categories = new List<Choice> { new("", "contract.no_category") };
-        categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
         // the few fields a contract needs stand open; the rest is folded, and open when one of them was wrong
-        string[] folded = ["direction", "matchText", "currency", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
+        string[] folded = ["direction", "matchText", "interval", "endsOn", "countsAsFixedCost", "minTermEndsOn", "noticeValue", "noticeUnit", "autoRenews", "renewMonths", "cancelState", "cancelSentOn", "cancelConfirmedOn", "customerNumber", "contact", "note"];
         var more = new Grid(
             new FormSelect("direction", "contract.direction", state, [new Choice("expense", "contract.expense"), new Choice("income", "contract.income")], c?.Direction ?? "expense"),
             new FormControl("interval", "contract.every", state, ControlKind.Number, 2, (c?.Interval ?? 1).ToString(CultureInfo.InvariantCulture)).Range("1", "52"),
             new FormControl("matchText", "contract.match_text", state, maxLength: 100, start: c?.MatchText ?? "").Placeholder("contract.match_text_as_name"),
-            new FormControl("currency", "contract.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
             new FormControl("endsOn", "contract.ends_on", state, ControlKind.Date, start: Day(c?.EndsOn)),
             new FormControl("minTermEndsOn", "contract.min_term", state, ControlKind.Date, start: Day(c?.MinTermEndsOn)),
             new FormControl("noticeValue", "contract.notice", state, ControlKind.Number, 4, c?.NoticeValue?.ToString(CultureInfo.InvariantCulture) ?? "").Range("0", "3650"),
@@ -76,11 +69,11 @@ internal static class ContractForm
         [
             new Grid(
                 new Wide(name),
-                new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Amount(MoneyText.Sign(currency)).Placeholder("budget.amount_example"),
+                new AmountField("amount", "contract.amount", state, currency, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)) { Required = true, Currencies = AmountField.Offer(choices.Accounts.Select(a => a.Currency), currency) },
                 new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "contract.rhythm." + x))], c?.Cycle ?? "monthly") { Dropdown = true },
                 new FormControl("anchorOn", "contract.next_payment", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required(),
-                new FormSelect("accountId", "contract.account", state, [.. accounts], (c is null ? usual : c.AccountId)?.ToString() ?? "") { Dropdown = true, Search = accounts.Count > 10 },
-                new Wide(new FormSelect("categoryId", "contract.category", state, [.. categories], c?.CategoryId?.ToString() ?? "") { Search = true })),
+                Picks.Account("accountId", "contract.account", state, choices.Accounts, c is null ? usual : c.AccountId, "contract.no_account"),
+                new Wide(Picks.Category("categoryId", "contract.category", state, choices.Categories, c?.CategoryId, recent: choices.Recent))),
             new FoldCard("form.more", more) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
         ];
     }
@@ -415,9 +408,7 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
             fields.Add(new FormControl("name", "contract.merge_name_other", Form, ControlKind.Text, 100));
         }
         else fields.Add(new FormControl("name", "contract.merge_name", Form, ControlKind.Text, 100, keep.Name));
-        var categories = _choices.Categories.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)).ToList();
-        if (preview.CategoryId is null) categories.Insert(0, new("", "contract.no_category"));
-        fields.Add(new FormSelect("categoryId", "booking.category", Form, [.. categories], preview.CategoryId?.ToString() ?? "") { Search = true });
+        fields.Add(Picks.Category("categoryId", "booking.category", Form, _choices.Categories, preview.CategoryId, preview.CategoryId is null ? "contract.no_category" : null));
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var sentence = new Piece((ref Html h) =>
         {

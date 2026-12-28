@@ -105,7 +105,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
                 page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { IconName = Ic.Trash, Fields = pairs });
                 return;
             case "category":
-                page.Title("bulk.category").Back(_back).Layout("narrow stack").Add(new CategoryPicker(action, "category", Picker.Items(_choices)) { Fields = [.. pairs], CancelHref = _back, Recent = [.. _choices.Recent.Select(x => x.ToString())] });
+                page.Title("bulk.category").AddDialog(PickWindow.Category("bulk.category", action, _back, "category", _choices.Categories, pairs, null, _choices.Recent, "contract.no_category"));
                 return;
             case "collection":
                 IComponent body = _choices.Collections.Count == 0

@@ -8,10 +8,10 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// The form of a budget (PAGES.md), in one of three looks (<see cref="Looks"/>): A <see cref="BudgetFormColumns"/>, B <see cref="BudgetFormAmount"/>, C <see cref="BudgetFormCards"/>. All send the same names, so <see cref="Read"/> knows no
-/// look. What a budget counts is chosen on pages of its own; only a new one asks for its first category here. When a look is chosen, delete the other two classes and take it in <see cref="Body"/>.
+/// The form of a budget (PAGES.md): the time over the whole width, because it decides what the form asks for; under it at the left what the budget is, at the right what happens at its end. What a budget counts is chosen on pages of its own;
+/// only a new one asks for its first category here.
 /// </summary>
-internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, char look, bool switchable, string action) : IComponent
+internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, bool looks, string action) : IComponent
 {
     public const string FormId = "dialog-form";
 
@@ -28,11 +28,25 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
     public void Write(ref Html h)
     {
         h.Use("p/BudgetForm.css");
-        if (switchable) new LookSwitch(Looks.BudgetForm, look, "") { FormId = FormId }.Write(ref h);
         new Form(action, Body(), More()) { Id = FormId }.Write(ref h);
     }
 
-    private IComponent Body() => look switch { 'b' => new BudgetFormAmount(this), 'c' => new BudgetFormCards(this), _ => new BudgetFormColumns(this) };
+    private IComponent Body()
+    {
+        // the conditions are registered as the page is built, before the choices that mark them are written (ShownWhen)
+        IComponent[] time = [PayDay(), Span(), Rhythm()];
+        var end = End();
+        return new Piece((ref Html h) =>
+        {
+            h.Open(Tag.Div); h.Class("bf"u8);
+            new El(Tag.Div, [new El(Tag.Div, Kinds()).Class("bf-kinds"), .. time]).Class("bf-col").Write(ref h);
+            h.Open(Tag.Div); h.Class("bf-cols"u8);
+            new El(Tag.Div, [Name(), Amount(), .. IsNew ? new IComponent[] { Category() } : []]).Class("bf-col").Write(ref h);
+            new BudgetGround("budget.at_end", end).Write(ref h);
+            h.Close(Tag.Div);
+            h.Close(Tag.Div);
+        });
+    }
 
     private static string Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
     private string Currency => row?.Currency ?? "EUR";
@@ -43,18 +57,21 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     // ---- the fields, each once, for either version
 
-    public FormControl Name() => new FormControl("name", "budget.name", state, maxLength: 100, start: row?.Name ?? "").Required().Hints("off");
+    private FormControl Name()
+    {
+        var field = new FormControl("name", "budget.name", state, maxLength: 100, start: row?.Name ?? "").Required().Hints("off");
+        return IsNew ? field.Placeholder("budget.name_example").Autofocus() : field;
+    }
 
-    public FormControl Amount() => new FormControl("amount", "budget.amount_most", state, ControlKind.Text, 30, row is null ? "" : FormAmount.Show(PlanText.Num(row.Amount), Currency)).Required().Amount(Sign);
+    private AmountField Amount() => new("amount", "budget.amount_most", state, Currency, row is null ? "" : FormAmount.Easy(PlanText.Num(row.Amount), Currency)) { Required = true, Currencies = AmountField.Offer(choices.Currencies, Currency) };
 
-    public FormSelect Category() => new("category", "budget.category", state, [new Choice("", "budget.category_all"), .. choices.Categories.Select(c => new Choice(c.Id.ToString("D"), "", Text: c.Name))]) { Search = true };
+    private PickField Category() => Picks.Category("category", "budget.category", state, choices.Categories, null, "budget.category_all", looks: looks);
 
-    public IComponent Kinds() => new FormSegmented("kind", "budget.kind", state, KindChoices, KindNow);
-
-    public FormSelect KindList() => new("kind", "budget.kind", state, KindChoices, KindNow) { Dropdown = true };
-
-    private static Choice[] KindChoices =>
-        [new("monthly", "budget.kind.monthly", Ic.Calendar), new("pay_cycle", "budget.kind.pay_cycle", Ic.Coin), new("yearly", "budget.kind.yearly", Ic.Repeat), new("project", "budget.kind.project", Ic.Flag), new(Other, "budget.kind.other", Ic.Sliders)];
+    private ChoiceTiles Kinds() => new("kind", "budget.kind", state,
+    [
+        new("monthly", "budget.kind.monthly") { Icon = Ic.Calendar, Cat = 5 }, new("pay_cycle", "budget.kind.pay_cycle") { Icon = Ic.Coin, Cat = 2 }, new("yearly", "budget.kind.yearly") { Icon = Ic.Repeat, Cat = 6 },
+        new("project", "budget.kind.project") { Icon = Ic.Flag, Cat = 1 }, new(Other, "budget.kind.other") { Icon = Ic.Sliders, Cat = 9 },
+    ], KindNow);
 
     public IComponent PayDay()
     {
@@ -83,11 +100,9 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     public IComponent RestKeys() => new FormSegmented("rest", "budget.rest", state, RestChoices, RestNow);
 
-    public FormSelect RestList() => new("rest", "budget.rest", state, RestChoices, RestNow) { Dropdown = true };
-
     private static Choice[] RestChoices => [new(Nothing, "budget.rest.none", Ic.X), new(Collect, "budget.rest.collect", Sym.Arrows), new(Goal, "budget.rest.goal", Sym.Piggy)];
 
-    public FormControl Cap() => new FormControl("cap", "budget.cap", state, ControlKind.Text, 30, row?.CarryCap is { } cap ? FormAmount.Show(PlanText.Num(cap), Currency) : "").Amount(Sign);
+    private AmountField Cap() => new("cap", "budget.cap", state, Currency, row?.CarryCap is { } cap ? FormAmount.Easy(PlanText.Num(cap), Currency) : "") { HintKey = "budget.cap_hint" };
 
     /// <summary>The goal the rest goes to, or, without one, the way to make one.</summary>
     public IComponent GoalList() => choices.Goals.Count == 0
@@ -96,24 +111,18 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     public FormSwitch Over() => new("over", "budget.over_off", state, row?.Carry is "negative" or "full");
 
-    /// <summary>What the choice of the time asks for, right under it.</summary>
-    public IComponent[] Time() => [PayDay(), Span(), Rhythm()];
-
     /// <summary>What happens at the end: the rest with its choice, and what was spent too much. A project ends once and has none of it.</summary>
-    public IComponent End(IComponent rest) => new El(Tag.Div,
-        new ShownWhen(state, "kind", ["project"], rest, new ShownWhen(state, "rest", [Collect], Cap().Hint("budget.cap_hint")), new ShownWhen(state, "rest", [Goal], GoalList()), Over()) { Not = true },
+    private El End() => new El(Tag.Div,
+        new ShownWhen(state, "kind", ["project"], RestKeys(), new ShownWhen(state, "rest", [Collect], Cap()), new ShownWhen(state, "rest", [Goal], GoalList()), Over()) { Not = true },
         new ShownWhen(state, "kind", ["project"], new Muted(new T("budget.project_hint")))).Class("bf-col");
-
-    public FormControl[] What() => IsNew ? [Name().Placeholder("budget.name_example").Autofocus(), Amount().Placeholder("budget.amount_example")] : [Name(), Amount()];
 
     private FoldCard More()
     {
-        string[] folded = ["currency", "startsOn", "endsOn", "carryStart", "carryFrom"];
+        string[] folded = ["startsOn", "endsOn", "carryStart", "carryFrom"];
         var project = row is { Period: "project" };
         var from = new ShownWhen(state, "carryStart", ["from_date"], new FormControl("carryFrom", "budget.carry_from", state, ControlKind.Date, start: Iso(row?.CarryFrom)));
         List<IComponent> fields =
         [
-            new FormControl("currency", "budget.currency", state, maxLength: 3, start: Currency).Required().Raw("characters"),
             new ShownWhen(state, "kind", ["project"], new FormControl("startsOn", "budget.starts_on", state, ControlKind.Date, start: Iso(project ? null : row?.StartsOn))) { Not = true },
             new ShownWhen(state, "kind", ["project"], new FormControl("endsOn", "budget.ends_on", state, ControlKind.Date, start: Iso(project ? null : row?.EndsOn))) { Not = true },
             new ShownWhen(state, "kind", ["project"], new FormSelect("carryStart", "budget.carry_start", state, [.. BudgetCarryOver.Starts.Select(m => new Choice(m, "budget.carry_start." + m))], row?.CarryStart ?? "first") { Dropdown = true }, from) { Not = true },
@@ -161,11 +170,6 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
         return (error ?? FormAmount.Refused("amount")) with { Fields = fields };
     }
 
-    /// <summary>What stands in the fields now, for the same form in another look.</summary>
-    public static FormState Typed(FormData f) => FormState.Failed(
-        new[] { FormState.FormField, "name", "amount", "currency", "category", "kind", "payDay", "firstDay", "lastDay", "rhythm", "anchorOn", "lengthDays", "rest", "cap", "goal", "over", "startsOn", "endsOn", "carryStart", "carryFrom", "isActive" }.ToDictionary(n => n, n => f.Get(n)),
-        new Dictionary<string, string>(), focus: false);
-
     public static (ScopeCategoryRequest[] Categories, Guid[] Accounts, Guid[] Merchants, Guid[] Collections) Scope(BudgetScope s) =>
         ([.. s.Categories.Select(c => new ScopeCategoryRequest(c.Id, c.IncludeChildren))], [.. s.Accounts], [.. s.Merchants], [.. s.Collections]);
 
@@ -178,79 +182,22 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
     }
 }
 
-/// <summary>Look A: the time over the whole width, because it decides what the form asks for; under it at the left what the budget is, at the right what happens at its end.</summary>
-internal sealed class BudgetFormColumns(BudgetForm f) : IComponent
-{
-    // the conditions are registered as the page is built, before the choices that mark them are written (ShownWhen)
-    private readonly IComponent[] _time = f.Time();
-    private readonly IComponent _end = f.End(f.RestKeys());
-
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("bf"u8);
-        new El(Tag.Div, [f.Kinds(), .. _time]).Class("bf-col").Write(ref h);
-        h.Open(Tag.Div); h.Class("bf-cols"u8);
-        new El(Tag.Div, [.. f.What(), .. f.IsNew ? new IComponent[] { f.Category() } : []]).Class("bf-col").Write(ref h);
-        new BudgetGround("budget.at_end", _end).Write(ref h);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>Look B: the amount first with its time beside it, then the name and the category, then the end, one line of two fields under the other.</summary>
-internal sealed class BudgetFormAmount(BudgetForm f) : IComponent
-{
-    private readonly IComponent[] _time = f.Time();
-    private readonly IComponent _end = f.End(f.RestList());
-
-    public void Write(ref Html h)
-    {
-        var what = f.What();
-        h.Open(Tag.Div); h.Class("bf"u8);
-        new El(Tag.Div, what[1], new El(Tag.Div, [f.KindList(), .. _time]).Class("bf-col")).Class("bf-cols").Write(ref h);
-        new El(Tag.Div, [what[0], .. f.IsNew ? new IComponent[] { f.Category() } : []]).Class("bf-cols").Write(ref h);
-        new BudgetGround("budget.at_end", _end).Write(ref h);
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>Look C: three cards side by side, what it is, how much and for how long, and its end.</summary>
-internal sealed class BudgetFormCards(BudgetForm f) : IComponent
-{
-    private readonly IComponent[] _time = f.Time();
-    private readonly IComponent _end = f.End(f.RestList());
-
-    public void Write(ref Html h)
-    {
-        var what = f.What();
-        h.Open(Tag.Div); h.Class("bf"u8);
-        h.Open(Tag.Div); h.Class("bf-three"u8);
-        new BudgetGround("budget.part.what", [what[0], .. f.IsNew ? new IComponent[] { f.Category() } : []]).Write(ref h);
-        new BudgetGround("budget.part.amount", [what[1], f.KindList(), .. _time]).Write(ref h);
-        new BudgetGround("budget.at_end", _end).Write(ref h);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-    }
-}
-
 /// <summary>What belongs together in the form, on a card of its own with its heading.</summary>
-internal sealed class BudgetGround(string key, params IComponent[] parts) : IComponent
+internal sealed class BudgetGround(string? key, params IComponent[] parts) : IComponent
 {
     public void Write(ref Html h)
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bf-ground"u8);
-        h.Open(Tag.H3); h.T(key); h.Close(Tag.H3);
+        if (key is not null) { h.Open(Tag.H3); h.T(key); h.Close(Tag.H3); }
         foreach (var p in parts) p.Write(ref h);
         h.Close(Tag.Section);
     }
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class BudgetFormPage(ReadBudgetForm offer, ReadLooks looks, ChooseLook choose, TimeProvider time) : Page
+public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time) : Page
 {
-    private BudgetFormChoices _choices = new([], [], null);
-    private char _look = Looks.First;
-    private FormState? _typed;
+    private BudgetFormChoices _choices = new([], [], null, []);
     private bool _admin;
 
     protected async ValueTask Begin(PageContext c)
@@ -259,34 +206,21 @@ public abstract class BudgetFormPage(ReadBudgetForm offer, ReadLooks looks, Choo
         var r = await c.Run(offer, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.BudgetForm];
-    }
-
-    /// <summary>The switch of the looks was pressed: it is remembered and the form comes again with what was typed. Null when the post was a save.</summary>
-    protected async ValueTask<PageResult?> Switched(PageContext c, FormData form)
-    {
-        if (LookSwitch.Pressed(form) is not { } look || !c.Allows(FinanzenHost.Perm.Admin)) return null;
-        var done = await c.Run(choose, new LookChoice(Looks.BudgetForm, look));
-        if (!done.Ok) return PageResult.Fail(done.Error!);
-        await Load(c);
-        _typed = BudgetForm.Typed(form);
-        return PageResult.Render();
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, BudgetRow? row) => new(titleKey, back,
-        [new BudgetForm(_typed ?? Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _look, _admin, action)], [],
+        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _admin, action)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = BudgetForm.FormId }], 'l');
 }
 
 /// <summary>A budget by hand. Its first category is chosen here, everything else it may count on its own page.</summary>
 [Page("/budgets/new", FinanzenHost.Perm.Write)]
-public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, ReadLooks looks, ChooseLook choose, TimeProvider time) : BudgetFormPage(offer, looks, choose, time)
+public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, TimeProvider time) : BudgetFormPage(offer, time)
 {
     public override ValueTask Load(PageContext c) => Begin(c);
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (await Switched(c, form) is { } again) return again;
         var request = BudgetForm.Read(form, null, out var wrong);
         if (wrong.Count > 0) return PageResult.From(BudgetForm.Named(null, request.Period, wrong));
         var made = await c.Run(create, request);
@@ -297,10 +231,10 @@ public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, Rea
 }
 
 /// <summary>The form of a budget as a dialog page (<c>/budgets/{id}/edit</c>).</summary>
-// the budget (2 trips), what the form offers and the look
+// the budget (2 trips) and what the form offers
 [Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
-[Budget(Calls = 4, Trips = 6)]
-public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, ReadLooks looks, ChooseLook choose, TimeProvider time) : BudgetFormPage(offer, looks, choose, time)
+[Budget(Calls = 3, Trips = 5)]
+public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, TimeProvider time) : BudgetFormPage(offer, time)
 {
     private BudgetRow _row = null!;
 
@@ -314,7 +248,6 @@ public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBud
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (await Switched(c, form) is { } again) return again;
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var current = await c.Run(read, new BudgetQuery(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);

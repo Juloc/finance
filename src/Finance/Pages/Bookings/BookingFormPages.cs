@@ -104,9 +104,6 @@ internal sealed class BookingNewForm : IComponent
     {
         var (manual, own) = (Manual(choices), Own(choices));
         var start = manual.Where(a => a.Id.ToString() == preset).Concat(manual).First().Id;
-        var byId = choices.Categories.ToDictionary(x => x.Id);
-        var categories = new List<Choice> { new("", "contract.no_category") };
-        categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && byId.TryGetValue(p, out var parent) ? parent.Name + " › " : "") + x.Name)));
         // a transfer needs two accounts of one's own, one of them filled by hand
         var moves = own.Count > 1 && own.Any(a => a.Extra == "manual");
         var kinds = new List<Choice> { new("expense", "booking.kind.expense", Ic.ArrowUp), new("income", "booking.kind.income", Ic.ArrowDown) };
@@ -114,18 +111,18 @@ internal sealed class BookingNewForm : IComponent
 
         var plain = new FormGrid(
             new FormControl("counterparty", "booking.counterparty", form, maxLength: BookingLimits.Counterparty).Hints("off"),
-            new FormSelect("accountId", "booking.account", form, [.. manual.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], start.ToString()) { Dropdown = true },
-            new FormWide(new FormSelect("categoryId", "booking.category", form, [.. categories], "") { Search = true }));
+            Picks.Account("accountId", "booking.account", form, manual, start),
+            new FormWide(Picks.Category("categoryId", "booking.category", form, choices.Categories, null, recent: choices.Recent)));
         IComponent spent = moves ? new ShownWhen(form, "kind", ["expense", "income"], plain) : plain;
         IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new FormGrid(
-            new FormSelect("fromId", "booking.from", form, [.. own.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], (own.Any(a => a.Id == start) ? start : own.First(a => a.Extra == "manual").Id).ToString()) { Dropdown = true },
-            new FormSelect("toId", "booking.to", form, [new Choice("", "tidyup.other_none"), .. own.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], "") { Dropdown = true },
+            Picks.Account("fromId", "booking.from", form, own, own.Any(a => a.Id == start) ? start : own.First(a => a.Extra == "manual").Id),
+            Picks.Account("toId", "booking.to", form, own, null, "tidyup.other_none"),
             new FormWide(new Muted(new T("booking.transfer_hint")))));
 
         _form = new Form("/bookings/new", [.. ahead ? new IComponent[] { new Notice("", new T("planned.offer")) } : [],
             new FormGrid(
                 new FormWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
-                new FormControl("amount", "booking.amount", form, ControlKind.Text, 30).Required().Autofocus().Placeholder("budget.amount_example").Amount(MoneyText.Sign(manual.First(a => a.Id == start).Currency ?? "EUR")),
+                new AmountField("amount", "booking.amount", form, manual.First(a => a.Id == start).Currency ?? "EUR") { Required = true, Autofocus = true },
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
             new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),

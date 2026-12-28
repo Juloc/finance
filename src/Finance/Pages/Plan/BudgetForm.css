@@ -9,3 +9,6 @@
   .bf-three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--s4); }
   .bf-three > .bf-ground { align-content: start; }
 }
+/* the tiles of the time stand in the set-in area, as every group of keys; the shadow of the last card has room before the keys of the window */
+.bf-kinds { padding: var(--s3) var(--s3) var(--s2); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+form:has(> .bf) { padding-bottom: var(--s4); }

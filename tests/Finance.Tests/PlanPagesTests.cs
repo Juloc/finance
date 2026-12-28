@@ -402,24 +402,33 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Theory]
-    [InlineData("/planned/new", "bf-three")]
-    [InlineData("/budgets/new", "bf-three")]
-    public async Task Only_an_administrator_chooses_the_look_of_a_form_and_what_was_typed_stays(string path, string mark)
+    [InlineData("/planned/new")]
+    [InlineData("/budgets/new")]
+    public async Task Only_an_administrator_compares_the_looks_of_a_choice(string path)
     {
         FinanceApp.SkipIfMissing();
-        const string Switch = "name=\"look\"";
+        const string Switch = "class=\"pf-looks\"";
         var member = await app.NewPersonAsync("v" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Contains(Switch, (await GetAsync(app.Anna, path)).Html);
-        var changed = await PostAsync(app.Anna, path, ("look", "c"), ("name", "Beispiel Reparatur"));
-        Assert.Contains(mark, changed.Html);
-        Assert.Contains("Beispiel Reparatur", changed.Html);
-        Assert.Contains(mark, (await GetAsync(app.Anna, path)).Html);
-
-        await PostAsync(member, path, ("look", "c"));
         var (status, html) = await GetAsync(member, path);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.DoesNotContain(Switch, html);
-        Assert.DoesNotContain(mark, html);
+        Assert.Contains("class=\"pf-list look-a\"", html);
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(member, "/look", ("what", "free-card"), ("look", "b"))).Status);
+    }
+
+    [Fact]
+    public async Task The_rows_of_a_category_choice_can_be_read_anew()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("v" + Guid.NewGuid().ToString("N")[..8]);
+        var made = await PostAsync(p, "/categories/new", ("name", "Beispielgarten"));
+        Assert.StartsWith("/categories?made=", made.Location);
+        var id = made.Location!.Split("made=")[1].Split('&')[0];
+        var (status, html) = await GetAsync(p, "/categories/pick");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"value=\"{id}\"", html);
+        Assert.Contains("Beispielgarten", html);
+        Assert.DoesNotContain(id, (await GetAsync(app.Anna, "/categories/pick")).Html);          // every person's own
     }
 }

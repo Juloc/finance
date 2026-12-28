@@ -114,8 +114,6 @@ internal static class RuleForm
         var fields = CategoryRule.Fields.Where(f => f != "counterparty_norm").Select(f => new Choice(f, "rule.field." + f)).ToArray();
         var modes = CategoryRule.Modes.Select(m => new Choice(m, "rule.mode." + m)).ToArray();
         var directions = CategoryRule.Directions.Select(d => new Choice(d, "rule.dir." + d)).ToArray();
-        var categories = new List<Choice> { new("", "rule.no_category") };
-        categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && choices.Categories.FirstOrDefault(y => y.Id == p) is { } parent ? parent.Name + " › " : "") + x.Name)));
         var merchants = new List<Choice> { new("", "common.none") };
         merchants.AddRange(merchantNames.Select(m => new Choice(m.Key.ToString(), "", Text: m.Value)).OrderBy(c => c.Text, StringComparer.OrdinalIgnoreCase));
         // what is asked follows what the rule looks at: words, a merchant or an account number (the conditions are registered before the choice that marks them is written)
@@ -129,7 +127,7 @@ internal static class RuleForm
         var narrowed = r is { Direction: not "any" } or { MinAmount: not null } or { MaxAmount: not null } or { Mcc.Length: > 0 } || new[] { "minAmount", "maxAmount", "mcc" }.Any(n => state.Value(n, "").Length > 0) || state.Value("direction", "any") != "any";
         return new DialogCard(titleKey, "/rules",
             [new El(Tag.Div, new Form(action, new FormGrid(
-                field, new FormSelect("categoryId", "rule.target", state, [.. categories], r?.CategoryId?.ToString() ?? "") { Search = true },
+                field, Picks.Category("categoryId", "rule.target", state, choices.Categories, r?.CategoryId, "rule.no_category", choices.Recent),
                 new FormWide(new El(Tag.Div, words, merchant, account)),
                 new FoldCard("rule.only_when", new FormGrid(
                     new FormControl("minAmount", "rule.min_amount", state, maxLength: 30, start: r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),

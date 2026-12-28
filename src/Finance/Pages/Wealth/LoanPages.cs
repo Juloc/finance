@@ -24,20 +24,20 @@ internal static class LoanForm
         ];
         if (pre is not null) { fields.Add(new HiddenField("contractId", pre.ContractId.ToString("D"))); fields.Add(new HiddenField("interval", pre.Interval.ToString(CultureInfo.InvariantCulture))); }
         else if (l is not null) fields.Add(new HiddenField("interval", l.Interval.ToString(CultureInfo.InvariantCulture)));
-        if (l is null) fields.Add(new FormControl("currency", "loan.currency", state, maxLength: 3, start: currency).Required().Raw("characters"));
+        if (l is null) fields.Add(AmountField.Currency("currency", "loan.currency", state, accounts.Select(a => a.Currency), currency));
         else fields.Add(new HiddenField("currency", currency));
-        fields.Add(new FormSelect("accountId", "loan.account", state, [new Choice("", "loan.no_account"), .. accounts.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], l?.AccountId?.ToString() ?? ""));
+        fields.Add(Picks.Account("accountId", "loan.account", state, accounts, l?.AccountId, "place.no_account"));
         if (l is null)
         {
             // the plan needs a start: what is owed on a day, or the original amount and the day the loan started (without one of the two it cannot run)
             fields.Add(new Muted("loan.debt_either"));
-            fields.Add(new FormControl("amount", "loan.debt", state, ControlKind.Text, 30, "").Amount(MoneyText.Sign(currency)).Hint("loan.debt_hint"));
+            fields.Add(new AmountField("amount", "loan.debt", state, currency) { HintKey = "loan.debt_hint" });
             fields.Add(new FormControl("asOf", "loan.debt_on", state, ControlKind.Date, start: pre is null ? "" : Day(pre.Today)));
-            fields.Add(new FormControl("originalAmount", "loan.original", state, ControlKind.Text, 30, "").Amount(MoneyText.Sign(currency)));
+            fields.Add(new AmountField("originalAmount", "loan.original", state, currency));
             fields.Add(new FormControl("startOn", "loan.start_on", state, ControlKind.Date, start: ""));
         }
         fields.Add(new FormControl("interestRate", "loan.rate", state, ControlKind.Text, 8, l?.Rate ?? "").Hints("off", "decimal").Hint("loan.plan_hint"));
-        fields.Add(new FormControl("payment", "loan.payment", state, ControlKind.Text, 30, l?.Payment is { } p ? FormAmount.Show(PlanText.Num(p), currency) : pre is not null ? FormAmount.Show(PlanText.Num(pre.Payment), currency) : "").Amount(MoneyText.Sign(currency)));
+        fields.Add(new AmountField("payment", "loan.payment", state, currency, l?.Payment is { } p ? FormAmount.Show(PlanText.Num(p), currency) : pre is not null ? FormAmount.Show(PlanText.Num(pre.Payment), currency) : ""));
         fields.Add(new FormSelect("cycle", "loan.cycle", state, [new Choice("", "loan.no_plan"), .. LoanStore.Cycles.Select(k => new Choice(k, "loan.cycle." + k))], l?.Cycle ?? pre?.Cycle ?? ""));
         fields.Add(new FormControl("firstPaymentOn", "loan.first_payment", state, ControlKind.Date, start: Day(l?.FirstPaymentOn ?? pre?.FirstPaymentOn)));
         if (l is not null)
@@ -48,7 +48,7 @@ internal static class LoanForm
             if (unknown) start = start.Hint("loan.began_why");
             else if (l.StartedOn is null && l.BeganOn is { } began) start = start.Hint("loan.began_computed." + l.BeganFrom, ("day", PlanText.Day(began)));
             fields.Add(start);
-            fields.Add(new FormControl("originalAmount", "loan.original", state, ControlKind.Text, 30, l.OriginalAmount is { } o ? FormAmount.Show(PlanText.Num(o), currency) : "").Amount(MoneyText.Sign(currency)));
+            fields.Add(new AmountField("originalAmount", "loan.original", state, currency, l.OriginalAmount is { } o ? FormAmount.Show(PlanText.Num(o), currency) : ""));
         }
         fields.Add(new FormControl("endsOn", "loan.ends_on", state, ControlKind.Date, start: Day(l?.EndsOn)).Hint("loan.ends_hint"));
         fields.Add(new FormSwitch("inNetWorth", "loan.in_net_worth", state, l?.InNetWorth ?? true));
@@ -257,7 +257,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, UpdateLoa
         List<IComponent> inner =
         [
             new Form(back, [
-                new FormControl("extra", "loan.extra_amount", Form, ControlKind.Text, 30, _extraText).Amount(MoneyText.Sign(_loan.Currency)),
+                new AmountField("extra", "loan.extra_amount", Form, _loan.Currency, _extraText),
                 new FormControl("on", "loan.extra_on", Form, ControlKind.Date, start: _extraOn.Length > 0 ? _extraOn : _today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new Button("loan.extra_show", ButtonKind.Tonal) { IconName = Ic.Refresh },
             ]) { Get = true },
@@ -325,7 +325,7 @@ public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
         const string id = "dialog-form";
         var back = "/wealth/loans/" + _loan.Id;
         page.Title("loan.new_figure").AddDialog(new DialogCard("loan.new_figure", back, [new Form(back + "/figure", new FormGrid(new Muted("loan.figure_hint"),
-                new FormControl("amount", "loan.debt", Form, ControlKind.Text, 30, "").Required().Autofocus().Amount(MoneyText.Sign(_loan.Currency)),
+                new AmountField("amount", "loan.debt", Form, _loan.Currency) { Required = true, Autofocus = true },
                 new FormControl("asOf", "loan.debt_on", Form, ControlKind.Date, start: "").Required(),
                 new FormWide(new FormControl("note", "loan.figure_note", Form, ControlKind.Text, 500, "")))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));

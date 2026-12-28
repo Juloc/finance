@@ -19,6 +19,17 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
     /// <summary>A minus may be typed too.</summary>
     public bool Signed { get; init; }
 
+    // the currencies the ECB gives a rate for: what is left to choose after the person's own
+    private static readonly string[] Usual = ["EUR", "USD", "GBP", "CHF", "AUD", "BRL", "CAD", "CNY", "CZK", "DKK", "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "ZAR"];
+
+    /// <summary>What a form offers: the currencies of the person's accounts, the one it has now, then the usual others.</summary>
+    public static IReadOnlyList<string> Offer(IEnumerable<string?> own, string now) => [.. own.OfType<string>().Append(now).Concat(Usual).Where(c => c.Length == 3).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The currency alone, for a form with more than one amount in it.</summary>
+    public static FormSelect Currency(string name, string labelKey, FormState state, IEnumerable<string?> own, string now) => new(name, labelKey, state, Choices(Offer(own, now)), now) { Dropdown = true, Search = true };
+
+    private static Choice[] Choices(IEnumerable<string> currencies) => [.. currencies.Select(c => new Choice(c, "", Text: MoneyText.Sign(c) is var sign && sign == c ? c : c + " " + sign))];
+
     public void Write(ref Html h)
     {
         h.Use("p/AmountField.css"); h.Use("p/AmountField.js");
@@ -28,9 +39,9 @@ internal sealed class AmountField(string name, string labelKey, FormState state,
         if (Autofocus) field.Autofocus();
         h.Open(Tag.Div); h.Class("am"u8);
         if (!HideLabel) { h.Open(Tag.Span); h.Class("am-label"u8); h.Set(Attr.AriaHidden, "true"); h.T(labelKey); h.Close(Tag.Span); }
-        h.Open(Tag.Div); h.Class("am-one"u8); if (Currencies.Count > 1) h.Class("choice"u8);
+        h.Open(Tag.Div); h.Class("am-one"u8); if (Currencies.Count > 1) h.Class("two"u8);
         field.Write(ref h);
-        if (Currencies.Count > 1) new FormSelect(CurrencyName, "contract.currency", state, [.. Currencies.Select(c => new Choice(c, "", Text: MoneyText.Sign(c) is var sign && sign == c ? c : c + " " + sign))], currency) { HideLabel = true, Dropdown = true }.Write(ref h);
+        if (Currencies.Count > 1) new FormSelect(CurrencyName, "contract.currency", state, Choices(Currencies), currency) { HideLabel = true, Dropdown = true }.Write(ref h);
         else { h.Open(Tag.Span); h.Class("am-sign"u8); h.Text(MoneyText.Sign(currency)); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Div);

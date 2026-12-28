@@ -125,7 +125,7 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         if (_choosing is { } fields)
         {
             var back = Href(_view.What, fields.Any(x => x.Item1 == "payees") ? null : _view.Open!.Group.Key);
-            page.AddDialog(new DialogCard("tidyup.ask", back, [new CategoryPicker(Href(_view.What), "category", Picker.Items(_view.Categories)) { Fields = fields, AllowNone = false, NewHref = "/categories/new" }], [], []));
+            page.AddDialog(PickWindow.Category("tidyup.ask", Href(_view.What), back, "category", _view.Categories, fields));
             return;
         }
         var offers = _view.What == TidyWhat.Offers;

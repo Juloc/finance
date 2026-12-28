@@ -24,7 +24,7 @@ internal static class AccountForm
                 : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Where(k => k != "cash" || existing.Source == "file" || existing.Kind == "cash").Select(k => new Choice(k, "kind." + k))], existing.Kind).Hint("account.own_kind_hint"),
         ];
         if (manual) fields.Add(new FormControl("institution", "account.institution", state, maxLength: AccountRequest.MaxInstitution, start: existing?.Institution ?? ""));
-        if (existing is null) fields.Add(new FormControl("currency", "account.currency", state, maxLength: 3, start: "EUR").Required().Hint("account.currency_hint").Raw("characters"));
+        if (existing is null) fields.Add(AmountField.Currency("currency", "account.currency", state, [], "EUR"));
         if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? ""));
         fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters") is var iban && existing?.IbanLast4 is { } last ? iban.Hint("account.iban_kept", ("last4", last)) : iban.Hint("account.iban_hint"));
         return new DialogCard(titleKey, leave, [new Form(action, new FormGrid([.. fields])) { Id = id }],
@@ -168,8 +168,7 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd");
         page.TitleOf(_account!.Name).AddDialog(new DialogCard("balance.title", "/accounts", [new Form($"/accounts/{_account.Id}/balance", new FormGrid(
-            new FormControl("amount", "balance.amount", Form, ControlKind.Text, 30).Required().Autofocus().Hint("balance.amount_hint").Amount(MoneyText.Sign(_account.Currency)),
-            new FormControl("currency", "balance.currency", Form, maxLength: 3, start: _account.Currency).Required().Raw("characters"),
+            new AmountField("amount", "balance.amount", Form, _account.Currency) { Required = true, Autofocus = true, Signed = true, HintKey = "balance.amount_hint", Currencies = AmountField.Offer([], _account.Currency) },
             new FormControl("asOf", "balance.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
             new FormWide(new FormControl("note", "balance.note", Form, ControlKind.Multiline, 2000)))) { Id = id }], [],
             [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l') { TitleValues = [("name", _account.Name)] });
