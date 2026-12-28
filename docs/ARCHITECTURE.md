@@ -1317,7 +1317,7 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **One step** (`OrderPayee`) gives the chosen bookings the category (`manual`) and, with "Künftig immer so", teaches the same rule a single booking teaches (13.4) and lets it work on the rest. Ids of another payee, account or person are left out without a word.
 - **"Ist eine Umbuchung"** stands among the keys: the bookings are marked as transfers instead of getting a category, as on one booking (`transfer_source = 'manual'`), and "Künftig immer so" remembers it as a transfer rule without a target. Taken back, a booking that found its other side since stays a transfer.
 - **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
-- **Two versions** of the page stand side by side until the owner has chosen (`tidy.version`, an administrator's setting; everybody else sees the first).
+- **One look, by the width of the window:** from 900 px on the payees are a list beside the open one, below that each payee is a tile with its likely categories as keys. Both are in the page and the style sheet shows one, so nothing jumps.
 
 ### 13.13 The AI proposes, the person takes (2026-12-28)
 

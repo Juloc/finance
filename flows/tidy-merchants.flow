@@ -2,7 +2,7 @@
 open /tidy/merchants
 expect text Drogerie Sonnenschein
 expect text DROGERIE SONNENSCHEIN 0412
-press Put together
+press Put the ticked together
 expect url /tidy/merchants?done=1
 expect no text DROGERIE SONNENSCHEIN 0412
 press Undo

@@ -12,27 +12,6 @@ using System.Text.Json;
 
 namespace Finance.Services;
 
-/// <summary>Which version of "Aufräumen" the person sees (1 or 2). Only an administrator can choose; everybody else has version 1.</summary>
-public static class TidyVersion
-{
-    public const string Key = "tidy.version";
-}
-
-public sealed record TidyVersionChoice(int Version);
-
-[NoTool("how a page looks, chosen by an administrator")]
-public sealed class ChooseTidyVersion : Service<TidyVersionChoice, None>
-{
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Admin) { GoesOut = false };
-
-    protected override async ValueTask<Result<None>> Run(Call<TidyVersionChoice> c)
-    {
-        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct,
-            c.UserId, TidyVersion.Key, c.In.Version == 2 ? "2" : "1");
-        return new None();
-    }
-}
-
 /// <summary>What the page asks for: which bookings, and the payee that is open (null: the first one).</summary>
 public sealed record TidyQuery(TidyWhat What = TidyWhat.Open, string? Payee = null);
 
@@ -58,7 +37,7 @@ public sealed record TidyStep(Guid Id, string Name, Guid? CategoryId, int Count,
     public bool Transfer { get; init; }
 }
 
-public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups, long GroupsInAll, long BookingsInAll, TidyOpen? Open, IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<(Guid Id, bool In)> Often, long Others, int Version)
+public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups, long GroupsInAll, long BookingsInAll, TidyOpen? Open, IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<(Guid Id, bool In)> Often, long Others)
 {
     public IReadOnlyList<TidyStep> Steps { get; init; } = [];
 }
@@ -68,7 +47,7 @@ public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups
 /// the categories, then what depends on them.
 /// </summary>
 [NoTool("feeds the page; the tools read the bookings without a category and set it")]
-public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPageView>
+public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
 {
     public const int MostGroups = 60, MostBookings = 100, MostOffers = 100, OffersOf = 400;
 
@@ -142,8 +121,7 @@ public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPa
         }
         var one = open is null ? null : new TidyOpen(list.First(g => g.Key == open), bookings.Items);
         List<(Guid Id, bool In)> use = [.. often.Items.Where(o => active.Contains(o.Id))];
-        var version = (await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(TidyVersion.Key) == "2" ? 2 : 1;
-        return new TidyPageView(what, list, groupsInAll, bookingsInAll, one, categories.Items, use, others.Items[0], version) { Steps = steps.Items };
+        return new TidyPageView(what, list, groupsInAll, bookingsInAll, one, categories.Items, use, others.Items[0]) { Steps = steps.Items };
     }
 }
 

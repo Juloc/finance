@@ -14,16 +14,14 @@ namespace Finance.Pages;
 
 /// <summary>
 /// "Aufräumen" (PAGES.md): who was paid, with the bookings that have no category, or one the app only guessed. One press on a category orders all chosen bookings of a payee, "Künftig immer so" teaches the rule, and the page goes on to the
-/// next payee, so the whole list is done one after the other. Every step can be taken back. Two versions, the switch is for an administrator only: <see cref="TidyPanes"/> has the list with the open payee beside it,
-/// <see cref="TidyCards"/> a card for each payee with the likely categories on it. To give up a version, delete its class and take the other one in <see cref="Define"/>.
+/// next payee, so the whole list is done one after the other. Every step can be taken back.
+/// On a wide window the list stands beside the open payee (<see cref="TidyPanes"/>), on a phone each payee is a tile with its likely categories as keys (<see cref="TidyCards"/>).
 /// </summary>
 [Page("/tidy", FinanzenHost.Perm.Read)]
-public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob, ChooseTidyVersion choose) : Page
+public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob) : Page
 {
-    public const string VersionField = "version";
-
     private TidyPageView _view = null!;
-    private bool _write, _admin, _asked, _done;
+    private bool _write, _asked, _done;
     private (Guid Id, JobView? View)? _job;
 
     public static string Href(TidyWhat what, string? payee = null, bool done = false, Guid? undo = null)
@@ -37,7 +35,6 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var payee = c.Query("p");
         var r = await c.Run(read, new TidyQuery(What(c.Query("what")), PayeeKey.Parse(payee) is null ? null : payee));
         if (!r.Ok) { c.Fail(r.Error!); return; }
@@ -51,11 +48,6 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var what = What(c.Query("what"));
-        if (form.Get(VersionField) is { Length: > 0 } version)
-        {
-            var chosen = await c.Run(choose, new TidyVersionChoice(version == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect(Href(what)) : PageResult.Fail(chosen.Error!);
-        }
         if (Guid.TryParse(c.Query("undo"), out var step))
         {
             var back = await c.Run(undo, new TidyUndo(step));
@@ -94,16 +86,16 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
     public override void Define(PageBody page)
     {
         page.Title("tidyup.title").Layout("stack");
-        if (_asked) page.TitleOf(_view.Open!.Group.Name).Back(Href(_view.What)); else if (_view.Version == 2 || _view.Open is null) page.HeadUnseen();
+        if (_asked) page.TitleOf(_view.Open!.Group.Name).Back(Href(_view.What)); else if (_view.Open is null) page.HeadUnseen();
         var words = new TidyWords(_view, _done && _write);
         page.Add(new Piece((ref Html h) => { h.Use(TidyWords.Css); h.Use(TidyWords.Js); }));
         page.Add(new El(Tag.Div, new OrderCapsule("tidyup")).Class(_asked ? "tu-top tu-asked" : "tu-top"));
-        if (_view.What == TidyWhat.Offers) { page.Add(new TidyOffers(words, _job, _write, _admin)); return; }
-        foreach (var part in _view.Version == 2 && !_asked ? [new TidyCards(words, _write, _admin)] : TidyPanes.Parts(words, _write, _admin, _asked)) page.Add(part);
+        if (_view.What == TidyWhat.Offers) { page.Add(new TidyOffers(words, _job, _write)); return; }
+        foreach (var part in TidyPanes.Parts(words, _write, _asked)) page.Add(part);
     }
 }
 
-/// <summary>What both versions say and draw: the head with what waits, the mark and the keys of a category, the last steps.</summary>
+/// <summary>What the pages say and draw: the head with what waits, the mark and the keys of a category, the last steps.</summary>
 internal sealed class TidyWords(TidyPageView view, bool done)
 {
     public const string Css = "p/TidyPage.css", Js = "p/TidyPage.js";
@@ -170,43 +162,70 @@ internal sealed class TidyWords(TidyPageView view, bool done)
             To(TidyNamesPage.Address, "tidyup.names"), To(TidyDoublesPage.Address, "tidyup.doubles"));
     }
 
-    /// <summary>The two versions, for an administrator; the page at <paramref name="here"/> takes the answer in <see cref="TidyPage.VersionField"/>.</summary>
-    public static Form Versions(string here, int now) => new(here, new El(Tag.Div, [.. new[] { "1", "2" }.Select(n => new Button("planned.version", now.ToString(CultureInfo.InvariantCulture) == n ? ButtonKind.Tonal : ButtonKind.Quiet)
-        { Words = [("n", n)], Name = TidyPage.VersionField, Value = n, Size = ButtonSize.Small })]).Class("cluster")) { Layout = "" };
-
-    /// <summary>The head of a page of its own: how many, what they are, the kinds, and its keys.</summary>
-    public static IComponent Top(string here, int count, string textKey, int version, bool admin, IComponent? key) => new Piece((ref Html h) =>
+    /// <summary>The head of a page: how many, what they are, and the kinds.</summary>
+    public static IComponent Top(string here, long count, string textKey, long payees = 0) => new Piece((ref Html h) =>
     {
         h.Open(Tag.Div); h.Class("tu-head"u8);
         h.Open(Tag.Div); h.Class("tu-count"u8);
-        h.Open(Tag.B); h.Text(Number(count)); h.Close(Tag.B); h.Open(Tag.Span); h.T(textKey); h.Close(Tag.Span);
+        h.Open(Tag.B); h.Text(Number(count)); h.Close(Tag.B); h.Open(Tag.Span); h.T(textKey, "n", Number(payees)); h.Close(Tag.Span);
         h.Close(Tag.Div);
         Kinds(here).Write(ref h);
-        if (key is not null || admin)
-        {
-            h.Open(Tag.Div); h.Class("tu-tools"u8);
-            key?.Write(ref h);
-            if (admin) Versions(here, version).Write(ref h);
-            h.Close(Tag.Div);
-        }
         h.Close(Tag.Div);
     });
 
-    /// <summary>What waits: how many, the kinds, the key that asks the AI, and the versions for an administrator.</summary>
-    public IComponent Head(bool write, bool admin) => new Piece((ref Html h) =>
+    /// <summary>The one bar over a list of proposals: all on or off, the key that asks the AI, and the one that takes every ticked row (<paramref name="all"/>: its form and its words; null without rows).</summary>
+    public static IComponent Bar((string Form, string Key)? all, IComponent ask) => new Piece((ref Html h) =>
     {
-        h.Open(Tag.Div); h.Class("tu-head"u8);
-        h.Open(Tag.Div); h.Class("tu-count"u8);
-        h.Open(Tag.B); h.Text(Number(view.BookingsInAll)); h.Close(Tag.B);
-        h.Open(Tag.Span); h.T(view.What switch { TidyWhat.Guessed => "tidyup.head_guessed", TidyWhat.Offers => "tidyup.head_offers", _ => "tidyup.head_open" }, "n", Number(view.GroupsInAll)); h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        Kinds(TidyPage.Href(view.What)).Write(ref h);
+        h.Open(Tag.Div); h.Class("tu-bar"u8); h.Class("tu-take"u8);
+        if (all is not null) All(ref h); else { h.Open(Tag.Span); h.Close(Tag.Span); }
         h.Open(Tag.Div); h.Class("tu-tools"u8);
-        if (write) new Form(TidyPage.Href(TidyWhat.Offers), new Button("tidyup.ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask", Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
-        if (admin) Versions(TidyPage.Href(view.What), view.Version).Write(ref h);
+        ask.Write(ref h);
+        if (all is { } a) new Button(a.Key) { IconName = Ic.Check, FormId = a.Form }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     });
+
+    /// <summary>"Alle an oder ab": by script; without it the boxes are pressed one by one.</summary>
+    public static void All(ref Html h)
+    {
+        h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Type, "button"); h.Set(Attr.Id, "tu-all");
+        Icon.WriteSmall(ref h, "check-all"); h.Open(Tag.Span); h.T("tidyup.none_chosen"); h.Close(Tag.Span); h.Close(Tag.Button);
+    }
+
+    /// <summary>A list of proposals with the names of its two columns.</summary>
+    public static void Open(ref Html h, string who, string what)
+    {
+        h.Open(Tag.Div); h.Class("tu-list"u8);
+        h.Open(Tag.Div); h.Class("tu-heads"u8); h.Set(Attr.AriaHidden, "true"); h.Open(Tag.Span); h.T(who); h.Close(Tag.Span); h.Open(Tag.Span); h.T(what); h.Close(Tag.Span); h.Close(Tag.Div);
+        h.Open(Tag.Ul);
+    }
+
+    public static void Close(ref Html h) { h.Close(Tag.Ul); h.Close(Tag.Div); }
+
+    /// <summary>Whom a row is about, with the box for the key over the list.</summary>
+    public static void Who(ref Html h, (string Form, string Value)? box, Avatar mark, string name, string line, string? why)
+    {
+        h.Open(Tag.Label); h.Class("tu-who"u8);
+        if (box is { } b) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "take"); h.Set(Attr.FormId, b.Form); h.Set(Attr.Value, b.Value); h.Flag(Attr.Checked); }
+        mark.Write(ref h);
+        h.Open(Tag.Span); h.Class("tu-what"u8);
+        h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
+        h.Open(Tag.Small); h.Text(line); if (why is not null) { h.Text(" · "); h.T(why); } h.Close(Tag.Small);
+        h.Close(Tag.Span);
+        h.Close(Tag.Label);
+    }
+
+    private static Form Ask() => new(TidyPage.Href(TidyWhat.Offers), new Button("tidyup.ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask", Size = ButtonSize.Small }) { Layout = "" };
+
+    /// <summary>What waits: how many and the kinds; <paramref name="ask"/> with the key that asks the AI (the proposals have it in their own bar).</summary>
+    public IComponent Head(bool ask) => new Piece((ref Html h) =>
+    {
+        Top(TidyPage.Href(view.What), view.BookingsInAll, view.What switch { TidyWhat.Guessed => "tidyup.head_guessed", TidyWhat.Offers => "tidyup.head_offers", _ => "tidyup.head_open" }, view.GroupsInAll).Write(ref h);
+        if (!ask) return;
+        h.Open(Tag.Div); h.Class("tu-tools"u8); Ask().Write(ref h); h.Close(Tag.Div);
+    });
+
+    public IComponent OffersBar(string form) => Bar(view.Groups.Count == 0 ? null : (form, "tidyup.take_all"), new Form(TidyPage.Href(TidyWhat.Offers), new Button("tidyup.ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask" }) { Layout = "" });
 
     /// <summary>Whom a step was about: the payee, or how many there were when they were taken together.</summary>
     public static string Name(in Html h, TidyStep s) => s.Payees == 1 ? s.Name : h.Plain("tidyup.payees_n").Replace("{n}", Number(s.Payees), StringComparison.Ordinal);
@@ -251,19 +270,19 @@ internal sealed class TidyWords(TidyPageView view, bool done)
             view.Others > 0 ? TidyPage.Href(view.What == TidyWhat.Guessed ? TidyWhat.Open : TidyWhat.Guessed) : null, view.What == TidyWhat.Guessed ? "tidyup.open" : "tidyup.guessed"));
 }
 
-/// <summary>Version 1: the payees at the left, the open one at the right with its bookings to choose from and the categories as keys. A narrow window shows one of the two.</summary>
+/// <summary>The payees at the left, the open one at the right with its bookings to choose from and the categories as keys. A narrow window shows one of the two.</summary>
 internal static class TidyPanes
 {
     /// <summary>The parts of the page. The <see cref="SplitView"/> stands directly in the page: only then the frame leaves the payee's name to it.</summary>
-    public static IComponent[] Parts(TidyWords words, bool write, bool admin, bool asked)
+    public static IComponent[] Parts(TidyWords words, bool write, bool asked)
     {
         var view = words.View;
-        if (view.Open is not { } open) return [words.Head(write, admin), new Piece(words.Last), words.Nothing(), words.Foot(write)];
+        if (view.Open is not { } open) return [words.Head(write), new Piece(words.Last), words.Nothing(), words.Foot(write)];
         var at = view.Groups.TakeWhile(g => g.Key != open.Group.Key).Count();
         var next = view.Groups.Count > 1 ? view.Groups[(at + 1) % view.Groups.Count] : null;
         return
         [
-            new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key, write)) { Bar = words.Head(write, admin) },
+            new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key, write)) { Bar = words.Head(write) },
                 new SplitPane(new TidyAsk(words, open, next, write))
                 {
                     Title = open.Group.Name,
@@ -274,7 +293,7 @@ internal static class TidyPanes
     }
 }
 
-/// <summary>The left side of version 1: the payees, how many more there are, and the foot.</summary>
+/// <summary>The left side: the payees (on a phone as tiles with keys), how many more there are, and the foot.</summary>
 internal sealed class TidyPayees(TidyWords words, string current, bool write) : IComponent
 {
     public void Write(ref Html h)
@@ -287,7 +306,8 @@ internal sealed class TidyPayees(TidyWords words, string current, bool write) : 
                 Lead = words.Mark(g.Suggested, g.Moves), Line = TidyWords.Count(h, g.Count) + (g.Last is { } last ? " · " + AnalysisWords.Day(h, last) : ""),
                 Third = words.Named(h, g) is { } likely ? h.Plain("tidyup.likely_is").Replace("{name}", likely, StringComparison.Ordinal) : null, Current = g.Key == current,
             });
-        new SplitList(TidyPage.Href(view.What), "tidyup.payees", rows).Write(ref h);
+        h.Open(Tag.Div); h.Class("tu-wide"u8); new SplitList(TidyPage.Href(view.What), "tidyup.payees", rows).Write(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("tu-narrow"u8); new TidyCards(words, write).Write(ref h); h.Close(Tag.Div);
         if (view.GroupsInAll > view.Groups.Count) new Muted(new Say("tidyup.shown", ("n", TidyWords.Number(view.Groups.Count)), ("of", TidyWords.Number(view.GroupsInAll)))).Write(ref h);
         words.Foot(write).Write(ref h);
     }
@@ -356,21 +376,19 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
     }
 }
 
-/// <summary>Version 2: a card for each payee with its likely categories as keys; one press orders all of its bookings. "Ansehen" opens the payee as version 1 shows it.</summary>
-internal sealed class TidyCards(TidyWords words, bool write, bool admin) : IComponent
+/// <summary>On a phone: a tile for each payee with its likely categories as keys; one press orders all of its bookings. "Ansehen" opens the payee with everything.</summary>
+internal sealed class TidyCards(TidyWords words, bool write) : IComponent
 {
     public void Write(ref Html h)
     {
         var view = words.View;
-        words.Head(write, admin).Write(ref h);
         words.Last(ref h);
-        if (view.Groups.Count == 0) words.Nothing().Write(ref h);
         h.Open(Tag.Ul); h.Class("tu-cards"u8);
         foreach (var g in view.Groups)
         {
-            h.Open(Tag.Li); h.Set(Attr.Id, SplitList.Anchor(TidyWords.Anchor(g.Key)));
+            h.Open(Tag.Li);
             h.Open(Tag.Div); h.Class("tu-card-head"u8);
-            h.Open(Tag.B); h.Text(g.Name); h.Close(Tag.B);
+            h.Open(Tag.A); h.Set(Attr.Href, TidyPage.Href(view.What, g.Key)); h.Text(g.Name); h.Close(Tag.A);
             h.Open(Tag.B); h.Class("tu-sum"u8); h.Text(TidyWords.Sum(h, g)); h.Close(Tag.B);
             h.Open(Tag.Small); h.Text(TidyWords.Count(h, g.Count) + (g.Last is { } last ? " · " + AnalysisWords.Day(h, last) : "")); h.Close(Tag.Small);
             h.Close(Tag.Div);
@@ -389,86 +407,48 @@ internal sealed class TidyCards(TidyWords words, bool write, bool admin) : IComp
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);
-        words.Foot(write).Write(ref h);
     }
 }
 
 /// <summary>
-/// "Vorschläge": every payee something is proposed for, by the person's own bookings or by the AI, all ticked; one press takes the ticked ones, one press takes them back. "Ändern" opens the payee with all categories. Version 1 is one
-/// list, version 2 puts the payees under the category they would get, so that one that does not belong stands out.
+/// "Vorschläge": every payee something is proposed for, by the person's own bookings or by the AI, all ticked for the key over the list; each row can be taken alone or opened with all categories. One press takes back what one press did.
 /// </summary>
-internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job, bool write, bool admin) : IComponent
+internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job, bool write) : IComponent
 {
     private const string FormId = "tidy-offers";
 
     public void Write(ref Html h)
     {
         var view = words.View;
-        words.Head(write, admin).Write(ref h);
+        words.Head(false).Write(ref h);
+        if (write) words.OffersBar(FormId).Write(ref h);
         words.Last(ref h);
         if (job is { View: not { State: "done" } } running) JobAddress.Region(running.Id, running.View, TidyPage.Href(TidyWhat.Offers), TidyPage.Href(TidyWhat.Offers)).Write(ref h);
         else if (job is { View.Result: TidyOffered { Count: 0 } }) Notice.Info("tidyup.ai_none").Write(ref h);
         if (view.Groups.Count == 0) { if (job is not { View.State: "running" }) words.Nothing().Write(ref h); words.Foot(write).Write(ref h); return; }
 
-        if (write) new Form(TidyPage.Href(TidyWhat.Offers), new HiddenField("do", "take"), new Piece(Bar)) { Layout = "tu-bar tu-take", Id = FormId }.Write(ref h);
-        if (view.Version == 2)
+        if (write) new Form(TidyPage.Href(TidyWhat.Offers), new HiddenField("do", "take")) { Layout = "", Id = FormId }.Write(ref h);
+        TidyWords.Open(ref h, "tidyup.payees", "tidyup.offered");
+        foreach (var g in view.Groups)
         {
-            h.Open(Tag.Div); h.Class("tu-by"u8);
-            foreach (var part in view.Groups.GroupBy(g => g.Suggested!.Value).OrderByDescending(p => p.Count())) ByCategory(ref h, [.. part]);
-            h.Close(Tag.Div);
-        }
-        else
-        {
-            h.Open(Tag.Section); h.Class("tu-part"u8);
-            Rows(ref h, view.Groups, true);
-            h.Close(Tag.Section);
-        }
-        if (view.GroupsInAll > view.Groups.Count) new Muted(new Say("tidyup.shown", ("n", TidyWords.Number(view.Groups.Count)), ("of", TidyWords.Number(view.GroupsInAll)))).Write(ref h);
-        words.Foot(write).Write(ref h);
-    }
-
-    private void Bar(ref Html h)
-    {
-        h.Open(Tag.Button); h.Class("btn"u8); h.Class("ghost"u8); h.Class("sm"u8); h.Set(Attr.Type, "button"); h.Set(Attr.Id, "tu-all");
-        Icon.WriteSmall(ref h, "check-all"); h.Open(Tag.Span); h.T("tidyup.none_chosen"); h.Close(Tag.Span); h.Close(Tag.Button);
-        new Button("tidyup.take") { IconName = Ic.Check }.Write(ref h);
-    }
-
-    private void ByCategory(ref Html h, IReadOnlyList<TidyGroup> groups)
-    {
-        h.Open(Tag.Section); h.Class("tu-part"u8);
-        h.Open(Tag.Div); h.Class("tu-of"u8);
-        words.Mark(groups[0].Suggested, groups[0].Moves).Write(ref h);
-        h.Open(Tag.H2); h.Text(words.Named(h, groups[0]) ?? "?"); h.Close(Tag.H2);
-        h.Open(Tag.Small); h.Text(groups.Count == 1 ? h.Plain("tidyup.payee_one") : h.Plain("tidyup.payees_n").Replace("{n}", TidyWords.Number(groups.Count), StringComparison.Ordinal)); h.Close(Tag.Small);
-        h.Close(Tag.Div);
-        Rows(ref h, groups, false);
-        h.Close(Tag.Section);
-    }
-
-    private void Rows(ref Html h, IReadOnlyList<TidyGroup> groups, bool named)
-    {
-        h.Open(Tag.Ul); h.Class("tu-rows"u8); h.Class("tu-offers"u8);
-        foreach (var g in groups)
-        {
+            var value = g.Suggested!.Value.ToString("D") + "|" + g.Key;
             h.Open(Tag.Li);
-            h.Open(Tag.Label);
-            if (write) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "take"); h.Set(Attr.FormId, FormId); h.Set(Attr.Value, g.Suggested!.Value.ToString("D") + "|" + g.Key); h.Flag(Attr.Checked); }
-            h.Open(Tag.Span); h.Class("tu-what"u8);
-            h.Open(Tag.B); h.Text(g.Name); h.Close(Tag.B);
-            h.Open(Tag.Small); h.Text(string.Join(" · ", new[] { TidyWords.Count(h, g.Count), TidyWords.Sum(h, g) }.Where(x => x.Length > 0))); h.Close(Tag.Small);
+            TidyWords.Who(ref h, write ? (FormId, value) : null, new Avatar(g.Name) { Square = true }, g.Name, string.Join(" · ", new[] { TidyWords.Count(h, g.Count), TidyWords.Sum(h, g) }.Where(x => x.Length > 0)), null);
+            h.Open(Tag.Span); h.Class("tu-to"u8);
+            words.Mark(g.Suggested, g.Moves).Write(ref h);
+            h.Open(Tag.Span); h.Open(Tag.B); h.Text(words.Named(h, g) ?? "?"); h.Close(Tag.B); h.Open(Tag.Small); h.T(g.ByAi ? "tidyup.by_ai" : "tidyup.by_you"); h.Close(Tag.Small); h.Close(Tag.Span);
             h.Close(Tag.Span);
-            if (named)
+            if (write)
             {
-                h.Open(Tag.Span); h.Class("tu-to"u8);
-                words.Mark(g.Suggested, g.Moves).Write(ref h);
-                h.Open(Tag.Span); h.Open(Tag.B); h.Text(words.Named(h, g) ?? "?"); h.Close(Tag.B); h.Open(Tag.Small); h.T(g.ByAi ? "tidyup.by_ai" : "tidyup.by_you"); h.Close(Tag.Small); h.Close(Tag.Span);
-                h.Close(Tag.Span);
+                h.Open(Tag.Div); h.Class("tu-row-keys"u8);
+                new Form(TidyPage.Href(TidyWhat.Offers), new HiddenField("do", "take"), new HiddenField("take", value), new Button("tidyup.take", ButtonKind.Tonal) { IconName = Ic.Check, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
+                new LinkButton(TidyPage.Href(TidyWhat.Open, g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Size = ButtonSize.Small }.Write(ref h);
+                h.Close(Tag.Div);
             }
-            h.Close(Tag.Label);
-            if (write) new LinkButton(TidyPage.Href(TidyWhat.Open, g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Size = ButtonSize.Small }.Write(ref h);
             h.Close(Tag.Li);
         }
-        h.Close(Tag.Ul);
+        TidyWords.Close(ref h);
+        if (view.GroupsInAll > view.Groups.Count) new Muted(new Say("tidyup.shown", ("n", TidyWords.Number(view.Groups.Count)), ("of", TidyWords.Number(view.GroupsInAll)))).Write(ref h);
+        words.Foot(write).Write(ref h);
     }
 }

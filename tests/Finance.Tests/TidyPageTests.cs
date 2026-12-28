@@ -162,21 +162,4 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from tidy_steps where user_id = any($1)", None, new[] { p.Id, stranger.Id }));
         Assert.DoesNotContain("Pflanzenhof", await HtmlAsync(stranger, "/tidy?p=" + Uri.EscapeDataString(Payee)));
     }
-
-    [Fact]
-    public async Task Only_an_administrator_chooses_the_version_and_it_is_remembered()
-    {
-        FinanceApp.SkipIfMissing();
-        var member = await PersonAsync();
-        foreach (var p in new[] { app.Anna, member })
-        {
-            await p.BookingAsync(await p.AccountAsync(), "2026-11-01", -5m, "Pflanzenhof Zwei");
-            await PostAsync(p, "/tidy", ("version", "2"));
-        }
-        var (hers, theirs) = (await HtmlAsync(app.Anna, "/tidy"), await HtmlAsync(member, "/tidy"));
-        Assert.Contains("tu-cards", hers);
-        Assert.Contains("name=\"version\"", hers);
-        Assert.DoesNotContain("tu-cards", theirs);
-        Assert.DoesNotContain("name=\"version\"", theirs);
-    }
 }

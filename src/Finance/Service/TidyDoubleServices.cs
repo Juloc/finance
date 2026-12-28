@@ -9,11 +9,11 @@ namespace Finance.Services;
 /// <summary>One question "is this the same payment?" with what tells the two apart; <see cref="Answer"/>: what the person said (<c>done</c>: the same), null while it is open.</summary>
 public sealed record TidyDouble(SamePaymentView Pair, string Account, IReadOnlyList<string> Purposes, string? Answer);
 
-public sealed record TidyDoublesView(IReadOnlyList<TidyDouble> Open, IReadOnlyList<TidyDouble> Answered, int Version);
+public sealed record TidyDoublesView(IReadOnlyList<TidyDouble> Open, IReadOnlyList<TidyDouble> Answered);
 
 /// <summary>"Doppelte": every pair of bookings that may be one payment, the newest first, and the last answers. Three trips.</summary>
 [NoTool("feeds the page; a tool reads one pair with ReadSamePayment")]
-public sealed class ReadTidyDoubles(SettingRules rules, TimeProvider time) : Service<None, TidyDoublesView>
+public sealed class ReadTidyDoubles(TimeProvider time) : Service<None, TidyDoublesView>
 {
     public const int MostAnswered = 5;
 
@@ -35,7 +35,6 @@ public sealed class ReadTidyDoubles(SettingRules rules, TimeProvider time) : Ser
         var facts = (await c.Sql.QueryAsync("select b.id, b.purpose, a.name from bookings b join accounts a on a.user_id = $1 and a.id = b.account_id where b.user_id = $1 and b.id = any($2)",
             r => (Id: r.GetGuid(0), Purpose: r.GetString(1), Account: r.GetString(2)), c.Ct, c.UserId, ids)).ToDictionary(f => f.Id);
         TidyDouble Of(PaymentPair p, string? answer) => new(SamePaymentView.Of(p), facts[p.Older.Id].Account, [facts[p.Older.Id].Purpose, facts[p.Younger.Id].Purpose], answer);
-        var version = (await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(TidyVersion.Key) == "2" ? 2 : 1;
-        return new TidyDoublesView([.. open.Select(p => Of(p, null))], [.. answered.Select(a => Of(a.Pair, a.Answer))], version);
+        return new TidyDoublesView([.. open.Select(p => Of(p, null))], [.. answered.Select(a => Of(a.Pair, a.Answer))]);
     }
 }

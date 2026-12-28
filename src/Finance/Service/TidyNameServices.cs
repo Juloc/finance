@@ -15,14 +15,14 @@ namespace Finance.Services;
 /// <summary>What one press put together and can be taken apart again: the merchants of the step, and how many of the bank's texts.</summary>
 public sealed record TidyNameStep(Guid Id, string Name, int Merchants, int Texts);
 
-public sealed record TidyNamesView(IReadOnlyList<MerchantGroup> Groups, IReadOnlyList<TidyNameStep> Steps, int Version)
+public sealed record TidyNamesView(IReadOnlyList<MerchantGroup> Groups, IReadOnlyList<TidyNameStep> Steps)
 {
     public int InAll { get; init; }
 }
 
 /// <summary>"Gleicher Händler": the groups of bank texts that probably mean one shop, those with the most bookings first, and the last steps. Two trips.</summary>
 [NoTool("feeds the page; the tools read and change merchants one by one")]
-public sealed class ReadTidyNames(SettingRules rules) : Service<None, TidyNamesView>
+public sealed class ReadTidyNames : Service<None, TidyNamesView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -38,8 +38,7 @@ public sealed class ReadTidyNames(SettingRules rules) : Service<None, TidyNamesV
             r => new TidyNameStep(r.GetGuid(0), r.GetString(1), (int)r.GetInt64(2), r.GetFieldValue<int[]>(3).Sum()), c.UserId);
         await batch.RunAsync(c.Ct);
         var groups = MerchantGroups.Build(names.Items, known.Items, offers.Items, apart.Items.ToHashSet(StringComparer.Ordinal));
-        var version = (await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(TidyVersion.Key) == "2" ? 2 : 1;
-        return new TidyNamesView([.. groups.Take(MerchantGroups.Most)], steps.Items, version) { InAll = groups.Count };
+        return new TidyNamesView([.. groups.Take(MerchantGroups.Most)], steps.Items) { InAll = groups.Count };
     }
 }
 

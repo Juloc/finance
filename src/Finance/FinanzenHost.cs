@@ -92,7 +92,6 @@ public static class FinanzenHost
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
-            new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(BudgetFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(OwedVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),

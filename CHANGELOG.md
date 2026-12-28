@@ -7,6 +7,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Tidy up: put together a merchant the bank writes in several ways, also with the help of the AI, and answer payments that stand twice in one list; both can be taken back
 - The AI page says where the AI comes from and which model answers, with the way to change it
 - One place for a bank: its page under Konten has everything about it, the old list and its runs in the settings are gone, and every step leads back to the bank
+- "Tidy up" has one look: lists with every key in the row on a wide window, tiles with large keys on a phone
 - "Free until payday" on Start is one card with a sign, a bar and the parts to unfold; it and what is owed can be moved, narrowed and removed like the other cards
 - "Free until payday" counts the current accounts only and takes off what goes to savings every month; a new page says which account counts in which figure, and the kind of a bank's account can be changed
 

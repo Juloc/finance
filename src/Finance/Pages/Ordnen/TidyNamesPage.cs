@@ -12,22 +12,21 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Aufräumen › Gleicher Händler (PAGES.md): bank texts that probably mean one shop, all ticked; one press puts them together, one takes them apart again. "Ändern" opens a group with its name and texts. Two versions, the switch is for
-/// an administrator only: <see cref="NameRows"/> is one list, <see cref="NameCards"/> has a card for each group with every key on it.
+/// Aufräumen › Gleicher Händler (PAGES.md): bank texts that probably mean one shop, all ticked; one press puts them together, one takes them apart again. "Ändern" opens a group with its name and texts.
+/// Each row has every key of its own (<see cref="NameRows"/>).
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 64 * 1024)]
-public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob, ChooseTidyVersion choose) : Page
+public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob) : Page
 {
     public const string Address = "/tidy/merchants";
 
     private TidyNamesView _view = null!;
-    private bool _write, _admin, _done;
+    private bool _write, _done;
     private (Guid Id, JobView? View)? _job;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -37,11 +36,6 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (form.Get(TidyPage.VersionField) is { Length: > 0 } version)
-        {
-            var chosen = await c.Run(choose, new TidyVersionChoice(version == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect(Address) : PageResult.Fail(chosen.Error!);
-        }
         if (Guid.TryParse(c.Query("undo"), out var step))
         {
             var back = await c.Run(undo, new TidyUndo(step));
@@ -88,8 +82,8 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
         page.Title("tidyup.title").Layout("stack").HeadUnseen();
         page.Add(new Piece((ref Html h) => { h.Use(TidyWords.Css); h.Use(TidyWords.Js); }));
         page.Add(new El(Tag.Div, new OrderCapsule("tidyup")).Class("tu-top"));
-        page.Add(TidyWords.Top(Address, _view.InAll, _view.InAll == 1 ? "tidyup.head_name" : "tidyup.head_names", _view.Version, _admin,
-            _write ? new Form(Address, new Button("tidyup.names_ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask", Size = ButtonSize.Small }) { Layout = "" } : null));
+        page.Add(TidyWords.Top(Address, _view.InAll, _view.InAll == 1 ? "tidyup.head_name" : "tidyup.head_names"));
+        if (_write) page.Add(TidyWords.Bar(_view.Groups.Count == 0 ? null : (NameRows.FormId, "tidyup.names_take_all"), new Form(Address, new Button("tidyup.names_ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask" }) { Layout = "" }));
         if (_done && _write && _view.Steps.Count > 0) page.Add(new Piece((ref Html h) => Last(ref h, _view.Steps[0])));
         if (_job is { View: not { State: "done" } } running) page.Add(JobAddress.Region(running.Id, running.View, Address, Address));
         else if (_job is { View.Result: TidyOffered { Count: 0 } }) page.Add(Notice.Info("tidyup.names_ai_none"));
@@ -99,7 +93,7 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
         }
         else
         {
-            page.Add(_view.Version == 2 ? new NameCards(_view.Groups, _write) : new NameRows(_view.Groups, _write));
+            page.Add(new NameRows(_view.Groups, _write));
             if (_view.InAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.names_shown", ("n", TidyWords.Number(_view.Groups.Count)), ("of", TidyWords.Number(_view.InAll)))));
         }
         if (_write && _view.Steps.Count > 0)
@@ -140,59 +134,23 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
     }
 }
 
-/// <summary>Version 1: one list, everything ticked, one key for all that is.</summary>
+/// <summary>The groups, all ticked for the key over them; each row has its own keys too: put together, change, not the same. Columns on a wide window, a tile with large keys on a phone.</summary>
 internal sealed class NameRows(IReadOnlyList<MerchantGroup> groups, bool write) : IComponent
 {
-    private const string FormId = "tidy-names";
+    public const string FormId = "tidy-names";
 
     public void Write(ref Html h)
     {
-        if (write)
-            new Form(TidyNamesPage.Address, new HiddenField("do", "take"), new Piece((ref Html w) =>
-            {
-                w.Open(Tag.Button); w.Class("btn"u8); w.Class("ghost"u8); w.Class("sm"u8); w.Set(Attr.Type, "button"); w.Set(Attr.Id, "tu-all");
-                Icon.WriteSmall(ref w, "check-all"); w.Open(Tag.Span); w.T("tidyup.none_chosen"); w.Close(Tag.Span); w.Close(Tag.Button);
-                new Button("tidyup.names_take") { IconName = Ic.Check }.Write(ref w);
-            })) { Layout = "tu-bar tu-take", Id = FormId }.Write(ref h);
-        h.Open(Tag.Section); h.Class("tu-part"u8);
-        h.Open(Tag.Ul); h.Class("tu-rows"u8); h.Class("tu-offers"u8); h.Class("tu-names"u8);
+        if (write) new Form(TidyNamesPage.Address, new HiddenField("do", "take")) { Layout = "", Id = FormId }.Write(ref h);
+        TidyWords.Open(ref h, "tidyup.names_who", "tidyup.names_texts");
         foreach (var g in groups)
         {
             h.Open(Tag.Li);
-            h.Open(Tag.Label);
-            if (write) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "take"); h.Set(Attr.FormId, FormId); h.Set(Attr.Value, g.Key + "|" + g.Stamp); h.Flag(Attr.Checked); }
-            h.Open(Tag.Span); h.Class("tu-what"u8);
-            h.Open(Tag.B); h.Text(g.Name); h.Close(Tag.B);
-            h.Open(Tag.Small); h.Text(TidyNamesPage.Line(h, g)); h.Close(Tag.Small);
-            h.Open(Tag.Small); h.T(TidyNamesPage.Why(g)); h.Close(Tag.Small);
-            h.Close(Tag.Span);
-            TidyNamesPage.Tiles(ref h, g, 6);
-            h.Close(Tag.Label);
-            if (write) new LinkButton(TidyNamePage.Href(g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Size = ButtonSize.Small, Dialog = true }.Write(ref h);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-        h.Close(Tag.Section);
-    }
-}
-
-/// <summary>Version 2: a card for each group with its texts and its keys.</summary>
-internal sealed class NameCards(IReadOnlyList<MerchantGroup> groups, bool write) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("tu-cards"u8);
-        foreach (var g in groups)
-        {
-            h.Open(Tag.Li);
-            h.Open(Tag.Div); h.Class("tu-card-head"u8);
-            h.Open(Tag.B); h.Text(g.Name); h.Close(Tag.B); h.Open(Tag.Span); h.Close(Tag.Span);
-            h.Open(Tag.Small); h.Text(TidyNamesPage.Line(h, g)); h.Text(" · "); h.T(TidyNamesPage.Why(g)); h.Close(Tag.Small);
-            h.Close(Tag.Div);
-            TidyNamesPage.Tiles(ref h, g, 8);
+            TidyWords.Who(ref h, write ? (FormId, g.Key + "|" + g.Stamp) : null, new Avatar(g.Name) { Square = true }, g.Name, TidyNamesPage.Line(h, g), TidyNamesPage.Why(g));
+            TidyNamesPage.Tiles(ref h, g, 4);
             if (write)
             {
-                h.Open(Tag.Div); h.Class("tu-card-keys"u8);
+                h.Open(Tag.Div); h.Class("tu-row-keys"u8);
                 new Form(TidyNamesPage.Address, new HiddenField("take", g.Key + "|" + g.Stamp), new Button("tidyup.names_take", ButtonKind.Tonal) { IconName = Ic.Check, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
                 new LinkButton(TidyNamePage.Href(g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Size = ButtonSize.Small, Dialog = true }.Write(ref h);
                 new Form(TidyNamesPage.Address, new HiddenField("do", "apart"), new HiddenField("key", g.Key), new Button("tidyup.names_no", ButtonKind.Quiet) { IconName = Ic.X, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
@@ -200,7 +158,7 @@ internal sealed class NameCards(IReadOnlyList<MerchantGroup> groups, bool write)
             }
             h.Close(Tag.Li);
         }
-        h.Close(Tag.Ul);
+        TidyWords.Close(ref h);
     }
 }
 

@@ -1,4 +1,4 @@
-/* Aufräumen: the payees that wait, the open one with the categories as keys, the cards of version 2. Tokens only. */
+/* Aufräumen: the payees that wait, the open one with the categories as keys, the tiles of a phone. Tokens only. */
 .tu-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
 .tu-count { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
 .tu-count b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -36,26 +36,55 @@
 .tu-said { flex: 1 1 0; display: grid; min-width: 0; }
 .tu-said b { font-weight: 600; overflow-wrap: anywhere; }
 .tu-said small { color: var(--text-2); font-size: var(--text-s); }
+.tu-bar > .tu-tools { margin-inline-start: auto; justify-content: flex-end; }
 .tu-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
-/* the proposals: who, what it would become, and the way to another category, in columns on a wide window */
 .tu-take { flex-wrap: wrap; }
-.tu-offers li { display: flex; align-items: center; gap: var(--s3); }
-.tu-offers label { flex: 1 1 0; min-width: 0; min-height: 64px; }
-.tu-to { display: flex; flex: 0 1 38%; align-items: center; gap: var(--s2); min-width: 0; }
+/* proposals: a raised row each in one tray; who, what it is about and its own keys. Columns on a wide window, two lines on a middle one, a tile with large keys on a phone */
+.tu-list { min-width: 0; }
+.tu-list > ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+.tu-list li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--s4); border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
+.tu-heads { display: none; }
+.tu-who { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: 48px; cursor: pointer; }
+.tu-who > :is(input, .avatar) { flex: none; }
+.tu-who .tu-what b { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+.tu-row-keys { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
+.tu-narrow { display: none; }
+@media (min-width: 900px) and (max-width: 1279px) {
+  .tu-list li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tu-who > .avatar { display: none; }
+}
+@media (min-width: 1280px) {
+  .tu-heads { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 25rem; gap: var(--s4); padding: 0 calc(var(--s4) + 6px) var(--s2); color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+  .tu-list li { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 25rem; }
+  .tu-row-keys { grid-column: auto; }
+}
+@media (max-width: 899px) {
+  .tu-wide { display: none; }
+  .tu-narrow { display: grid; gap: var(--s3); }
+  /* the bar in two lines: what is ticked and the AI, then the one key over the full width */
+  .tu-take { display: grid; grid-template-columns: auto auto; }
+  .tu-take > .tu-tools { display: contents; }
+  .tu-take > .tu-tools > form { justify-self: end; }
+  .tu-take > .tu-tools > .btn { grid-column: 1 / -1; }
+  .tu-list > ul { padding: 0; gap: var(--s3); background: none; box-shadow: none; }
+  .tu-list li { grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s4); border-radius: var(--r-card); }
+  .tu-row-keys { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .tu-row-keys > form { display: grid; }
+  .tu-row-keys > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
+  .tu-row-keys .btn { min-height: 44px; }
+}
+.tu-to { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .tu-to .avatar { flex: none; width: 34px; height: 34px; }
 .tu-to > span:last-child { display: grid; min-width: 0; }
 .tu-to b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tu-to small { color: var(--text-2); font-size: var(--text-s); }
-.tu-by { display: grid; align-items: start; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
-.tu-of { display: flex; align-items: center; gap: var(--s3); }
-.tu-of small { margin-inline-start: auto; color: var(--text-2); font-size: var(--text-s); }
-.tu-seen { display: grid; gap: var(--s2) var(--s6); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .tu-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .tu-cards > li { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); scroll-margin-top: 90px; }
 .tu-cards > li:empty { display: none; }
 .tu-cards > li > .btn { align-self: flex-end; margin-top: auto; }
 .tu-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s3); }
-.tu-card-head b { font-weight: 600; overflow-wrap: anywhere; }
+.tu-card-head :is(a, b) { font-weight: 600; overflow-wrap: anywhere; }
+.tu-card-head a { color: inherit; text-decoration: none; }
 .tu-card-head small { color: var(--text-2); font-size: var(--text-s); }
 .tu-sum { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* one payee on a narrow window has the way back in its head, not the places again */
@@ -68,21 +97,13 @@
 }
 /* fewer keys on a phone, so that what was just done stands above the bar at the foot */
 @media (max-width: 599px) { .tu-keys:not(.few) > .tu-key:nth-child(n + 6):not(.move) { display: none; } }
-/* a proposal on a phone: who, and what it would become under it */
-@media (max-width: 599px) {
-  .tu-offers label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); padding: var(--s2) 0; }
-  .tu-offers .tu-to { grid-column: 2; }
-}
 /* the merchants: the bank's texts as small tiles */
 .tu-tiles { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .tu-tiles > span { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 10px; background: var(--surface-2); font-size: var(--text-s); }
 .tu-tiles > span > span { min-width: 0; overflow-wrap: anywhere; }
 .tu-tiles small { flex: none; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.tu-names label { padding: var(--s3) 0; }
-.tu-names .tu-tiles { flex: 1 1 0; }
-.tu-names .tu-what { flex: 0 1 38%; }
 .tu-card-keys { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: auto; }
-/* the pairs that may be one payment: a row for each, or a card (version 2) */
+/* the pairs that may be one payment: a row for each */
 .tu-pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
 .tu-pairs > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: center; gap: var(--s2) var(--s5); padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
 .tu-pairs .tu-card-keys { margin-top: 0; }
@@ -94,10 +115,3 @@
 .tu-side.off small { color: var(--text-2); }
 .tu-note { grid-column: 1 / -1; color: var(--text-2); font-size: var(--text-s); }
 @media (max-width: 899px) { .tu-pairs > li { grid-template-columns: minmax(0, 1fr); } }
-.tu-names .tu-what b { white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 599px) {
-  .tu-names li { display: grid; padding: var(--s2) 0; }
-  .tu-names li > .btn { justify-self: end; }
-  .tu-names label { padding-bottom: 0; }
-  .tu-names .tu-tiles { grid-column: 2; }
-}

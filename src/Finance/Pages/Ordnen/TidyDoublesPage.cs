@@ -12,17 +12,16 @@ namespace Finance.Pages;
 /// Two versions, the switch is for an administrator only: a list, or a card for each pair with the two bookings side by side.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer, ChooseTidyVersion choose) : Page
+public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer) : Page
 {
     public const string Address = "/tidy/double";
 
     private TidyDoublesView _view = null!;
-    private bool _write, _admin;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -30,11 +29,6 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (form.Get(TidyPage.VersionField) is { Length: > 0 } version)
-        {
-            var chosen = await c.Run(choose, new TidyVersionChoice(version == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect(Address) : PageResult.Fail(chosen.Error!);
-        }
         // only the question of this page: the same service answers the other hints too
         var key = form.Get("key");
         if (!SamePayment.TryKey(key, out _, out _)) return PageResult.Redirect(Address, "tidyup.doubles_gone");
@@ -49,7 +43,7 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
         page.Title("tidyup.title").Layout("stack").HeadUnseen();
         page.Add(new Piece((ref Html h) => h.Use(TidyWords.Css)));
         page.Add(new El(Tag.Div, new OrderCapsule("tidyup")).Class("tu-top"));
-        page.Add(TidyWords.Top(Address, _view.Open.Count, _view.Open.Count == 1 ? "tidyup.head_double" : "tidyup.head_doubles", _view.Version, _admin, null));
+        page.Add(TidyWords.Top(Address, _view.Open.Count, _view.Open.Count == 1 ? "tidyup.head_double" : "tidyup.head_doubles"));
         if (_view.Open.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
         else page.Add(new Piece(Open));
         if (_view.Answered.Count > 0)
@@ -62,7 +56,7 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
 
     private void Open(ref Html h)
     {
-        h.Open(Tag.Ul); h.Class(_view.Version == 2 ? "tu-cards"u8 : "tu-pairs"u8);
+        h.Open(Tag.Ul); h.Class("tu-pairs"u8);
         foreach (var d in _view.Open)
         {
             h.Open(Tag.Li);
