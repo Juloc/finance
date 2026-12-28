@@ -236,7 +236,8 @@ public static class FinanzenHost
         services.AddSingleton<DepotStore>();
         services.AddSingleton<DepotImportPending>();
         // a broker's PDF statement: its text from the text layer (PdfPig) or by OCR when a page is a picture (OCR-01); the engine is loaded by the first read and released after two idle minutes
-        services.AddBaseOcr(o => o.MaxPdfPages = 10);
+        // a bank prints its advertising as a large picture behind real text, so a page with text is read from its text however large its pictures are
+        services.AddBaseOcr(o => { o.MaxPdfPages = 10; o.DigitalMaxImageShare = 1; });
         services.AddSingleton<DepotService>();
         services.AddSingleton<PriceFeed>();
         services.AddSingleton<PriceService>();

@@ -78,7 +78,7 @@ public static partial class CardStatementReader
             if (row.StartsWith("Umsätze", StringComparison.OrdinalIgnoreCase) && !AmountRow().IsMatch(row)) { _block = Block.Sales; _card = false; return; }
             if (BlockBalance().Match(row) is { Success: true } balance)
             {
-                if (balance.Groups[1].Value.Equals("neu", StringComparison.OrdinalIgnoreCase)) _block = Block.Between;
+                if (balance.Groups[1].Value.StartsWith("n", StringComparison.OrdinalIgnoreCase)) _block = Block.Between;
                 return;
             }
             if (HeadRow().IsMatch(row)) return;     // the head of the first page stands on the next one too
@@ -107,7 +107,7 @@ public static partial class CardStatementReader
             var m = Two().Match(row);
             if (!m.Success || m.Groups[5].Length == 0) throw new Unknown(row);
             var text = m.Groups[3].Value;
-            if (Correction().IsMatch(text) || Rebooked().IsMatch(text)) return;
+            if (Correction().IsMatch(text) || Rebooked().IsMatch(NoDash(text))) return;
             var (day, booked, amount) = (Day(m.Groups[1].Value, row), Day(m.Groups[2].Value, row), Signed(m.Groups[4], m.Groups[5], row));
             if (!_card)
             {
@@ -125,7 +125,7 @@ public static partial class CardStatementReader
         {
             var m = Two().Match(row);
             if (!m.Success) throw new Unknown(row);
-            var (text, sign) = (m.Groups[3].Value, m.Groups[5]);
+            var (text, sign) = (NoDash(m.Groups[3].Value), m.Groups[5]);
             if (Rate().Match(text) is { Success: true } r && sign.Value != "+")
             {
                 var (paid, of) = (Number(r.Groups[2].Value), Number(r.Groups[3].Value));
@@ -174,8 +174,13 @@ public static partial class CardStatementReader
 
     private static int Number(string digits) => int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
-    /// <summary>One kind of space and of minus, so the patterns below need to know one of each.</summary>
-    private static string Plain(string text) => Spaces().Replace(text.Replace('−', '-').Replace('–', '-').Replace('\u00a0', ' '), " ").Trim();
+    /// <summary>One kind of space and of minus, so the patterns below need to know one of each; and no comma of the text that landed alone between an amount and its sign.</summary>
+    private static string Plain(string text) => Stray().Replace(Spaces().Replace(text.Replace('−', '-').Replace('–', '-').Replace('\u00a0', ' '), " ").Trim(), "");
+
+    /// <summary>
+    /// The text without a dash that stands alone. The PDF holds the dash of "RATENKAUF, 003 MONATE - NAME" as a piece of its own, so where in the text it comes back is only near its place (<see cref="PdfText.Rows"/>).
+    /// </summary>
+    private static string NoDash(string text) => Spaces().Replace(Dash().Replace(text, " "), " ").Trim();
 
     // ---- words
 
@@ -212,13 +217,18 @@ public static partial class CardStatementReader
 
     private const string D = @"(\d{2}\.\d{2}\.(?:\d{4}|\d{2}))", A = @"(\d[\d.]*,\d{2}) ?([+-])?";
 
+    // the totals are set in a wide bold type, and the text layer then holds "Saldo gesa m t :": a space can stand between any two of their letters
+    private const string SALDO = "S ?a ?l ?d ?o ?";
+
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+    [GeneratedRegex(@"(?<=\d,\d{2}) [,.](?= ?[+-]?$)")] private static partial Regex Stray();
+    [GeneratedRegex(@"(?<= )-(?= )|^- | -$")] private static partial Regex Dash();
     [GeneratedRegex(@"Abrechnung vom " + D + " bis " + D, RegexOptions.IgnoreCase)] private static partial Regex PeriodRow();
     [GeneratedRegex(@"Vertrags-?ID: ?(\d[\d ]{5,33}\d)", RegexOptions.IgnoreCase)] private static partial Regex ContractRow();
     [GeneratedRegex(@"Betrag von (\d[\d.]*,\d{2}) ?(?:Euro|EUR|€) am " + D + @" von \w+ Konto,?(?: mit der)? IBAN:? ?([A-Z]{2}[\dX*]{2}[\dA-Z* ]{6,36}?)(?= ein\b| [a-zäöü]|[.,]|$)")] private static partial Regex DebitRow();
-    [GeneratedRegex(@"Gesamtsaldo alt: ?" + A, RegexOptions.IgnoreCase)] private static partial Regex TotalBefore();
-    [GeneratedRegex(@"Saldo gesamt: ?" + A, RegexOptions.IgnoreCase)] private static partial Regex TotalAfter();
-    [GeneratedRegex(@"\bSaldo (alt|neu): ?" + @"\d[\d.]*,\d{2}", RegexOptions.IgnoreCase)] private static partial Regex BlockBalance();
+    [GeneratedRegex("G ?e ?s ?a ?m ?t ?" + SALDO + "a ?l ?t ?: ?" + A, RegexOptions.IgnoreCase)] private static partial Regex TotalBefore();
+    [GeneratedRegex(SALDO + "g ?e ?s ?a ?m ?t ?: ?" + A, RegexOptions.IgnoreCase)] private static partial Regex TotalAfter();
+    [GeneratedRegex(@"\b" + SALDO + @"(a ?l ?t|n ?e ?u) ?: ?\d[\d.]*,\d{2}", RegexOptions.IgnoreCase)] private static partial Regex BlockBalance();
     [GeneratedRegex(@"^Buchungen (\d{1,2}(?:,\d{1,3})?) ?% Finanzierung", RegexOptions.IgnoreCase)] private static partial Regex FinancingRow();
     [GeneratedRegex(@"^(?:Abrechnung vom|Kreditkartennummer|Vertrags-?ID|Datum:|Abrechnungsmonat|Kreditrahmen|Verfügbarer Betrag|Belegdatum)", RegexOptions.IgnoreCase)] private static partial Regex HeadRow();
     [GeneratedRegex(@"^(?:Visa|Mastercard)\b.*[\dX*]{4} ?[\dX*]{4} ?\d{4}$", RegexOptions.IgnoreCase)] private static partial Regex CardRow();

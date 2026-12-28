@@ -47,6 +47,19 @@ public class CardStatementTests
     }
 
     [Fact]
+    public void Totals_whose_letters_stand_apart_and_a_dash_or_comma_beside_its_place_are_read_as_the_plain_ones()
+    {
+        // the text layer of a real statement: bold words fall into pieces, and a dash or a comma of a row comes back only near where it stood
+        var s = Good(With("Gesamtsaldo alt:", "Gesamtsaldo a l t :").Replace("Saldo gesamt:", "Saldo gesa m t :").Replace("Saldo neu:", "Saldo n eu :")
+            .Replace("UMBUCHUNG IN RATENKAUF - ", "UMBUCHUNG - IN RATENKAUF ").Replace("RATENKAUF, 003 MONATE - ", "RATENKAUF, - 003 MONATE ").Replace("Berlin DE  21,00  -", "Berlin DE  21,00  ,  -"));
+        var plain = Good(CardSample.Full);
+        Assert.Equal(plain.Candidates.Select(c => (c.BookingDay, c.Money, c.Counterparty, c.Purpose)), s.Candidates.Select(c => (c.BookingDay, c.Money, c.Counterparty, c.Purpose)));
+        Assert.Equal((plain.Card!.Before, plain.Card.After), (s.Card!.Before, s.Card.After));
+        Assert.Equal(plain.Card.Rates, s.Card.Rates);
+        Assert.Equal(plain.Card.Starts, s.Card.Starts);
+    }
+
+    [Fact]
     public void The_instalments_and_the_next_debit_are_read_beside_the_bookings()
     {
         var card = Good(CardSample.Full).Card!;
