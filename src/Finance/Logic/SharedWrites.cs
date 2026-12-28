@@ -103,7 +103,7 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         await tx.ExecAsync("update bookings set category_id = null, category_source = null where user_id = $1 and id = any($2) and category_id is not null", ct, me, new[] { sent, got }.OfType<Booking>().Select(b => b.Id).ToArray());
         if (sent is not null && got is not null)
         {
-            var linked = await TransfersLogic.LinkAsync(tx, time, me, sent.Id, got.Id, "manual", ct);
+            var linked = await TransfersLogic.LinkAsync(tx, time, me, sent.Id, got.Id, "manual", ct, exchange: true);
             if (!linked.Ok) return linked.Error!;
         }
         else

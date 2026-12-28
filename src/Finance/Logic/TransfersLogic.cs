@@ -56,7 +56,7 @@ public static class TransfersLogic
     /// audited, <c>updated_at</c> untouched) or <c>manual</c> (the person: audited, remembered as rules, a change of theirs). A booking a file already marked keeps that source. A booking a guest made on a shared account is never linked
     /// by <c>auto</c> (it is offered, and the owner links it, ARCHITECTURE 17.9).
     /// </summary>
-    public static async Task<Result> LinkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct)
+    public static async Task<Result> LinkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct, bool exchange = false)
     {
         var legs = await tx.QueryAsync("select id, account_id, amount, currency, counterparty_norm from bookings where user_id = $1 and id = any($2)",
             r => (Id: r.GetGuid(0), Account: r.GetGuid(1), Amount: r.GetDecimal(2), Currency: r.GetString(3), Norm: r.GetString(4)), ct, userId, new[] { firstId, secondId });
@@ -70,9 +70,9 @@ public static class TransfersLogic
         // a pending row may still change or vanish when the bank books it, and a transfer is a pair of two settled legs
         if (free.Any(x => x)) return Error.Conflict("transfer.pending", "A pending booking cannot be part of a transfer yet.");
         if (a.Account == b.Account) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
-        // in one currency the two amounts are equal and opposite; between two currencies only the person knows that they belong together, and one leg leaves what the other gets
+        // equal and opposite, in one currency; only a transfer the person has just entered with what leaves and what arrives (exchange) goes into another one
         var one = string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase);
-        if (one ? a.Amount != -b.Amount : source != "manual" || Math.Sign(a.Amount) * Math.Sign(b.Amount) != -1) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are opposite, and equal when they are in one currency.");
+        if (one ? a.Amount != -b.Amount : !exchange || Math.Sign(a.Amount) * Math.Sign(b.Amount) != -1) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are equal and opposite, in one currency.");
         var now = time.GetUtcNow();
         var transfer = Ids.New();
         await tx.ExecAsync(
