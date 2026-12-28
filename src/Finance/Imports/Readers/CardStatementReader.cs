@@ -230,7 +230,7 @@ public static partial class CardStatementReader
     [GeneratedRegex(@"^(?:\w*zins\w*|\w*gebühr\w*|\w*gebuehr\w*|\w*entgelt\w*)\b", RegexOptions.IgnoreCase)] private static partial Regex CostWords();
     [GeneratedRegex(@"^Automatische Saldenkorrektur\b", RegexOptions.IgnoreCase)] private static partial Regex Correction();
     [GeneratedRegex(@"^Umbuchung in Ratenkauf\b", RegexOptions.IgnoreCase)] private static partial Regex Rebooked();
-    [GeneratedRegex(@"^Ratenkauf, ?(\d{1,3}) Monate? ?- ?(.+)$", RegexOptions.IgnoreCase)] private static partial Regex Start();
+    [GeneratedRegex(@"^Ratenkauf, ?(\d{1,3}) Monate? ?(?:- ?)?(.+?)(?: -)?$", RegexOptions.IgnoreCase)] private static partial Regex Start();
     [GeneratedRegex(@"^Rate (.+?) ?\((\d{1,3}) ?/ ?(\d{1,3})\)$", RegexOptions.IgnoreCase)] private static partial Regex Rate();
     [GeneratedRegex(@"^(.+?) ([A-Z]{3}) (\d[\d.]*,\d{2})(?: ?[+-])? (\d[\d.]*,\d+)$")] private static partial Regex Foreign();
     [GeneratedRegex(@"^Klarna ?\* ?", RegexOptions.IgnoreCase)] private static partial Regex KlarnaRow();

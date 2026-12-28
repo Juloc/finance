@@ -53,9 +53,9 @@ public class CardStatementTests
         Assert.Equal((D(3, 24), D(4, 23), -1200m, -1391m), (card.From, card.To, card.Before, card.After));
         Assert.Equal([new CardRate("KUECHENSTUDIO BEISPIEL", 50m, 15, 48, 0m), new CardRate("MOEBELHAUS BEISPIEL M", 80m, 1, 3, 0m)], card.Rates);
         Assert.Equal([new CardPlanStart("MOEBELHAUS BEISPI", 240m, 3, D(4, 22), 0m)], card.Starts);
-        Assert.Equal(new CardDebit(D(5, 2), 151m, Tokens.Of(CardSample.Iban), "2051"), card.Debit);
+        Assert.Equal(new CardDebit(D(5, 2), 151m, Tokens.Of(CardSample.Iban), "3000"), card.Debit);
         // the payment the bank collected names that account, so the debit there is found as its other half
-        Assert.Equal((Tokens.Of(CardSample.Iban), "2051"), (Good(CardSample.Full).Candidates[1].CounterToken, Good(CardSample.Full).Candidates[1].CounterLast4));
+        Assert.Equal((Tokens.Of(CardSample.Iban), "3000"), (Good(CardSample.Full).Candidates[1].CounterToken, Good(CardSample.Full).Candidates[1].CounterLast4));
     }
 
     [Fact]
@@ -109,6 +109,29 @@ public class CardStatementTests
         var s = Good(With("Visa 4000 00XX XXXX 0002\n", "23.04.31  23.04.31  Sollzinsen  1,50  -\nVisa 4000 00XX XXXX 0002\n").Replace("Saldo gesamt:  1.391,00", "Saldo gesamt:  1.392,50"));
         var c = Assert.Single(s.Candidates, c => c.Money.Amount == -1.5m);
         Assert.Equal(("Ikano Bank", "Sollzinsen"), (c.Counterparty, c.Purpose));
+    }
+
+    /// <summary>A PDF can hold a row as one piece without its dash, and the dash as a small piece of its own that stands inside it (seen with a page printed by a browser).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_dash_inside_a_row_is_no_sign_of_its_amount(bool bothInOne)
+    {
+        var lines = CardSample.Lines(CardSample.Full).GroupBy(l => (l.Page, Row: (int)(l.Y0 - 40) / 16)).SelectMany(g =>
+        {
+            var pieces = g.Where(l => l.Text.Length > 1).OrderBy(l => l.X0).ToList();
+            var text = string.Join(' ', pieces.Select(l => l.Text));
+            if (!text.Contains(" - ")) return g.AsEnumerable();
+            var (first, x) = (pieces[0], pieces[0].X0 + text.IndexOf(" - ", StringComparison.Ordinal) * 5 + 5);
+            var end = first.X0 + text.Length * 5 + 9;
+            var sign = g.Single(l => l.Text.Length == 1);
+            if (bothInOne && sign.Text == "-") return [first with { Text = text.Replace(" - ", " "), X1 = end - 9 }, sign with { Text = "- -", X0 = x, X1 = end + 4 }];
+            return [first with { Text = text.Replace(" - ", " "), X1 = first.X0 + text.Length * 5 }, new("-", x, first.Y0 + 5, x + 4, first.Y0 + 6.5f, 1f, first.Page),
+                sign with { X0 = end, X1 = end + 4 }];
+        });
+        var s = CardStatementReader.Read(lines, Tokens).Source!;
+        Assert.Equal(Good(CardSample.Full).Candidates.Select(c => (c.BookingDay, c.Money.Amount)), s.Candidates.Select(c => (c.BookingDay, c.Money.Amount)));
+        Assert.Equal(("MOEBELHAUS BEISPI", 240m, 3), (s.Card!.Starts[0].Merchant, s.Card.Starts[0].Amount, s.Card.Starts[0].Months));
     }
 
     [Fact]

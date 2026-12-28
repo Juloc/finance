@@ -10,7 +10,7 @@ namespace Finance.Tests;
 /// </summary>
 internal static class CardSample
 {
-    public const string Contract = "0000000000000000001", Iban = "DE02120300000000202051";
+    public const string Contract = "0000000000000000001", Iban = "DE89370400440532013000";
 
     /// <summary>The example of a statement with everything: a payment, the bank's own corrections, a purchase turned into instalments, one through Klarna, a refund, and two instalments.</summary>
     public const string Full =
@@ -18,7 +18,7 @@ internal static class CardSample
         Ikano Bank AB (publ), Zweigniederlassung Deutschland
         Hallo Anna Beispiel, hier ist deine Abrechnung.
         Abrechnung vom 24.03.2031 bis 23.04.2031
-        Kreditkartennummer: 4000 00XX XXXX 0002  IBAN: DE02120300000000202051
+        Kreditkartennummer: 4000 00XX XXXX 0002  IBAN: DE89370400440532013000
         Vertrags-ID:  0000000000000000001  Kreditrahmen:  5.000 EUR
         Datum: 23.04.2031  Verfügbarer Betrag: 3.609,00 EUR
         Abrechnungsmonat: April 2031
@@ -50,7 +50,7 @@ internal static class CardSample
         Monatsrate Finanzierung:  130,00  -
         Abbuchungsbetrag:  151,00
         Wie vereinbart ziehen wir den Betrag von 151,00 Euro am 02.05.2031 von Deinem
-        Konto IBAN DE02120300000000202051 ein. Bitte sorge für genug Geld auf dem Konto.
+        Konto IBAN DE89370400440532013000 ein. Bitte sorge für genug Geld auf dem Konto.
         Bonuspunkte: 1.234  Telefon 040 123 45 67
         Seite 2 von 2
         """;
@@ -100,7 +100,7 @@ internal static class CardSample
             foreach (var piece in line.Split("  ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 yield return (page, y, x, piece);
-                x += (int)(piece.Length * 5.2) + 14;
+                x += (int)(piece.Length * 6.2) + 14;          // capitals are wide: two pieces never touch
             }
             y++;
         }

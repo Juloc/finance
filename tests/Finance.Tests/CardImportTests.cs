@@ -78,7 +78,7 @@ public class CardImportTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var current = await p.AccountAsync("Girokonto");
-        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '2051' where id = $1", None, current, Convert.FromHexString(app.Services.GetRequiredService<IbanToken>().Of(CardSample.Iban)));
+        await app.Db.ExecAsync("update accounts set iban_token = $2, iban_last4 = '3000' where id = $1", None, current, Convert.FromHexString(app.Services.GetRequiredService<IbanToken>().Of(CardSample.Iban)));
         var debit = await p.BookingAsync(current, "2025-04-03", -140m, "Ikano Bank");
 
         await ReadAsync(p, Statement("march"));
@@ -88,6 +88,18 @@ public class CardImportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal([(140m, "2025-04-02")], partner);
         var counted = await app.Db.QueryAsync("select day::text, amount from counted_rows where user_id = $1 order by day, amount", r => (r.GetString(0), r.GetDecimal(1)), None, p.Id);
         Assert.Equal([("2025-03-05", -140m), ("2025-03-24", -45m), ("2025-03-24", -45m)], counted);
+    }
+
+    [Fact]
+    public async Task The_whole_example_is_read_out_of_a_real_pdf_with_its_text_layer()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+
+        await ReadAsync(p, CardSample.Full.Replace("2031", "2025").Replace(".31  ", ".25  "));
+
+        Assert.Equal(["2025-03-30 20.00 WWW.BUCHLADEN.EXAMPLE", "2025-04-01 50.00 Ikano Bank", "2025-04-19 -240.00 MOEBELHAUS BEISPIEL", "2025-04-20 -21.00 Lampenladen"], await RowsAsync(p));
+        Assert.Equal(-1391m, await BalanceAsync(p));
     }
 
     [Fact]
