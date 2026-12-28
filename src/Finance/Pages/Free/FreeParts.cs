@@ -103,7 +103,7 @@ internal static class FreeWords
 /// "Frei bis zum Gehalt" as a card of Start, in one of three looks (<see cref="Services.Looks"/>): A the figure over one bar that shows what is planned already, with the kinds folded away under it; B the share that is free as a ring
 /// beside the kinds as small figures; C three tiles, free, there, planned. A narrow card (<paramref name="compact"/>) is one tile in every look. To give up a look, delete its method.
 /// </summary>
-internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool compact, bool open, string id, IComponent? choose) : IComponent
+internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool compact, bool open, string id) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -115,7 +115,6 @@ internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool co
         }
         h.Open(Tag.Section); h.Class("fm-start"u8);
         switch (look) { case 'b': Round(ref h); break; case 'c': Tiles(ref h); break; default: Bar(ref h); break; }
-        choose?.Write(ref h);
         h.Close(Tag.Section);
     }
 

@@ -127,7 +127,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         EndGroup(ref h);
     }
 
-    private static Attr Data_(string name) => Attr.Data(name);
+    internal static Attr Data_(string name) => Attr.Data(name);
 
     // a field of choices: a named group, so a screen reader says what its keys choose
     private static void OpenField(ref Html h, string name, string key, bool shown, string role)
@@ -137,7 +137,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
     }
 
     // a list of 8 or more has a search (with script)
-    private static void Group(ref Html h, string name, string key, bool shown, bool search = false)
+    internal static void Group(ref Html h, string name, string key, bool shown, bool search = false)
     {
         OpenField(ref h, name, key, shown, name == "ids" ? "group" : "radiogroup");
         if (name == "ids")
@@ -147,13 +147,13 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         h.Open(Tag.Div); h.Class("sp-picks"u8);
     }
 
-    private static void EndGroup(ref Html h)
+    internal static void EndGroup(ref Html h)
     {
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
 
-    private static void Pick(ref Html h, string type, string name, string value, string icon, string text, bool on, bool locked = false, string? of = null, bool quick = false)
+    internal static void Pick(ref Html h, string type, string name, string value, string icon, string text, bool on, bool locked = false, string? of = null, bool quick = false)
     {
         h.Open(Tag.Label); h.Class("sp-pick"u8); if (quick) h.Flag(Attr.Data("quick"));
         h.Open(Tag.Input); h.Set(Attr.Type, type); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); if (on) h.Flag(Attr.Checked); if (locked) h.Flag(Attr.Disabled); if (of is not null) h.Set(Data_("of"), of); h.Close(Tag.Input);
@@ -174,5 +174,43 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
     private static void Hidden(ref Html h, string name, string value)
     {
         h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); h.Close(Tag.Input);
+    }
+}
+
+/// <summary>The same window for a card that is not put together: its title, the choices of its kind and beside them the card itself (<paramref name="card"/>). The script and the key "Vorschau" of <see cref="StartWindow"/> serve it too.</summary>
+internal sealed class StartSetWindow(BoardItem item, IComponent card, string action, string back) : IComponent
+{
+    // the name of a choice in the post
+    public const string Setting = "s.";
+
+    public void Write(ref Html h)
+    {
+        var body = new Piece((ref Html w) => new Form(action, new Piece(Fields)) { Id = StartWindow.FormId, Layout = "" }.Write(ref w));
+        new DialogCard("start.settings", back, [body], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = StartWindow.FormId, IconName = Ic.Check, Name = "do", Value = "own-apply" }], 'l') { Over = true }.Write(ref h);
+    }
+
+    private void Fields(ref Html h)
+    {
+        var kind = BoardLayout.Find(item.Kind)!;
+        h.Open(Tag.Div); h.Class("sp-make"u8);
+        h.Open(Tag.Div); h.Class("sp-make-choices"u8);
+        foreach (var s in kind.Settings)
+        {
+            StartWindow.Group(ref h, Setting + s.Key, "start.set." + s.Key, true);
+            foreach (var v in s.Values) StartWindow.Pick(ref h, "radio", Setting + s.Key, v, s.Key == "days" ? "calendar" : "list", h.Plain("start.set." + s.Key + "." + v), BoardLayout.Setting(item, s.Key) == v);
+            StartWindow.EndGroup(ref h);
+        }
+        if (kind.Titled) new FormControl("title", "start.f.title", FormState.New(), maxLength: BoardLayout.MaxTitle, start: item.Title ?? "").Placeholder("form.placeholder_value", ("value", h.Plain("start.w." + item.Kind))).Write(ref h);
+        h.Close(Tag.Div);
+
+        h.Open(Tag.Div); h.Class("sp-make-view"u8);
+        h.Open(Tag.Span); h.Class("field-label"u8); h.T("start.own.preview"); h.Close(Tag.Span);
+        h.Open(Tag.Div); h.Class("sp-make-card"u8); h.Set(StartWindow.Data_("part"), "picture"); h.Set(Attr.Of("aria-live"), "polite");
+        h.Open(Tag.Div); h.Flag(Attr.Of("inert")); card.Write(ref h); h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("sp-make-again"u8); new Button("start.own.again", ButtonKind.Tonal) { Name = "do", Value = "own", IconName = Ic.Refresh }.Write(ref h); h.Close(Tag.Div);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
     }
 }

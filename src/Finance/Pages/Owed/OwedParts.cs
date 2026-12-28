@@ -62,7 +62,7 @@ internal static class OwedWords
 /// What is bought and not paid yet, on Start, in one of three looks (<see cref="Services.Looks"/>): A the sum with how much of it is paid; B the next payments as rows; C three tiles, open, next debit, done. A narrow card
 /// (<paramref name="compact"/>) is one tile in every look. To give up a look, delete its method.
 /// </summary>
-internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool compact, IComponent? choose) : IComponent
+internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool compact) : IComponent
 {
     private const int Rows = 4;
 
@@ -76,7 +76,6 @@ internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool co
         }
         h.Open(Tag.Section); h.Class("ow-start"u8);
         switch (look) { case 'b': List(ref h); break; case 'c': OwedWords.Tiles(h, o, amounts, links: true).Write(ref h); Note(ref h); break; default: Sum(ref h); break; }
-        choose?.Write(ref h);
         h.Close(Tag.Section);
     }
 

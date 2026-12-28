@@ -27,7 +27,8 @@ async function look(form) {
   if (!fresh || mine.signal.aborted || !form.isConnected) return;
   const take = (to, from) => to.replaceChildren(...[...from.childNodes].map((n) => document.importNode(n, true)));
   take(form.querySelector('[data-part="picture"]'), fresh.querySelector('[data-part="picture"]'));
-  form.elements.namedItem('for').value = fresh.querySelector('input[name="for"]').value;
+  const source = form.elements.namedItem('for');
+  if (source) source.value = fresh.querySelector('input[name="for"]').value;
   for (const field of fresh.querySelectorAll('[data-field]')) {
     const live = form.querySelector(`[data-field="${field.dataset.field}"]`);
     live.hidden = field.hidden;
@@ -48,7 +49,8 @@ async function look(form) {
       if (to) { to.disabled = input.disabled; to.checked = input.hasAttribute('checked'); }
     }
   }
-  form.elements.namedItem('title').placeholder = fresh.querySelector('input[name="title"]').placeholder;
+  const title = form.elements.namedItem('title');
+  if (title) title.placeholder = fresh.querySelector('input[name="title"]').placeholder;
   const apply = document.querySelector('button[value="own-apply"]');
   if (apply) apply.disabled = next.querySelector('button[value="own-apply"]').disabled;
 }
@@ -86,7 +88,7 @@ document.addEventListener('submit', (e) => {
 function focusCard() {
   if (!location.search.includes('focus=')) return;
   const url = new URL(location.href);
-  const card = document.querySelector(`.wb-card[data-id="${CSS.escape(url.searchParams.get('focus') || '')}"]`);
+  const card = document.querySelector(`.ge-card[data-id="${CSS.escape(url.searchParams.get('focus') || '')}"]`);
   if (!card) return;
   url.searchParams.delete('focus');
   history.replaceState(history.state, '', url);
@@ -95,3 +97,6 @@ function focusCard() {
 }
 new MutationObserver(focusCard).observe(document.body, { childList: true, subtree: true });
 requestAnimationFrame(focusCard);
+
+// "Anpassen" opens the cards of this window's width; without script the computer's, and the page has the keys for both
+document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href="/?edit=1"]'); if (a && innerWidth < 900) a.href = '/?edit=1&device=phone'; }, true);

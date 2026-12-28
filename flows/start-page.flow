@@ -10,4 +10,4 @@ press Show amounts
 expect no text ••••
 press if there Menu
 press Customize
-expect text Drag to move
+expect text to move it

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Arranging Start: cards are dragged with the mouse or a held finger while the others move aside, stay where they are put, and get their size at the corner or by a tap; new cards are chosen from how they will look, and the content of every card opens in one window with the card beside it
 - "Adjust" of "Free until payday" shows the accounts under the sign of their bank and every line with its own sign, in two sides that scroll by themselves; the whole head of a group opens it
 - One window to choose a category, an account or a contract, in every form: with search, signs, groups to fold and what was used last; every category has its pen and a key for a new one under it
 - Every amount is one slim field that takes figures only, with the currency to choose beside it

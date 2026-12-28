@@ -18,13 +18,8 @@
 .sp-flow-head .sp-plus { color: var(--ok); }
 .sp-flow-head .sp-minus { color: var(--danger); }
 .sp-gone { display: none; }
-/* a card fills the height of its row; arranging, the dashed frame stands round everything under the card's heading */
+/* a card fills the height of its row */
 .sp-card > .card { flex: 1 1 auto; }
-.sp-page .wb-edit .wb-body:has(> .sp-card) { outline: 0; }
-.sp-page .wb-edit .sp-card { position: relative; }
-.sp-page .wb-edit .sp-card::after { content: ""; position: absolute; inset: calc(var(--text-s) * 1.4 + var(--s2)) -2px -2px; border: 2px dashed var(--line-strong); border-radius: var(--r-card); }
-/* a heading that may take two lines stands inside the frame, or the frame would run through it */
-.sp-page .wb-edit .sp-card.sp-longtitle::after { inset: -2px; }
 /* own cards: one series needs no legend; the top figure of an axis keeps clear of what stands over the chart */
 .sp-own-one .ch-legend { display: none; }
 .sp-card.sp-own > .card .panel.chart { padding-top: var(--s3); }
@@ -34,7 +29,7 @@
 .sp-own .sp-change svg { flex: none; }
 .sp-own .sp-change { white-space: normal; }
 /* Every card is laid out by its own width, not the window's: nothing covers anything, what does not fit goes on the next line (a long name breaks, an amount shrinks) */
-.sp-page .wb-card, .sp-make-card { container: sp-card-room / inline-size; overflow-wrap: anywhere; }
+.sp-page .gr-card, .sp-page .ge-body, .sp-make-card { container: sp-card-room / inline-size; overflow-wrap: anywhere; }
 .sp-page .sp-title { min-width: 0; overflow-wrap: anywhere; }
 /* an amount is never broken: it becomes smaller */
 :is(.sp-page, .sp-make-card) .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }

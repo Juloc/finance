@@ -1,0 +1,224 @@
+/* The cards of Start at their places (CardGrid) and arranging them (CardGridEdit): tokens only; gr- is the board, ge- the arranging. The places are classes, so the page is right before any script */
+.gr-room { container: gr-room / inline-size; }
+.gr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
+.gr-card { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; min-width: 0; }
+.gr-card > * { min-width: 0; }
+.gr-view > .gr-card:empty { display: none; }
+.gr-r1 { grid-row: 1; }
+.gr-r2 { grid-row: 2; }
+.gr-r3 { grid-row: 3; }
+.gr-r4 { grid-row: 4; }
+.gr-r5 { grid-row: 5; }
+.gr-r6 { grid-row: 6; }
+.gr-r7 { grid-row: 7; }
+.gr-r8 { grid-row: 8; }
+.gr-r9 { grid-row: 9; }
+.gr-r10 { grid-row: 10; }
+.gr-r11 { grid-row: 11; }
+.gr-r12 { grid-row: 12; }
+.gr-r13 { grid-row: 13; }
+.gr-r14 { grid-row: 14; }
+.gr-r15 { grid-row: 15; }
+.gr-r16 { grid-row: 16; }
+.gr-r17 { grid-row: 17; }
+.gr-r18 { grid-row: 18; }
+.gr-r19 { grid-row: 19; }
+.gr-r20 { grid-row: 20; }
+.gr-r21 { grid-row: 21; }
+.gr-r22 { grid-row: 22; }
+.gr-r23 { grid-row: 23; }
+.gr-r24 { grid-row: 24; }
+.gr-c1 { grid-column-start: 1; }
+.gr-c2 { grid-column-start: 2; }
+.gr-c3 { grid-column-start: 3; }
+.gr-c4 { grid-column-start: 4; }
+.gr-w1 { grid-column-end: span 1; }
+.gr-w2 { grid-column-end: span 2; }
+.gr-w3 { grid-column-end: span 3; }
+.gr-w4 { grid-column-end: span 4; }
+@media (width >= 900px) {
+  .gr-view > .gr-nowide { display: none; }
+  /* no room for four: they follow each other in two columns */
+  @container gr-room (width < 1000px) {
+    .gr-view { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
+    .gr-view > .gr-card { grid-row: auto; grid-column: auto / span 1; }
+    .gr-view > :is(.gr-w3, .gr-w4) { grid-column: auto / span 2; }
+  }
+}
+@media (width < 900px) {
+  .gr-view { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+  .gr-view > .gr-nophone { display: none; }
+  .gr-view > .gr-pr1 { grid-row: 1; }
+  .gr-view > .gr-pr2 { grid-row: 2; }
+  .gr-view > .gr-pr3 { grid-row: 3; }
+  .gr-view > .gr-pr4 { grid-row: 4; }
+  .gr-view > .gr-pr5 { grid-row: 5; }
+  .gr-view > .gr-pr6 { grid-row: 6; }
+  .gr-view > .gr-pr7 { grid-row: 7; }
+  .gr-view > .gr-pr8 { grid-row: 8; }
+  .gr-view > .gr-pr9 { grid-row: 9; }
+  .gr-view > .gr-pr10 { grid-row: 10; }
+  .gr-view > .gr-pr11 { grid-row: 11; }
+  .gr-view > .gr-pr12 { grid-row: 12; }
+  .gr-view > .gr-pr13 { grid-row: 13; }
+  .gr-view > .gr-pr14 { grid-row: 14; }
+  .gr-view > .gr-pr15 { grid-row: 15; }
+  .gr-view > .gr-pr16 { grid-row: 16; }
+  .gr-view > .gr-pr17 { grid-row: 17; }
+  .gr-view > .gr-pr18 { grid-row: 18; }
+  .gr-view > .gr-pr19 { grid-row: 19; }
+  .gr-view > .gr-pr20 { grid-row: 20; }
+  .gr-view > .gr-pr21 { grid-row: 21; }
+  .gr-view > .gr-pr22 { grid-row: 22; }
+  .gr-view > .gr-pr23 { grid-row: 23; }
+  .gr-view > .gr-pr24 { grid-row: 24; }
+  .gr-view > .gr-pc1.gr-pw1 { grid-column: 1 / span 1; }
+  .gr-view > .gr-pc2.gr-pw1 { grid-column: 2 / span 1; }
+  .gr-view > .gr-pc1.gr-pw2 { grid-column: 1 / span 2; }
+  @container gr-room (width < 280px) {
+    .gr-view { grid-template-columns: minmax(0, 1fr); }
+    .gr-view > .gr-card.gr-card { grid-row: auto; grid-column: 1; }
+    .gr-view > .gr-o1 { order: 1; }
+    .gr-view > .gr-o2 { order: 2; }
+    .gr-view > .gr-o3 { order: 3; }
+    .gr-view > .gr-o4 { order: 4; }
+    .gr-view > .gr-o5 { order: 5; }
+    .gr-view > .gr-o6 { order: 6; }
+    .gr-view > .gr-o7 { order: 7; }
+    .gr-view > .gr-o8 { order: 8; }
+    .gr-view > .gr-o9 { order: 9; }
+    .gr-view > .gr-o10 { order: 10; }
+    .gr-view > .gr-o11 { order: 11; }
+    .gr-view > .gr-o12 { order: 12; }
+    .gr-view > .gr-o13 { order: 13; }
+    .gr-view > .gr-o14 { order: 14; }
+    .gr-view > .gr-o15 { order: 15; }
+    .gr-view > .gr-o16 { order: 16; }
+    .gr-view > .gr-o17 { order: 17; }
+    .gr-view > .gr-o18 { order: 18; }
+    .gr-view > .gr-o19 { order: 19; }
+    .gr-view > .gr-o20 { order: 20; }
+    .gr-view > .gr-o21 { order: 21; }
+    .gr-view > .gr-o22 { order: 22; }
+    .gr-view > .gr-o23 { order: 23; }
+    .gr-view > .gr-o24 { order: 24; }
+  }
+}
+
+/* ---- arranging ---- */
+.ge-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.ge-hint { flex: 1 1 14rem; color: var(--text-2); }
+@media (pointer: coarse) { .ge-hint.ge-mouse { display: none; } }
+@media not (pointer: coarse) { .ge-hint.ge-finger { display: none; } }
+.ge { display: grid; gap: var(--s4); align-items: start; }
+.ge-frame { min-width: 0; padding: var(--s3); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+.ge-board { gap: var(--s3); min-height: 220px; align-content: start; }
+/* four columns need their room: with less, the board is moved sideways in its frame */
+.ge-pc .ge-frame { overflow-x: auto; scrollbar-width: thin; }
+.ge-pc .ge-board { min-width: 860px; }
+.ge-phone .ge-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ge-phone .ge-frame { width: min(100%, 430px); margin-inline: auto; }
+.ge-card { grid-template-rows: auto minmax(0, 1fr); padding: 6px; border-radius: calc(var(--r-card) + 4px); background: var(--surface); box-shadow: var(--raised); cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ge-card:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.ge-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; padding-bottom: 6px; }
+.ge-tools > form { display: flex; margin: 0; }
+.ge-sizes { margin-inline-end: auto !important; padding: 2px; border-radius: 999px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.ge-size { min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: 600 var(--text-s)/1 var(--font); cursor: pointer; }
+.ge-size[aria-pressed="true"] { background: var(--surface); box-shadow: var(--raised-small); color: var(--text); }
+.ge-key { position: relative; display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); box-shadow: var(--raised-small), var(--sh); color: var(--text); cursor: pointer; }
+.ge-key .icon { width: 17px; height: 17px; }
+:is(.ge-key, .ge-size):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.ge-add { background: var(--accent); color: var(--on-accent); }
+.ge-body { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; min-width: 0; border-radius: 0 0 var(--r-card) var(--r-card); pointer-events: none; }
+.ge-body > div { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ge-corner { position: absolute; inset-inline-end: 0; bottom: 0; width: 30px; height: 30px; cursor: ew-resize; touch-action: none; }
+.ge-corner::after { content: ""; position: absolute; inset-inline-end: 7px; bottom: 7px; width: 13px; height: 13px; border: solid var(--text-3); border-width: 0 3px 3px 0; border-end-end-radius: 9px; }
+/* where the card will stand, and the card in the hand */
+.ge-card.ge-hole { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.ge-card.ge-hole > * { visibility: hidden; }
+.ge-new { align-content: center; justify-items: center; min-height: 120px; }
+.ge-hand { position: fixed !important; z-index: 90; inset: 0 auto auto 0; margin: 0; overflow: hidden; max-height: 300px; pointer-events: none; box-shadow: var(--sh-float, 0 18px 40px rgb(0 0 0 / .28)); opacity: .96; }
+.ge-out { opacity: .35; }
+
+/* the store: every card as it will look, at half its size */
+.ge-store { min-width: 0; border-radius: var(--r-l); background: var(--surface); box-shadow: var(--raised); }
+.ge-store-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s4) var(--s4) var(--s3); }
+.ge-store-head > h2 { flex: 1 1 auto; margin: 0; font-size: var(--text-l); }
+.ge-store-head > h2 { flex-basis: calc(100% - 60px); }
+.ge-store-head > .input { order: 3; flex: 1 1 150px; width: auto; min-width: 0; }
+.ge-store-head > .btn { order: 4; }
+.ge-store-head > .ge-close { order: 1; }
+.ge-close { display: none; }
+.ge-store-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); align-items: start; gap: var(--s3); margin: 0 var(--s3) var(--s3); padding: var(--s3); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+.ge-offer { display: grid; gap: 6px; min-width: 0; padding: 8px; border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ge-offer[hidden] { display: none; }
+.ge-offer-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.ge-offer-head > span { flex: 1 1 auto; display: grid; min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.ge-offer-head > span > span { color: var(--text-2); font-size: var(--text-s); }
+.ge-offer-head > form { margin: 0; }
+/* the name stands over the picture already */
+.ge-offer .sp-title { display: none; }
+.ge-offer .ge-body { max-height: 130px; }
+.ge-offer .ge-body > div { zoom: .55; height: auto; }
+.ge-none { margin: 0; padding: var(--s4); color: var(--text-2); text-align: center; }
+@media (scripting: enabled) {
+  .ge-steps { display: none !important; }
+  /* A: the store is a drawer, out of the way while something is carried */
+  .ge.look-a > .ge-store { position: fixed; z-index: 60; inset-block: var(--s3); inset-inline-end: var(--s3); display: flex; flex-direction: column; width: min(380px, calc(100vw - 2 * var(--s3))); box-shadow: 0 0 60px rgb(0 0 0 / .25); transition: translate .22s var(--ease), visibility .22s; }
+  .ge.look-a:is(:not(.ge-open), .ge-carry) > .ge-store { translate: calc(100% + 2 * var(--s3)) 0; visibility: hidden; }
+  .ge.look-a > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .ge.look-a .ge-close { display: inline-grid; }
+}
+/* B has it too where there is no room beside the board */
+@media (scripting: enabled) and (width < 1200px) {
+  .ge.look-b > .ge-store { position: fixed; z-index: 60; inset-block: var(--s3); inset-inline-end: var(--s3); display: flex; flex-direction: column; width: min(380px, calc(100vw - 2 * var(--s3))); box-shadow: 0 0 60px rgb(0 0 0 / .25); transition: translate .22s var(--ease), visibility .22s; }
+  .ge.look-b:is(:not(.ge-open), .ge-carry) > .ge-store { translate: calc(100% + 2 * var(--s3)) 0; visibility: hidden; }
+  .ge.look-b > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .ge.look-b .ge-close { display: inline-grid; }
+}
+@media (scripting: none) { .ge-corner, .ge-store-head > .input { display: none; } }
+
+/* B: the whole board small, the store always beside it */
+.ge-pc.look-b .ge-board { min-width: 730px; }
+.ge.look-b .ge-card .ge-body > div { zoom: .6; }
+.ge.look-b .ge-card .ge-body { max-height: 150px; }
+.ge.look-b .ge-tools .ge-size { min-width: 25px; padding: 0 4px; }
+.ge.look-b .ge-tools .ge-key { width: 30px; height: 30px; }
+@media (width >= 1200px) {
+  .ge.look-b { grid-template-columns: minmax(0, 1fr) 300px; }
+  .ge.look-b > .ge-store { position: sticky; top: var(--s4); display: flex; flex-direction: column; max-height: calc(100dvh - 130px); }
+  .ge.look-b > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; grid-template-columns: minmax(0, 1fr); }
+}
+
+/* C: the cards at one height, the store as a strip at the bottom that stays */
+.ge.look-c .ge-card .ge-body { max-height: 190px; }
+/* clear of the page's own keys */
+.ge.look-c > .ge-store { position: sticky; bottom: 84px; z-index: 20; box-shadow: 0 -6px 40px rgb(0 0 0 / .16), var(--raised); }
+.ge.look-c .ge-store-head { padding-block: var(--s3) var(--s2); }
+.ge.look-c .ge-store-head > h2 { flex: 1 1 auto; }
+.ge.look-c .ge-store-head > .input { flex: 0 1 240px; }
+.ge.look-c .ge-store-list { display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: thin; }
+.ge.look-c .ge-offer { flex: 0 0 210px; align-content: start; }
+.ge.look-c .ge-offer .ge-body { max-height: 84px; }
+.ge.look-c .ge-offer { align-self: stretch; }
+
+@media (width < 900px) {
+  .ge-frame { padding: var(--s2); }
+  .ge-board { gap: var(--s2); }
+  .ge-tools { justify-content: space-between; }
+  .ge-size { min-width: 34px; }
+  .ge.look-c > .ge-store { bottom: 96px; }
+  .ge.look-c .ge-store-head { padding: var(--s2) var(--s3); }
+  .ge.look-c .ge-store-head > .input { flex: 1 1 120px; }
+  .ge.look-c .ge-store-head > h2 { display: none; }
+  .ge.look-c .ge-store-list { padding: var(--s2); margin: 0 var(--s2) var(--s2); }
+  .ge.look-c .ge-offer { flex-basis: 170px; }
+  .ge.look-c .ge-offer .ge-body { max-height: 56px; }
+  @media (scripting: enabled) {
+    /* a sheet from the bottom, out of the way while something is carried */
+    .ge:is(.look-a, .look-b) > .ge-store { position: fixed; z-index: 60; inset: auto 0 0; display: flex; flex-direction: column; width: auto; max-height: 78dvh; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: 0 0 60px rgb(0 0 0 / .3); transition: translate .22s var(--ease), visibility .22s; }
+    .ge:is(.look-a, .look-b):not(.ge-open) > .ge-store, .ge.ge-carry > .ge-store { translate: 0 105%; visibility: hidden; }
+    .ge:is(.look-a, .look-b) > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
+    .ge:is(.look-a, .look-b) .ge-close { display: inline-grid; }
+  }
+}

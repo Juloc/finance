@@ -109,13 +109,14 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
     }
 
     /// <param name="preview">Only the source of <paramref name="asked"/> is read and worked out; the rest of the answer is not to be used.</param>
-    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null, bool preview = false)
+    /// <param name="every">Every ready card has its figures, also one that is on no board (the store of "Anpassen").</param>
+    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null, bool preview = false, bool every = false)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(1 - ChartMonths);
         await using var sql = new SqlScope(data.Read);
-        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What, preview);
+        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What, preview, every);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
         var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));

@@ -5,7 +5,12 @@ using Base.Core;
 namespace Finance.Start;
 
 /// <summary>One card of the start page on one device: <see cref="Width"/> is 1 to 4 quarters on a computer and 1 or 2 halves on a phone, <see cref="Title"/> replaces the name of its kind.</summary>
-public sealed record BoardItem(string Id, string Kind, int Width, string? Title, IReadOnlyDictionary<string, string> Settings);
+public sealed record BoardItem(string Id, string Kind, int Width, string? Title, IReadOnlyDictionary<string, string> Settings)
+{
+    /// <summary>Where the card stands (<see cref="BoardGrid"/>): its row and its first column, both from 0. Null only before the board is laid.</summary>
+    public int? Row { get; init; }
+    public int? Col { get; init; }
+}
 
 /// <summary>A kind of card: its symbol, whether it is one figure (added narrow) and its choices. The name is the text <c>start.w.{kind}</c>.</summary>
 public sealed record BoardKind(string Kind, string Icon, bool Figure, bool Titled, WidgetSetting[] Settings);
@@ -14,12 +19,18 @@ public sealed record BoardKind(string Kind, string Icon, bool Figure, bool Title
 public sealed record BoardBefore(bool Phone, IReadOnlyList<BoardItem> Cards, IReadOnlyList<BoardItem>? Other = null);
 
 /// <summary>
-/// The start page as a person arranged it (<c>start.board</c>, ARCHITECTURE 16.11): the cards of the computer and those of the phone, each in its order, at most <see cref="MaxCards"/> each. One place checks it (<see cref="Check"/>):
+/// The start page as a person arranged it (<c>start.board</c>, ARCHITECTURE 16.11): the cards of the computer and those of the phone, each where it was put (<see cref="BoardGrid"/>), at most <see cref="MaxCards"/> each. One place checks it (<see cref="Check"/>):
 /// the rule of the setting, the service, the page and a restore use it. A card that stands on both devices has the same id there, and an id is one kind.
 /// Nothing stored: the old layout (<see cref="StartLayout.Key"/>) is shown in the new form, or the draft's default; reading writes nothing and the old setting is never changed.
 /// </summary>
-public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone)
+public sealed record BoardLayout
 {
+    public BoardLayout(IReadOnlyList<BoardItem> pc, IReadOnlyList<BoardItem> phone) => (Pc, Phone) = (BoardGrid.Lay(pc, BoardGrid.Columns(false)), BoardGrid.Lay(phone, BoardGrid.Columns(true)));
+
+    /// <summary>The cards of the computer and those of the phone, in reading order, each with its place.</summary>
+    public IReadOnlyList<BoardItem> Pc { get; }
+    public IReadOnlyList<BoardItem> Phone { get; }
+
     public const string Key = "start.board";
     public const string FreeCard = "free", OwedCard = "owed";
     public const int MaxCards = 24, MaxTitle = 60, MaxId = 32;
@@ -63,6 +74,11 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     private BoardLayout With(bool phone, IReadOnlyList<BoardItem> cards) => phone ? new(Pc, cards) : new(cards, Phone);
 
     private static BoardItem Make(string kind, string id, int width) => new(id, kind, width, null, Find(kind)!.Settings.ToDictionary(s => s.Key, s => s.Default));
+
+    /// <summary>A card as it is when it is added.</summary>
+    public static BoardItem Fresh(string kind, string id) => Make(kind, id, WidthOf(Find(kind)!));
+
+    private static int WidthOf(BoardKind kind) => kind.Figure ? 1 : 2;
 
     private static List<BoardItem> Standard(params (string Kind, int Width)[] cards) => [.. cards.Select(c => Make(c.Kind, c.Kind, c.Width))];
 
@@ -124,18 +140,26 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
 
     // ---- the changes of the board; a card the device does not have is left alone ----
 
-    /// <summary>The named cards first, in that order; the others keep theirs behind them.</summary>
+    /// <summary>The named cards first, in that order; the others behind them. The board is laid anew: each takes the first room from the top.</summary>
     public BoardLayout Order(bool phone, IReadOnlyList<string> ids)
     {
         var cards = Of(phone);
         var named = ids.Distinct().Select(id => cards.FirstOrDefault(c => c.Id == id)).OfType<BoardItem>().ToList();
-        return With(phone, [.. named, .. cards.Where(c => !named.Contains(c))]);
+        return With(phone, [.. named.Concat(cards.Where(c => !named.Contains(c))).Select(c => c with { Row = null, Col = null })]);
     }
 
     public BoardLayout Width(bool phone, string id, int width) =>
-        width >= 1 && width <= (phone ? 2 : 4) ? With(phone, [.. Of(phone).Select(c => c.Id == id ? c with { Width = width } : c)]) : With(phone, Of(phone));
+        width >= 1 && width <= BoardGrid.Columns(phone) && Of(phone).FirstOrDefault(c => c.Id == id) is { } card ? Place(phone, id, card.Row!.Value, card.Col!.Value, false, width) : With(phone, Of(phone));
 
-    public BoardLayout Remove(bool phone, string id) => With(phone, [.. Of(phone).Where(c => c.Id != id)]);
+    /// <summary>Puts a card at a row and column, or into a new row before that one; the others make room (<see cref="BoardGrid.Place"/>).</summary>
+    public BoardLayout Place(bool phone, string id, int row, int col, bool insert = false, int? width = null)
+    {
+        var cards = Of(phone);
+        return cards.FirstOrDefault(c => c.Id == id) is not { } card ? With(phone, cards) : With(phone, BoardGrid.Place(cards, width is { } w ? card with { Width = w } : card, row, col, insert, BoardGrid.Columns(phone)));
+    }
+
+    /// <summary>"Zurück" brings the card back.</summary>
+    public BoardLayout Remove(bool phone, string id) => With(phone, [.. Of(phone).Where(c => c.Id != id)]) with { Before = new(phone, Of(phone)) };
 
     /// <summary>A card of the kind at the end; the other device's card of that kind is taken over (id, title, settings) when this one does not have it. Null: unknown kind or the device is full.
     /// An own card (<see cref="OwnCard"/>) is always a new one with the <paramref name="title"/> and <paramref name="settings"/> given.</summary>
@@ -143,8 +167,10 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     {
         var cards = Of(phone);
         if (Find(kind) is not { } k || cards.Count >= MaxCards) return null;
-        var width = k.Figure ? 1 : 2;
+        var width = WidthOf(k);
         var card = kind != OwnCard.Kind && Of(!phone).FirstOrDefault(o => o.Kind == kind && cards.All(c => c.Id != o.Id)) is { } other ? other with { Width = width } : null;
+        // a new card stands under the others; one that is to stand elsewhere is put there next (Place)
+        var last = cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1;
         if (card is null)
         {
             var id = kind;
@@ -152,7 +178,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
             card = Make(kind, id, width);
             if (kind == OwnCard.Kind) card = card with { Title = title, Settings = settings ?? new Dictionary<string, string>() };
         }
-        return With(phone, [.. cards, card]);
+        return With(phone, [.. cards, card with { Row = last, Col = 0 }]);
     }
 
     /// <summary>A card put together in the window: with <paramref name="id"/> it takes the place of that card of this device (an own card keeps its id and changes on both devices, any other becomes a new own card), without it is added.
@@ -170,9 +196,11 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         if (old is null && cards.Count >= MaxCards) return null;
         var name = OwnCard.Kind;
         for (var n = 2; Pc.Concat(Phone).Any(c => c.Id == name); n++) name = OwnCard.Kind + "-" + n;
-        var made = new BoardItem(name, OwnCard.Kind, width, title, settings);
-        IReadOnlyList<BoardItem> next = old is null ? [.. cards, made] : [.. cards.Select(c => c.Id == old.Id ? made : c)];
-        return (With(phone, next) with { Before = before }, name);
+        var made = new BoardItem(name, OwnCard.Kind, width, title, settings) { Row = old?.Row ?? (cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1), Col = 0 };
+        if (old is null) return (With(phone, [.. cards, made]) with { Before = before }, name);
+        // the new card stands where the old one stood, first as wide as that one: then nothing else moves unless it needs more room
+        var next = With(phone, [.. cards.Select(c => c.Id == old.Id ? made with { Width = old.Width, Col = old.Col } : c)]);
+        return (next.Width(phone, name, width) with { Before = before }, name);
     }
 
     public BoardLayout Reset(bool phone) => With(phone, DefaultOf(phone)).Renamed(phone) with { Before = new(phone, Of(phone)) };
@@ -256,6 +284,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
             if (item.ValueKind != JsonValueKind.Object) return null;
             string? id = null, kind = null, title = null;
             var width = 0;
+            int? row = null, col = null;
             var settings = new Dictionary<string, string>();
             foreach (var p in item.EnumerateObject())
             {
@@ -264,6 +293,8 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
                     case "id" when p.Value.ValueKind == JsonValueKind.String: id = p.Value.GetString(); break;
                     case "kind" when p.Value.ValueKind == JsonValueKind.String: kind = p.Value.GetString(); break;
                     case "width" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var w): width = w; break;
+                    case "row" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var r) && r is >= 0 and < MaxCards: row = r; break;
+                    case "col" when p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var l) && l is >= 0 and < 4: col = l; break;
                     case "title" when p.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null: title = p.Value.GetString(); break;
                     case "settings" when p.Value.ValueKind == JsonValueKind.Object:
                         foreach (var s in p.Value.EnumerateObject())
@@ -275,9 +306,12 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
                     default: field = $"{at}.{p.Name}"; return null;
                 }
             }
-            var card = new BoardItem(id ?? "", kind ?? "", width, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), settings);
+            var card = new BoardItem(id ?? "", kind ?? "", width, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), settings) { Row = row, Col = col };
             if (Why(card, phone) is { } bad) { field = $"{at}.{bad}"; return null; }
             if (list.Any(c => c.Id == card.Id)) { field = $"{at}.id"; return null; }
+            // a place is both or none (a board from before the places), inside the columns, and no other card's
+            if ((row is null) != (col is null) || col + card.Width > BoardGrid.Columns(phone)
+                || list.Any(c => c.Row is not null && c.Row == row && c.Col < col + card.Width && col < c.Col + c.Width)) { field = $"{at}.col"; return null; }
             list.Add(card);
         }
         return list;
@@ -286,6 +320,7 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     private static JsonArray Json(IReadOnlyList<BoardItem> cards) => [.. cards.Select(c =>
     {
         var o = new JsonObject { ["id"] = c.Id, ["kind"] = c.Kind, ["width"] = c.Width };
+        if (c is { Row: { } row, Col: { } col }) { o["row"] = row; o["col"] = col; }
         if (c.Title is not null) o["title"] = c.Title;
         if (c.Settings.Count > 0) o["settings"] = new JsonObject(c.Settings.OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => KeyValuePair.Create(s.Key, (JsonNode?)s.Value)));
         return (JsonNode)o;

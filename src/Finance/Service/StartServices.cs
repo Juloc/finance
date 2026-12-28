@@ -11,11 +11,11 @@ namespace Finance.Services;
 [NoTool("feeds the start page; the figures are the owning services' own")]
 public sealed class ReadStart(StartService start) : StoreRead<StartAsk, StartAnswer>
 {
-    protected override async ValueTask<Result<StartAnswer>> Run(Call<StartAsk> c) => await start.AnswerAsync(c.UserId, c.Ct, c.In.Look);
+    protected override async ValueTask<Result<StartAnswer>> Run(Call<StartAsk> c) => await start.AnswerAsync(c.UserId, c.Ct, c.In.Look, every: c.In.Every);
 }
 
 /// <summary><see cref="Look"/> is a choice the window that puts a card together is looking at: its source is worked out beside those of the person's cards.</summary>
-public sealed record StartAsk(OwnCard? Look = null);
+public sealed record StartAsk(OwnCard? Look = null, bool Every = false);
 
 /// <summary>The preview of that window: only what one choice needs.</summary>
 [NoTool("the preview of a window; its figures are the owning services' own")]
@@ -28,7 +28,7 @@ public sealed class ReadOwnCard(StartService start) : StoreRead<OwnCard, OwnLook
 /// One change of the board: <see cref="Do"/> is <c>order</c> (the ids in <see cref="Order"/> come first), <c>width</c> and <c>remove</c> (the card <see cref="Id"/>), <c>add</c> (a <see cref="Kind"/>), <c>set</c> (the <see cref="Title"/>,
 /// "" for the name of the kind, and the <see cref="Settings"/> of the card <see cref="Id"/>; the kind <c>own</c> takes both with <c>add</c>, see <see cref="OwnCard"/>), <c>put</c> (an own card of those settings in place of the card <see cref="Id"/>, or added; see <see cref="BoardLayout.Put"/>), <c>reset</c> (the default), <c>undo</c> (what the last reset replaced) or <c>show</c> (nothing). <see cref="Device"/> is <c>pc</c> (also when left out) or <c>phone</c>.
 /// </summary>
-public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null);
+public sealed record StartLayoutEdit(string? Do, string? Device = null, string? Id = null, string? Kind = null, string? Title = null, int? Width = null, Dictionary<string, string>? Settings = null, string[]? Order = null, int? Row = null, int? Col = null, bool Insert = false);
 
 /// <summary>The person's cards on the computer and on the phone, in their order.</summary>
 public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone)
@@ -45,7 +45,7 @@ public sealed record StartLayoutView(IReadOnlyList<BoardItem> Pc, IReadOnlyList<
 [Tool]
 public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
 {
-    private static readonly string[] Actions = ["order", "width", "remove", "add", "set", "put", "reset", "undo", "show"];
+    private static readonly string[] Actions = ["order", "place", "width", "remove", "add", "set", "put", "reset", "undo", "show"];
 
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -71,10 +71,15 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
             return BoardLayout.Invalid("settings.ids");
         switch (edit.Do)
         {
-            case "width" or "remove" or "set" when card is null: return Error.NotFound();
+            case "place" or "width" or "remove" or "set" when card is null: return Error.NotFound();
             case "order":
                 if (edit.Order is not { Length: > 0 } order) return BoardLayout.Invalid("order");
                 changed = board.Order(phone, order);
+                break;
+            case "place":
+                if (edit.Row is not >= 0 || edit.Col is not >= 0) return BoardLayout.Invalid("row");
+                if (edit.Width is { } wide && (wide < 1 || wide > BoardGrid.Columns(phone))) return BoardLayout.Invalid("width");
+                changed = board.Place(phone, card!.Id, edit.Row.Value, edit.Col.Value, edit.Insert, edit.Width);
                 break;
             case "width":
                 if (edit.Width is not { } width || width < 1 || width > (phone ? 2 : 4)) return BoardLayout.Invalid("width");
@@ -86,7 +91,8 @@ public sealed class EditStartLayout : Service<StartLayoutEdit, StartLayoutView>
                 if (board.Add(phone, edit.Kind!, string.IsNullOrWhiteSpace(edit.Title) ? null : edit.Title.Trim(), edit.Settings) is not { } added) return BoardLayout.Invalid("cards");
                 // an own card is stored only with a choice that holds
                 if (edit.Kind == OwnCard.Kind && BoardLayout.Why(added.Of(phone)[^1], phone) is { } wrong) return BoardLayout.Invalid(wrong);
-                changed = added;
+                changed = edit.Row is { } line and >= 0 && edit.Col is { } first and >= 0 ? added.Place(phone, added.Of(phone)[^1].Id, line, first, edit.Insert, edit.Width is { } w && w >= 1 && w <= BoardGrid.Columns(phone) ? w : null) : added;
+                put = added.Of(phone)[^1].Id;
                 break;
             case "set":
                 // an own card's settings are one choice: given ones replace all of it

@@ -55,14 +55,14 @@ internal sealed class StartData
     public SqlBatch.Rows<Finance.Planned.PlannedPayment> Planned { get; private set; } = null!;
     public Finance.Cards.CardStore.OutlookRead Cards { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedCandidate> PlannedBookings { get; private set; } = null!;
-    /// <summary>Read only for a board that has the card: none else has rows.</summary>
+    /// <summary>Read only for a board that has the card, or for the store of all cards: none else has rows.</summary>
     public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
     public SqlBatch.Rows<SavingsGoals.Raw> Goals { get; private set; } = null!;
     /// <summary>What "Frei" takes off for the savings goals.</summary>
     public Finance.Free.FreeGoals FreeGoals { get; private set; } = null!;
 
     // the cards the person has are in the settings the same batch reads, so the statement asks them itself; a kind that no default and no old layout has can only be in a stored board
-    private static string OnBoard(string kind) => $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
+    private static string OnBoard(string kind, bool every) => every ? " true" : $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
 
     /// <summary>The payments of contracts by day, and the course of the savings goals: read only for an own card of those, else no rows.</summary>
     public SqlBatch.Rows<OwnFigures.Paid> Paid { get; private set; } = null!;
@@ -78,10 +78,10 @@ internal sealed class StartData
     public HashSet<string> Broken { get; } = [];
 
     /// <param name="from">The first day of the months the page shows (the first of the month eleven before this one).</param>
-    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null, bool preview = false)
+    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null, bool preview = false, bool every = false)
     {
         var d = new StartData();
-        var parts = d.Statements(userId, today, from, zone, transfers, asked);
+        var parts = d.Statements(userId, today, from, zone, transfers, asked, every);
         if (preview && asked is not null)
         {
             // a window's preview reads only what its source needs: the other statements go into a batch that is never run, so their rows stay empty
@@ -117,7 +117,7 @@ internal sealed class StartData
         return d;
     }
 
-    private (string Tag, string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked) =>
+    private (string Tag, string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked, bool every) =>
     [
         ("base", "base", batch =>
         {
@@ -166,12 +166,12 @@ internal sealed class StartData
             Payments = SamePaymentStore.Add(batch, userId, today);
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
-        ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
+        ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance", every) + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
         ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId, today)),
         ("owed", "owed", batch => Later = OpenPurchases.Add(batch, userId, today)),
         ("goals", "goals", batch =>
         {
-            Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");
+            Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals", every) + " or" + Own(OwnCard.Goals, asked) + ")");
             Steps = GoalSteps.AddWhere(batch, userId, Own(OwnCard.Goals, asked));
         }),
         ("paid", "paid", batch => Paid = batch.Add(

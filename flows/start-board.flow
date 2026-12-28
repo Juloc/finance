@@ -1,8 +1,11 @@
 # "Customize" is the start page itself: an own card is put together and stands on the board, "Reset" takes it away again (made-up data).
 open /?edit=1&device=pc
+press if there Menu
 press Reset
 expect text Reset.
 open /?edit=1&device=pc
+press if there Menu
+press Add a card | Add card
 press Own card
 expect text Put a card together
 expect text This is how it looks
@@ -12,6 +15,7 @@ expect text Card added.
 open /?edit=1&device=pc
 expect text Flow card
 open /?edit=1&device=pc
+press if there Menu
 press Reset
 expect text Reset.
 open /?edit=1&device=pc
