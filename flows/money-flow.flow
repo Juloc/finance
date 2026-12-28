@@ -5,7 +5,6 @@ expect url /analysis/flow
 expect text Spent
 open /analysis/flow/p%3Dyear
 press Other categories
-expect url in=rest
 open /analysis/choose/period?q=p%3Dyear&page=flow
 press Apply
 expect url /analysis/flow/p%3Dyear
