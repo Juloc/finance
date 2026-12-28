@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Free until payday, what is still owed, warnings, budget suggestions, money flow, a new wealth page, a start page to arrange and one look for every page.
 - The key "Version" that switched between looks of a page is gone: every page has one look
 - Wealth is new: what is owned beside what is owed, every account, depot, item and loan is a row that leads to its page, and a range changes only the line
 - A depot has a page of its own: value, return, positions with their share, proposed purchases and trades
