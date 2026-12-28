@@ -1,0 +1,18 @@
+# One shop the bank writes in several ways (made-up data): put together under one merchant with one press, with the way back; and one payment that stands twice, answered in the list.
+open /tidy/merchants
+expect text Drogerie Sonnenschein
+expect text DROGERIE SONNENSCHEIN 0412
+press Put together
+expect url /tidy/merchants?done=1
+expect no text DROGERIE SONNENSCHEIN 0412
+press Undo
+expect text Taken back.
+expect text DROGERIE SONNENSCHEIN 0412
+open /tidy/double
+expect text Reisebüro Beispiel
+expect text would not count
+press They are two
+expect text Noted: these are two.
+expect text Answered last
+press Undo
+expect text Taken back.

@@ -121,10 +121,14 @@ public static class RunnerJobs
         if (failed > 0) throw new InvalidOperationException($"{failed} rest(s) failed");
     });
 
-    /// <summary>Weekly: the AI proposes categories for the people who asked for it (ARCHITECTURE 13.13). It changes no booking; an AI that is off or away is no failure of the job, the person can ask by hand.</summary>
-    public static RunnerJob TidyOffers(Finance.Categories.TidyAi ai) => new("tidy_offers", TimeSpan.FromDays(7), async ct =>
+    /// <summary>Weekly: the AI proposes categories, and which bank texts are one merchant, for the people who asked for it (ARCHITECTURE 13.13, 13.14). It changes no booking; an AI that is off or away is no failure of the job, the person can ask by hand.</summary>
+    public static RunnerJob TidyOffers(Finance.Categories.TidyAi ai, Finance.Merchants.MerchantAi names) => new("tidy_offers", TimeSpan.FromDays(7), async ct =>
     {
-        foreach (var person in await ai.WeeklyPeopleAsync(ct)) await ai.RunAsync(person, Finance.Jobs.JobProgress.None, ct);
+        foreach (var person in await ai.WeeklyPeopleAsync(ct))
+        {
+            await ai.RunAsync(person, Finance.Jobs.JobProgress.None, ct);
+            await names.RunAsync(person, Finance.Jobs.JobProgress.None, ct);
+        }
     });
 
     /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>

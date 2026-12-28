@@ -136,13 +136,15 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
     }
 
     /// <summary>Decides again the bookings that have this merchant and those whose counterparty contains one of its spellings (as whole words).</summary>
-    private async Task RecomputeAsync(IWriteDb w, Guid userId, Guid merchantId, CancellationToken ct)
+    private Task RecomputeAsync(IWriteDb w, Guid userId, Guid merchantId, CancellationToken ct) => RecomputeAsync(w, userId, [merchantId], ct);
+
+    private async Task RecomputeAsync(IWriteDb w, Guid userId, Guid[] merchants, CancellationToken ct)
     {
         var ids = await w.QueryAsync(
             """
-            select b.id from bookings b where b.user_id = $1 and (b.merchant_id = $2 or exists (
-              select 1 from merchant_spellings s where s.user_id = $1 and s.merchant_id = $2 and strpos(' ' || b.counterparty_norm || ' ', ' ' || s.spelling_norm || ' ') > 0))
-            """, r => r.GetGuid(0), ct, userId, merchantId);
+            select b.id from bookings b where b.user_id = $1 and (b.merchant_id = any($2) or exists (
+              select 1 from merchant_spellings s where s.user_id = $1 and s.merchant_id = any($2) and strpos(' ' || b.counterparty_norm || ' ', ' ' || s.spelling_norm || ' ') > 0))
+            """, r => r.GetGuid(0), ct, userId, merchants);
         if (ids.Count == 0) return;
         var context = await assigner.LoadAsync(w, userId, ct);
         await assigner.ReassignAsync(w, userId, context, new AssignScope(Ids: [.. ids]), false, 0, ct);
@@ -260,6 +262,80 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             await w.ExecAsync("insert into merchant_dismissals (user_id, merchant_id, spelling_norm) values ($1, $2, $3) on conflict do nothing", ct, userId, id, norm);
             return null;
         }, ct);
+
+    /// <summary>One group to put together: the merchant there is, or the name of the one to make, and the spellings it gets for <see cref="Texts"/> texts of the bank.</summary>
+    public sealed record Gather(Guid? Merchant, string Name, IReadOnlyList<string> Spellings, int Texts);
+
+    /// <summary>
+    /// Puts groups of bank texts together (ARCHITECTURE 13.14): each gets its merchant (the one named, the one of that name, else a new one) and the merchant gets the texts as spellings; then all bookings concerned are decided again once.
+    /// What each step made is kept under <paramref name="batch"/>, for the way back. An error leaves half of it written: the caller rolls its transaction back.
+    /// </summary>
+    public async Task<Error?> GatherAsync(IWriteDb w, Guid userId, IReadOnlyList<Gather> groups, Guid batch, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        await AccountLock.TakeAllAsync(w, userId, ct);
+        var now = time.GetUtcNow();
+        await w.ExecAsync("delete from tidy_name_steps where user_id = $1 and created_at < $2", ct, userId, now.AddDays(-Finance.Services.TidyWork.KeepDays));
+        var concerned = new List<Guid>();
+        foreach (var group in groups)
+        {
+            var norm = MerchantIndex.Spelling(group.Name);
+            if (norm.Length == 0) return Invalid("name");
+            var at = await w.QueryAsync("select id, name from merchants where user_id = $1 and (id = $2 or $2 is null and name_norm = $3) for update", r => (Id: r.GetGuid(0), Name: r.GetString(1)), ct, userId, group.Merchant, norm);
+            if (at.Count == 0 && group.Merchant is not null) return Error.NotFound();
+            var made = at.Count == 0;
+            var (id, name) = made ? (Ids.New(), group.Name.Trim()) : at[0];
+            if (made)
+            {
+                if (await CountAsync(w, "select count(*) from merchants where user_id = $1", ct, userId) >= MaxMerchants) return Error.Conflict("merchant.too_many", "There are too many merchants.");
+                await w.ExecAsync("insert into merchants (id, user_id, name, name_norm, created_at, updated_at) values ($1, $2, $3, $4, $5, $5)", ct, id, userId, name, norm, now);
+            }
+            var has = (await w.QueryAsync("select spelling_norm from merchant_spellings where user_id = $1 and merchant_id = $2", r => r.GetString(0), ct, userId, id)).ToHashSet(StringComparer.Ordinal);
+            var added = group.Spellings.Select(MerchantIndex.Spelling).Where(s => s.Length > 0 && !has.Contains(s)).Distinct().ToArray();
+            if (has.Count + added.Length > MaxSpellings) return Invalid("spellings");
+            foreach (var text in added)
+                if (await AddSpellingAsync(w, userId, id, text, now, ct) is { } taken) return taken;
+            await w.ExecAsync("insert into tidy_name_steps (id, user_id, batch_id, created_at, name, merchant_id, made, spellings, texts) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)", ct, Ids.New(), userId, batch, now, name, id, made, added, group.Texts);
+            concerned.Add(id);
+        }
+        await RecomputeAsync(w, userId, [.. concerned], ct);
+        return null;
+    }
+
+    /// <summary>
+    /// Takes the groups of one press apart again: a merchant the step made goes, one that was there loses the spellings the step gave it. A made merchant the person has used since (a rule, a budget, a picture, another spelling, a change)
+    /// stays as it is, and so does one that was merged or deleted since; when that is so for all of them the answer is <c>merchant.used_since</c>.
+    /// </summary>
+    public async Task<Result<int>> UngatherAsync(IWriteDb w, Guid userId, Guid batch, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        await AccountLock.TakeAllAsync(w, userId, ct);
+        var steps = await w.QueryAsync("select id, merchant_id, made, spellings from tidy_name_steps where user_id = $1 and batch_id = $2 and undone_at is null for update",
+            r => (Id: r.GetGuid(0), Merchant: r.GetGuid(1), Made: r.GetBoolean(2), Spellings: r.GetFieldValue<string[]>(3)), ct, userId, batch);
+        if (steps.Count == 0) return Error.NotFound();
+        var used = (await w.QueryAsync(
+            """
+            select t.merchant_id from tidy_name_steps t where t.user_id = $1 and t.batch_id = $2 and not exists (select 1 from merchants m where m.user_id = $1 and m.id = t.merchant_id)
+            union
+            select m.id from merchants m join tidy_name_steps t on t.user_id = $1 and t.merchant_id = m.id and t.batch_id = $2 and t.made
+            where m.user_id = $1 and (m.updated_at <> m.created_at
+              or exists (select 1 from merchant_spellings s where s.user_id = $1 and s.merchant_id = m.id and s.spelling_norm <> all(t.spellings))
+              or exists (select 1 from category_rules r where r.user_id = $1 and r.merchant_id = m.id) or exists (select 1 from budget_merchants g where g.user_id = $1 and g.merchant_id = m.id)
+              or exists (select 1 from tax_mappings x where x.user_id = $1 and x.merchant_id = m.id) or exists (select 1 from merchant_pictures p where p.user_id = $1 and p.merchant_id = m.id)
+              or exists (select 1 from bookings b where b.user_id = $1 and b.merchant_id = m.id and b.merchant_source in ('import', 'manual')))
+            """, r => r.GetGuid(0), ct, userId, batch)).ToHashSet();
+        var back = steps.Where(s => !used.Contains(s.Merchant)).ToList();
+        if (back.Count == 0) return Error.Conflict("merchant.used_since", "The merchant has been used since.");
+        var concerned = back.Select(s => s.Merchant).Distinct().ToArray();
+        // the bookings are read before the spellings go, decided again after it, and only then the merchants that were made go
+        var bookings = await w.QueryAsync("select id from bookings where user_id = $1 and merchant_id = any($2)", r => r.GetGuid(0), ct, userId, concerned);
+        foreach (var step in back)
+            await w.ExecAsync("delete from merchant_spellings where user_id = $1 and merchant_id = $2 and spelling_norm = any($3)", ct, userId, step.Merchant, step.Spellings);
+        if (bookings.Count > 0) await assigner.ReassignAsync(w, userId, await assigner.LoadAsync(w, userId, ct), new AssignScope(Ids: [.. bookings]), false, 0, ct);
+        await w.ExecAsync("delete from merchants where user_id = $1 and id = any($2)", ct, userId, back.Where(s => s.Made).Select(s => s.Merchant).ToArray());
+        await w.ExecAsync("update tidy_name_steps set undone_at = $3 where user_id = $1 and id = any($2)", ct, userId, back.Select(s => s.Id).ToArray(), time.GetUtcNow());
+        return back.Count;
+    }
 
     /// <summary>
     /// Deletes a merchant: its spellings and its rules go, its bookings lose the merchant and are decided again without it (they keep their categories only where the app would still choose them).

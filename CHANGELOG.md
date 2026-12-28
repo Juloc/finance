@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## Unreleased
+
+- Tidy up: put together a merchant the bank writes in several ways, also with the help of the AI, and answer payments that stand twice in one list; both can be taken back
+
 ## 1.0.5-dev.77 (pre-release)
 
 - What is owed for purchases no longer lists one that stands twice, or PayPal settling an earlier one

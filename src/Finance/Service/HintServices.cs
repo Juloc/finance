@@ -148,7 +148,17 @@ public sealed class UndoHint(Finance.Contracts.ContractStore contracts, TimeProv
 public sealed record SamePaymentSide(Guid Id, DateOnly Day, string Amount, string Currency, string Counterparty, string Origin, bool Kept);
 
 /// <summary>The two bookings, the older first. <see cref="Missing"/> are what the one that would be hidden has and the other has not (<c>category</c>, <c>note</c>, <c>split</c>): nothing is taken over.</summary>
-public sealed record SamePaymentView(string Key, IReadOnlyList<SamePaymentSide> Sides, IReadOnlyList<string> Missing);
+public sealed record SamePaymentView(string Key, IReadOnlyList<SamePaymentSide> Sides, IReadOnlyList<string> Missing)
+{
+    public static SamePaymentView Of(PaymentPair pair)
+    {
+        var (keep, hide) = SamePayment.Keep(pair);
+        var missing = SamePayment.Own(hide) & ~SamePayment.Own(keep);
+        SamePaymentSide Side(PaymentRow r) => new(r.Id, r.Day!.Value, MoneyJson.Text(r.Amount), r.Currency, r.Counterparty, SamePayment.OriginOf(r.Key).ToString().ToLowerInvariant(), r.Id == keep.Id);
+        return new SamePaymentView(SamePayment.Key(pair.Older.Id, pair.Younger.Id), [Side(pair.Older), Side(pair.Younger)],
+            [.. new[] { OwnData.Category, OwnData.Note, OwnData.Split }.Where(d => missing.HasFlag(d)).Select(d => d.ToString().ToLowerInvariant())]);
+    }
+}
 
 /// <summary>The two bookings behind one question "is this the same payment?" (its hint key). A pair that is not asked about (any more) is "not found".</summary>
 [Tool]
@@ -168,10 +178,6 @@ public sealed class ReadSamePayment(TimeProvider time) : Service<HintDismiss, Sa
         if (!SamePayment.TryKey(c.In.Key!.Trim(), out var older, out var younger)) return Error.NotFound();
         if (await SamePaymentStore.PairAsync(c.Sql, c.UserId, older, younger, c.Ct) is not { } rows
             || SamePayment.Asked(rows.Older, rows.Younger, DateOnly.FromDateTime(time.GetLocalNow().DateTime)) is not { } pair) return Error.NotFound();
-        var (keep, hide) = SamePayment.Keep(pair);
-        var missing = SamePayment.Own(hide) & ~SamePayment.Own(keep);
-        SamePaymentSide Side(PaymentRow r) => new(r.Id, r.Day!.Value, MoneyJson.Text(r.Amount), r.Currency, r.Counterparty, SamePayment.OriginOf(r.Key).ToString().ToLowerInvariant(), r.Id == keep.Id);
-        return new SamePaymentView(SamePayment.Key(older, younger), [Side(pair.Older), Side(pair.Younger)],
-            [.. new[] { OwnData.Category, OwnData.Note, OwnData.Split }.Where(d => missing.HasFlag(d)).Select(d => d.ToString().ToLowerInvariant())]);
+        return SamePaymentView.Of(pair);
     }
 }
