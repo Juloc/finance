@@ -1318,6 +1318,14 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
 - **Two versions** of the page stand side by side until the owner has chosen (`tidy.version`, an administrator's setting; everybody else sees the first).
 
+### 13.13 The AI proposes, the person takes (2026-12-28)
+
+- **One question, one purpose** (`TidyAi`, purpose `tidy.categories`): "which of the person's categories fits this payee". It goes through the base (`HubAi`): the hub, an AI at the installation's own address, or an OpenAI-style one from the environment, so it works without JulOS. The person's switch, their calls a day and the model are the base's pages of the AI.
+- **What is sent** (`TidyPrompt`): the paths of the categories, and per payee the direction, the usual amount in whole units, how many bookings, the name and the purpose of the newest one. `Clean` takes out numbers of five digits and more, IBANs and e-mail addresses. Payees and categories are numbered; no id leaves the house. Bookings of an account with `accounts.ai_hidden` (a switch per account, `/settings/tidy-ai`, in the export) are not in the question.
+- **What comes back** is read as pairs of our own numbers and nothing else, so a text of a bank that tries to give orders can at worst bring a wrong proposal. An answer without such a list keeps nothing (`ai_failed`).
+- **Few words:** payees the person's own bookings answer (13.12) are never asked about, neither is one that was answered, "not sure" included, for 60 days (`tidy_offers`, `category_id` null). At most 40 payees a call and five calls a run. Taking a proposal teaches the rule, so the payee does not come again.
+- **Nothing changes by itself.** The run is a job of the person (`JobRegistry`); with `tidy.ai_weekly` the runner does it once a week. Proposals stand on `/tidy?what=offers`; the form carries the category that was shown, so what the person saw is what happens. All that one press takes shares a `batch_id` and goes back with one press.
+
 ## 14. Milestone 4: contracts and budgets, and the expected future
 
 Designed in D0 (2026-11-30, under the owner's mandate) from FullWorth #200 and #199 (questions only; answered here and in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)), #223 for the future's place in the list, inventory data 1.5, 2.8 and 3, and FullWorth's code at 0.90.0. The scripts are `018_contracts.sql` and `019_budgets.sql`. Code lives in `src/Finance/Contracts/`, `Budgets/` and `Expected/`. It builds on section 13: `counted_rows`, the one writer, the category tree and the merchants.

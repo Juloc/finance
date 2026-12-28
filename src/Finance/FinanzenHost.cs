@@ -77,6 +77,7 @@ public static class FinanzenHost
         SettingsBeside = true,                            // the settings areas stand beside the section, the frame writes the one way back (UI-12, UI-13)
         Embeddable = true,                                // JulOS shows Finanzen as a window of its desktop (SHELL-04): frame-ancestors is only the linked hub, nobody else
         AiToolsOffByDefault = true,                       // the AI tools are off until the person turns them on (setting ai.tools, page /settings/ai-tools)
+        AiTab = new AiAppTab(TidyAiPage.Address, "tidyai.tab", Ic.Spark),      // what the AI may see when it proposes categories, beside the base's own pages of the AI
         Migrations = [Migrations],
         // the guided setup of the base frame (/setup/steps): the steps are Finanzen's, one list per person (Finance.Setup.FinanceSetup)
         Setup = [.. Finance.Setup.FinanceSetup.Declared],
@@ -92,6 +93,7 @@ public static class FinanzenHost
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
             new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
@@ -181,6 +183,11 @@ public static class FinanzenHost
         services.AddSingleton<Assigner>();
         services.AddSingleton<CategoryStore>();
         services.AddSingleton<RuleStore>();
+        services.AddSingleton<TidyWork>();
+        // the one question Finanzen asks an AI: through the base (the hub, or an AI of the installation's own), under a purpose a model can be chosen for
+        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"));
+        services.AddSingleton<AskTidyAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, TidyAi.Purpose, system, text, ct, TidyAi.MostTokens); });
+        services.AddSingleton<TidyAi>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
         services.AddSingleton<CollectionExists>();
@@ -267,6 +274,7 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
         services.AddSingleton<Finance.Categories.CategoryFillStore>();
         services.AddSingleton(sp => RunnerJobs.CategoryFill(sp.GetRequiredService<Finance.Categories.CategoryFillStore>(), sp.GetRequiredService<ILogger<Finance.Categories.CategoryFillStore>>()));
+        services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>()));
         services.AddSingleton(sp => RunnerJobs.PayLater(sp.GetRequiredService<TransferService>()));
         services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
         services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredService<DepotService>()));

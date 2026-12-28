@@ -169,3 +169,5 @@
 /contracts/00000000-0000-7000-8000-000000000602/cancel?last=1
 /tidy
 /tidy?what=guessed
+/tidy?what=offers
+/settings/tidy-ai

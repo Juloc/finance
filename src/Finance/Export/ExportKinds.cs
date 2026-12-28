@@ -68,7 +68,7 @@ public static class ExportKinds
         new("account_groups", "account_groups", [U("id"), S("name"), I("sort"), B("is_default")], Id, Natural: new("case when is_default then 'default' end", o => o["is_default"]?.GetValue<bool>() == true ? "default" : null)),
         new("accounts", "accounts", [U("id"), U("group_id", "account_groups"), S("kind"), S("name"), S("institution"), S("currency"), S("iban_last4"), S("source"), B("is_active"), B("in_net_worth"),
             U("counts_as_id", "accounts", deferred: true), T("created_at"), T("updated_at"),
-            new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false")], Id, Ignore: ["source"]),
+            new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false"), O(B("ai_hidden"))], Id, Ignore: ["source"]),
         new("balances", "balances", [U("id"), U("account_id", "accounts"), M("amount"), S("currency"), S("type"), S("source"), D("as_of"), S("note"), T("captured_at")], Id),
         new("category_seeds", "category_seeds", [T("seeded_at"), S("language")], ["language"]),
         new("categories", "categories", [U("id"), S("key"), U("parent_id", "categories", deferred: true), S("name"), I("color"), S("icon"), I("sort"), B("is_default"), T("archived_at"), T("created_at"), T("updated_at")], Id,
@@ -166,7 +166,7 @@ public static class ExportKinds
     public static readonly IReadOnlyList<Left> ExcludedTables =
     [
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
-        new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("tidy_steps", "*", Undo), new("tidy_step_bookings", "*", Undo), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
+        new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("tidy_steps", "*", Undo), new("tidy_step_bookings", "*", Undo), new("tidy_offers", "*", "what the AI proposed; it can be asked again"), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
         new("contract_merges", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("card_plans", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
     ];

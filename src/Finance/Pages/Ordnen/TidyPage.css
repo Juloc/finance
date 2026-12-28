@@ -36,6 +36,20 @@
 .tu-said { flex: 1 1 0; display: grid; min-width: 0; }
 .tu-said b { font-weight: 600; overflow-wrap: anywhere; }
 .tu-said small { color: var(--text-2); font-size: var(--text-s); }
+.tu-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+/* the proposals: who, what it would become, and the way to another category, in columns on a wide window */
+.tu-take { flex-wrap: wrap; }
+.tu-offers li { display: flex; align-items: center; gap: var(--s3); }
+.tu-offers label { flex: 1 1 0; min-width: 0; min-height: 64px; }
+.tu-to { display: flex; flex: 0 1 38%; align-items: center; gap: var(--s2); min-width: 0; }
+.tu-to .avatar { flex: none; width: 34px; height: 34px; }
+.tu-to > span:last-child { display: grid; min-width: 0; }
+.tu-to b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-to small { color: var(--text-2); font-size: var(--text-s); }
+.tu-by { display: grid; align-items: start; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+.tu-of { display: flex; align-items: center; gap: var(--s3); }
+.tu-of small { margin-inline-start: auto; color: var(--text-2); font-size: var(--text-s); }
+.tu-seen { display: grid; gap: var(--s2) var(--s6); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .tu-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .tu-cards > li { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); scroll-margin-top: 90px; }
 .tu-cards > li:empty { display: none; }
@@ -54,3 +68,8 @@
 }
 /* fewer keys on a phone, so that what was just done stands above the bar at the foot */
 @media (max-width: 599px) { .tu-keys:not(.few) > .tu-key:nth-child(n + 7) { display: none; } }
+/* a proposal on a phone: who, and what it would become under it */
+@media (max-width: 599px) {
+  .tu-offers label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); padding: var(--s2) 0; }
+  .tu-offers .tu-to { grid-column: 2; }
+}
