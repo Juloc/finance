@@ -500,8 +500,10 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, (await anna.Post("/api/export")).Status);
         // and no snapshot stays open: no connection of the app is idle in a read-only transaction. The export just started has one of its own while it runs, so the count may take a moment to reach none; a leaked one never goes
         Task<long> Open() => app.Db.ScalarAsync<long>("select count(*) from pg_stat_activity where state = 'idle in transaction' and datname = current_database() and query like 'set transaction read only%'", Ct);
-        for (var n = 0; n < 40 && await Open() > 0; n++) await Task.Delay(250);
-        Assert.Equal(0, await Open());
+        // one look that finds none is the proof: a second look could meet the snapshot of a test that runs beside this one
+        var open = await Open();
+        for (var n = 0; n < 40 && open > 0; n++) { await Task.Delay(250); open = await Open(); }
+        Assert.Equal(0, open);
         var audit = await app.Db.ScalarAsync<string>("select string_agg(detail::text, ' ') from app_audit where user_id = $1 and action = 'export.failed'", Ct, anna.Id);
         Assert.DoesNotContain("Exception", audit ?? "");
     }
