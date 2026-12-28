@@ -499,7 +499,7 @@ internal sealed class AnalysisMerchants(AnalysisLookData look, AnalysisAddress a
 public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
 {
     private AnalysisAddress _address = new();
-    private IReadOnlyList<AnalysisName> _accounts = [];
+    private IReadOnlyList<AnalysisAccount> _accounts = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -522,25 +522,29 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
             v.Fail(from is null ? "from" : "to", from is null || to is null ? Validator.Required : Validator.OutOfRange);
             return PageResult.From(v.Error!);
         }
-        var ticked = CheckList.Read(form, "accounts", [.. all.Value.Select(a => new CheckRow(a.Id.ToString(), null, false, a.Name))]).Select(Guid.Parse).ToArray();
+        // all of them is the same as no choice: an account that comes later counts then too
+        var chosen = form.GetAll("accounts").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ticked = all.Value.Select(a => a.Id).Where(a => chosen.Contains(a.ToString("D"))).ToArray();
+        if (ticked.Length == all.Value.Length) ticked = [];
         return PageResult.Redirect((state with { Period = kind, At = kind == state.Period ? state.At : null, From = kind == "custom" ? from : null, To = kind == "custom" ? to : null, Accounts = ticked.Length == 0 ? null : ticked }).Href());
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var on = _address.Accounts?.ToHashSet() ?? [];
+        var on = _address.Accounts?.ToHashSet() ?? [.. _accounts.Select(a => a.Id)];
         var back = _address.Href();
         var own = new ShownWhen(Form, "period", ["custom"],
             new FormControl("from", "analysis.from", Form, ControlKind.Date, start: _address.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""),
             new FormControl("to", "analysis.to", Form, ControlKind.Date, start: _address.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
         page.Title("analysis.period_label").AddDialog(new DialogCard("analysis.period_label", back,
-            [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""), new FormGrid(
-                new El(Tag.Div, new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k))], _address.Period) { Dropdown = true }, own).Class("stack"),
-                new El(Tag.Div, new CheckList("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))]),
-                    new Muted("analysis.accounts_hint")).Class("stack"))) { Id = id, Layout = "" }],
+            [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""),
+                new El(Tag.Div, new FormSegmented("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k, Sign(k)))], _address.Period), own).Class("stack"),
+                new AccountChecks("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => (a.Id, a.Name, a.Bank, a.Kind))], on)) { Id = id, Layout = "stack" }],
             [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
+
+    private static string Sign(string kind) => kind switch { "quarter" => "chart", "year" => Ic.Repeat, "last12" => Ic.Clock, "pay_cycle" => Ic.Coin, "custom" => Ic.Edit, _ => Ic.Calendar };
 }
 
 /// <summary>The dialog "Exportieren": the bookings of the period as a file, the tax year of the period and everything in one file.</summary>

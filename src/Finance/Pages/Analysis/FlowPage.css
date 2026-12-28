@@ -2,27 +2,27 @@
 .fl { display: grid; gap: var(--s4); min-width: 0; container: fl / inline-size; }
 .fl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); }
 .fl-three { flex: 1 1 18rem; max-width: 34rem; }
-.fl-three.fl-one { flex: 0 1 auto; grid-template-columns: auto; }
 .fl-notes { display: flex; flex-wrap: wrap; gap: 2px var(--s4); padding-inline: var(--s3); color: var(--text-2); font-size: var(--text-s); }
 .fl-notes p { margin: 0; }
-.fl h2 { margin: 0; font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
 
 /* the two sides, the bar and the bands between them; every height comes from the server */
 .fl-bands { display: grid; grid-template-columns: minmax(0, 6.2rem) minmax(20px, 1fr) 12px minmax(28px, 1.6fr) minmax(0, 9.4rem); align-items: center; row-gap: var(--s3); min-width: 0; }
-.fl-bands > h2 { grid-column: 1 / 3; }
-.fl-bands > h2 + h2 { grid-column: 4 / 6; justify-self: end; }
 .fl-side { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .fl-row { display: flex; align-items: center; gap: 6px; min-width: 0; color: inherit; text-decoration: none; border-radius: 12px; }
 .fl-left .fl-row { flex-direction: row-reverse; text-align: end; }
 .fl-row > .dot { display: none; }
 .fl-node, .fl-bar, .fl-fan { display: block; flex: none; }
-.fl-node > rect { fill: var(--cat); }
-.fl-bar > rect { fill: var(--cat, var(--text-2)); }
-.fl-single { grid-template-columns: minmax(0, 6.2rem) 12px minmax(28px, 1fr) minmax(0, 9.4rem); column-gap: 0; }
-.fl-single > h2 { grid-column: 1; }
-.fl-single > h2 + h2 { grid-column: 3 / 5; }
-.fl-single > .fl-left { margin-inline-end: 8px; }
-.fl-fan { width: 100%; }
+.fl-node > path { fill: var(--cat); }
+.fl-bar { position: relative; }
+.fl-bar > rect { fill: var(--text-2); }
+/* each band reaches one pixel under what it joins, so no hair of the ground shows between them at any width */
+.fl-fan { width: calc(100% + 2px); max-width: none; margin-inline: -1px; }
+/* an opened part: its head, and what it is made of set in under it */
+.fl-row > .icon { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+button.fl-row { width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+.fl-all { min-height: 40px; color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+.fl-row > .icon:last-child { margin-inline-end: var(--s2); }
+.fl-row.fl-open { background: color-mix(in oklab, var(--cat) 14%, transparent); }
 .fl-fan > path { fill: var(--cat); opacity: .32; }
 .fl-fan > path:hover { opacity: .55; }
 .fl-name { display: grid; flex: 1 1 0; min-width: 0; line-height: 1.3; }
@@ -31,12 +31,10 @@
 @container fl (max-width: 699px) { .fl-name > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; hyphens: auto; } }
 .fl-name > span { font-size: var(--text-s); font-variant-numeric: tabular-nums; }
 .fl-name small { display: none; color: var(--text-2); font-size: inherit; }
-a.fl-row:hover { background: var(--surface-2); }
-a.fl-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 0; }
+:is(a, button).fl-row:hover { background: var(--surface-2); }
+:is(a, button).fl-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 0; }
 @container fl (min-width: 700px) {
   .fl-bands { grid-template-columns: minmax(0, 15rem) minmax(40px, 1fr) 12px minmax(60px, 1.4fr) minmax(0, 17rem); }
-  .fl-single { grid-template-columns: minmax(0, 14rem) 12px minmax(60px, 1fr) minmax(0, 17rem); }
-  .fl-single > .fl-left { margin-inline-end: var(--s3); }
   .fl-row { gap: var(--s3); }
   .fl-row > .dot { display: grid; }
   .fl-name > b { font-size: inherit; }

@@ -108,12 +108,16 @@ public class MoneyFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var whole = await PageAsync(p, address);
         foreach (var amount in new[] { "1.000 €", "235 €", "765 €", "175 €", "60 €" }) Assert.Contains(amount, whole);
-        Assert.Contains("?in=" + tree["food"].ToString("D"), whole);
+        // food is made of two things and opens in the picture; leisure is one thing and leads to its bookings
+        Assert.Contains("value=\"" + tree["food"].ToString("D") + "\"", whole);
+        Assert.DoesNotContain("value=\"" + tree["leisure"].ToString("D") + "\"", whole);
+        Assert.DoesNotContain("130 €", whole);
 
         var inside = await PageAsync(p, address + "?in=" + tree["food"].ToString("D"));
         Assert.Contains("45 €", inside);        // the subcategory
         Assert.Contains("130 €", inside);       // what the category holds itself
-        Assert.DoesNotContain("1.000 €", inside);
+        foreach (var amount in new[] { "1.000 €", "175 €", "60 €", "765 €" }) Assert.Contains(amount, inside);       // all else stays
+        Assert.Contains("aria-expanded=\"true\"", inside);
 
         // a category the period does not hold, nonsense, and the small ones when there are none: the whole picture
         foreach (var what in new[] { Guid.NewGuid().ToString("D"), "none", "rest", "x\"><b>" }) Assert.Contains("1.000 €", await PageAsync(p, address + "?in=" + Uri.EscapeDataString(what)));

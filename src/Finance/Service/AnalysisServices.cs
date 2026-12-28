@@ -78,6 +78,9 @@ public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts
 /// <summary>A name the page of the analysis writes: of an account, a merchant or the collection it is narrowed to.</summary>
 public sealed record AnalysisName(Guid Id, string Name);
 
+/// <summary>An account the figures can be narrowed to, with its bank and what it is.</summary>
+public sealed record AnalysisAccount(Guid Id, string Name, string Bank, string Kind);
+
 /// <summary>What the page of Auswertung shows: the answer (null when the period cannot be made, say a pay cycle without an income contract), and the names of what the answer points at.</summary>
 public sealed record AnalysisView(AnalysisLookData? Look, string? Problem, IReadOnlyList<Category> Categories, IReadOnlyList<AnalysisName> Merchants, IReadOnlyList<AnalysisName> Accounts, string? CollectionName);
 
@@ -103,11 +106,11 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
 
 /// <summary>The person's active accounts, for the list the figures are narrowed to: one read, not the whole analysis.</summary>
 [NoTool("feeds the page; the tool for the accounts lists them")]
-public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None, AnalysisName[]>
+public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None, AnalysisAccount[]>
 {
-    protected override async ValueTask<Result<AnalysisName[]>> Run(Call<None> c)
+    protected override async ValueTask<Result<AnalysisAccount[]>> Run(Call<None> c)
     {
-        AnalysisName[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisName(a.Id, a.Name))];
+        AnalysisAccount[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisAccount(a.Id, a.Name, a.Institution, a.Kind))];
         return mine;
     }
 }

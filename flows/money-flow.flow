@@ -1,11 +1,12 @@
-# "Money flow" under Analysis: the whole period, one category, and the period window that comes back here (made-up data).
+# "Money flow" under Analysis: the whole period, a part opened in the picture, and the period window that comes back here (made-up data).
 open /analysis
 press Money flow
 expect url /analysis/flow
-expect text Where it goes
-open /analysis/flow/p%3Dyear?in=rest
-expect text Other categories
+expect text Spent
+open /analysis/flow/p%3Dyear
+press Other categories
+expect url in=rest
 open /analysis/choose/period?q=p%3Dyear&page=flow
 press Apply
 expect url /analysis/flow/p%3Dyear
-expect text Where it goes
+expect text Spent

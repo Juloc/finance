@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Money flow": a category opens in the picture itself, all else stays in its place, and the bands meet the bar without a gap; the window "Period" has the periods as keys and the accounts bank by bank
+- "Tidy up": on a computer only the bookings of the open payee scroll, the keys stay in sight
+- "What is owed" has a picture and colours also when everything is paid later at once, and a month opens to its payments
+- "What counts where": every bank is as high as its accounts need, stacked without gaps
 - Arranging Start: a card follows the pointer while it is pulled larger or smaller, in both directions, over a frame that shows the place it will take; a card made lower scrolls inside, and a new card comes in softly
 - A tap on an account opens its page, where the IBAN stands covered on the card, with an eye to show it and a key to copy it
 - The currency beside an amount is one small key with its sign; its list finds a currency by a country that uses it and unfolds where it is money. In a booking by hand the sign follows the account

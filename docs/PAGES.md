@@ -78,7 +78,7 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 ## Was zählt wo (`/accounts/counting`, 2026-12-28)
 
-Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28). The banks with the most accounts come first, side by side in rows of one height on a wide window.
+Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28). On a wide window the banks stand in two columns, the largest first, each as high as its accounts need and stacked without gaps.
 
 An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
 
@@ -313,9 +313,9 @@ The base's `PickField`, `PickList` and `CheckTree` for all three; `Picks` turns 
 
 ### Aufräumen (`/tidy`, first tab of Kategorien, Händler, Regeln), as built (2026-12-28)
 
-- **One row of tabs:** "Ohne Kategorie", "Vorschläge", "Zu prüfen", "Händler", "Duplikate". Actions stand in the pill of a computer and the top bar of a phone: the main one, "Mit KI zuordnen" or "Mit KI suchen", "Verlauf"; the neighbours (Mögliche Umbuchungen, Kategorien aufräumen, Kategorien, Händler, Regeln) behind the dots.
+- **One row of tabs:** "Ohne Kategorie", "Vorschläge", "Zu prüfen", "Händler", "Duplikate". Actions stand in the pill of a computer and the top bar of a phone: the main one, "Mit KI zuordnen" or "Mit KI suchen", "Verlauf". The possible transfers are behind the dots of Buchungen, the rules and the tidying of categories with the categories.
 - **"Ohne Kategorie", "Zu prüfen"** (chosen 2026-12-28): from 1280 px the payees, most bookings first, beside the open one; below that a card for each with two categories, "Kategorien" and "Buchungen". There several cards can be ticked and get one category together ("Kategorie wählen").
-- **The payee:** up to eight categories as keys, the proposed one first and framed, "Umbuchung", "Kategorien" (the window with all, with search), "Für künftige Buchungen merken" (on), and its bookings, all ticked, which scroll by themselves on a wide window. A key orders and goes on to the next payee.
+- **The payee:** up to eight categories as keys, the proposed one first and framed, "Umbuchung", "Kategorien" (the window with all, with search), "Für künftige Buchungen merken" (on), and its bookings, all ticked. On a wide window the right side keeps its place and only the bookings scroll. A key orders and goes on to the next payee.
 - **Lists:** raised rows with the check box first, the heading in one line with "Alle auswählen". Nothing is ticked at first: "Alle übernehmen" or "Alle zusammenfassen" takes all shown, as soon as some are ticked the pill takes only those. "Alle auswählen" ticks the list.
 - **"Vorschläge"** (`?what=offers`): what the person's own bookings say ("wie frühere Buchungen") or the AI, with "Übernehmen" and "Ändern". While the AI works its progress stands above the list; when it is off, the key leads to its switch.
 - **"Händler"** (`/tidy/merchants`): the bank's texts that look like one merchant; up to three stand there, of more the first two and the rest folds open on a phone, with "Zusammenfassen", "Ändern" (a window: name, texts to tick) and "Getrennt lassen".
@@ -490,7 +490,7 @@ The accepted draft replaces the text below where they differ. One card: the peri
 
 ### Analyse › Geldfluss (`/analysis/flow`)
 
-Where the money of the period came from and where it went, from the figures of Auswertung (the same period, accounts and address; `Analysis/MoneyFlow.cs`, ARCHITECTURE 16.1). On top the period with its arrows and what came in, what was spent and what was kept. Then the picture: bands from the sources through one bar to the categories, as thick as the amount. A category leads to its own picture (`?in=<id>`, `none`, `rest`): its subcategories, or its merchants when it has none, each the way to its bookings; back leads to the whole. The server draws it all (`Pages/Analysis/FlowPicture.cs`), without script; names and amounts are text. Key "Zeitraum" (the window of Auswertung).
+Where the money of the period came from and where it went, from the figures of Auswertung (the same period, accounts and address; `Analysis/MoneyFlow.cs`, ARCHITECTURE 16.1). On top the period with its arrows and what came in, what was spent and what was kept. Then the picture: bands from the sources through one bar to the categories, as thick as the amount. A category opens in the picture (`?in=<id>`, `none`, `rest`): its row becomes a head, under it stand its subcategories, or its merchants when it has none, each with its share of the band and the way to its bookings, and "Alle Buchungen"; all else stays, and a second press closes it. Only the picture is put in anew, so the page does not move. A category made of one thing leads to its bookings at once. The server draws it all (`Pages/Analysis/FlowPicture.cs`); names and amounts are text. Key "Zeitraum" (the window of Auswertung: the periods as keys, the accounts bank by bank).
 
 ### Analyse › Auswertung (`#/analysis`)
 
@@ -549,7 +549,7 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
 - **On Start** a card seen only while something is owed. One quarter wide it is one figure; wider in three looks: A the sum with how much is paid, B the next debits as rows, C three tiles.
-- **`/owed`** (`Pages/Owed/OwedCourse`): what goes off per month as a picture, then a bar per purchase until it is paid off, then month by month what is to pay and what is open after it. Purchases that are paid at once stand among them until their day. A warning that an account will not hold stands on top.
+- **`/owed`** (`Pages/Owed/OwedCourse`): what goes off per month as a picture (per day when all is paid within two months), then a bar per purchase until it is paid off, then month by month what is to pay and what is open after it. Every purchase has its colour, also one paid later at once; a month opens to its payments. A warning that an account will not hold stands on top.
 
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 

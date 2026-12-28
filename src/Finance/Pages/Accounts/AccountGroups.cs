@@ -26,3 +26,21 @@ internal static class AccountGroups
         return (int)(n % 10);
     }
 }
+
+/// <summary>Choosing accounts, the same everywhere: bank by bank with the bank's sign, what each is under its name, a box that turns a whole bank, and the search.</summary>
+internal sealed class AccountChecks(string name, string labelKey, FormState state, IReadOnlyList<(Guid Id, string Name, string Bank, string Kind)> accounts, IReadOnlySet<Guid> on) : IComponent
+{
+    /// <summary>False where a heading of the page says it already.</summary>
+    public bool Titled { get; init; } = true;
+
+    public void Write(ref Html h)
+    {
+        var kinds = new Dictionary<string, string>();
+        foreach (var a in accounts) kinds.TryAdd(a.Kind, h.Plain("kind." + a.Kind));
+        new CheckTree(name, labelKey, AccountGroups.Of(accounts, a => a.Bank, a => new PickRow(a.Id.ToString("D"), a.Name)
+        {
+            Icon = AccountRows.KindIcon(a.Kind), Colour = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Sub = kinds[a.Kind],
+        }))
+        { State = state, Selected = [.. on.Select(a => a.ToString("D"))], Titled = Titled }.Write(ref h);
+    }
+}

@@ -81,6 +81,9 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal([10, 11, 12], o.Months.SelectMany(m => m.Parts).Where(p => p.Number > 0).Select(p => p.Number));
         Assert.Equal(2, o.Items.Count);
         Assert.Null(Owed([Outlook("2026-12-15", Plan(12, 12, open: false))]));
+        // the picture draws each payment on its own, also what is paid later at once
+        Assert.Equal(o.Months.Select(m => (m.Month, m.Amount)), o.Pays.GroupBy(p => new DateOnly(p.Day.Year, p.Day.Month, 1)).OrderBy(g => g.Key).Select(g => (g.Key, g.Sum(p => p.Amount))));
+        Assert.Equal(o.Items.Select(i => (i.RefId, i.Rest)).Order(), o.Pays.GroupBy(p => p.Item.RefId).Select(g => (g.Key, g.Sum(p => p.Amount))).Order());
     }
 
     [Fact]
