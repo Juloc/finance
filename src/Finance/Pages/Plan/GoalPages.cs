@@ -104,8 +104,8 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        page.Title("goal.new").AddDialog(new DialogCard("goal.new", "/goals", [new Form("/goals/new", GoalForm.Fields(Form, null)) { Id = id }], [],
-            [new LinkButton("/goals", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 'm'));
+        page.Title("goal.new").AddDialog(new DialogCard("goal.new", "/goals", [new Form("/goals/new", new FormGrid(GoalForm.Fields(Form, null))) { Id = id }], [],
+            [new LinkButton("/goals", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 'l'));
     }
 }
 

@@ -78,7 +78,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
     public IComponent Span()
     {
         var project = row is { Period: "project" };
-        return new ShownWhen(state, "kind", ["project"], new PlannedGrid(
+        return new ShownWhen(state, "kind", ["project"], new FormGrid(
             new FormControl("firstDay", "budget.project_first", state, ControlKind.Date, start: Iso(project ? row!.StartsOn : today)),
             new FormControl("lastDay", "budget.project_last", state, ControlKind.Date, start: Iso(project ? row!.EndsOn : null))));
     }
@@ -120,7 +120,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
             new ShownWhen(state, "kind", ["project"], new FormSelect("carryStart", "budget.carry_start", state, [.. BudgetCarryOver.Starts.Select(m => new Choice(m, "budget.carry_start." + m))], row?.CarryStart ?? "first") { Dropdown = true }, from) { Not = true },
         ];
         if (row is not null) fields.Add(new FormSwitch("isActive", "budget.active", state, row.IsActive));
-        return new FoldCard("form.more", new PlannedGrid([.. fields])) { SubKey = "budget.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
+        return new FoldCard("form.more", new FormGrid([.. fields])) { SubKey = "budget.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
     }
 
     // ---- what was posted
@@ -223,8 +223,8 @@ internal sealed class BudgetFormTwo(BudgetForm f) : IComponent
     {
         h.Open(Tag.Div); h.Class("pz-says"u8);
         Say(ref h, "budget.say.for", f.IsNew ? f.Name().LabelHidden("budget.name_example").Autofocus() : f.Name().LabelHidden("budget.name_example"), "pz-name", "budget.say.most", f.Amount().LabelHidden("budget.amount_example"), f.Sign, f.KindList());
-        new PlannedGrid(f.IsNew ? [f.Category(), _pay, _span, _rhythm] : [_pay, _span, _rhythm]).Write(ref h);
-        var rest = new Piece((ref Html w) => { Say(ref w, "budget.say.left", f.RestList()); new PlannedGrid(_cap, _goal).Write(ref w); Say(ref w, "budget.say.too_much", f.OverList()); });
+        new FormGrid(f.IsNew ? [f.Category(), _pay, _span, _rhythm] : [_pay, _span, _rhythm]).Write(ref h);
+        var rest = new Piece((ref Html w) => { Say(ref w, "budget.say.left", f.RestList()); new FormGrid(_cap, _goal).Write(ref w); Say(ref w, "budget.say.too_much", f.OverList()); });
         new ShownWhen(f.State, "kind", ["project"], new BudgetGround("budget.at_end", rest)) { Not = true }.Write(ref h);
         h.Close(Tag.Div);
     }

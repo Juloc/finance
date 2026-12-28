@@ -75,12 +75,12 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
         var contracts = new List<Choice> { new("", "planned.no_contract") };
         contracts.AddRange(choices.Contracts.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name)));
         string[] folded = ["accountId", "categoryId", "contractId", "currency", "note"];
-        return new FoldCard("form.more", new PlannedGrid(
+        return new FoldCard("form.more", new FormGrid(
             new FormSelect("accountId", "contract.account", state, [.. accounts], start.AccountId?.ToString() ?? "") { Dropdown = true },
             new FormSelect("categoryId", "contract.category", state, [.. categories], start.CategoryId?.ToString() ?? "") { Search = true },
             new FormSelect("contractId", "planned.contract", state, [.. contracts], start.ContractId?.ToString() ?? "") { Dropdown = true },
             new FormControl("currency", "contract.currency", state, maxLength: 3, start: start.Currency).Required().Raw("characters"),
-            new PlannedWide(new FormControl("note", "contract.note", state, ControlKind.Multiline, PlannedInput.MaxNote, start.Note)))) { SubKey = "planned.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
+            new FormWide(new FormControl("note", "contract.note", state, ControlKind.Multiline, PlannedInput.MaxNote, start.Note)))) { SubKey = "planned.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
     }
 
     /// <summary>What was posted. Text that is no amount is named by <paramref name="wrong"/>: the service sees "no amount", the page says "not valid".</summary>
@@ -101,23 +101,6 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
         new[] { FormState.FormField, "direction", "name", "amount", "currency", "about", "when", "day", "month", "accountId", "categoryId", "contractId", "note" }.ToDictionary(n => n, n => f.Get(n)), new Dictionary<string, string>(), focus: false);
 }
 
-/// <summary>Fields in two columns on a computer, one below the other on a phone.</summary>
-internal sealed class PlannedGrid(params IComponent[] fields) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("pz-grid"u8);
-        foreach (var f in fields) f.Write(ref h);
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>A field over both columns of <see cref="PlannedGrid"/>.</summary>
-internal sealed class PlannedWide(IComponent field) : IComponent
-{
-    public void Write(ref Html h) { h.Open(Tag.Div); h.Class("pz-wide"u8); field.Write(ref h); h.Close(Tag.Div); }
-}
-
 /// <summary>Version 1: all main fields at once. At the left what it is and how much, at the right when.</summary>
 internal sealed class PlannedFormOne(PlannedForm f) : IComponent
 {
@@ -126,8 +109,8 @@ internal sealed class PlannedFormOne(PlannedForm f) : IComponent
         new FormSegmented("when", "planned.when", f.State, [new Choice("day", "planned.on_day"), new Choice("month", "planned.in_month")], f.When),
         new ShownWhen(f.State, "when", ["day"], f.Day()), new ShownWhen(f.State, "when", ["month"], f.Month())).Class("stack");
 
-    public void Write(ref Html h) => new PlannedGrid(
-        new PlannedWide(new FormSegmented("direction", "planned.direction", f.State, [new Choice("expense", "planned.goes_out", "arrow-up"), new Choice("income", "planned.comes_in", "arrow-down")], f.Start.Direction)),
+    public void Write(ref Html h) => new FormGrid(
+        new FormWide(new FormSegmented("direction", "planned.direction", f.State, [new Choice("expense", "planned.goes_out", "arrow-up"), new Choice("income", "planned.comes_in", "arrow-down")], f.Start.Direction)),
         new El(Tag.Div, f.Name().Placeholder("planned.name_example").Autofocus(), f.Amount().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(f.Start.Currency))), new FormSwitch("about", "planned.about_switch", f.State, f.Start.About)).Class("stack"),
         _when).Write(ref h);
 }

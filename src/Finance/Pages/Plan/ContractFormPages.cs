@@ -357,8 +357,12 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
 
     private void Choose(PageBody page)
     {
-        var names = _view.Items.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name + " · " + MoneyText.Sign(x.Currency))).ToArray();
-        Dialog(page, [new Form(Action, new HiddenField("do", "choose"), new FormSelect("survivorId", "contract.keep", Form, names, "") { Search = true }) { Id = "dialog-form" }], "/contracts", "contract.merge_preview", Ic.Right, 'm');
+        Dialog(page, [new Form(Action, new HiddenField("do", "choose"), new Piece((ref Html h) =>
+        {
+            var names = new List<Choice>();
+            foreach (var x in _view.Items) names.Add(new(x.Id.ToString(), "", Text: Line(h, x.Name, x.Amount, x.Currency, x.Cycle, x.Interval, x.LastPaid)));
+            new FormSelect("survivorId", "contract.keep", Form, [.. names], "") { Search = true }.Write(ref h);
+        })) { Id = "dialog-form" }], "/contracts", "contract.merge_preview", Ic.Right, 'm');
     }
 
     private void Pick(PageBody page, ContractRow keep)

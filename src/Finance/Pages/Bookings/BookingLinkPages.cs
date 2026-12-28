@@ -26,7 +26,7 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
         _view = r.Value;
         var all = await c.Run(choices, new ChoiceQuery(id));
         if (all.Ok) _choices = all.Value;
-        _lines = Math.Min(SplitStore.MaxLines, Math.Max(_view.Lines.Count + 1, 2));
+        _lines = Math.Min(SplitStore.MaxLines, Math.Max(_view.Lines.Count + 1, 3));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -55,7 +55,8 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
             foreach (var line in wrong) named = new Dictionary<string, string>(named) { [$"lines.{line}.amount"] = Validator.NotValid };
             error = error with { Fields = named.ToDictionary(x => Remap(x.Key, rowOf), x => x.Value) };
         }
-        return PageResult.From(error);
+        // the lines do not make the amount, or there is only one: said at the form, with what was typed
+        return error.Code.StartsWith("split.", StringComparison.Ordinal) ? PageResult.Again(error) : PageResult.From(error);
     }
 
     private static string Remap(string field, List<int> rowOf)
@@ -70,17 +71,18 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
         var b = _view.Booking;
         var choicesList = new List<Choice> { new("", "picker.none") };
         choicesList.AddRange(_choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p ? (_choices.Categories.FirstOrDefault(y => y.Id == p)?.Name + " › ") : "") + x.Name)));
-        var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new HiddenField("currency", b.Currency), new Notice("", new Say("booking.split_total", ("amount", b.Amount), ("currency", MoneyText.Sign(b.Currency)))) };
+        var fields = new List<IComponent> { new HiddenField("version", b.UpdatedAt?.ToString("o", CultureInfo.InvariantCulture) ?? ""), new HiddenField("currency", b.Currency), new Muted(new Piece((ref Html h) => h.T("booking.split_total", "amount", PlanText.Money(h, PlanText.Num(b.Amount), b.Currency)))) };
         for (var i = 0; i < _lines; i++)
         {
             var line = i < _view.Lines.Count ? _view.Lines[i] : null;
-            fields.Add(new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Hints("off", "decimal"));
-            fields.Add(new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true });
-            fields.Add(new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? ""));
+            fields.Add(new FormGrid(
+                new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Hints("off", "decimal"),
+                new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true },
+                new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? "")) { Line = true });
         }
         var back = "/bookings/" + b.Id + "/edit";
-        page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form(back + "/split", [.. fields]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("booking.split_save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }]));
+        page.Title("booking.split_label").AddDialog(new DialogCard("booking.split_label", back, [new Form($"/bookings/{b.Id}/split", [.. fields]) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 'l'));
     }
 }
 
@@ -120,7 +122,7 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         options.AddRange(_choices.Accounts.Where(a => a.Id != b.AccountId).Select(a => new Choice(a.Id.ToString(), "", Text: a.Name)));
         var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
         page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
-            [new Form(back + "/transfer", new FormSelect("to", "booking.transfer.to_label", Form, [.. options], start)) { Id = id }], [],
+            [new Form($"/bookings/{b.Id}/transfer", new FormSelect("to", "booking.transfer.to_label", Form, [.. options], start)) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 's'));
     }
 }

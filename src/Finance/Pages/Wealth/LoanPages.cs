@@ -30,7 +30,7 @@ internal static class LoanForm
         if (l is null)
         {
             // the plan needs a start: what is owed on a day, or the original amount and the day the loan started (without one of the two it cannot run)
-            fields.Add(new Notice("", new T("loan.debt_either")));
+            fields.Add(new Muted("loan.debt_either"));
             fields.Add(new FormControl("amount", "loan.debt", state, ControlKind.Text, 30, "").Hints("off", "decimal").Hint("loan.debt_hint"));
             fields.Add(new FormControl("asOf", "loan.debt_on", state, ControlKind.Date, start: pre is null ? "" : Day(pre.Today)));
             fields.Add(new FormControl("originalAmount", "loan.original", state, ControlKind.Text, 30, "").Hints("off", "decimal"));
@@ -119,8 +119,8 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        page.Title("loan.new").AddDialog(new DialogCard("loan.new", "/wealth", [new Form("/wealth/loans/new", LoanForm.Fields(Form, null, _accounts, _pre)) { Id = id }], [],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+        page.Title("loan.new").AddDialog(new DialogCard("loan.new", "/wealth", [new Form("/wealth/loans/new", new FormGrid(LoanForm.Fields(Form, null, _accounts, _pre))) { Id = id }], [],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -324,12 +324,11 @@ public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
     {
         const string id = "dialog-form";
         var back = "/wealth/loans/" + _loan.Id;
-        page.Title("loan.new_figure").AddDialog(new DialogCard("loan.new_figure", back, [new Notice("", new T("loan.figure_hint")), new Form(back + "/figure", [
+        page.Title("loan.new_figure").AddDialog(new DialogCard("loan.new_figure", back, [new Form(back + "/figure", new FormGrid(new Muted("loan.figure_hint"),
                 new FormControl("amount", "loan.debt", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal"),
                 new FormControl("asOf", "loan.debt_on", Form, ControlKind.Date, start: "").Required(),
-                new FormControl("note", "loan.figure_note", Form, ControlKind.Text, 500, ""),
-            ]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+                new FormWide(new FormControl("note", "loan.figure_note", Form, ControlKind.Text, 500, "")))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 

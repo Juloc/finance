@@ -209,7 +209,12 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             after.Add(new LinkRow("booking.collections", string.Join(", ", collections), $"/bookings/{b.Id}/collections"));
             after.Add(new LinkRow("booking.transfer_label", _view.TransferPartner is { } p ? (_names.Accounts.FirstOrDefault(a => a.Id == p.AccountId)?.Name ?? "") : null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none"));
             if (amount > 0 || b.RefundOfId is not null) after.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
-            if (_view.Refunds.Count > 0) after.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
+            if (_view.Refunds.Count > 0) after.Add(new Piece((ref Html h) =>
+            {
+                var words = new List<string>();
+                foreach (var x in _view.Refunds) words.Add(x.Counterparty + " " + PlanText.Money(h, PlanText.Num(x.Amount), x.Currency));
+                new LinkRow("booking.refunded_by", string.Join(", ", words), null).Write(ref h);
+            }));
             if (b.Status != "pending" || _view.Contract is not null || b.ContractSource is not null)
                 after.Add(new LinkRow("booking.contract_label", _view.Contract?.Name, _write ? $"/bookings/{b.Id}/contract" : _view.Contract is { } linked ? $"/contracts/{linked.Id}" : null, b.ContractSource == "none" ? "booking.contract_none" : "booking.contract_auto_none"));
             if (_view.Planned is { } planned) after.Add(new LinkRow("planned.title", planned.Name, PlannedWords.Href(planned.Id)));

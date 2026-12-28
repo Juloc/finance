@@ -75,12 +75,11 @@ internal static class MerchantForm
         List<IComponent> fields =
         [
             new FormControl("name", "merchant.name", state, maxLength: 100, start: m?.Name ?? "").Required().Autofocus(),
-            new FormSelect("categoryId", "merchant.category", state, [.. choices], m?.CategoryId?.ToString() ?? "") { Search = true },
-            new Notice("", new T("merchant.category_hint")),
+            new FormSelect("categoryId", "merchant.category", state, [.. choices], m?.CategoryId?.ToString() ?? "") { Search = true }.Hint("merchant.category_hint"),
             new MarkChoice(state.Value("color", m?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", m?.Icon ?? "")),
         ];
-        if (m is null) fields.Add(new FormControl("spelling", "merchant.first_spelling", state, maxLength: 200, start: firstSpelling));
-        return new DialogCard(titleKey, back, [new Form(action, [.. fields]) { Id = id }, .. more],
+        if (m is null) fields.Add(new FormControl("spelling", "merchant.spelling_as", state, maxLength: 200, start: firstSpelling).Hint("merchant.spelling_as_hint"));
+        return new DialogCard(titleKey, back, [new Form(action, new FormGrid([.. fields])) { Id = id }, .. more],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }

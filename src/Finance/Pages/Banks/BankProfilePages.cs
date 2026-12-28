@@ -50,16 +50,17 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        List<IComponent> body = [];
-        body.Add(new El(Tag.H3, new T("banks.app.steps_title")).Class("section-title"));
-        body.Add(new El(Tag.Ol, new El(Tag.Li, new T("banks.app.step1")), new El(Tag.Li, new T("banks.app.step2")), new El(Tag.Li, new T("banks.app.step3"))).Class("steps-text"));
-        body.Add(_profile.RedirectUrl.Length > 0 ? new CopyText(_profile.RedirectUrl) : new Notice("warn", new T("banks.app.redirect_missing")));
-        body.Add(new Form("/settings/banks/profile",
+        IComponent address = _profile.RedirectUrl.Length > 0 ? new CopyText(_profile.RedirectUrl) : new Notice("warn", new T("banks.app.redirect_missing"));
+        List<IComponent> body =
+        [
+            new Card("banks.app.steps_title", new El(Tag.Ol, new El(Tag.Li, new T("banks.app.step1")), new El(Tag.Li, new T("banks.app.step2"), address), new El(Tag.Li, new T("banks.app.step3"))).Class("steps-text")),
+        ];
+        body.Add(new Form("/settings/banks/profile", new FormGrid(
             new FormControl("appId", "banks.app.id", Form, maxLength: 100, start: _profile.AppId ?? "").Required().Autofocus().Raw(),
-            new FormControl("privateKey", "banks.app.key", Form, ControlKind.Multiline, 0).NoEcho().Hint("banks.app.key_hint").Raw(),
-            new Piece(KeyFilePicker),
-            new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox")) { Id = id });
-        page.Title("banks.app.title").AddDialog(new DialogCard("banks.app.title", "/settings/banks", [.. body], [],
+            new FormSelect("environment", "banks.app.env", Form, [new Choice("sandbox", "banks.env.sandbox"), new Choice("production", "banks.env.production")], _profile.Environment ?? "sandbox"),
+            new FormWide(new FormControl("privateKey", "banks.app.key", Form, ControlKind.Multiline, 0).NoEcho().Hint("banks.app.key_hint").Raw()),
+            new FormWide(new Piece(KeyFilePicker)))) { Id = id });
+        page.Title("banks.app.title").AddDialog(new DialogCard("banks.app.title", "/settings/banks", [new El(Tag.Div, [.. body]).Class("stack")], [],
             [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }

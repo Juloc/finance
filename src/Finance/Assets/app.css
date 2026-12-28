@@ -71,3 +71,5 @@ form.asking .bank-asking { visibility: visible; }
 
 /* Start: the hints wrap instead of swiping, and a long one wraps inside its chip (a strip cut "27 Vorschläge wart…" at the edge of a phone) */
 .start-hero-link { white-space: nowrap; }
+/* numbered steps of an instruction */
+.steps-text { display: grid; gap: var(--s2); margin: 0; padding-inline-start: 1.4em; list-style: decimal; }

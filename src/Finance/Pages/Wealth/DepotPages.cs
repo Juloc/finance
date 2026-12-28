@@ -85,8 +85,8 @@ public sealed class TradeNewPage(ReadDepot depot, ReadSecurities securities, Add
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        page.Title("trade.new").AddDialog(new DialogCard("trade.new", "/wealth", [new Form($"/wealth/depots/{_depot.AccountId:D}/trades/new", TradeForm.Fields(Form, _securities, _depot.Currency, null)) { Id = id }], [],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+        page.Title("trade.new").AddDialog(new DialogCard("trade.new", "/wealth", [new Form($"/wealth/depots/{_depot.AccountId:D}/trades/new", new FormGrid(TradeForm.Fields(Form, _securities, _depot.Currency, null))) { Id = id }], [],
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -118,9 +118,9 @@ public sealed class TradeEditPage(ReadTrade read, ReadSecurities securities, Upd
     {
         const string id = "dialog-form";
         var address = $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}";
-        page.Title("trade.edit").AddDialog(new DialogCard("trade.edit", "/wealth", [new Form(address, TradeForm.Fields(Form, _securities, _trade.Currency, _trade)) { Id = id }],
+        page.Title("trade.edit").AddDialog(new DialogCard("trade.edit", "/wealth", [new Form(address, new FormGrid(TradeForm.Fields(Form, _securities, _trade.Currency, _trade))) { Id = id }],
             [new LinkButton(address + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 

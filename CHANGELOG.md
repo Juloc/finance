@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Splitting a booking, its collections and its transfer can be saved from their pages again, and lines that do not make the amount are said at the form
+- The windows for an account, a category, a collection, a merchant, a rule, a goal, an asset and a loan are wide on a computer instead of long, and a rule asks only what fits what it looks at
+- Amounts in the lists to tick, in the choices and at a refund are written as everywhere else
 - A booking by hand is an expense, an income or a transfer between two own accounts, and gets its category at once
 - Tidy up: put together a merchant the bank writes in several ways, also with the help of the AI, and answer payments that stand twice in one list; both can be taken back
 - The AI page says where the AI comes from and which model answers, with the way to change it

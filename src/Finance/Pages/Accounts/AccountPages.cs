@@ -26,12 +26,11 @@ internal static class AccountForm
         if (manual) fields.Add(new FormControl("institution", "account.institution", state, maxLength: AccountRequest.MaxInstitution, start: existing?.Institution ?? ""));
         if (existing is null) fields.Add(new FormControl("currency", "account.currency", state, maxLength: 3, start: "EUR").Required().Hint("account.currency_hint").Raw("characters"));
         if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? ""));
+        fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters") is var iban && existing?.IbanLast4 is { } last ? iban.Hint("account.iban_kept", ("last4", last)) : iban.Hint("account.iban_hint"));
         fields.Add(new FormCheck("inNetWorth", "account.in_net_worth", state, existing?.InNetWorth ?? true));
-        fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hint("account.iban_hint").Hints("off").Raw("characters"));
-        if (existing?.IbanLast4 is { } last) fields.Add(new Notice("", new Say("account.iban_kept", ("last4", last))));
-        return new DialogCard(titleKey, leave, [new Form(action, [.. fields]) { Id = id }],
+        return new DialogCard(titleKey, leave, [new Form(action, new FormGrid([.. fields])) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(leave, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
+            [new LinkButton(leave, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
@@ -167,12 +166,12 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
     {
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd");
-        page.Title("balance.title").AddDialog(new DialogCard("balance.title", "/accounts", [new Form($"/accounts/{_account!.Id}/balance",
+        page.TitleOf(_account!.Name).AddDialog(new DialogCard("balance.title", "/accounts", [new Form($"/accounts/{_account.Id}/balance", new FormGrid(
             new FormControl("amount", "balance.amount", Form, ControlKind.Text, 30).Required().Autofocus().Hint("balance.amount_hint").Hints("off", "decimal"),
             new FormControl("currency", "balance.currency", Form, maxLength: 3, start: _account.Currency).Required().Raw("characters"),
             new FormControl("asOf", "balance.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
-            new FormControl("note", "balance.note", Form, ControlKind.Multiline, 2000)) { Id = id }], [],
-            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]));
+            new FormWide(new FormControl("note", "balance.note", Form, ControlKind.Multiline, 2000)))) { Id = id }], [],
+            [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l') { TitleValues = [("name", _account.Name)] });
     }
 }
 

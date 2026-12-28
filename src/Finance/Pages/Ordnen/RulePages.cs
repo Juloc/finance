@@ -118,27 +118,33 @@ internal static class RuleForm
         categories.AddRange(choices.Categories.Where(x => !x.Archived).Select(x => new Choice(x.Id.ToString(), "", Text: (x.ParentId is { } p && choices.Categories.FirstOrDefault(y => y.Id == p) is { } parent ? parent.Name + " › " : "") + x.Name)));
         var merchants = new List<Choice> { new("", "common.none") };
         merchants.AddRange(merchantNames.Select(m => new Choice(m.Key.ToString(), "", Text: m.Value)).OrderBy(c => c.Text, StringComparer.OrdinalIgnoreCase));
+        // what is asked follows what the rule looks at: words, a merchant or an account number (the conditions are registered before the choice that marks them is written)
+        var words = new ShownWhen(state, "matchField", ["any", "counterparty", "purpose", "mcc"], new FormGrid(
+            new FormSelect("matchMode", "rule.mode", state, modes, r?.MatchMode ?? "contains"),
+            new FormControl("pattern", "rule.text", state, maxLength: 200, start: r?.Pattern ?? "").Hint("rule.text_hint")));
+        var merchant = new ShownWhen(state, "matchField", ["merchant"], new FormSelect("merchantId", "rule.pick_merchant", state, [.. merchants], r?.MerchantId?.ToString() ?? "") { Search = true });
+        var iban = new FormControl("iban", "rule.field.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters");
+        var account = new ShownWhen(state, "matchField", ["iban"], r?.IbanLast4 is { } last ? iban.Hint("rule.iban_kept", ("last4", last)) : iban.Hint("rule.iban_hint"));
+        var field = new FormSelect("matchField", "rule.applies_to", state, fields, r?.MatchField is { } at && at != "counterparty_norm" ? at : "counterparty");
+        var narrowed = r is { Direction: not "any" } or { MinAmount: not null } or { MaxAmount: not null } or { Mcc.Length: > 0 } || new[] { "minAmount", "maxAmount", "mcc" }.Any(n => state.Value(n, "").Length > 0) || state.Value("direction", "any") != "any";
         return new DialogCard(titleKey, "/rules",
-            [new Form(action,
-                new FormSelect("matchField", "rule.applies_to", state, fields, r?.MatchField ?? "counterparty"),
-                new FormSelect("matchMode", "rule.mode", state, modes, r?.MatchMode ?? "contains"),
-                new FormControl("pattern", "rule.text", state, maxLength: 200, start: r?.Pattern ?? "").Hint("rule.text_hint"),
-                new FormSelect("merchantId", "rule.pick_merchant", state, [.. merchants], r?.MerchantId?.ToString() ?? "") { Search = true },
-                new FormControl("iban", "rule.field.iban", state, maxLength: 40, start: "").Hint("rule.iban_hint").Hints("off").Raw("characters"),
-                r?.IbanLast4 is { } last ? new Notice("", new Say("rule.iban_kept", ("last4", last))) : new El(Tag.Span),
-                new FormSelect("direction", "rule.direction", state, directions, r?.Direction ?? "any"),
-                new FormControl("minAmount", "rule.min_amount", state, maxLength: 30, start: r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
-                new FormControl("maxAmount", "rule.max_amount", state, maxLength: 30, start: r?.MaxAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
-                new FormControl("mcc", "rule.field.mcc", state, maxLength: 10, start: r?.Mcc ?? ""),
-                new FormSelect("categoryId", "rule.target", state, [.. categories], r?.CategoryId?.ToString() ?? "") { Search = true },
+            [new El(Tag.Div, new Form(action, new FormGrid(
+                field, new FormSelect("categoryId", "rule.target", state, [.. categories], r?.CategoryId?.ToString() ?? "") { Search = true },
+                new FormWide(new El(Tag.Div, words, merchant, account)),
+                new FoldCard("rule.only_when", new FormGrid(
+                    new FormControl("minAmount", "rule.min_amount", state, maxLength: 30, start: r?.MinAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
+                    new FormControl("maxAmount", "rule.max_amount", state, maxLength: 30, start: r?.MaxAmount?.ToString(CultureInfo.InvariantCulture) ?? "").Hints("off", "decimal"),
+                    new FormSelect("direction", "rule.direction", state, directions, r?.Direction ?? "any"),
+                    new FormControl("mcc", "rule.field.mcc", state, maxLength: 10, start: r?.Mcc ?? ""))) { Open = narrowed },
                 new FormSwitch("markTransfer", "rule.mark_transfer", state, r?.MarkTransfer ?? false),
                 new FormSwitch("more", "rule.more_rules", state, !(r?.Stop ?? true)),
-                new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true)) { Id = id }, .. more],
+                new FormSwitch("isEnabled", "rule.enabled", state, r?.IsEnabled ?? true))) { Id = id }, new KeyRow([new Button("rule.preview", ButtonKind.Tonal) { IconName = Ic.Eye, FormId = id, FormAction = "/rules/preview" }, .. more])).Class("stack")],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("rule.preview", ButtonKind.Quiet) { IconName = Ic.Eye, FormId = id, FormAction = "/rules/preview" }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
+            [new LinkButton("/rules", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
-    public static RuleInput Read(FormData f) => new(f.Get("isEnabled") == "on", f.Get("matchField"), f.Get("matchMode"), f.Get("pattern"), Guid.TryParse(f.Get("merchantId"), out var m) ? m : null, f.Get("iban") is { Length: > 0 } iban ? iban : null,
+    /// <summary>The form as the service takes it. A field that is not shown for what the rule looks at is posted all the same and does not count (a merchant that was chosen before the choice was changed).</summary>
+    public static RuleInput Read(FormData f) => new(f.Get("isEnabled") == "on", f.Get("matchField"), f.Get("matchMode"), f.Get("pattern"), f.Get("matchField") == "merchant" && Guid.TryParse(f.Get("merchantId"), out var m) ? m : null, f.Get("matchField") == "iban" && f.Get("iban") is { Length: > 0 } iban ? iban : null,
         f.Get("direction"), Decimal(f.Get("minAmount")), Decimal(f.Get("maxAmount")), f.Get("mcc"), Guid.TryParse(f.Get("categoryId"), out var c) ? c : null, f.Get("markTransfer") == "on", f.Get("more") != "on");
 
     /// <summary>The bounds of a rule are amounts of money: "1.000" is a thousand (ORDNEN-5), "0,125" an eighth (AI-7).</summary>
@@ -205,10 +211,8 @@ public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, Upd
 
     public override void Define(PageBody page) =>
         page.Title("rule.edit").AddDialog(RuleForm.Dialog("rule.edit", "/rules/" + _rule.Id, Form, _rule, _choices, _rules.Merchants, $"/rules/{_rule.Id}/delete",
-            new Card(null,
-                new PostButton("/rules", _rule.IsEnabled ? "rule.turn_off" : "rule.turn_on") { IconName = Ic.Pause, Fields = [("do", "toggle"), ("id", _rule.Id.ToString()), ("on", _rule.IsEnabled ? "0" : "1")], Mini = false },
-                new PostButton("/rules", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/rules", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")], Mini = false })));
+            new PostButton("/rules", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "up")] },
+            new PostButton("/rules", "category.down") { IconName = Ic.Down, Fields = [("do", "move"), ("id", _rule.Id.ToString()), ("direction", "down")] }));
 }
 
 /// <summary>"Passt auf n von m": the rule as the form describes it is counted over the person's bookings, with three examples; nothing is saved.</summary>

@@ -100,7 +100,7 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
         if (_row.Pending > 0) page.Add(new Notice("", new Say("collection.pending." + (_row.Pending == 1 ? "one" : "other"), ("n", _row.Pending.ToString(CultureInfo.InvariantCulture)))));
         if (_converted is { } c)
         {
-            page.Add(new Notice("", new Say("collection.in_report", ("out", c.Out.Amount + " " + MoneyText.Sign(c.Out.Currency)), ("in", c.In.Amount + " " + MoneyText.Sign(c.In.Currency)))));
+            page.Add(new Notice("", new Piece((ref Html h) => new Say("collection.in_report", ("out", PlanText.Money(h, PlanText.Num(c.Out.Amount), c.Out.Currency)), ("in", PlanText.Money(h, PlanText.Num(c.In.Amount), c.In.Currency))).Write(ref h))));
             // a sum without the amounts that lack a rate is never shown as if it were whole (a missing rate is 'incomplete', never 1:1 or 0)
             if (!c.Out.Complete || !c.In.Complete)
                 page.Add(new Notice("warn", new Say("total.missing", ("what", string.Join(", ", c.Out.Missing.Keys.Union(c.In.Missing.Keys).Order())))));
@@ -141,15 +141,15 @@ internal static class CollectionForm
     {
         const string id = "dialog-form";
         return new DialogCard(titleKey, back,
-            [new Form(action,
+            [new Form(action, new FormGrid(
                 new FormControl("name", "collection.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
+                new FormSelect("status", "collection.status", state, [.. CollectionLimits.States.Select(s => new Choice(s, "collection.state." + s))], c?.Status ?? "active"),
                 new FormControl("startsOn", "collection.from", state, ControlKind.Date, start: c?.StartsOn?.ToString("yyyy-MM-dd") ?? ""),
                 new FormControl("endsOn", "collection.to", state, ControlKind.Date, start: c?.EndsOn?.ToString("yyyy-MM-dd") ?? ""),
-                new FormSelect("status", "collection.status", state, [.. CollectionLimits.States.Select(s => new Choice(s, "collection.state." + s))], c?.Status ?? "active"),
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
-                new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")) { Id = id }],
+                new FormWide(new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")))) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static CollectionInput Read(FormData f) => new(f.Get("name"), f.Get("note"), int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"),
@@ -255,10 +255,20 @@ public sealed class CollectionAddPage(ReadCollections readCollection, ReadBookin
     {
         const string id = "dialog-form";
         var back = "/collections/" + _row.Id;
-        var rows = _found.Select(b => new CheckRow(b.Id.ToString(), null, false, (b.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + (b.Counterparty.Length > 0 ? b.Counterparty : "–") + " · " + b.Amount + " " + MoneyText.Sign(b.Currency))).ToArray();
-        IComponent list = rows.Length == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new CheckList("ids", "collection.add_bookings", Form, rows)) { Id = id };
+        IComponent list = _found.Count == 0 ? new Notice("", new T("collection.nothing_to_add")) : new Form($"/collections/{_row.Id}/add", new Piece((ref Html h) => new CheckList("ids", "collection.add_bookings", Form, Rows(h)).Write(ref h))) { Id = id };
         page.Title("collection.add_bookings").AddDialog(new DialogCard("collection.add_bookings", back,
-            [new FilterBar("collection.add_bookings", $"/collections/{_row.Id}/add", []) { SearchValue = _q, SearchPlaceholderKey = "collections.search" }, list], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. rows.Length > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
+            [new El(Tag.Div, new FilterBar("collection.add_bookings", $"/collections/{_row.Id}/add", []) { SearchValue = _q, SearchPlaceholderKey = "bookings.search" }, list).Class("stack")], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, .. _found.Count > 0 ? [new Button("collection.add_picked", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
+    }
+
+    private CheckRow[] Rows(in Html h)
+    {
+        var rows = new CheckRow[_found.Count];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var b = _found[i];
+            rows[i] = new(b.Id.ToString(), null, false, b.Counterparty.Length > 0 ? b.Counterparty : h.Plain("tax.no_name"), b.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture), PlanText.Money(h, PlanText.Num(b.Amount), b.Currency));
+        }
+        return rows;
     }
 }

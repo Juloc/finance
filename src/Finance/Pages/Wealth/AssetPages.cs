@@ -100,8 +100,8 @@ public sealed class AssetNewPage(CreateAsset create) : Page
             return;
         }
         const string id = "dialog-form";
-        page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Form("/wealth/assets/new?kind=" + _kind, AssetForm.Fields(Form, _kind, null)) { Id = id }], [],
-            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+        page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Form("/wealth/assets/new?kind=" + _kind, new FormGrid(AssetForm.Fields(Form, _kind, null))) { Id = id }], [],
+            [new LinkButton("/wealth/assets/new", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -195,13 +195,12 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
     {
         const string id = "dialog-form";
         var back = "/wealth/assets/" + _asset.Id;
-        page.Title("asset.new_value").AddDialog(new DialogCard("asset.new_value", back, [new Form(back + "/value", [
+        page.Title("asset.new_value").AddDialog(new DialogCard("asset.new_value", back, [new Form(back + "/value", new FormGrid(
                 new FormControl("amount", "asset.value", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal"),
                 new FormControl("valuedOn", "asset.valued_on", Form, ControlKind.Date, start: "").Required().Hint("asset.valued_on_hint"),
                 new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"),
-                new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""),
-            ]) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+                new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 

@@ -112,25 +112,25 @@ internal sealed class BookingNewForm : IComponent
         var kinds = new List<Choice> { new("expense", "booking.kind.expense", Ic.ArrowUp), new("income", "booking.kind.income", Ic.ArrowDown) };
         if (moves) kinds.Add(new("transfer", "booking.kind.transfer", Sym.Arrows));
 
-        var plain = new PlannedGrid(
+        var plain = new FormGrid(
             new FormControl("counterparty", "booking.counterparty", form, maxLength: BookingLimits.Counterparty).Hints("off"),
             new FormSelect("accountId", "booking.account", form, [.. manual.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], start.ToString()) { Dropdown = true },
-            new PlannedWide(new FormSelect("categoryId", "booking.category", form, [.. categories], "") { Search = true }));
+            new FormWide(new FormSelect("categoryId", "booking.category", form, [.. categories], "") { Search = true }));
         IComponent spent = moves ? new ShownWhen(form, "kind", ["expense", "income"], plain) : plain;
-        IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new PlannedGrid(
+        IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new FormGrid(
             new FormSelect("fromId", "booking.from", form, [.. own.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], (own.Any(a => a.Id == start) ? start : own.First(a => a.Extra == "manual").Id).ToString()) { Dropdown = true },
             new FormSelect("toId", "booking.to", form, [new Choice("", "tidyup.other_none"), .. own.Select(a => new Choice(a.Id.ToString(), "", Text: a.Name))], "") { Dropdown = true },
-            new PlannedWide(new Muted(new T("booking.transfer_hint")))));
+            new FormWide(new Muted(new T("booking.transfer_hint")))));
 
         _form = new Form("/bookings/new", [.. ahead ? new IComponent[] { new Notice("", new T("planned.offer")) } : [],
-            new PlannedGrid(
-                new PlannedWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
+            new FormGrid(
+                new FormWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
                 new FormControl("amount", "booking.amount", form, ControlKind.Text, 30).Required().Autofocus().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(manual.First(a => a.Id == start).Currency ?? "EUR"))).Hints("off", "decimal"),
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                new PlannedWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
-            new FoldCard("form.more", new PlannedGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),
+                new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
+            new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),
                 new FormControl("note", "booking.note", form, ControlKind.Multiline, BookingLimits.Note))) { SubKey = "booking.more_sub", Open = form.Error("purpose") is not null || form.Error("note") is not null }]) { Id = FormId };
     }
 
-    public void Write(ref Html h) { h.Use(PlannedForm.Css); _form.Write(ref h); }
+    public void Write(ref Html h) => _form.Write(ref h);
 }

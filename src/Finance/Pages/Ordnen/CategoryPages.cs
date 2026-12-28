@@ -455,13 +455,13 @@ internal static class CategoryForm
     {
         const string id = "dialog-form";
         return new DialogCard(titleKey, "/categories",
-            [new Form(action,
+            [new El(Tag.Div, new Form(action, new FormGrid(
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
                 new FormSelect("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id), c?.ParentId?.ToString() ?? parent?.ToString() ?? "") { Search = true },
                 new MarkChoice(state.Value("color", c?.Color?.ToString(CultureInfo.InvariantCulture) ?? ""), state.Value("icon", c?.Icon ?? "")),
-                new Notice("", new T("category.color_hint"))) { Id = id }, .. more],
+                new Muted("category.color_hint"))) { Id = id }, new KeyRow(more)).Class("stack")],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);
+            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
@@ -517,11 +517,11 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
 
     public override void Define(PageBody page)
     {
-        IComponent[] more = _write ? [new Card(null,
-                new LinkRow("category.add_child", null, "/categories/new?parent=" + _category.Id), new LinkRow("category.merge", null, $"/categories/{_category.Id}/merge"),
+        IComponent[] more = _write ? [
+                new LinkButton("/categories/new?parent=" + _category.Id, "category.add_child", ButtonKind.Tonal) { IconName = Ic.Plus }, new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Tonal) { IconName = Sym.Arrows },
                 new PostButton("/categories", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/categories", "category.down") { IconName = Ic.Right, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
-                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { IconName = Ic.Inbox, Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false })] : [];
+                new PostButton("/categories", "category.down") { IconName = Ic.Down, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
+                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { IconName = Ic.Inbox, Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false }] : [];
         page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write ? $"/categories/{_category.Id}/delete" : null, more));
     }
 }

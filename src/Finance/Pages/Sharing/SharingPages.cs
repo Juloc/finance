@@ -186,10 +186,11 @@ public sealed class ShareDialogPage(ReadAccountShares read, InviteToShare invite
                 new Piece((ref Html h) => ShareRows.Actions(ref h, $"/accounts/{_account}/share", s, back)))))
             : new Muted("share.none");
         page.Title("menu.share").AddDialog(new DialogCard("menu.share", back,
-            [new El(Tag.H3, new T("share.with")).Class("section-title"), rows, new Muted("share.edit_note"), new El(Tag.H3, new T("share.invite")).Class("section-title"),
-             new Form($"/accounts/{_account}/share", new HiddenField("do", "invite"),
+            [new El(Tag.Div, new Card("share.with", rows), new Card("share.invite",
+             new Form($"/accounts/{_account}/share", new HiddenField("do", "invite"), new FormGrid(
                 new FormControl("person", "share.person", Form, maxLength: 100).Required().Hint("share.person_hint"),
-                new FormSegmented("mode", "share.rights", Form, [new Choice(Narrowing.Viewer, "share.mode.viewer"), new Choice(Narrowing.Editor, "share.mode.editor")], Narrowing.Viewer)) { Id = id }],
-            [], [new LinkButton(back, "share.done", ButtonKind.Quiet) { IconName = Ic.Check }, new Button("share.send", ButtonKind.Primary) { IconName = Ic.Plus, FormId = id }]));
+                new FormSegmented("mode", "share.rights", Form, [new Choice(Narrowing.Viewer, "share.mode.viewer"), new Choice(Narrowing.Editor, "share.mode.editor")], Narrowing.Viewer),
+                new Muted("share.edit_note"))) { Id = id })).Class("stack")],
+            [], [new LinkButton(back, "share.done", ButtonKind.Quiet) { IconName = Ic.Check }, new Button("share.send", ButtonKind.Primary) { IconName = Ic.Plus, FormId = id }], 'l'));
     }
 }

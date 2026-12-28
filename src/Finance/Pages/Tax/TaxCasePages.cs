@@ -98,7 +98,6 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
 {
     private int _year;
     private Page<TaxCandidateDto> _open = null!;
-    private CheckRow[] _rows = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -106,12 +105,20 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
         var r = await c.Run(read, new TaxCandidatesQuery(_year, null, "suggested", null, TaxBulkLimit, Similar: false));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _open = r.Value;
-        _rows = [.. _open.Items.Select(i => new CheckRow(i.Id.ToString("D"), null, false, TaxLine(i)))];
     }
 
     private const int TaxBulkLimit = 100;
 
-    private static string TaxLine(TaxCandidateDto i) => (i.Merchant.Length > 0 ? i.Merchant : i.Counterparty) + " · " + i.Amount + " " + i.Currency;
+    private CheckRow[] Rows(in Html h)
+    {
+        var rows = new CheckRow[_open.Items.Count];
+        for (var n = 0; n < rows.Length; n++)
+        {
+            var i = _open.Items[n];
+            rows[n] = new(i.Id.ToString("D"), null, false, i.Merchant.Length > 0 ? i.Merchant : i.Counterparty.Length > 0 ? i.Counterparty : h.Plain("tax.no_name"), End: PlanText.Money(h, PlanText.Num(i.Amount), i.Currency));
+        }
+        return rows;
+    }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
@@ -127,9 +134,9 @@ public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) 
     public override void Define(PageBody page)
     {
         var back = TaxText.Year(_year);
-        IComponent body = _rows.Length == 0 ? new EmptyState(Ic.Check, "tax.empty_list.title", "tax.empty_list.text")
-            : new Form(back + "/bulk", new CheckList("ids", "tax.status.suggested", Form, _rows)) { Id = "tax-bulk" };
-        IComponent[] end = _rows.Length == 0 ? [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]
+        IComponent body = _open.Items.Count == 0 ? new EmptyState(Ic.Check, "tax.empty_list.title", "tax.empty_list.text")
+            : new Form(back + "/bulk", new Piece((ref Html h) => new CheckList("ids", "tax.status.suggested", Form, Rows(h)).Write(ref h))) { Id = "tax-bulk" };
+        IComponent[] end = _open.Items.Count == 0 ? [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]
             : [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.bulk.reject", ButtonKind.Quiet) { FormId = "tax-bulk", Name = "do", Value = "reject", IconName = Ic.X }, new Button("tax.bulk.confirm", ButtonKind.Primary) { FormId = "tax-bulk", Name = "do", Value = "confirm", IconName = Ic.Check }];
         page.Title("tax.select").AddDialog(new DialogCard("tax.select", back, [body], [], end));
     }
@@ -276,7 +283,12 @@ public sealed class TaxAddFormPage(ReadBooking read, AddTaxCandidate add) : Page
         var action = back + "/add/" + b.Id.ToString("D");
         List<IComponent> fields = [new El(Tag.P, new Piece((ref Html h) => { h.Open(Tag.B); h.Text(b.Counterparty.Length > 0 ? b.Counterparty : h.Plain("tax.no_name")); h.Close(Tag.B); h.Text(" · " + PlanText.Money(h, Math.Abs(PlanText.Num(b.Amount)), b.Currency)); }))];
         if (_view.Lines.Count > 0)
-            fields.Add(new FormSelect("line", "tax.manual.line", Form, [.. _view.Lines.Select((x, i) => new Choice(x.Id.ToString("D"), "tax.manual.line", null, (i + 1).ToString(CultureInfo.InvariantCulture) + " · " + x.Amount + " " + b.Currency))], _view.Lines[0].Id.ToString("D")));
+            fields.Add(new Piece((ref Html h) =>
+            {
+                var lines = new List<Choice>();
+                foreach (var x in _view.Lines) lines.Add(new(x.Id.ToString("D"), "tax.manual.line", null, (lines.Count + 1).ToString(CultureInfo.InvariantCulture) + " · " + PlanText.Money(h, PlanText.Num(x.Amount), b.Currency)));
+                new FormSelect("line", "tax.manual.line", Form, [.. lines], _view.Lines[0].Id.ToString("D")).Write(ref h);
+            }));
         fields.Add(new FormSelect("code", "tax.dialog.code", Form, [.. GermanyTax.Catalogue.Select(e => new Choice(e.Code, "tax.code." + e.Code))], GermanyTax.Catalogue[0].Code));
         fields.Add(new FormControl("percent", "tax.dialog.percent", Form, ControlKind.Number, 6, "100").Range("0", "100").Hint("tax.dialog.percent_hint"));
         page.Title("tax.manual.title").AddDialog(new DialogCard("tax.manual.title", back + "/add", [new Form(action, [.. fields]) { Id = "tax-add" }], [],
