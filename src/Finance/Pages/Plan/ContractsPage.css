@@ -173,6 +173,7 @@
 .vc-two span { color: var(--text-2); font-size: var(--text-s); }
 .vt-row.vc-pay { display: flex; }
 .vc-pay .avatar { display: grid; }
+.vc-pay :is(.vt-rn, .vt-rm) { white-space: normal; overflow-wrap: anywhere; }
 .vc-all { margin: 0; padding-inline: var(--s4); font-size: var(--text-s); font-weight: 600; }
 .vc-all a { display: inline-flex; align-items: center; gap: var(--s1); color: inherit; text-decoration: none; min-height: 32px; }
 .vc-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; }

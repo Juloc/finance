@@ -33,7 +33,9 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
         if (switchable)
         {
             h.Open(Tag.Div); h.Class("pz-switch"u8);
-            new SegmentPost(Version, "planned.version", FormId, [new("1", h.Plain("planned.version").Replace("{n}", "1", StringComparison.Ordinal), On: version == 1), new("2", h.Plain("planned.version").Replace("{n}", "2", StringComparison.Ordinal), On: version == 2)]).Write(ref h);
+            // keys and not the base's SegmentPost: that one asks for the required fields before it changes the version
+            foreach (var n in new[] { 1, 2 })
+                new Button("planned.version", version == n ? ButtonKind.Tonal : ButtonKind.Quiet) { Words = [("n", n.ToString(CultureInfo.InvariantCulture))], Name = Version, Value = n.ToString(CultureInfo.InvariantCulture), FormId = FormId, NoValidate = true, Size = ButtonSize.Small, IconName = version == n ? Ic.Check : null }.Write(ref h);
             h.Close(Tag.Div);
         }
         new Form(action, Body(), More()) { Id = FormId }.Write(ref h);
