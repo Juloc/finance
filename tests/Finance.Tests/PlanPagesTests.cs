@@ -421,7 +421,6 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the deepest level takes none under it
         var deep = await New("Beispielreihe", await New("Beispielreihen", under));
         Assert.DoesNotContain($"/categories/new?parent={deep}\"", (await GetAsync(p, "/budgets/new")).Html);
-        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(p, "/look", ("what", "free-card"), ("look", "b"))).Status);
     }
 
     [Fact]

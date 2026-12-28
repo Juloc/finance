@@ -24,7 +24,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
     private DateOnly _today;
-    private bool _phone, _write, _editing, _hidden, _admin;
+    private bool _phone, _write, _editing, _hidden;
 
     // the window that puts a card together: which card ("new" or its id), what is chosen in it, what its source answers; _bare: only the window is written (the answer to a choice posted by script)
     private string _own = "";
@@ -40,7 +40,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         _editing = _write && c.Query("edit") == "1";
         _phone = c.Query("device") == "phone";
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
@@ -277,7 +276,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     }
 
     // a card in more than one look: the one that was chosen
-    private char LookOf(string what) => _admin ? Looks.Of(_answer.Looks, what) : Looks.First;
 
     // these are written for their width: one figure when the card is narrow
     private static bool ByWidth(string kind) => kind is BoardLayout.FreeCard or BoardLayout.OwedCard;
@@ -328,8 +326,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         return w.Kind switch
         {
             "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
-            BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, LookOf(Looks.FreeCard), w.Width == 1, BoardLayout.Setting(w, "parts") == "open", dom) : new Card(null, new Muted("start.free_none")),
-            BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, LookOf(Looks.OwedCard), w.Width == 1) : new Card(null, new Muted("start.owed_none")),
+            BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, w.Width == 1, BoardLayout.Setting(w, "parts") == "open", dom) : new Card(null, new Muted("start.free_none")),
+            BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, w.Width == 1) : new Card(null, new Muted("start.owed_none")),
             "important" => new StartImportant(_answer, board, amounts, Number(w, "rows"), w.Title),
             "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom),
             "budgets" => new StartBudgets(board, amounts, Number(w, "rows"), w.Title),

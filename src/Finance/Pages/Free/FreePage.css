@@ -17,13 +17,6 @@
 .fm-fold[open] > summary > .icon { rotate: 180deg; }
 .fm-fold[open] > .fg-list { padding-top: var(--s2); }
 /* the share as a ring beside the figure, the kinds in a well of their own */
-.fm-round { display: grid; gap: var(--s4); align-items: center; }
-.fm-ring { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s4); min-width: 0; }
-.fm-ring > :only-child { grid-column: 1 / -1; }
-.fm-ring .dial { width: 96px; height: 96px; }
-.fm-short > b { color: var(--danger); }
-.fm-well { padding: var(--s3); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
-@container sp-card-room (min-width: 640px) { .fm-round { grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr); gap: var(--s5); } }
 
 /* the page: the bar under the figure, then the parts (fp-) */
 .fm-top { display: grid; gap: var(--s4); align-items: center; }

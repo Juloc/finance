@@ -61,13 +61,10 @@ internal static class OwedWords
 }
 
 /// <summary>
-/// What is bought and not paid yet, on Start, in one of three looks (<see cref="Services.Looks"/>): A the sum with how much of it is paid; B the next payments as rows; C three tiles, open, next debit, done. A narrow card
-/// (<paramref name="compact"/>) is one tile in every look. To give up a look, delete its method.
+/// What is bought and not paid yet, on Start: the sum with how much of it is paid. A narrow card (<paramref name="compact"/>) is one tile.
 /// </summary>
-internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool compact) : IComponent
+internal sealed class StartOwed(OwedMoney o, Amounts amounts, bool compact) : IComponent
 {
-    private const int Rows = 4;
-
     public void Write(ref Html h)
     {
         h.Use(OwedWords.Css);
@@ -77,7 +74,7 @@ internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool co
             return;
         }
         h.Open(Tag.Section); h.Class("ow-start"u8);
-        switch (look) { case 'b': List(ref h); break; case 'c': OwedWords.Tiles(h, o, amounts, links: true).Write(ref h); Note(ref h); break; default: Sum(ref h); break; }
+        Sum(ref h);
         h.Close(Tag.Section);
     }
 
@@ -89,22 +86,6 @@ internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool co
             new Meter(paid, 100) { Cat = OwedWords.Cat, LabelKey = "owed.paid", Text = paid.ToString(CultureInfo.InvariantCulture) + " %" }.Write(ref h);
         Note(ref h);
         h.Close(Tag.A);
-    }
-
-    private void List(ref Html h)
-    {
-        StartFrame.Open(ref h, null, "owed.title");
-        var rows = new List<IComponent>();
-        foreach (var i in o.Items.Take(Rows))
-        {
-            var number = i.Plan is { } plan ? plan.Months - plan.Left + 1 : 0;
-            rows.Add(new ListRow(OwedWords.Mark(i), new Piece((ref Html w) => w.Text(OwedWords.Name(i))),
-                new Piece((ref Html w) => w.Text(ContractWords.Near(w, i.Next, o.Today) + " · " + OwedWords.Rate(w, number, i.Plan?.Months ?? 0))), new Piece((ref Html w) => w.Text(amounts.Money(w, i.Amount, i.Currency)))) { Href = OwedWords.Href });
-        }
-        StartFrame.Tray(ref h, rows);
-        Note(ref h);
-        StartFrame.More(ref h, OwedWords.Href, "owed.all");
-        StartFrame.Close(ref h);
     }
 
     private void Note(ref Html h)

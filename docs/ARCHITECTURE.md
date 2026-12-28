@@ -1613,7 +1613,7 @@ What a person knows of **one** payment to come: table `planned_payments` (migrat
 - **A booking that met a planned payment is no regular payment of a contract**: it meets no due day, is no price change and moves neither the rhythm nor the yearly cost.
 - **A guest** of a shared account sees none, and nobody plans on an account that is only shared with them.
 - **Merging contracts** moves the planned payments to the one that stays; taking the merge back gives them back.
-- **A page or card in three looks** (A, B, C; `Service/LookServices`): what is still being decided is shown in three looks. An administrator switches them on the page itself (`LookSwitch`, kept in `user_settings` "looks"); everybody else sees A. To end it, delete the two looks nobody took and their name in `Looks`.
+- **No choice of looks in the app.** While a page is being decided it can be shown in several looks on the test server; before it goes to the real app one is chosen and the others are deleted, with the switch between them.
 
 ### 14.14 "Geändert ab" for a day to come (2026-12-28)
 
@@ -1637,7 +1637,6 @@ What a card's statement (5.2) says beside its bookings. Migration 068: `card_sta
 - **Missing statement:** when the total before is not the last total of the statement before it, the dry run and the page say between which days one is missing; the rows are taken, the balance stays the one of the newest statement.
 - **Counted twice?** The dry run names a loan or a contract of the same bank with a link; nothing is changed.
 - **A shared card account:** a guest sees bookings and balance, not the purchases or the debit (they name another account of the owner).
-- **Two versions of the part "Ratenkäufe"** (`CardRatesOne` rows with a bar, `CardRatesTwo` cards), chosen by an administrator (`cards.plans` in `user_settings`), until one is given up.
 
 ### 14.16 "Raten und später bezahlen" (2026-12-28)
 
@@ -1647,7 +1646,7 @@ What a person bought and has not paid yet, as one sum with its months (`Owed/Owe
 - **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich". A purchase of a file that the bank brought too (16.4, "dieselbe Zahlung") is asked about and not owed twice, and a row that names PayPal itself is PayPal settling an earlier purchase, not one of its own.
 - **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
 - **Each plan has its own months** (what is still open after each debit, until nothing is), for the picture on its page.
-- **Three looks** of the card on Start (`Looks` "owed-card"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
+- The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 

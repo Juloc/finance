@@ -15,12 +15,12 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ChooseCardPlans choose, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
     private string _part = "bookings";
-    private bool _write, _admin;
+    private bool _write;
     private DateOnly _today;
 
     private AccountDto Account => _view.Account;
@@ -29,7 +29,6 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         _part = c.Query("part") is { } p && Parts.Contains(p) ? p : "bookings";
         _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
@@ -39,15 +38,10 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _view = _view with { Account = DepotValues.On(Account, d.Value) };
     }
 
-    /// <summary>The switch "Zählt in der Summe mit" (the same field as the check mark of its card on Konten), and the version of "Ratenkäufe" an administrator looks at.</summary>
+    /// <summary>The switch "Zählt in der Summe mit" (the same field as the check mark of its card on Konten).</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        if (form.Get(CardRates.VersionField) is { Length: > 0 } version)
-        {
-            var chosen = await c.Run(choose, new CardPlansChoice(version == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect(CardWords.Href(id)) : PageResult.Fail(chosen.Error!);
-        }
         if (form.Get("what") == "iban")
         {
             var kept = await c.Run(setKeeps, new AccountKeepsIban(id, form.Get("keepIban") == "1"));
@@ -96,7 +90,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) })) { Flush = true }).Write(ref h);
             else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
             h.Close(Tag.Div);
-            if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today, p._admin, p.Here)) { Name = "rates" }.Write(ref h);
+            if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today)) { Name = "rates" }.Write(ref h);
             p.Details().Write(ref h);
             p.Fetch().Write(ref h);
             if (p._write) p.End(ref h);

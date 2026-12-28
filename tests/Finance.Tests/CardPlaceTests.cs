@@ -124,25 +124,13 @@ public class CardPlaceTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Only_an_administrator_chooses_the_version_of_the_part_and_it_is_remembered()
+    public async Task An_administrator_sees_the_part_as_everybody_does()
     {
         FinanceApp.SkipIfMissing();
-        var member = await PersonAsync();
-        foreach (var p in new[] { app.Anna, member }) await CardImportTests.ReadAsync(p, Statement(1));
-
-        async Task<string> ChooseAsync(Person p)
-        {
-            var url = $"/accounts/{await CardAsync(p)}/details?part=rates";
-            var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
-            request.Content = new FormUrlEncodedContent([new("rates", "2"), new("_", "1")]);
-            await p.SendRawAsync(request);
-            return await HtmlAsync(p, url);
-        }
-        var (hers, theirs) = (await ChooseAsync(app.Anna), await ChooseAsync(member));
-        Assert.Contains("cr-cards", hers);
-        Assert.Contains("name=\"rates\"", hers);
-        Assert.Contains("cr-rows", theirs);
-        Assert.DoesNotContain("name=\"rates\"", theirs);
+        await CardImportTests.ReadAsync(app.Anna, Statement(1));
+        var html = await HtmlAsync(app.Anna, $"/accounts/{await CardAsync(app.Anna)}/details?part=rates");
+        Assert.Contains("cr-rows", html);
+        Assert.DoesNotContain("name=\"rates\"", html);
     }
 
     [Fact]

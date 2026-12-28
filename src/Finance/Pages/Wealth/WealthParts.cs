@@ -164,8 +164,8 @@ internal sealed class WealthFigures(WealthView view)
     }
 }
 
-/// <summary>The history of the net worth: the range as keys that change only this card, and the line with its gaps. With <paramref name="head"/> the figure stands over it, with <paramref name="change"/> only how it changed.</summary>
-internal sealed class WealthCourse(WealthView view, bool head, bool change = false) : IComponent
+/// <summary>The history of the net worth: the range as keys that change only this card, and the line with its gaps. The figure stands over it with how it changed.</summary>
+internal sealed class WealthCourse(WealthView view) : IComponent
 {
     public const string Part = "wealth-course", Field = "range";
     private static readonly ChartWords Words = new("wealth.chart_summary", ("pc-sw-line", "wealth.measured"), ("pc-sw-faint", "wealth.estimated"));
@@ -179,21 +179,11 @@ internal sealed class WealthCourse(WealthView view, bool head, bool change = fal
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("we-course"u8);
         h.Open(Tag.Div); h.Class("we-top"u8);
         var figures = new WealthFigures(view);
-        if (head)
-        {
-            h.Open(Tag.Div);
-            new FigureHead("coins", 6, h.Plain("wealth.net_worth"), PlanText.Whole(h, figures.Total, view.Today.Currency), Change(h, figures)).Write(ref h);
-            figures.Notes(ref h);
-            h.Close(Tag.Div);
-        }
-        else
-        {
-            h.Open(Tag.Div);
-            h.Open(Tag.H2); h.Class("we-title"u8); h.T("wealth.history"); h.Close(Tag.H2);
-            if (change && Change(h, figures) is { } words) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(words); h.Close(Tag.Span); }
-            h.Close(Tag.Div);
-        }
-        new RangeKeys("/wealth", Field, "wealth.range_label", [.. ReadWealth.Ranges.Select(r => (r, "wealth.range." + r))], view.Range, head || change ? [Part] : [Part, WealthTiles.Part]).Write(ref h);
+        h.Open(Tag.Div);
+        new FigureHead("coins", 6, h.Plain("wealth.net_worth"), PlanText.Whole(h, figures.Total, view.Today.Currency), Change(h, figures)).Write(ref h);
+        figures.Notes(ref h);
+        h.Close(Tag.Div);
+        new RangeKeys("/wealth", Field, "wealth.range_label", [.. ReadWealth.Ranges.Select(r => (r, "wealth.range." + r))], view.Range, [Part]).Write(ref h);
         h.Close(Tag.Div);
         var points = view.History.Points.Select(p => new ChartPoint(p.Day, p.Total is { } t ? (double)PlanText.Num(t) : null, null, !p.Measured)).ToArray();
         new PlanChart(points, int.MaxValue, points.Length > 0 ? points[0].Day : view.From, null, view.History.Currency, "wealth.history", false, Words) { Cat = 6 }.Write(ref h);
@@ -257,11 +247,11 @@ internal sealed class WealthMore(WealthView view) : IComponent
 /// <summary>A side or a group with its sum over its rows, as the sides of Frei.</summary>
 internal static class WealthSide
 {
-    public static void Write(ref Html h, string titleKey, decimal sum, string currency, IEnumerable<IComponent> rows, bool bars = false)
+    public static void Write(ref Html h, string titleKey, decimal sum, string currency, IEnumerable<IComponent> rows)
     {
         h.Open(Tag.Section); h.Class("we-side"u8);
         h.Open(Tag.H2); h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span); h.Open(Tag.B); h.Text(PlanText.Whole(h, sum, currency)); h.Close(Tag.B); h.Close(Tag.H2);
-        PartRow.Tray(ref h, rows, bars);
+        PartRow.Tray(ref h, rows);
         h.Close(Tag.Section);
     }
 
@@ -273,128 +263,17 @@ internal static class WealthSide
     public static PartRow Debt(WealthLine l) => l.Row(l.Paid is { } paid ? (0, paid, 2) : null);
 }
 
-/// <summary>Look A: the figure over its line in one card, then two sides, what is owned (each group folds open) against what is owed (each loan with what is paid off).</summary>
+/// <summary>The figure over its line in one card, then two sides, what is owned (each group folds open) against what is owed (each loan with what is paid off).</summary>
 internal sealed class WealthSides(WealthView view, IReadOnlyList<WealthGroup> groups) : IComponent
 {
     public void Write(ref Html h)
     {
         var currency = view.Today.Currency;
-        new SwapPart(WealthCourse.Part, new WealthCourse(view, true)).Write(ref h);
+        new SwapPart(WealthCourse.Part, new WealthCourse(view)).Write(ref h);
         var have = groups.Where(g => g.Key != WealthGroup.Debts).ToList();
         h.Open(Tag.Div); h.Class("we-sides"u8);
         if (have.Count > 0) WealthSide.Write(ref h, "wealth.have", have.Sum(g => g.Sum), currency, have.Select(g => WealthSide.Fold(g, currency)));
         if (groups.FirstOrDefault(g => g.Key == WealthGroup.Debts) is { } debts) WealthSide.Write(ref h, debts.Title, debts.Sum, currency, debts.Lines.Select(WealthSide.Debt));
         h.Close(Tag.Div);
-    }
-}
-
-/// <summary>Look B: four tiles, the line beside what it is made of, then every group open, each thing with its bar on one scale.</summary>
-internal sealed class WealthTiles(WealthView view, IReadOnlyList<WealthGroup> groups) : IComponent
-{
-    public const string Part = "wealth-tiles";
-
-    public void Write(ref Html h)
-    {
-        var (currency, figures) = (view.Today.Currency, new WealthFigures(view));
-        var change = figures.Change;
-        string Whole(in Html w, decimal v) => PlanText.Whole(w, v, currency);
-        var (have, owe) = (groups.Where(g => g.Key != WealthGroup.Debts).ToList(), groups.FirstOrDefault(g => g.Key == WealthGroup.Debts));
-        new SwapPart(Part, new Piece((ref Html w) => new FigureTiles(
-            new FigureTile("coins", 6, w.Plain("wealth.net_worth"), Whole(w, figures.Total), w.Plain("wealth.today")),
-            new FigureTile(change is { Amount: < 0 } ? Ic.Down : "up", change is { Amount: < 0 } ? 1 : 2, w.Plain("wealth.change_title"), change is { } c ? WealthFigures.Arrow(c.Amount) + Whole(w, Math.Abs(c.Amount)) : "–", figures.Span(w)),
-            new FigureTile(Sym.Safe, 5, w.Plain("wealth.have"), Whole(w, have.Sum(g => g.Sum)), Things(w, have.Sum(g => g.Lines.Count))),
-            new FigureTile(Sym.Debt, 0, w.Plain("wealth.group.debts"), Whole(w, owe?.Sum ?? 0), Loans(w, owe?.Lines.Count ?? 0))).Write(ref w))).Write(ref h);
-        h.Open(Tag.Div); h.Class("we-notebox"u8); figures.Notes(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("we-two"u8);
-        new SwapPart(WealthCourse.Part, new WealthCourse(view, false)).Write(ref h);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("we-made"u8);
-        h.Open(Tag.H2); h.Class("we-title"u8); h.T("wealth.composition"); h.Close(Tag.H2);
-        var owned = new List<(string, decimal, int)>();
-        foreach (var g in have.Where(g => g.Sum > 0).OrderByDescending(g => g.Sum)) owned.Add((h.Plain(g.Title), g.Sum, g.Cat));
-        Shares(ref h, "wealth.have", owned);
-        if (owe is not null) Shares(ref h, owe.Title, [.. owe.Lines.Where(l => l.Counts && l.Amount is < 0).Select((l, i) => (l.Name, l.Amount!.Value, i % 8))]);
-        h.Close(Tag.Section);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("we-sides"u8);
-        foreach (var side in Sides()) { h.Open(Tag.Div); h.Class("we-stack"u8); foreach (var g in side) Group(ref h, g); h.Close(Tag.Div); }
-        h.Close(Tag.Div);
-    }
-
-    // two columns of nearly one length: a group goes under the shorter one
-    private IEnumerable<List<WealthGroup>> Sides()
-    {
-        List<WealthGroup> left = [], right = [];
-        foreach (var g in groups) (Rows(right) < Rows(left) ? right : left).Add(g);
-        return right.Count > 0 ? [left, right] : [left];
-        static int Rows(List<WealthGroup> side) => side.Sum(g => g.Lines.Count + 1);
-    }
-
-    // each bar is the part of the group; what is below zero has none
-    private void Group(ref Html h, WealthGroup g)
-    {
-        var sum = g.Lines.Sum(l => l.Counts && l.Amount is { } a && a < 0 == (g.Key == WealthGroup.Debts) ? Math.Abs(a) : 0);
-        WealthSide.Write(ref h, g.Title, g.Sum, view.Today.Currency, g.Lines.Select(l => l.Row(g.Lines.Count > 1 && l.Counts && l.Amount is { } a && a != 0 && a < 0 == (g.Key == WealthGroup.Debts) ? (0, (double)(Math.Abs(a) * 100 / sum), g.Cat) : null)));
-    }
-
-    private void Shares(ref Html h, string titleKey, IReadOnlyList<(string Name, decimal Sum, int Cat)> parts)
-    {
-        if (parts.Count == 0) return;
-        h.Open(Tag.Div); h.Class("we-shares"u8);
-        h.Open(Tag.H3); h.T(titleKey); h.Close(Tag.H3);
-        const int most = 5;
-        var shares = new List<Share>();
-        foreach (var (name, sum, cat) in parts.Take(parts.Count > most ? most - 1 : most)) shares.Add(new(name, (double)Math.Abs(sum), PlanText.Whole(h, sum, view.Today.Currency), cat));
-        if (parts.Count > most) { var rest = parts.Skip(most - 1).Sum(p => p.Sum); shares.Add(new(h.Plain("wealth.rest"), (double)Math.Abs(rest), PlanText.Whole(h, rest, view.Today.Currency), 9)); }
-        new Base.Ui.ShareBar(titleKey, [.. shares]).Write(ref h);
-        h.Close(Tag.Div);
-    }
-
-    private static string Count(in Html h, string key, int n) => h.Plain(key + (n == 1 ? ".one" : ".other")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-    private static string Things(in Html h, int n) => Count(h, "wealth.count", n);
-    private static string Loans(in Html h, int n) => Count(h, "wealth.n.debts", n);
-}
-
-/// <summary>Look C: two towers that are equally high, what is owned beside what is owed and the net worth on top of it, with the rows that say what each colour is; then the line.</summary>
-internal sealed class WealthTowers(WealthView view, IReadOnlyList<WealthGroup> groups) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var currency = view.Today.Currency;
-        var total = new WealthFigures(view).Total;
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("we-scale"u8);
-        h.Open(Tag.Div); h.Class("we-whole"u8);
-        new FigureHead("coins", 6, h.Plain("wealth.net_worth"), PlanText.Whole(h, total, currency), h.Plain("wealth.today")).Write(ref h);
-        new WealthFigures(view).Notes(ref h);
-        h.Close(Tag.Div);
-        // a group below zero (accounts that are overdrawn together) stands on the side of the debts
-        List<(int Cat, string Key, decimal Sum)> left = [.. groups.Where(g => g.Sum > 0).OrderByDescending(g => g.Sum).Select(g => (g.Cat, g.Title, g.Sum))];
-        List<(int Cat, string Key, decimal Sum)> right = [.. groups.Where(g => g.Sum < 0).OrderBy(g => g.Sum).Select(g => (g.Cat, g.Title, -g.Sum))];
-        if (total > 0) right.Add((6, "wealth.net_worth", total)); else if (total < 0) left.Add((9, "wealth.short", -total));
-        var high = Math.Max(left.Sum(x => x.Sum), right.Sum(x => x.Sum));
-        h.Open(Tag.Div); h.Class("we-towers"u8);
-        if (high > 0) { Tower(ref h, left, high); Tower(ref h, right, high); }
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("we-legend"u8);
-        PartRow.Tray(ref h, groups.Select(g => WealthSide.Fold(g, currency)));
-        h.Close(Tag.Div);
-        h.Close(Tag.Section);
-        new SwapPart(WealthCourse.Part, new WealthCourse(view, false, true)).Write(ref h);
-    }
-
-    // drawn with attributes, never a style (SEC-02): the parts from the bottom up, a small gap between two
-    private static void Tower(ref Html h, List<(int Cat, string Key, decimal Sum)> parts, decimal high)
-    {
-        static string Percent(double v) => v.ToString("0.##", CultureInfo.InvariantCulture) + "%";
-        h.Open(Tag.Svg); h.Class("we-tower"u8); h.Set(Attr.AriaHidden, "true"); h.Set(Attr.Focusable, "false");
-        var bottom = 100.0;
-        foreach (var (cat, key, sum) in parts)
-        {
-            var share = (double)(sum * 100 / high);
-            var top = bottom - share;
-            h.Open(Tag.Rect); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); h.Set(Attr.Y, Percent(top)); h.Set(Attr.Width, "100%"); h.Set(Attr.Height, Percent(Math.Max(share - 0.8, 0.6))); h.Set(Attr.Rx, share < 6 ? "3" : "8"); h.Close(Tag.Rect);
-            if (share >= 12) { h.Open(Tag.SvgText); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); h.Set(Attr.X, "50%"); h.Set(Attr.Y, Percent(top + share / 2)); h.Set(Attr.Of("dy"), "5"); h.T(key); h.Close(Tag.SvgText); }
-            bottom = top;
-        }
-        h.Close(Tag.Svg);
     }
 }

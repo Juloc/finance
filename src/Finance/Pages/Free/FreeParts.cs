@@ -100,10 +100,9 @@ internal static class FreeWords
 }
 
 /// <summary>
-/// "Frei bis zum Gehalt" as a card of Start, in one of three looks (<see cref="Services.Looks"/>): A the figure over one bar that shows what is planned already, with the kinds folded away under it; B the share that is free as a ring
-/// beside the kinds as small figures; C three tiles, free, there, planned. A narrow card (<paramref name="compact"/>) is one tile in every look. To give up a look, delete its method.
+/// "Frei bis zum Gehalt" as a card of Start: the figure over one bar that shows what is planned already, with the kinds folded away under it. A narrow card (<paramref name="compact"/>) is one tile.
 /// </summary>
-internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool compact, bool open, string id) : IComponent
+internal sealed class StartFree(FreeMoney f, Amounts amounts, bool compact, bool open, string id) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -114,7 +113,7 @@ internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool co
             return;
         }
         h.Open(Tag.Section); h.Class("fm-start"u8);
-        switch (look) { case 'b': Round(ref h); break; case 'c': Tiles(ref h); break; default: Bar(ref h); break; }
+        Bar(ref h);
         h.Close(Tag.Section);
     }
 
@@ -135,45 +134,6 @@ internal sealed class StartFree(FreeMoney f, Amounts amounts, char look, bool co
             new FreeFold(planned, open, new FigureList(figures)).Write(ref h);
         }
         h.Close(Tag.Div);
-    }
-
-    private void Round(ref Html h)
-    {
-        var parts = FreeWords.Parts(h, f);
-        h.Open(Tag.A); h.Class("card"u8); h.Class("pad"u8); h.Class("fm-card"u8); h.Class("fm-link"u8); h.Set(Attr.Href, FreeWords.Href);
-        h.Open(Tag.Div); h.Class("fm-round"u8);
-        h.Open(Tag.Div); h.Class("fm-ring"u8);
-        if (!amounts.Hidden)
-        {
-            var there = f.Held + f.In;
-            var share = there <= 0 || f.Free <= 0 ? 0 : (int)Math.Clamp(Math.Round(f.Free / there * 100, 0, MidpointRounding.AwayFromZero), 1, 100);
-            new Ring(share, 100) { State = f.Free < 0 ? "danger" : "ok", Text = share.ToString(CultureInfo.InvariantCulture) + " %", Label = h.Plain("free.share").Replace("{n}", share.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) }.Write(ref h);
-        }
-        h.Open(Tag.Div); h.Class("fg-words"u8); if (f.Free < 0) h.Class("fm-short"u8);
-        h.Open(Tag.H2); h.Text(FreeWords.Title(h, f)); h.Close(Tag.H2);
-        h.Open(Tag.B); h.Text(amounts.Whole(h, f.Free, f.Currency)); h.Close(Tag.B);
-        h.Open(Tag.Span); h.Text(FreeWords.Line(h, f, amounts)); h.Close(Tag.Span);
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
-        if (parts.Count > 0)
-        {
-            var figures = new List<(string, int, string, string)>();
-            foreach (var p in parts) figures.Add((p.Icon, p.Cat, p.Name, amounts.Whole(h, p.Amount, f.Currency)));
-            h.Open(Tag.Div); h.Class("fm-well"u8); new FigureList(figures).Write(ref h); h.Close(Tag.Div);
-        }
-        h.Close(Tag.Div);
-        Note(ref h);
-        h.Close(Tag.A);
-    }
-
-    private void Tiles(ref Html h)
-    {
-        var n = f.Accounts.Count(a => a.On);
-        new FigureTiles(
-            new FigureTile(FreeWords.Icon, FreeWords.Cat(h, f, amounts), FreeWords.Title(h, f), amounts.Whole(h, f.Free, f.Currency), FreeWords.Line(h, f, amounts), FreeWords.Href) { Tone = f.Free < 0 ? "danger" : "" },
-            new FigureTile("bank", 0, h.Plain("free.there"), amounts.Whole(h, f.Held, f.Currency), FreeWords.Count(h, "free.accounts_n", n), "/accounts"),
-            new FigureTile(Ic.Calendar, 5, h.Plain("free.planned"), amounts.Whole(h, FreeWords.Planned(f), f.Currency), FreeWords.Count(h, "free.lines_n", f.Groups.Where(g => g.Sum < 0).Sum(g => g.Lines.Count(l => l.On))), FreeWords.Href)).Write(ref h);
-        Note(ref h);
     }
 
     // one note is enough here: the page has them all

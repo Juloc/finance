@@ -1,7 +1,6 @@
-/* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv-. bv-a, bv-b and bv-c are the three looks */
+/* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv- */
 /* the three figures stay on top while the list is gone through; the page's colour behind them hides the rows that pass under */
 .bv-total { position: sticky; top: 0; z-index: 15; margin-inline: calc(-1 * var(--s3)); padding: var(--s3); background: var(--page-bg); }
-.bv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
 .bv-key { display: flex; align-items: center; margin-inline-start: auto; gap: var(--s2); margin-block: 0; color: var(--text-2); font-size: var(--text-s); }
 .bv-key::before { content: ""; width: 14px; height: 14px; border-radius: 4px; background: var(--danger); }
 
@@ -37,20 +36,9 @@
 .bv-open .bv-row { padding: 6px 12px; }
 .bv-open .bv-who > .avatar { width: 32px; height: 32px; border-radius: 10px; }
 
-/* B: subcategories as tiles beside each other */
-.bv-b .bv-open > ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
-.bv-b .bv-open .bv-row > b-meter { grid-column: 1 / -1; grid-row: 2; }
-.bv-b .bv-open .bv-amount { width: 124px; }
-
-/* C: the months large, the subcategories beside them */
-.bv-c .bv-open { display: grid; align-items: start; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
-.bv-months .spark.f-b { height: 120px; }
-
 @media (min-width: 1100px) {
-  .bv-a > li > .bv-row, .bv-b > li > .bv-row { grid-template-columns: minmax(0, 1fr) clamp(160px, 26vw, 420px) auto; }
-  .bv-a .bv-open .bv-row { grid-template-columns: minmax(0, 1fr) clamp(160px, 26vw, 420px) auto; padding-inline-end: 44px; }
-  .bv-c .bv-open { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-  .bv-c .bv-open > :only-child { grid-column: 1 / -1; }
+  .bv-offers > li > .bv-row { grid-template-columns: minmax(0, 1fr) clamp(160px, 26vw, 420px) auto; }
+  .bv-offers .bv-open .bv-row { grid-template-columns: minmax(0, 1fr) clamp(160px, 26vw, 420px) auto; padding-inline-end: 44px; }
 }
 @media (max-width: 1099px) {
   /* low, so that most of the window stays for the list: three beside each other, the words alone */
@@ -60,9 +48,8 @@
   .bv-total .fg .number-top > .dot { display: none; }
   .bv-row { padding-inline-start: 12px; }
   .bv-row > .bv-who { grid-column: 1 / -1; }
-  .bv-offers:not(.bv-c) > li > .bv-row { padding-inline-end: 12px; }
-  .bv-offers:not(.bv-c) > li > .bv-row > .bv-who { padding-inline-end: 44px; }
-  :is(.bv-c .bv-row, .bv-b .bv-open .bv-row) > .bv-who { grid-column: auto; }
+  .bv-offers > li > .bv-row { padding-inline-end: 12px; }
+  .bv-offers > li > .bv-row > .bv-who { padding-inline-end: 44px; }
   .bv-amount { width: 124px; }
   .bv-row:has(.bv-amount .field-error) { grid-template-columns: minmax(0, 1fr); }
   .bv-row > .bv-amount:has(.field-error) { width: auto; }
@@ -71,11 +58,7 @@
   .bv-total { top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); padding-block: var(--s2); }
   /* nothing passes between the bar on top and the figures */
   .bv-total::before { content: ""; position: absolute; inset-inline: 0; bottom: 100%; height: var(--head-h); background: var(--page-bg); }
-  :is(.bv-c, .bv-b .bv-open) .bv-who > .avatar { display: none; }
-  .bv-c .bv-row { gap: var(--s2); padding: 8px 46px 8px 10px; }
-  .bv-c .bv-parts > summary { inset-inline-end: 4px; }
-  .bv-c .bv-open { padding: 0 var(--s2) var(--s2); }
-  .bv-c .bv-open .bv-row { padding: 6px 8px; }
-  .bv-c .bv-amount { width: 122px; }
-  .bv-c .bv-who { gap: var(--s2); }
+  /* before anything has scrolled it hides nothing: a notice may stand there */
+  @supports (animation-timeline: scroll()) { .bv-total::before { animation: bv-cover linear both; animation-timeline: scroll(root); animation-range: 0 90px; } }
 }
+@keyframes bv-cover { from { opacity: 0; } to { opacity: 1; } }

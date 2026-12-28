@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Base.Core;
 using Base.Data;
 using Base.Service;
@@ -7,32 +6,8 @@ using Finance.Imports;
 
 namespace Finance.Services;
 
-/// <summary>Which version of the part "Ratenkäufe" the person sees (1 or 2). Only an administrator can choose; everybody else has version 1.</summary>
-public static class CardPlansVersion
-{
-    public const string Key = "cards.plans";
-
-    /// <summary>1 or 2, for a form, the service and a restore; anything else is no value.</summary>
-    public static string? Normalize(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n is 1 or 2 ? value.GetRawText() : null;
-}
-
-public sealed record CardPlansChoice(int Version);
-
-[NoTool("how a part of a page looks, chosen by an administrator")]
-public sealed class ChooseCardPlans : Service<CardPlansChoice, None>
-{
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Admin) { GoesOut = false };
-
-    protected override async ValueTask<Result<None>> Run(Call<CardPlansChoice> c)
-    {
-        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct,
-            c.UserId, CardPlansVersion.Key, c.In.Version == 2 ? "2" : "1");
-        return new None();
-    }
-}
-
-/// <summary>What the page of a card shows beside its bookings: the instalment purchases, the next debit, the statements that are missing and the version of the part.</summary>
-public sealed record CardPlace(IReadOnlyList<CardPlan> Plans, string Currency, CardNext? Next, IReadOnlyList<CardGap> Gaps, int Version)
+/// <summary>What the page of a card shows beside its bookings: the instalment purchases, the next debit and the statements that are missing.</summary>
+public sealed record CardPlace(IReadOnlyList<CardPlan> Plans, string Currency, CardNext? Next, IReadOnlyList<CardGap> Gaps)
 {
     /// <summary>What the instalments take in a month as long as all of them run.</summary>
     public decimal PerMonth => Plans.Where(p => p.Open).Sum(p => p.Rate);

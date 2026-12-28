@@ -10,20 +10,18 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/wealth", FinanzenHost.Perm.Read)]
 // the trips are the stopgap: accounts, balances, bookings and the depots are read on their own connections (every one counts); the move of M7 brings it to a handful
-[Budget(Calls = 2, Trips = 60, Kb = 120, Ms = 150)]
-public sealed class WealthPage(ReadWealth read, ReadLooks looks) : Page
+[Budget(Trips = 60, Kb = 120, Ms = 150)]
+public sealed class WealthPage(ReadWealth read) : Page
 {
     private WealthView _view = null!;
-    private bool _write, _admin;
-    private char _look = Looks.First;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
-        (_write, _admin) = (c.Allows(FinanzenHost.Perm.Write), c.Allows(FinanzenHost.Perm.Admin));
+        _write = c.Allows(FinanzenHost.Perm.Write);
         var r = await c.Run(read, new WealthQuery(c.Query(WealthCourse.Field)));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } set) _look = set.Value[Looks.Wealth];
     }
 
     /// <summary>Another range: the answer is its address, and only the parts it changes are put in anew.</summary>
@@ -42,9 +40,7 @@ public sealed class WealthPage(ReadWealth read, ReadLooks looks) : Page
         page.Add(new Piece((ref Html h) =>
         {
             h.Open(Tag.Div); h.Class("we"u8);
-            if (_admin) new LookSwitch(Looks.Wealth, _look, WealthCourse.Address(_view.Range)).Write(ref h);
-            IComponent look = _look switch { 'b' => new WealthTiles(_view, groups), 'c' => new WealthTowers(_view, groups), _ => new WealthSides(_view, groups) };
-            look.Write(ref h);
+            new WealthSides(_view, groups).Write(ref h);
             new WealthMore(_view).Write(ref h);
             h.Close(Tag.Div);
         }));

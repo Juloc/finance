@@ -109,7 +109,7 @@ public static class PlacesRead
         {
             var next = outlook.Rows(today, today.AddYears(1)).FirstOrDefault();
             return new(plans.Items, a.Currency, next is null ? null : new(next.Day, -next.Amount, next.About, next.Late, next.AccountId is { } from ? names.Items.FirstOrDefault(x => x.Id == from).Name : null),
-                CardPlans.Gaps(totals.Items), SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(CardPlansVersion.Key) == "2" ? 2 : 1);
+                CardPlans.Gaps(totals.Items));
         }
     }
 
