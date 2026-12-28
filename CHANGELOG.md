@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Budget offers in three looks for an administrator: three tiles that stay on top, no lines across the columns, subcategories fold open from the end of the row
 - The history marks what was taken back with a badge and a tab of its own, and groups what is older than yesterday by month
 - Warnings also for payments that are not monthly, told with the salary and again shortly before; the calendar says why each day is in it, in the colour of its warning
 - "Money flow": a category opens in the picture itself, all else stays in its place, and the bands meet the bar without a gap; the window "Period" shows the accounts bank by bank

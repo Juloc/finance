@@ -1,12 +1,12 @@
 // The offers of budgets: a category and its subcategories never count together, and the figures on top follow what is ticked and typed. Without script the server judges the same way.
 const read = (text) => { const t = text.trim().replace(/[\s.](?=\d{3}(\D|$))/g, '').replace(',', '.'); const n = Number(t); return Number.isFinite(n) && n > 0 ? n : 0; };
 
-// the line of the amount in the columns of its row; the heights are the hundred steps of the base's columns
+// the picture of the row: where the red columns are cut off, or how full the bar is
 function draw(row) {
-  const plot = row.querySelector('.bv-spark'), line = plot?.querySelector('.bv-line.now');
-  if (!line) return;
-  const step = Math.min(100, Math.round((read(row.querySelector('.bv-amount input').value) / Number(plot.dataset.top)) * 100));
-  line.className = `bv-line now sp-v-${step}`;
+  const amount = read(row.querySelector('.bv-amount input').value);
+  const plot = row.querySelector('.bv-spark'), meter = row.querySelector('b-meter');
+  if (plot) plot.querySelector('.bv-over').className = `bv-over sp-v-${Math.min(100, Math.round((amount / Number(plot.dataset.top)) * 100))}`;
+  if (meter) meter.dataset.value = String(Math.min(100, Math.round((amount / Number(row.querySelector('input[name="take"]').dataset.usual)) * 100)));
 }
 
 function tell(form) {
@@ -18,12 +18,13 @@ function tell(form) {
     usual += Number(box.dataset.usual);
     sum += read(box.closest('.bv-row').querySelector('.bv-amount input').value);
   }
-  total.querySelector('[data-count]').textContent = String(count);
+  const [counted, summed, saved] = total.querySelectorAll('.fg b');
+  counted.textContent = String(count);
   const { currency } = total.dataset;
   if (!currency) return;
   const whole = (n) => `${Math.round(n).toLocaleString(document.documentElement.lang || 'de', { maximumFractionDigits: 0 })} ${currency}`;
-  total.querySelector('[data-sum]').textContent = whole(sum);
-  total.querySelector('[data-saved]').textContent = whole(Math.max(0, usual - sum));
+  summed.textContent = whole(sum);
+  saved.textContent = whole(Math.max(0, usual - sum));
 }
 
 document.addEventListener('change', (e) => {
