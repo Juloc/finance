@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.77 (pre-release)
+
+- What is owed for purchases no longer lists one that stands twice, or PayPal settling an earlier one
+
 ## 1.0.5-dev.76 (pre-release)
 
 - An old balance no longer warns that an account will not hold; with it everything of dev.75: the monthly statement of the credit card, tidy up payee by payee, free until payday, budgets from payday to payday and for projects, warnings on the bell and the phone
