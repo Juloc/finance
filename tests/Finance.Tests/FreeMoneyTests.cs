@@ -51,6 +51,18 @@ public class FreeMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public void Money_that_comes_later_is_named_with_the_reason_why_it_does_not_count()
+    {
+        Guid second = Guid.NewGuid(), far = Guid.NewGuid();
+        Move[] moves = [Contract(Pay, "2026-12-30", 2500m), Contract(Pay, "2027-01-30", 2500m), Contract(second, "2027-01-02", 900m), Contract(far, "2027-03-01", 70m), Contract(Rent, "2027-01-02", -400m)];
+        var f = Of(moves);
+        Assert.Equal([(Pay.ToString("D"), 2500m, "salary"), (second.ToString("D"), 900m, "after")], f.Waits.Select(w => (w.Id, w.Amount, w.Why)));
+        Assert.Equal(1000m, f.Free);                                                        // naming it changes nothing
+        Assert.Equal(["late"], Of([Contract(Pay, "2026-12-10", 2500m, late: true)]).Waits.Select(w => w.Why));
+        Assert.Equal([second.ToString("D")], Of(moves, new(Until: FreeChoice.Month)).Waits.Select(w => w.Id));       // the first one counts now and is not named twice
+    }
+
+    [Fact]
     public void The_person_chooses_the_end()
     {
         Move[] moves = [Contract(Pay, "2026-12-30", 2500m)];

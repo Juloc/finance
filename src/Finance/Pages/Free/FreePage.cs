@@ -12,10 +12,12 @@ namespace Finance.Pages;
 /// "Frei bis zum Gehalt" (PAGES.md): the figure, the bar with its parts and the kinds as cards. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
 /// </summary>
 [Page(FreeWords.Href, FinanzenHost.Perm.Read)]
-public sealed class FreePage(ReadFree read) : Page
+public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
 {
     private FreeMoney? _free;
-    private bool _write;
+    private bool _write, _admin;
+    private char _look = Looks.First;
+    private string? _part;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -23,6 +25,9 @@ public sealed class FreePage(ReadFree read) : Page
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _free = r.Value.Money;
+        _part = c.Query("part");
+        _admin = c.Allows(FinanzenHost.Perm.Admin);
+        if (_admin && await c.Run(looks, new None()) is { Ok: true } set) _look = set.Value[Looks.FreePage];
     }
 
     public override void Define(PageBody page)
@@ -39,7 +44,8 @@ public sealed class FreePage(ReadFree read) : Page
             var amounts = new Amounts(false);
             foreach (var (kind, text) in FreeWords.Notes(h, f, amounts)) new Notice(kind, new Piece((ref Html w) => w.Text(text))).Write(ref h);
         }));
-        page.Add(new FreeOverview(f));
+        if (_admin) page.Add(new LookSwitch(Looks.FreePage, _look, FreeWords.Href));
+        page.Add(new FreeOverview(f, _look, _part));
         if (_write) page.Add(new ActionBar(null, null, [new LinkButton(FreeWords.Edit, "free.edit", ButtonKind.Primary) { IconName = Ic.Sliders, Dialog = true }]) { Pill = true });
     }
 }
@@ -108,13 +114,14 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
         IComponent[] parts =
         [
             new El(Tag.Div,
-                new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
+                new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary") { IconName = "wallet" }, new(FreeChoice.Month, "free.reach_month") { IconName = Ic.Calendar }, new(FreeChoice.OwnDay, "free.reach_day") { IconName = Ic.Edit }], choice.Until),
                 new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
                 new AmountField(KeepField, "free.keep", Form, f.Currency, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency))).Class("fe-top"),
             new El(Tag.Div,
                 new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, Accounts(h, f)).Write(ref h)),
                 new El(Tag.Div,
                     new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.comes", Form, [Kind(h, f, choice, "income")]).Write(ref h)),
+                    new Piece((ref Html h) => { if (f.Waits.Count > 0) StartFrame.Tray(ref h, [.. f.Waits.Select(w => FreePart.Waiting(f, w))]); }),
                     new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.goes", Form, Goes(h, f, choice)).Write(ref h))).Class("fe-kinds")).Class("fe-areas"),
             .. f.Groups.SelectMany(g => g.Lines).Select(l => new HiddenField(ShownField, l.Id)),
         ];

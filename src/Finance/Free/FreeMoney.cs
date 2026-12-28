@@ -20,6 +20,9 @@ public sealed record FreeLow(DateOnly Day, decimal Amount);
 /// <summary>One payment of the calculation on its day; what has no day of its own (a budget, a goal) stands on the last one. The steps add up to <see cref="FreeMoney.Free"/> from what is held less what is kept.</summary>
 public sealed record FreeStep(DateOnly Day, string Kind, string Id, string Name, decimal Amount);
 
+/// <summary>Money that is expected and does not count yet: the salary the figure reaches up to (<c>salary</c>), one that is due and has not come (<c>late</c>), or what comes after the end (<c>after</c>).</summary>
+public sealed record FreeWait(string Id, string Name, DateOnly Day, decimal Amount, string Why);
+
 /// <summary>A savings goal that wants something every month, with its steps.</summary>
 public sealed record FreeGoal(Guid Id, string Name, string Currency, decimal PerMonth, IReadOnlyList<GoalStep> Steps);
 
@@ -42,6 +45,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
 
     /// <summary>The same calculation in the order it happens, only what counts.</summary>
     public IReadOnlyList<FreeStep> Course { get; init; } = [];
+
+    /// <summary>What comes in next and is not in the figure, so nobody misses it: the next time of each contract, up to a month after the end.</summary>
+    public IReadOnlyList<FreeWait> Waits { get; init; } = [];
 
     /// <summary>The days from today to the end, both counted.</summary>
     public int Days => Until.DayNumber - Today.DayNumber + 1;
@@ -91,6 +97,10 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
 
         var moves = plan.Moves.Where(m => m.AccountId is not { } a || counted.Contains(a)).ToList();
         var (until, end, payday, salary) = Reach(moves, choice, today, plan.To);
+        List<FreeWait> waits = [.. moves.Where(m => m.Source == ExpectedGenerator.ContractSource && m.Amount > 0 && (m.RefId == salary || m.Day > until) && m.Day <= until.AddMonths(1))
+            .GroupBy(m => m.RefId).Select(g => g.OrderByDescending(m => m.Late).ThenBy(m => m.Day).First()).Where(m => m.RefId == salary || !moves.Any(x => x.RefId == m.RefId && x.InPlan && x.Day >= today && x.Day <= until))
+            .Select(m => (Move: m, Amount: Worth(m.Amount, m.Currency))).Where(m => m.Amount is not null)
+            .Select(m => new FreeWait(m.Move.RefId.ToString("D"), m.Move.Label, m.Move.Day, m.Amount!.Value, m.Move.RefId != salary ? "after" : end == "late" ? "late" : "salary")).OrderBy(w => w.Day).ThenByDescending(w => w.Amount)];
         // a salary that is due counts only when it is there
         moves.RemoveAll(m => m.Source == ExpectedGenerator.ContractSource && m.RefId == salary);
 
@@ -160,7 +170,7 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             if (running < (lowest?.Amount ?? free)) lowest = new(day.Key, Cent(running));
         }
         return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id)))], lowest, [.. missing])
-        { Course = [.. course.OrderBy(x => x.Day).ThenBy(x => Array.IndexOf(Kinds, x.Kind)).ThenBy(x => x.Amount)] };
+        { Course = [.. course.OrderBy(x => x.Day).ThenBy(x => Array.IndexOf(Kinds, x.Kind)).ThenBy(x => x.Amount)], Waits = waits };
     }
 
     private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);
