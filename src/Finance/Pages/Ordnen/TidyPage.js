@@ -4,8 +4,10 @@ document.addEventListener('change', e => {
   const box = e.target;
   if (!(box instanceof HTMLInputElement) || box.type !== 'checkbox') return;
   if (box.hasAttribute('data-all')) {
-    const on = box.checked;   // the answer of the first box below would change it
-    for (const b of boxesOf(box)) if (b.checked !== on) { b.checked = on; b.dispatchEvent(new Event('change', { bubbles: true })); }
+    const turned = boxesOf(box).filter(b => b.checked !== box.checked);
+    for (const b of turned) b.checked = box.checked;
+    // whoever counts the ticked boxes (the bar of keys) hears of it once, not once for each of hundreds
+    turned.at(-1)?.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
   const all = box.closest('.tu-list, .tu-part')?.querySelector('input[data-all]');

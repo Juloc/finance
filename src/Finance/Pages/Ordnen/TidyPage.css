@@ -36,7 +36,6 @@
 .tu-list { min-width: 0; container-type: inline-size; }
 .tu-list > ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
 .tu-list li { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--s3) var(--s4); padding: var(--s4); border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
-.tu-list li:has(input:checked) { box-shadow: 0 0 0 2px var(--text), var(--sh); }
 .tu-heads { display: flex; align-items: center; padding: 0 calc(var(--s4) + 6px) var(--s2); }
 .tu-heads > span { display: none; }
 .tu-who { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: 44px; cursor: pointer; }

@@ -334,7 +334,7 @@ Milestone 1 has the keys of files and of manual bookings. The bank keys come wit
 | Finanzguru | `finanzguru:<Buchungs-ID>` | |
 | CSV, MT940, CAMT | `file:<sha256(account, day, amount, currency, counterparty, purpose)>#<n>` | `n` counts identical rows **of the same day**, so two real equal payments are two bookings. An overlapping newer file reaches the same `n` when it holds the whole day, and a day cut off at a file's edge is marked as such (rows on a file's first and last day go to "probably same", not "new") |
 | Credit card statement (PDF) | `card:<last day of the statement>:<the hash of a file's row>#<n>` | a statement is whole, so the same row in two statements is two bookings; a row of another file (or by hand) is still paired by its meaning |
-| By hand | `manual:<id>` | only on manual accounts |
+| By hand | `manual:<id>` | only on manual accounts and on cash that came with a file: no bank ever brings its next bookings |
 | Enable Banking with `entry_reference` (milestone 2) | `er:<entry_reference>` | the bank's `transaction_id` is never an identity (inv. data 3.3) [unconfirmed] |
 | Enable Banking without (milestone 2) | `fp:<sha256(account, booking day, amount, currency, counterparty)>#<n>` | without status and purpose, which banks change between pending and booked (FullWorth had both inside); `n` counts identical rows of a day in one read; re-keyed to `er:` in place when the reference appears later (6.5.2) |
 | FinTS (milestone 2) | `fints:<sha256 of the exact material>#<n>` | the material is fixed in 6.9 and pinned by a test: in FullWorth a changed newline made history double (inv. bank 5) |

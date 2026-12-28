@@ -81,7 +81,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
         var form = _typed ?? Form;
         var ahead = form.Value("kind") != "transfer" && PlanText.ReadDay(form.Value("day")) > now;
         page.Title("booking.new");
-        if (BookingNewForm.Manual(_choices).Count == 0) { page.AddDialog(new DialogCard("booking.new", "/bookings", [new Notice("", new T("booking.no_manual_account"))], [], [new LinkButton("/accounts/new", "accounts.new", ButtonKind.Primary)], 's')); return; }
+        if (BookingNewForm.Manual(_choices).Count == 0) { page.AddDialog(new DialogCard("booking.new", "/bookings", [new Notice("", new T("booking.no_manual_account"))], [], [new LinkButton("/accounts/new?kind=cash&back=%2Fbookings", "booking.new_purse", ButtonKind.Primary) { IconName = Ic.Plus }], 's')); return; }
         page.AddDialog(new DialogCard("booking.new", "/bookings", [new BookingNewForm(form, _choices, _preset, now, ahead)], [],
             [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, ahead ? new Button("planned.keep_as", ButtonKind.Primary) { FormId = BookingNewForm.FormId, IconName = Ic.Calendar, Name = "do", Value = "plan" } : new Button("common.save", ButtonKind.Primary) { FormId = BookingNewForm.FormId, IconName = Ic.Check }], 'l'));
     }

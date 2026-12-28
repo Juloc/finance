@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// <summary>The form of an account (new or changed), shared by both pages: name, kind, bank, currency (only when new), group, whether it counts toward the net worth, and the reference for finding transfers.</summary>
 internal static class AccountForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref, string leave = "/accounts")
+    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref, string leave = "/accounts", string? kind = null)
     {
         const string id = "dialog-form";
         var kinds = AccountStore.Kinds.Select(k => new Choice(k, "kind." + k)).ToArray();
@@ -19,9 +19,9 @@ internal static class AccountForm
         List<IComponent> fields =
         [
             new FormControl("name", "account.name", state, maxLength: AccountRequest.MaxName, start: existing?.Name ?? "").Required().Autofocus(),
-            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? "current")
+            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? (kind is not null && AccountStore.Kinds.Contains(kind) ? kind : "current"))
                 : existing!.Kind is "depot" or "loan" ? new Notice("", new Say("account.kind_fixed", ("kind", existing.Kind)))
-                : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Select(k => new Choice(k, "kind." + k))], existing.Kind).Hint("account.own_kind_hint"),
+                : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Where(k => k != "cash" || existing.Source == "file" || existing.Kind == "cash").Select(k => new Choice(k, "kind." + k))], existing.Kind).Hint("account.own_kind_hint"),
         ];
         if (manual) fields.Add(new FormControl("institution", "account.institution", state, maxLength: AccountRequest.MaxInstitution, start: existing?.Institution ?? ""));
         if (existing is null) fields.Add(new FormControl("currency", "account.currency", state, maxLength: 3, start: "EUR").Required().Hint("account.currency_hint").Raw("characters"));
@@ -63,11 +63,13 @@ public sealed class AccountAddPage(ReadBanks read) : Page
 public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) : Page
 {
     private AccountFormView _view = new(null, []);
+    private string? _kind;       // "?kind=cash" from the form of a booking by hand
     private string _back = "";   // "?back=…" when another page (the guided setup) sent the person here: the form keeps it, so saving leads back
 
     public override async ValueTask Load(PageContext c)
     {
         _back = RequestChecks.LocalOrNull(c.Query("back")) is { } back ? "?back=" + Uri.EscapeDataString(back) : "";
+        _kind = c.Query("kind");
         var r = await c.Run(read, new AccountLookup(null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -80,7 +82,7 @@ public sealed class AccountNewPage(ReadAccountForm read, CreateAccount create) :
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.new").AddDialog(AccountForm.Dialog("account.new", "/accounts/new" + _back, Form, null, _view.Groups, null));
+        page.Title("account.new").AddDialog(AccountForm.Dialog("account.new", "/accounts/new" + _back, Form, null, _view.Groups, null, kind: _kind));
 }
 
 [Page("/accounts/{id:guid}/edit", FinanzenHost.Perm.Write)]

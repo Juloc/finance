@@ -153,13 +153,13 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
             : _query.Before is not null || _query.After is not null ? new DayMore(BookingsAddress.Href(_path, _query)) : (DayMore?)null;
         var selection = _guest ? null : BookingRows.Selection(_here);
         var empty = _query.Q is null && Filters(_query).Count == 0
-            ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest ? "/bookings/new" : null, "booking.new")
+            ? new EmptyState(Ic.List, "bookings.empty.title", "bookings.empty.text", _write && !_guest && (!_account || _view.Account?.ByHand == true) ? "/bookings/new" + (_account ? "?account=" + _query.AccountId : "") : null, "booking.new")
             : new EmptyState(Ic.Search, "bookings.nothing.title", "bookings.nothing.text");
         return new ListSpec<BRow>
         {
             TitleKey = "bookings.label",
             HeadHidden = true,
-            Action = _write && !_guest ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "bookings.new") : null,
+            Action = _write && !_guest && (!_account || _view.Account?.ByHand == true) ? new ListAction("/bookings/new" + (_account ? "?account=" + _query.AccountId : ""), "bookings.new") : null,
             // the days are the app's own body (a card for every day, its own Earlier and Later and its own empty state)
             Body = BookingRows.List(Rows(), _today, "bk", older, newer, false, selection, empty, _write && !_guest, cards: true),
             Selection = selection,

@@ -41,13 +41,13 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, Most);
         // accounts that share a name (three "Extra-Konto" of one bank) carry their last digits, so a picker can tell them apart
         var accounts = batch.Add(
-            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, source, is_active, currency from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)), c.UserId, Most);
+            $"select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, case when {Finance.Accounts.AccountStore.ByHand} then 'manual' else source end, is_active, currency from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)), c.UserId, Most);
         var collections = batch.Add(
             "select id, name from collections where user_id = $1 order by case status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(starts_on, created_at::date) desc, id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
         var contracts = batch.Add("select id, name from contracts where user_id = $1 order by lower(name), id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);
         var shared = batch.Add(
-            "select x.id, u.name || ' · ' || x.name, x.access || ':' || x.source || case when x.is_active then '' else ':hidden' end, x.currency from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit $2",
+            $"select x.id, u.name || ' · ' || x.name, x.access || ':' || case when {Finance.Accounts.AccountStore.ByHand} then 'manual' else x.source end || case when x.is_active then '' else ':hidden' end, x.currency from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3)), c.UserId, Most);
         var recent = batch.Add("select category_id from bookings where user_id = $1 and category_source = 'manual' and category_id is not null group by category_id order by max(updated_at) desc, category_id limit 6", r => r.GetGuid(0), c.UserId);
         // the owner's categories of the booking's shared account, only when the booking is not the person's own

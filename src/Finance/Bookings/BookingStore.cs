@@ -258,9 +258,9 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     public async Task<Result<Booking>> AddManualInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
     {
         var id = Ids.New();
-        var source = await db.QueryAsync("select source from accounts where user_id = $1 and id = $2", r => r.GetString(0), ct, userId, accountId);
-        if (source.Count == 0) return Error.NotFound();
-        if (source[0] != "manual") return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
+        var byHand = await db.QueryAsync($"select {Finance.Accounts.AccountStore.ByHand} from accounts where user_id = $1 and id = $2", r => r.GetBoolean(0), ct, userId, accountId);
+        if (byHand.Count == 0) return Error.NotFound();
+        if (!byHand[0]) return Error.Conflict("booking.account_not_manual", "Bookings by hand go only onto a manual account.");
         await db.ExecAsync(AccountLock.Sql, ct, accountId);
         var guest = madeBy is { } by && by != userId;
         var context = guest ? AssignmentContext.None : await assigner.LoadAsync(db, userId, ct);

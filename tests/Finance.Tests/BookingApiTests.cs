@@ -55,6 +55,26 @@ public class BookingApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(booking, garbage.GetProperty("items").EnumerateArray().Single().GetProperty("id").GetGuid());
     }
 
+    /// <summary>Cash that came with a file takes the next bookings by hand (no bank ever brings them); its balance counts them, and an account of a bank still takes none.</summary>
+    [Theory]
+    [InlineData("file", "cash", true)]
+    [InlineData("file", "wallet", false)]
+    [InlineData("enable_banking", "cash", false)]
+    public async Task Cash_from_a_file_takes_a_booking_by_hand(string source, string kind, bool takes)
+    {
+        FinanceApp.SkipIfMissing();
+        var anna = app.Anna;
+        var purse = Guid.CreateVersion7();
+        await app.Db.ExecAsync("insert into accounts (id, user_id, kind, name, currency, source, created_at, updated_at) values ($1, $2, $3, 'Geldbeutel', 'EUR', $4, now(), now())",
+            CancellationToken.None, purse, anna.Id, kind, source);
+
+        var made = await anna.Post("/api/bookings", new { accountId = purse, day = "2026-11-02", amount = -4.5m, currency = "EUR", counterparty = "Marktstand" });
+
+        if (takes) Assert.True(made.Status is HttpStatusCode.Created or HttpStatusCode.OK, made.Status.ToString());
+        else Assert.Equal("booking.account_not_manual", made.Body.GetProperty("error").GetString());
+        Assert.Equal(takes ? 1 : 0, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1 and amount = -4.5", CancellationToken.None, purse));
+    }
+
     [Fact]
     public async Task A_booking_by_hand_needs_a_manual_account_and_only_a_booking_by_hand_can_be_deleted()
     {

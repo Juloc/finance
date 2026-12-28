@@ -76,7 +76,7 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         var db = new TxDb(tx);
         await PersonLock.TakeAsync(db, me, ct);
         await AccountLock.TakeAllAsync(db, me, ct);
-        var rows = await tx.QueryAsync("select id, name, source = 'manual', currency from accounts where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1), Manual: r.GetBoolean(2), Currency: r.GetString(3)), ct, me, new[] { fromId, toId });
+        var rows = await tx.QueryAsync($"select id, name, {Finance.Accounts.AccountStore.ByHand}, currency from accounts where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1), Manual: r.GetBoolean(2), Currency: r.GetString(3)), ct, me, new[] { fromId, toId });
         if (rows.Count != 2) return Error.NotFound();
         var (from, to) = (rows.Single(a => a.Id == fromId), rows.Single(a => a.Id == toId));
         var v = new Validator();

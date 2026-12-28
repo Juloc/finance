@@ -24,9 +24,18 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
     public static readonly string[] Kinds = ["current", "savings", "credit_card", "wallet", "cash", "depot", "loan", "other"];
 
     /// <summary>What a person can say an account of a bank or a file is: the bank often calls a savings account a current one.</summary>
-    public static readonly string[] OwnKinds = ["current", "savings", "credit_card", "wallet", "other"];
+    public static readonly string[] OwnKinds = ["current", "savings", "credit_card", "wallet", "cash", "other"];
 
     /// <summary>Whether a new account of this kind counts in the sum on top of Konten until the person says otherwise: what one pays with day by day does, what is put aside or owed does not (the start values of migration 057).</summary>
+    /// <summary>
+    /// The accounts a person books on by hand, as a condition on <c>accounts</c> (and on <c>shared_accounts</c>, which has the same two columns): one made by hand, and cash that came with a file. No bank ever brings the
+    /// bookings of a purse, so the next ones are typed. Every place that asks "may a booking by hand go here" uses this one line.
+    /// </summary>
+    public const string ByHand = "(source = 'manual' or (source = 'file' and kind = 'cash'))";
+
+    /// <summary><see cref="ByHand"/> for an account that was read.</summary>
+    public static bool IsByHand(string source, string kind) => source == "manual" || (source == "file" && kind == "cash");
+
     public static bool StartsInSum(string? kind) => kind is "current" or "credit_card" or "cash" or "wallet";
 
     internal const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at, in_sum, in_free, in_forecast, in_spending";

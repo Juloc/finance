@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Cash that came with a file takes the next bookings by hand, and the form offers to make a purse when there is none
+- "Select all" in "Tidy up" is quick also with hundreds of rows
 - Every window opens over the page the person is on, also from a row, a card or a text, and closing it leads back to the same place
 - Warnings come earlier: a cancellation is reminded of 3, 2 and 1 month before its deadline, and an account that will not hold or an instalment as soon as the salary is there and again shortly before; in three looks
 - Suggested budgets for every category money is spent on, a little below what is usual, by subcategory where wanted, made all at once and taken back at once; in three looks

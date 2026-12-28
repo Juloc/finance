@@ -64,7 +64,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         var id = Account.Id.ToString();
         return
         [
-            MenuItem.Link("booking.new", "/bookings/new?account=" + id, Ic.Plus),
+            .. AccountStore.IsByHand(Account.Source, Account.Kind) ? new[] { MenuItem.Link("booking.new", "/bookings/new?account=" + id, Ic.Plus) } : [],
             MenuItem.Link("account.edit", EditHref, Ic.Edit, dialog: true),
             MenuItem.Link("accounts.enter_balance", "/accounts/" + id + "/balance", Ic.Plus, dialog: true),
             MenuItem.Link("menu.share", "/accounts/" + id + "/share", Ic.User),
