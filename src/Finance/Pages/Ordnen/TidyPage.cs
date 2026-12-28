@@ -13,7 +13,7 @@ namespace Finance.Pages;
 /// "Aufräumen" (PAGES.md): who was paid, with the bookings that have no category, or one the app gave them by itself. One press on a category orders all chosen bookings of a payee and teaches the rule for later ones; the message says so and
 /// takes it back, and every step stands in the history (<see cref="HistoryPage"/>). Three looks (<see cref="Looks.Tidy"/>): A the list beside the open payee, B a tile for each, C one after the other.
 /// </summary>
-[Page("/tidy", FinanzenHost.Perm.Read, MaxBody = 128 * 1024)]
+[Page("/tidy", FinanzenHost.Perm.Read, MaxBody = 128 * 1024, Window = PageWindow.Never)]
 public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob, ReadLooks looks) : Page
 {
     private TidyPageView _view = null!;

@@ -1,10 +1,3 @@
-// The row and the chip of "the same payment?" and of a planned payment open their window over Start: the base's list row and chip only know links, so the mark is set as the link is pressed, before the dialog's own listener reads it.
-// Without script the address is a page of the shell.
-document.addEventListener('click', (e) => {
-  const a = e.target instanceof Element ? e.target.closest('a[href^="/bookings/same/"], a[href^="/planned/"]') : null;
-  if (a) a.setAttribute('data-dialog', '');
-}, true);
-
 // "Karte zusammenstellen": every choice posts the form in the background; only the picture, the list "Welche" and what is locked or hidden are taken from the answer, so nothing jumps and the focus and a typed name stay.
 // A newer choice stops the post of an older one, so an answer never puts back what was chosen since. Without script the key "Vorschau" does the same as a page.
 let asking, waiting;
