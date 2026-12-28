@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.76 (pre-release)
+
+- An old balance no longer warns that an account will not hold; with it everything of dev.75: the monthly statement of the credit card, tidy up payee by payee, free until payday, budgets from payday to payday and for projects, warnings on the bell and the phone
+
 ## 1.0.5-dev.75 (pre-release)
 
 - Read the monthly statement of the credit card, tidy up payee by payee, free until payday, budgets from payday to payday and for projects, warnings on the bell and the phone
