@@ -91,11 +91,6 @@
 .sp-dot > span:not(:empty) { padding: 0 8px; }
 .sp-dot > input:checked + span { outline: 3px solid var(--text); outline-offset: 2px; }
 .sp-dot > input:focus-visible + span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-/* all sources in one row, which scrolls where the window is narrow */
-.sp-strip { overflow-x: auto; overscroll-behavior-x: contain; margin: -3px; padding: 3px 3px 6px; }
-.sp-strip .field-label { position: sticky; left: 0; justify-self: start; width: max-content; }
-.sp-strip > div { min-width: 700px; }
-.sp-strip .choice:has(input:checked) { scroll-initial-target: nearest; }
 @media (scripting: enabled) { .sp-make-again { display: none; } }
 @media (min-width: 900px) {
   .sp-make { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }

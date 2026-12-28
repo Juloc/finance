@@ -29,8 +29,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     // the window that puts a card together: which card ("new" or its id), what is chosen in it, what its source answers; _bare: only the window is written (the answer to a choice posted by script)
     private string _own = "";
     // the window that puts a card together is offered in three looks until one is chosen; only the address says which
-    private char _kind = 'a';
-    private string Kind => _kind == 'a' ? "" : "&card=" + _kind;
     private OwnPick? _pick;
     private OwnLook? _look;
     private bool _bare;
@@ -45,7 +43,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         _write = c.Allows(FinanzenHost.Perm.Write);
         _editing = _write && c.Query("edit") == "1";
         _phone = c.Query("device") == "phone";
-        _kind = c.Query("card") is "b" or "c" ? c.Query("card")![0] : 'a';
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         if (_editing && c.Query("own") is { Length: > 0 } own)
@@ -178,7 +175,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         {
             (_bare, _editing, _own) = (true, true, id);
             _phone = phone;
-            _kind = c.Query("card") is "b" or "c" ? c.Query("card")![0] : 'a';
             _hidden = c.Request.Cookies[HiddenCookie] == "1";
         }
         (_pick, _look) = (pick, found.Value);
@@ -254,8 +250,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     private IComponent Own(Amounts amounts)
     {
         var here = "/?edit=1&device=" + (_phone ? "phone" : "pc");
-        if (_set is { } set) return new StartSetWindow(set, Widget(set with { Width = _phone ? 2 : Math.Max(2, set.Width) }, "preview", amounts), here + "&own=" + Uri.EscapeDataString(_own) + Kind, here);
-        return new Piece((ref Html h) => new StartWindow(_pick!, _look!, amounts, here + "&own=" + Uri.EscapeDataString(_own) + Kind, here, _kind).Write(ref h));
+        if (_set is { } set) return new StartSetWindow(set, Widget(set with { Width = _phone ? 2 : Math.Max(2, set.Width) }, "preview", amounts), here + "&own=" + Uri.EscapeDataString(_own), here);
+        return new Piece((ref Html h) => new StartWindow(_pick!, _look!, amounts, here + "&own=" + Uri.EscapeDataString(_own), here).Write(ref h));
     }
 
     private ActionBar Bar(Amounts amounts)
@@ -305,7 +301,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         {
             cards.Add(new GridCard(w.Id, Name(h, w), Widget(w, w.Id, amounts), _phone ? null : w, _phone ? w : null)
             {
-                EditHref = Chooses(w.Kind) ? here + wire + "&own=" + w.Id + Kind : null,
+                EditHref = Chooses(w.Kind) ? here + wire + "&own=" + w.Id : null,
             });
         }
         var store = new List<StoreCard>();
@@ -315,7 +311,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             var one = BoardLayout.Fresh(k.Kind, "store-" + k.Kind);
             if (k.Kind != OwnCard.Kind && !Empty(one)) store.Add(new StoreCard(k.Kind, h.Plain("start.w." + k.Kind), one.Width, Widget(one, one.Id, amounts), on.Any(w => w.Kind == k.Kind)));
         }
-        new CardGridEdit(cards, store, _phone, here + wire + "&own=new" + Kind).Write(ref h);
+        new CardGridEdit(cards, store, _phone, here + wire + "&own=new").Write(ref h);
         h.Open(Tag.Div); h.Class("sp-gone"u8);
         new Form("/", [new HiddenField("do", "reset"), new HiddenField("device", wire)]) { Id = "ge-reset", Layout = "" }.Write(ref h);
         h.Close(Tag.Div);

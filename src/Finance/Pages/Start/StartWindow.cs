@@ -5,10 +5,10 @@ using Finance.Start;
 namespace Finance.Pages;
 
 /// <summary>
-/// "Karte zusammenstellen": the card as the choices make it, drawn by the card's own component from the person's figures, and the choices (<see cref="CardFields"/>), in the look <paramref name="kind"/>.
+/// "Karte zusammenstellen": the card as the choices make it, drawn by the card's own component from the person's figures, and the choices (<see cref="CardFields"/>), the way it is drawn on top.
 /// It is one form. "Vorschau" (only without script) shows the choice as a page; with script <c>StartPage.js</c> posts the same after every choice and takes over only the picture and the fields whose choices are others now.
 /// </summary>
-internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, string action, string back, char kind) : IComponent
+internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, string action, string back) : IComponent
 {
     public const string FormId = "sp-make";
 
@@ -20,10 +20,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         var apply = new Button("start.own.apply", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check, Name = "do", Value = "own-apply", Disabled = shape.Nothing || shape.TooMany };
         var fields = new CardFields(pick, Data, shape, amounts, look.Currency);
         var picture = new CardPicture(new Piece((ref Html w) => Picture(ref w, Data, shape)));
-        IComponent? top = kind switch { 'b' => fields.What(true), 'c' => fields.How(), _ => null };
-        IComponent[] left = kind == 'c' ? [picture, fields.Course()] : [picture, fields.How(), fields.Course()];
-        IComponent[] right = kind == 'b' ? [fields.Which(), fields.Name()] : [fields.What(false), fields.Which(), fields.Name()];
-        var body = new Piece((ref Html w) => Columns(ref w, top, left, right));
+        var body = new Piece((ref Html w) => Columns(ref w, fields.How(), [picture, fields.Course()], [fields.What(), fields.Which(), fields.Name()]));
         new DialogCard("start.own.title", back, [Frame(action, body, new HiddenField("for", pick.What))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, apply], 'l') { Over = true }.Write(ref h);
     }
 
@@ -100,19 +97,12 @@ internal sealed class CardFields(OwnPick pick, OwnData data, OwnShape shape, Amo
         h.Close(Tag.Div);
     });
 
-    /// <summary>What the card shows: the window every choice of the app opens, or all of them as a strip of tiles.</summary>
-    public IComponent What(bool strip) => Field("what", true, new Piece((ref Html h) =>
+    /// <summary>What the card shows, in the window every choice of the app opens.</summary>
+    public IComponent What() => Field("what", true, new Piece((ref Html h) =>
     {
-        if (!strip)
-        {
-            var rows = new List<PickRow>();
-            foreach (var s in Sources) rows.Add(new PickRow(s.What, h.Plain("start.own.what." + s.What)) { Icon = s.Icon, Colour = s.Colour });
-            new PickField("what", "start.own.f.what", State, rows) { Start = pick.What }.Write(ref h);
-            return;
-        }
-        h.Open(Tag.Div); h.Class("sp-strip"u8); h.Open(Tag.Div);
-        new ChoiceTiles("what", "start.own.f.what", State, [.. Sources.Select(s => new Tile(s.What, "start.own.what." + s.What) { Icon = s.Icon, Cat = s.Colour })], pick.What).Write(ref h);
-        h.Close(Tag.Div); h.Close(Tag.Div);
+        var rows = new List<PickRow>();
+        foreach (var s in Sources) rows.Add(new PickRow(s.What, h.Plain("start.own.what." + s.What)) { Icon = s.Icon, Colour = s.Colour });
+        new PickField("what", "start.own.f.what", State, rows) { Start = pick.What }.Write(ref h);
     }));
 
     // only what goes with the source is offered
