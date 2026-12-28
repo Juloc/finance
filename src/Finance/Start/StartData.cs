@@ -66,6 +66,8 @@ internal sealed class StartData
 
     /// <summary>The payments of contracts by day, and the course of the savings goals: read only for an own card of those, else no rows.</summary>
     public SqlBatch.Rows<OwnFigures.Paid> Paid { get; private set; } = null!;
+    /// <summary>The purchases that are paid later and not paid yet.</summary>
+    public OpenPurchases.Read Later { get; private set; } = null!;
     public SqlBatch.Rows<GoalStep> Steps { get; private set; } = null!;
 
     // the same for a card a person put together, by what it shows; a choice that is only being looked at (a window's preview) counts as one
@@ -166,6 +168,7 @@ internal sealed class StartData
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
         ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId)),
+        ("owed", "owed", batch => Later = OpenPurchases.Add(batch, userId, today)),
         ("goals", "goals", batch =>
         {
             Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");

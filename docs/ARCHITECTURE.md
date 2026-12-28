@@ -1629,6 +1629,15 @@ What a card's statement (5.2) says beside its bookings. Migration 068: `card_sta
 - **A shared card account:** a guest sees bookings and balance, not the purchases or the debit (they name another account of the owner).
 - **Two versions of the part "Ratenkäufe"** (`CardRatesOne` rows with a bar, `CardRatesTwo` cards), chosen by an administrator (`cards.plans` in `user_settings`), until one is given up.
 
+### 14.16 "Raten und später bezahlen" (2026-12-28)
+
+What a person bought and has not paid yet, as one sum with its months (`Owed/OwedMoney`, pure; `/owed`, and a card on Start only while something is owed).
+
+- **From two sources:** the open plans of the cards (14.15) and the purchases of PayPal "pay later" that no debit has paid (`Transfers/OpenPurchases`, the same matching as `PayLater`, read backwards). A loan has its own page and is not in it.
+- **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich".
+- **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
+- **Two versions of the card on Start** (`owed.version`, administrator only) until one is given up. The tool `read_owed` reads the same.
+
 ## 15. Milestone 5: rates, net worth, depot, loans
 
 Designed in E0 (2026-11-30, under the owner's mandate) from FullWorth #205, #204 and #201 (questions only; each is answered here, and the answers that are a matter of taste or money stand in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) as "decided without the owner"), inventory data 1.6, 2.1, 2.8 to 2.10 and 3.2, the owner's answer on depot prices (2026-11-28: a free source like FullWorth's Yahoo preset, found by the ISIN, values computed here), finance-2025's `FINANCIAL_DATA_CONSISTENCY.md` and FullWorth's code at 0.90.0 (`Fx`, `Portfolio`, `Loans`, `Reconciliation`). The scripts are `020_rates.sql`, `021_loans.sql`, `022_wealth.sql`, `023_depot.sql`. Code lives in `src/Finance/Rates/`, `Loans/`, `Wealth/` and `Depot/`. It builds on sections 1.2 (the FinTS reports B5 stored), 2 (`Fx` and `Sum`, named there), 4 (the current balance), 6.3 (the runner) and 13 (`counted_rows` is not used here: net worth reads balances, not bookings' categories).
@@ -2114,6 +2123,7 @@ It does not re-derive a budget (`Budgets` answers that, 14.2), it does not add c
 | **Mögliche Umbuchungen** | transfer candidates exist | 13 |
 | **Ist das dieselbe Zahlung?** | two booked bookings of one account from different sources look like one payment (below) | 3 |
 | **Ist das die geplante Zahlung? / Kam noch nicht** | a booking may be a planned payment, or one is more than 14 days late | 14.13 |
+| **Konto reicht nicht** (2026-12-28, `Owed/ShortAccounts`, pure) | one current account of a bank falls below 0 within 14 days, by the plan's rows of this very account only: no budget, nothing without an account, no late income, no amount without a rate; a day counts as a whole, an account that is overdrawn already is left out. Ranks right after the bank and leads to the forecast of that account | 16.3 |
 | **Kontostand wird knapp** | the forecast's plan line goes below 0 (or its upper line stays above) within 90 days: "Am 14. Dez. fällt der Kontostand voraussichtlich unter 0" | 16.3 |
 | **Ausgaben auffällig** | a category's spending this period is above **150 % of the median of its last 6 closed periods and at least 50 in the report currency above it, with a median of at least 10** (a usual of 2 says nothing) (new numbers, deterministic; FullWorth's "spending shift") | 16.1 |
 | **Daten unvollständig** | a rate is missing, an account has no balance, a position is unpriced, a depot's purchase cannot be explained, a valuation is older than 12 months | 15 |
@@ -2750,45 +2760,26 @@ create table category_suggestions (   -- what the model proposed, kept so a "no"
 
 **Audit:** `ai.consented {feature, level, version}`, `ai.withdrawn`, `ai.suggestions_applied {count}` (the booking route's own audit covers the changes); **never the text sent or received**. The log carries the purpose and the code, never a text or a key (AI-CLIENT).
 
-### 19.5 Push and the inbox
+### 19.5 Notices, as built (2026-12-28)
 
-**What exists:** a booking's `hints` (16.4) are the list of things to look at, **computed**; milestone 7 adds **delivery and memory**, not a second set of rules ("a hint is exactly what a notice would say"). The hub's `notify` (`POST /api/apps/notify`, scope `notify`, audience `{person: <hub sub>}`, `dedupe`, title 60 and body 200 characters, 5 per person per hour, quiet hours of the person) **does not exist yet in JulOS or the base** (the JulOS chief: no date). So: **the in-app inbox is built first and complete; push is one more delivery behind an interface** (`INotifier`: `InAppOnly` today, the base's outbox client when it exists, which only adds a call).
+The base has the bell, its list, the push to a phone and the quiet hours (`Notifier`); the plan of an inbox and a `notices` table of our own is dropped. Finanzen only decides **what** to tell and remembers **that** it told it.
 
-```sql
--- 026_notices.sql
-create table notices (
-  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
-  kind text not null check (kind in ('large_debit','budget_near','budget_over','contract_due','contract_missing','cancel_deadline',
-                                     'consent_ending','bank_action','sync_failing','share_invited')),
-  dedupe text not null check (length(dedupe) <= 200),     -- one occurrence: 'budget:<id>:<period start>:over', 'contract:<id>:<due day>', 'consent:<connection id>:<valid_until>' ...
-  subject_id uuid,                                        -- the booking, budget, contract, connection or account it is about (no copy of its words or numbers)
-  created_at timestamptz not null, read_at timestamptz, resolved_at timestamptz, pushed_at timestamptz,
-  unique (user_id, dedupe)
-);
-create index notices_user_idx on notices (user_id, created_at desc);
-```
+- **The job `notices`** (hourly, after the data jobs): `NoticeService` works out the hints of 16.4 and two events that are no hints, compares them with `notices_told` (migration 073: person, key, last seen; no words, no amount) and sends what is new. What is remembered is committed before anything is sent: a failure can lose a notice and never repeats one.
+- **A notice holds no name and no figure**, because a locked phone shows it. It says what kind of thing it is and leads to the place. Several of a sort at once are one notification with their number.
+- **What is told** (`NoticeRules`, pure), each kind with its switch, all on:
 
-- **A notice holds no text and no amount.** It says *what kind of thing* and *which row*; **the words and the figures are made when the inbox is read**, from the live data, in the person's language (I18N-02), so a notice cannot keep a number the person has since changed, cannot leak one into a backup of the table, and **a push never carries a figure, a name or a counterparty** ("nothing private in a message", the hub's PUSH.md): it says "Ein Budget ist überzogen", "Ein Vertrag wird fällig", "Eine Bankverbindung braucht dich", and opens the inbox on its `href`.
-- **What triggers a notice** (a **pure predicate on data that exists**, the same functions as the hints where a hint exists):
+| Kind | When |
+|---|---|
+| `short` | a current account will not hold in the next 14 days (16.4) |
+| `debit` | a booked row that a **bank** brought (not a file, not by hand) in the last 7 days, at least the person's amount in the report currency (500 until changed; no rate, no notice), no transfer, not ignored |
+| `budget` | a budget is near or over (the hint; its key holds the period and the state) |
+| `owed` | the next debit of a card with instalments, or a purchase paid later, within 3 days |
+| `contract` | a notice deadline within 14 days, a payment that is missing or stopped |
+| `price` | a contract became dearer (not cheaper) |
+| `bank` | a connection needs the person |
 
-| Kind | When | Default | Source |
-|---|---|---|---|
-| `large_debit` | a **booked** row that a **bank sync** (not a file, not by hand) made in the last 7 days, an outgoing amount of at least the person's threshold in the report currency (missing rate: no notice, never a guess), not a transfer, not ignored | **off** (it needs a number; the setting `notify.large_debit_min`, 0 = off) | ingest's report of new rows (6.5) |
-| `budget_near`, `budget_over` | `near` at 80 %, `over` at 100 % of a budget that is **not incomplete** (an incomplete budget only when its lower bound is already over); key includes the period | on | 14.2 |
-| `contract_due` | a contract due **in 3 days** (the person's `notify.contract_days`, 0–14) | on | 14.4 |
-| `contract_missing` | **Zahlung fehlt** (14.2) | on | 14.2 |
-| `cancel_deadline` | a notice deadline within **14 days** (`notify.cancel_days`, 0–60) | on | 14.2 |
-| `consent_ending` | a bank consent whose `valid_until` is **within 7 days** (`notify.consent_days`, 1–30), once per consent period | on | 6.8 |
-| `bank_action` | a connection is `tan_needed`, `consent_ended` or needs a person's action | on | 6.8 |
-| `sync_failing` | a connection has been `failing` for **three syncs in a row** (the state of 6.8, not every failed attempt) | on | 6.3 |
-| `share_invited` | an invitation to a shared account arrived (17.3) | on | 17.3 |
-
-  **Not notices:** "new bookings" (FullWorth's `transactions_new` was noise), a forecast going negative (a hint on the page, 16.4, and a forecast is a guess that should not buzz a phone), data-quality hints, the contract price change (a hint), FullWorth's purchase, property and backup types (Belege's, Gehalt's and the base's). **The person can switch each kind off** (`notify.<kind>`, each with a `SettingRule`); `notify.push` (default on **when the base can send**) is the second switch, so a person can keep the inbox and have no push, and a push needs the hub's `notify` scope **and** the person's `sub`.
-- **Dedupe** is the unique `(user_id, dedupe)`: **one notice per occurrence**, inserted with `on conflict do nothing`, so a job that runs every hour and a sync that wakes it send once. A new budget period, a new due day and a new consent are new keys and **re-arm naturally** (FullWorth's `NotificationDedup` idea, kept; its table of markers is the same device).
-- **Resolved:** when the thing stops being true (the budget's period ended, the contract was paid, the consent was renewed, the TAN given) the job sets `resolved_at`, and the inbox shows resolved ones greyed under "Erledigt" and **never as an alarm**; a **read** one is the person's tap.
-- **Who gets it:** only the person whose rows they are. **A guest of a shared account (17) gets none of the owner's notices** (not a budget, not a bank state), and a notice of a person never reaches another through the hub (`audience` is that one person).
-- **The job `notices`** (hourly, and woken after every sync and every import, 6.3): evaluates the table's predicates per person who has any, writes notices, sets `resolved_at`, and **delivers** the new ones: in-app is the row itself; push calls `INotifier.SendAsync(person, kind, href, dedupe)` and writes `pushed_at` when it was accepted (the base's outbox holds a message for 24 h when the hub is away, CONTRACT §2, so the job does not retry). **Retention:** read and resolved notices are deleted after 90 days (the job), an unread one after 180. **A booking replaced or deleted** leaves its notice pointing at nothing, which the inbox shows as "nicht mehr vorhanden" and resolves.
-- **The inbox** is a dialog from the Start page's card "Mitteilungen" (the unread count, the three newest) and from a push's link, `#/inbox` (a route that opens Start with the dialog; PAGES.md); the rows are the live text with a round mark of the kind, a link to where it is handled, "Gelesen" and "Alle gelesen". **A badge on the menu's Start entry** needs the base (listed below); until then the card is the only mark.
+- **Once per occurrence.** The first look at a person only remembers, but for `short`. What was gone for three days and is so again is told again, counted from the last whole look, so a server that was off repeats nothing. After a look in which a family of hints failed, that look does not count. What is over settles its notification in the bell. What the person answered or hid (16.4) is not told.
+- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on.
 
 ### 19.6 The hub's start-page card, and the hub's view of the app
 
@@ -2809,7 +2800,6 @@ All under `/api`, session unless a door, SEC-04, each with an isolation test and
 | `GET /ai/status`, `PUT /ai/consent/{feature} {on, level}`, `GET /ai/preview/{feature}` | the consent card and its example (the preview builds the real payload, sends nothing) |
 | `POST /ai/categorize`, `GET /ai/suggestions?cursor=`, `POST /ai/suggestions/{id} {accept, learn}` | the categoriser |
 | `POST /ai/coach {question, turns[], period, level}` , `GET /ai/coach/context?period=` | the answer and the context it was made from |
-| `GET /notices?cursor=&unread=`, `POST /notices/{id}/read`, `POST /notices/read-all`, `GET /notices/summary`, `GET/PUT /settings/notify` | the inbox, its card's count, the person's switches |
 
 **Also in this milestone.** *Audit:* above. *Runner:* `notices` (hourly and on wake, after `hints`), `share_invites` (G), and a `notices_retention` step inside it. *Erasure:* all four tables hang on `users` with `on delete cascade`. *Export (18):* not exported (`notices`, `ai_consents`, `category_suggestions`, the grants and bindings are what the app *does*, not what the person *has*; `Excluded` says so). *Tax (20):* nothing notifies.
 

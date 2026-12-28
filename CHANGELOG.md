@@ -15,6 +15,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- Warnings on the bell and on the phone: an account will not hold, a large debit, a budget, a debit for instalments, a contract to cancel in time, a dearer contract, a bank that needs you. Each can be switched off, and no message holds a name or an amount.
+- "Instalments and pay later" on Start: what is still to be paid for purchases, the next debit, and a warning when its account will not hold. A tap shows each purchase and what goes off month by month.
 - Budgets for a month, from payday to payday, for a year or for a project with a first and a last day. What is left at the end is gone, is collected up to a limit, or goes to a savings goal by itself; an overspend can be taken off the next period. The form asks only what the chosen kind needs.
 - "Free until payday" on top of Start: what is on the everyday accounts less everything that still goes off until the next salary, and what that is a day. A tap shows the calculation line by line; until when, which accounts and what counts can be chosen.
 - "Sort with AI": the AI suggests categories for the payees that have none. Nothing changes until the person takes the suggestions, one press takes them all back, and each account can be hidden from the AI. Once a week by itself, if wanted.

@@ -521,6 +521,11 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 - **`/free`**: at the left the figure, the divided bar with its parts, and what one has to know (the salary is late, a day on the way with less); at the right the accounts and each kind as a group that folds, up to five lines open. A line leads to its contract, booking, budget, goal, account or planned payment. What is left out stays in the list and says "zählt nicht mit".
 - **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count, which kinds count, and folded away the single lines.
 
+### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
+
+- **On Start** only while something is owed: one card, the whole of it the link. Version 1 is a row with the sum and the next debit; version 2 has the months as columns beside it. The switch is for an administrator only; "Beträge verbergen" hides the sum and the columns. When the account it goes off will not hold, the card says so with the day and what is missing.
+- **`/owed`**: at the left that warning, the sum, the next debit and the months; at the right each purchase in instalments (how many are left, until when, the rate a month, a meter; it leads to the card's part "Ratenkäufe") and each purchase paid later (it leads to its booking).
+
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 
 The three pages are built as above with these differences. Every one is also in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).
@@ -598,12 +603,10 @@ Until these exist, **Finanzen draws the history as the stacked area of one serie
 - **The suggestions dialog:** opened by **"Vorschläge holen"** (Kategorien's bar; Auswertung's "Ohne Kategorie" card). While it asks, a spinner in the dialog and no other change. Then a **list grouped by counterparty**: the round mark of the proposed category, the counterparty's name, "→ Lebensmittel", "betrifft 14 Buchungen", and per row **Übernehmen**, **Immer so** and **Nein**; **"Alle sicheren übernehmen"** is *not* offered (a model's answer is never "safe"). A footer line: "Vorschlag der KI. Nichts wird ohne dein Ja geändert."
 - **The coach panel:** on a wide screen a **docked panel on the right** (it narrows the page, does not cover it), on a phone a **full sheet** with the back arrow. **No title.** Soft tiles as the messages (the person's right-aligned, the answer's left), **a field and a send button at the foot**, above the field **three example questions as `chips()`** while it is empty ("Wofür habe ich diesen Monat am meisten ausgegeben?"), the level chip ("Nur Zahlen") at the top, and **under every answer the line "Von der KI aus diesen Zahlen formuliert · Zahlen ansehen"**, which opens a dialog with the exact context that was sent. An answer may end with up to three link chips (Budgets, Verträge, Prognose, Auswertung, Vermögen). Closing the panel ends the conversation ("Der Verlauf wird nicht gespeichert" in the empty state). **Failure states** are in the panel's own words: "KI ist nicht eingerichtet", "Heute ist das Limit erreicht", "Die KI antwortet gerade nicht", and **the rest of the page is unchanged**.
 
-### Mitteilungen and the inbox
+### Einstellungen › Warnungen (`/settings/notices`), as built (2026-12-28)
 
-- **Start gets a card "Mitteilungen"** above "Hinweise" when there is an unread notice: the count and the three newest as soft tiles (a round mark of the kind, **one sentence made from live data**, "vor 2 Std."), **"Alle ansehen"** opens the inbox dialog: the same tiles, newest first, **unread in bold**, each linking to where it is handled, a ⋯ with "Gelesen", "Alle gelesen" at the foot, and **"Erledigt"** folded below (resolved ones, greyed, never alarming). A notice whose row is gone says "nicht mehr vorhanden". Without any, **no card**.
-- **`#/inbox`** (a push's address) opens Start with the dialog on top.
-- **Einstellungen › Mitteilungen:** a row per kind (Großer Abgang, Budget fast aufgebraucht, Budget überzogen, Vertrag wird fällig, Zahlung fehlt, Kündigungsfrist, Bankzustimmung läuft ab, Bank braucht dich, Synchronisierung schlägt fehl, Einladung) with a switch and, where there is a number, **a field with its unit** ("ab 500 €", "3 Tage vorher"); a **"Push"** switch (present only when the base can send, ARCHITECTURE 19.5) and the line "Eine Mitteilung nennt keine Beträge und keine Namen." Large debit is **off** with its field empty.
-- **A badge on the menu's Start entry** needs the base (ARCHITECTURE 19.10); until then the card is the only mark.
+- One tick for each kind (account, large debit, budget, instalments, contracts, prices, bank) with a line on what it means; beside it the amount from which a debit is large and the days before a deadline and before a debit. Under it that a message holds no name and no amount, and the key to the account, where the phone is switched on.
+- The bell, its list and the quiet hours are the base's (ARCHITECTURE 19.5).
 
 ### Beleg in the booking and in the list (when Belege is bound)
 

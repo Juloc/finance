@@ -84,7 +84,7 @@ internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amo
             {
                 var text = StartHintWords.Of(h, hint, amounts);
                 // an overdrawn budget is red (the base's danger chip)
-                chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
+                chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Short or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
             }
             new Chips("start.hints", [.. chips]) { Wrap = true }.Write(ref h);
         }

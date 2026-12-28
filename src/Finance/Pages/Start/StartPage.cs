@@ -19,7 +19,7 @@ namespace Finance.Pages;
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 3, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, ChooseFreeVersion chooseFree, TimeProvider time) : Page
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, ChooseFreeVersion chooseFree, ChooseOwedVersion chooseOwed, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
@@ -78,6 +78,11 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             // a choice of this device, not of the person's data: a reader may make it too
             c.Request.HttpContext.Response.Cookies.Append(HiddenCookie, what == "hide" ? "1" : "", Cookies.Options(c.Request, what == "hide" ? TimeSpan.FromDays(400) : TimeSpan.Zero));
             return PageResult.Redirect("/");
+        }
+        if (what == StartOwed.VersionField)
+        {
+            var chosen = await c.Run(chooseOwed, new OwedVersionChoice(form.Get(StartOwed.VersionField) == "2" ? 2 : 1));
+            return chosen.Ok ? PageResult.Redirect("/") : PageResult.From(chosen.Error!);
         }
         if (what == StartFree.VersionField)
         {
@@ -195,6 +200,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         if (a.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
         var bar = Bar(amounts);
         if (a.Free is { } free) page.Add(new StartFree(free, amounts, a.FreeVersion, _admin));
+        if (a.Owed is { } owed) page.Add(new StartOwed(owed, amounts, a.OwedVersion, _admin));
         page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); h.Class("stack"u8); Board(ref h, amounts); h.Close(Tag.Div); }));
         var figures = a.Cards.Pc.Concat(a.Cards.Phone).Any(x => x.Kind is "income" or "spending" or "left");
         if (a.Failed.Count > 0 || (figures && !a.Board!.MonthsComplete)) page.Add(new Muted("start.parts_incomplete"));

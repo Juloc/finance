@@ -95,6 +95,8 @@ public static class FinanzenHost
             new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(BudgetFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(FreeVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
+            new(OwedVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
@@ -102,7 +104,7 @@ public static class FinanzenHost
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =
         [
-            new("/", "nav.start", "home", Perm.Read, Also: ["/free"]),
+            new("/", "nav.start", "home", Perm.Read, Also: ["/free", "/owed"]),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
@@ -115,6 +117,7 @@ public static class FinanzenHost
             new("/settings/import", "settings.import", "archive", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.import_sub"),
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),
+            new("/settings/notices", "settings.notices", "bell", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.notices_sub"),
             new("/settings/figures", "settings.figures", "chart", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.figures_sub"),
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
             new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
@@ -287,6 +290,8 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
         services.AddSingleton(sp => RunnerJobs.TaxCandidates(sp.GetRequiredService<TaxService>()));
         services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
+        services.AddSingleton<Finance.Notices.NoticeService>();
+        services.AddSingleton(sp => RunnerJobs.Notices(sp.GetRequiredService<Finance.Notices.NoticeService>(), sp.GetRequiredService<ILogger<Finance.Notices.NoticeService>>()));
         services.AddSingleton(sp => RunnerJobs.ShareInvites(sp.GetRequiredService<ShareStore>()));
         services.AddSingleton(sp => RunnerJobs.BankPictures(sp.GetRequiredService<BankPictures>()));
         services.AddHostedService<BankRunner>();

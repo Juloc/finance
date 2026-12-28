@@ -130,6 +130,18 @@ public static class RunnerJobs
     /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>
     public static RunnerJob Hints(HintStore hints) => new("hints", TimeSpan.FromDays(1), async ct => await hints.PurgeAsync(ct));
 
+    /// <summary>Hourly, after everything it speaks of (ARCHITECTURE 19.5): tells each person what is new and needs them. A person who fails does not stop the next.</summary>
+    public static RunnerJob Notices(Finance.Notices.NoticeService notices, ILogger<Finance.Notices.NoticeService> log) => new("notices", TimeSpan.FromHours(1), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await notices.PeopleAsync(ct))
+        {
+            try { await notices.RunAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("Looking for notices failed for a person: {Failure}", FailureLog.Describe(e)); }
+        }
+        if (failed > 0) throw new InvalidOperationException($"{failed} look(s) failed");
+    });
+
     /// <summary>Daily: an invitation to a shared account that nobody answered in its days (14 by default) ends (ARCHITECTURE 17.2).</summary>
     public static RunnerJob ShareInvites(ShareStore shares) => new("share_invites", TimeSpan.FromDays(1), shares.ExpireInvitesAsync);
 

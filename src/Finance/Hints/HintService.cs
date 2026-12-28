@@ -21,6 +21,9 @@ public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<Bu
 {
     /// <summary>Everything else the families read, when the caller has read it in its own batch: then no family asks the database.</summary>
     public HintPre? Pre { get; init; }
+
+    /// <summary>The plan the forecast was made from; null when it could not be made.</summary>
+    public ForecastPlan? Plan { get; init; }
 }
 
 /// <summary>What the families of the hints read, read already. <see cref="Spending"/> are the cells of the categories by month (the key <c>category|yyyy-MM-dd</c>) over the usual months and this one, with <see cref="Rates"/> for them.</summary>
@@ -45,7 +48,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
 
     /// <param name="shared">What the caller has read already (the start page does).</param>
     /// <param name="answered">The hints the person answered or hid whose reason still stands, instead of the open ones.</param>
-    public async Task<HintList> AllAsync(Guid userId, CancellationToken ct, HintShared? shared = null, bool answered = false)
+    public async Task<HintList> AllAsync(Guid userId, CancellationToken ct, HintShared? shared = null, bool answered = false, ForecastPlan? plan = null)
     {
         var today = Today;
         // the families do not wait for each other: each reads on a connection of its own, and each fails alone (null: its kind of failure is in the log)
@@ -60,8 +63,10 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         }
         // read once and shared: the question about two payments needs the answers to know which pairs are done with
         var asked = shared?.Pre is { } known ? Task.FromResult(known.Answered) : store.AnsweredAsync(userId, today, ct);
+        // one plan for the two that look ahead
+        var ahead = plan is not null ? new(() => Task.FromResult<ForecastPlan?>(plan)) : shared is null ? new Lazy<Task<ForecastPlan?>>(async () => await forecast.PlanAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct)) : new(() => Task.FromResult(shared.Plan));
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, shared, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, shared, ct)),
-            Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(userId, today, shared, ct)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
+            Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(shared, ahead)), Family("short", () => ShortAsync(ahead)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
             Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)), Family("payments", async () => await PaymentsAsync(userId, today, shared, await asked, ct)),
             Family("planned", async () => await PlannedAsync(userId, today, shared, await asked, ct)));
         var answers = await asked;
@@ -118,12 +123,17 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     }
 
     /// <summary>The balance goes below zero in the next days. Not when a currency had no rate: the forecast is then a lower bound that may be too low, and a hint on it would be a guess.</summary>
-    private async Task<List<Hint>> ForecastAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
+    private static async Task<List<Hint>> ForecastAsync(HintShared? shared, Lazy<Task<ForecastPlan?>> plan)
     {
-        var f = (shared is null ? null : await shared.Forecast) ?? await forecast.ForecastAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct);
+        var f = (shared is null ? null : await shared.Forecast) ?? (await plan.Value is { } p ? ForecastService.Answer(p, "day") : null);
         return f is { FirstNegative: { } n, Start.Count: > 0, Missing.Count: 0 }
             ? [new($"forecast:negative:{n.Day:yyyy-MM}", HintRules.Forecast, "hint.forecast", HintRules.Args(("day", n.Day.ToString("yyyy-MM-dd")), ("amount", n.Plan), ("currency", f.Currency)), "/forecast")] : [];
     }
+
+    /// <summary>An account that will not hold what goes off it in the next days (<see cref="Finance.Owed.ShortAccounts"/>). The key names the month, so a day that moves makes no new hint; the link is the forecast of this account, which shows what goes off.</summary>
+    private static async Task<List<Hint>> ShortAsync(Lazy<Task<ForecastPlan?>> plan) => await plan.Value is not { } p ? [] :
+        [.. Finance.Owed.ShortAccounts.Of(p).Select(s => new Hint($"short:{s.AccountId:N}:{s.Day:yyyy-MM}", HintRules.Short, "hint.short",
+            HintRules.Args(("name", s.Name), ("day", s.Day.ToString("yyyy-MM-dd")), ("amount", MoneyJson.Text(s.Missing)), ("currency", s.Currency)), new ForecastAddress(30, Accounts: [s.AccountId]).Href()))];
 
     /// <summary>A category whose spending in the month so far is far above its usual (the median of its last six closed months).</summary>
     private async Task<List<Hint>> SpendingAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
