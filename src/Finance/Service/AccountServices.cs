@@ -178,9 +178,11 @@ public sealed class ReadCounting : Service<None, IReadOnlyList<Account>>
         await c.Sql.QueryAsync($"select {AccountStore.Columns} from accounts where user_id = $1 and is_active order by array_position($2, kind), name, id limit {AccountsRead.MaxRows}", AccountStore.Read, c.Ct, c.UserId, AccountStore.Kinds);
 }
 
-public sealed record AccountCounts(Guid Id, string Figure, bool On);
+/// <summary>Whether these accounts count in these figures; what is not named stays as it is.</summary>
+public sealed record AccountCounts(IReadOnlyList<AccountCount> Set);
+public readonly record struct AccountCount(Guid Id, string Figure, bool On);
 
-/// <summary>Counts an account in one figure or leaves it out (<see cref="AccountCounting"/>).</summary>
+/// <summary>Counts accounts in a figure or leaves them out (<see cref="AccountCounting"/>): all of them or, when one is not the person's, none.</summary>
 [NoTool("the person sets on the page what their own figures count")]
 public sealed class SetAccountCounts(TimeProvider time) : Service<AccountCounts, None>
 {
@@ -189,12 +191,20 @@ public sealed class SetAccountCounts(TimeProvider time) : Service<AccountCounts,
     protected override Error? Validate(AccountCounts input)
     {
         var v = new Validator();
-        v.OneOf("figure", input.Figure, AccountCounting.Figures);
+        if (input.Set.Count is 0 or > 5000) v.Fail("account", Validator.Required);
+        foreach (var x in input.Set) if (!AccountCounting.Figures.Contains(x.Figure)) { v.Fail("figure", Validator.NotValid); break; }
         return v.Error;
     }
 
-    protected override async ValueTask<Result<None>> Run(Call<AccountCounts> c) =>
-        await AccountsWrite.SetCountsAsync(c.Tx, time, c.UserId, c.In.Id, AccountCounting.Column(c.In.Figure)!, c.In.On, c.Ct) is null ? Error.NotFound() : new None();
+    protected override async ValueTask<Result<None>> Run(Call<AccountCounts> c)
+    {
+        foreach (var g in c.In.Set.GroupBy(x => (x.Figure, x.On)))
+        {
+            var ids = g.Select(x => x.Id).Distinct().ToArray();
+            if (await AccountsWrite.SetCountsAsync(c.Tx, time, c.UserId, ids, AccountCounting.Column(g.Key.Figure)!, g.Key.On, c.Ct) != ids.Length) return Error.NotFound();
+        }
+        return new None();
+    }
 }
 
 /// <summary>Deletes a manual account that has no bookings and that no budget's scope names; one that came from a file or a bank is hidden instead.</summary>

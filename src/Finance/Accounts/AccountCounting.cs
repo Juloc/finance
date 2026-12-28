@@ -22,6 +22,12 @@ public static class AccountCounting
     /// <summary>Whether the figure can count this account at all: a depot is no money to spend, and what is left out of the wealth is left out of what is worked out ahead.</summary>
     public static bool Can(Account a, string figure) => figure is not (Free or Forecast) || ForecastService.Liquid(a);
 
+    /// <summary>Whether the figure fits this kind of account, also while the account is left out of the wealth and so counts nowhere: the page then still shows what is chosen.</summary>
+    public static bool Fits(Account a, string figure) => Can(a with { InNetWorth = true }, figure);
+
+    /// <summary>What the person chose, whatever the wealth says.</summary>
+    public static bool Chosen(Account a, string figure) => figure is Free or Forecast ? Counts(a with { InNetWorth = true }, figure) : Counts(a, figure);
+
     public static bool Counts(Account a, string figure) => figure switch
     {
         Free => InFree(a), Forecast => InForecast(a), Spending => a.InSpending, Worth => a.InNetWorth, _ => a.InSum,

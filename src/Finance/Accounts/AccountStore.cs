@@ -13,7 +13,7 @@ public sealed record Account(
 /// <summary>What the person sets on an account. A sync never writes these (owner fields, ARCHITECTURE 0); kind and institution only change on a manual account.</summary>
 /// <param name="OwnKind">What the person says an account of a bank or a file is (<see cref="AccountStore.OwnKinds"/>); null leaves it as it is. A depot and a loan stay what they are.</param>
 /// <param name="Iban">The account's reference, typed in clear once and turned into a token and its last four characters at once (never stored): null leaves it as it is, empty clears it. A bank's account keeps the reference its bank gave.</param>
-public sealed record AccountFields(string Name, string Kind, string Institution, Guid GroupId, bool InNetWorth, Guid? CountsAsId, string? Iban = null, string? OwnKind = null);
+public sealed record AccountFields(string Name, string Kind, string Institution, Guid GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban = null, string? OwnKind = null);
 
 /// <summary>
 /// The accounts of a person. Every statement names the owner (DATA-03), and a group or a "counts as" account of somebody else is refused by the

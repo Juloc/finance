@@ -33,7 +33,7 @@ public sealed record AccountRequest(string? Name, string? Kind, string? Institut
         // a reference is an IBAN or an account number: letters and digits, spaces ignored; it is turned into a token at once and never stored
         var iban = Iban is null ? null : IbanToken.Normalise(Iban);
         if (iban is { Length: > 0 } && (iban.Length is < 8 or > 34 || !iban.All(char.IsAsciiLetterOrDigit))) v.Fail("iban", Validator.NotValid);
-        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth ?? true, CountsAsId, iban, OwnKind) : null;
+        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth, CountsAsId, iban, OwnKind) : null;
     }
 }
 

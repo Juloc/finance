@@ -27,14 +27,13 @@ internal static class AccountForm
         if (existing is null) fields.Add(new FormControl("currency", "account.currency", state, maxLength: 3, start: "EUR").Required().Hint("account.currency_hint").Raw("characters"));
         if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? ""));
         fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters") is var iban && existing?.IbanLast4 is { } last ? iban.Hint("account.iban_kept", ("last4", last)) : iban.Hint("account.iban_hint"));
-        fields.Add(new FormCheck("inNetWorth", "account.in_net_worth", state, existing?.InNetWorth ?? true));
         return new DialogCard(titleKey, leave, [new Form(action, new FormGrid([.. fields])) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(leave, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
-        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, f.Get("inNetWorth") is "on" or "true" or "1", null, f.Get("iban") is { Length: > 0 } iban ? iban : null, f.Get("ownKind") is { Length: > 0 } own ? own : null);
+        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, null, null, f.Get("iban") is { Length: > 0 } iban ? iban : null, f.Get("ownKind") is { Length: > 0 } own ? own : null);
 }
 
 /// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankzugang), by FinTS where the installation has it, or an account by hand.</summary>

@@ -10,6 +10,8 @@ internal sealed record CheckGroup(string? Value, string? TextKey, string? Text, 
 {
     public string? Icon { get; init; }
     public int Cat { get; init; }
+    /// <summary>The group stands open at first.</summary>
+    public bool Open { get; init; }
     /// <summary>What stands at the end of the head: its sum.</summary>
     public string? End { get; init; }
 }
@@ -38,7 +40,7 @@ internal sealed class CheckTree(string groupName, string rowName, string labelKe
             var partly = g.On && on < g.Rows.Count && on > 0;
             var head = new CheckRow(g.Value ?? "", g.TextKey, Text: g.Text, End: g.End, Icon: g.Icon) { Cat = g.Cat };
             if (g.Rows.Count == 0) { Row(ref h, groupName, head, g.On, false, head: true); continue; }
-            h.Open(Tag.Details); h.Class("ck-group"u8);
+            h.Open(Tag.Details); h.Class("ck-group"u8); if (g.Open) h.Flag(Attr.Open);
             h.Open(Tag.Summary);
             Row(ref h, g.Value is null ? "" : groupName, head, g.On && on > 0, partly, head: true);
             Base.Ui.Icon.WriteSmall(ref h, Ic.Down, "ck-fold");

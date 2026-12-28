@@ -109,7 +109,7 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
             new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
             new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
             new FormControl(KeepField, "free.keep", Form, ControlKind.Text, 30, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency)).Amount(MoneyText.Sign(f.Currency)).Hint("free.keep_hint"),
-            new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, [new(null, null, null, true, Rows(h, f))]) { Limited = true }.Write(ref h)),
+            new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, AccountGroups.Of(h, f.Accounts, a => a.Bank, Row(h, f))) { Limited = true }.Write(ref h)),
             new Muted("free.accounts_hint"),
         ];
         IComponent[] right =
@@ -121,15 +121,12 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 
-    private CheckRow[] Rows(in Html h, FreeMoney f)
+    private Func<FreeAccount, bool, CheckRow> Row(in Html h, FreeMoney f)
     {
-        var rows = new CheckRow[f.Accounts.Count];
-        for (var i = 0; i < rows.Length; i++)
-        {
-            var a = f.Accounts[i];
-            rows[i] = new(a.Id.ToString("D"), null, Ticked(AccountField, a.Id.ToString("D"), a.On), a.Name, a.Bank.Length > 0 ? a.Bank : null, End: a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : h.Plain("free.no_balance"), Icon: "bank") { Cat = AccountRows.Colour(a.Id) };
-        }
-        return rows;
+        var amounts = new Dictionary<Guid, string?>();
+        foreach (var a in f.Accounts) amounts[a.Id] = a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : null;
+        var none = h.Plain("free.no_balance");
+        return (a, alone) => new(a.Id.ToString("D"), null, Ticked(AccountField, a.Id.ToString("D"), a.On), a.Name, alone && a.Bank.Length > 0 ? a.Bank : null, End: amounts[a.Id] ?? none, Icon: "bank") { Cat = AccountRows.Colour(a.Id) };
     }
 
     private CheckGroup[] Kinds(in Html h, FreeMoney f, FreeChoice choice)

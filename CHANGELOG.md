@@ -5,6 +5,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - "Free until payday" and what is owed: new cards on Start and new pages, each in three looks an administrator can switch; a narrow card shows only its figure
+- "What counts where" in three looks: figure by figure, as a small table per bank, or account by account in words; several accounts can be changed at once
 - What counts as free is chosen in groups that fold open, down to the single line
 - The windows for a budget and a planned payment begin with the choice that changes them, and every amount says its currency
 - Splitting a booking, its collections and its transfer can be saved from their pages again, and lines that do not make the amount are said at the form

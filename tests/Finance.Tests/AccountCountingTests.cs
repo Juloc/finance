@@ -19,7 +19,7 @@ public class AccountCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
         WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None)).Replace('\u00a0', ' ');
 
     private static Task<HttpResponseMessage> SetAsync(Person p, Guid account, string figure, bool on) =>
-        PostAsync(p, "/accounts/counting", ("id", account.ToString()), ("figure", figure), ("done", on ? "true" : "false"));
+        PostAsync(p, "/accounts/counting", ("figure", figure), ("shown", account.ToString()), ("account", on ? account.ToString() : ""));
 
     private Task<Person> NewAsync() => app.NewPersonAsync("co" + Guid.NewGuid().ToString("N")[..8]);
 

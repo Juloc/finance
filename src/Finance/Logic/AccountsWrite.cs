@@ -51,7 +51,7 @@ public static class AccountsWrite
         {
             var changed = await tx.QueryAsync(
                 $"""
-                 update accounts set name = $3, group_id = $4, in_net_worth = $5, counts_as_id = $6,
+                 update accounts set name = $3, group_id = $4, in_net_worth = coalesce($5, in_net_worth), counts_as_id = $6,
                    kind = case when source = 'manual' then $7 when kind not in ('depot', 'loan') then coalesce($13, kind) else kind end,
                    kind_set = kind_set or (source <> 'manual' and kind not in ('depot', 'loan') and coalesce($13 <> kind, false)),
                    institution = case when source = 'manual' then $8 else institution end,
@@ -80,7 +80,7 @@ public static class AccountsWrite
                 $"""
                  insert into accounts (id, user_id, group_id, kind, name, institution, currency, source, in_net_worth, counts_as_id, iban_token, iban_last4, created_at, updated_at, in_sum)
                  values ($1, $2, $3, $4, $5, $6, $7, 'manual', $8, $9, $11, $12, $10, $10, $13) returning {AccountStore.Columns}
-                 """, AccountStore.Read, ct, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth, f.CountsAsId, time.GetUtcNow(), token, last4, AccountStore.StartsInSum(f.Kind)))[0];
+                 """, AccountStore.Read, ct, Ids.New(), userId, f.GroupId, f.Kind, f.Name, f.Institution, currency, f.InNetWorth ?? true, f.CountsAsId, time.GetUtcNow(), token, last4, AccountStore.StartsInSum(f.Kind)))[0];
             await audit.AddAsync(tx, userId, "account.created", made.Id, new Dictionary<string, string> { ["kind"] = made.Kind, ["source"] = made.Source }, ct);
             return made;
         }
@@ -95,6 +95,10 @@ public static class AccountsWrite
     /// <summary>Whether the account counts in one of the figures (<see cref="AccountCounting"/>); a figure that does not exist is refused before.</summary>
     public static async ValueTask<Account?> SetCountsAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string column, bool on, CancellationToken ct) =>
         (await tx.QueryAsync($"update accounts set {column} = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, on, time.GetUtcNow())).FirstOrDefault();
+
+    /// <summary>The same for several accounts at once; how many of them are the person's.</summary>
+    public static async ValueTask<int> SetCountsAsync(SqlTx tx, TimeProvider time, Guid userId, Guid[] ids, string column, bool on, CancellationToken ct) =>
+        await tx.ExecAsync($"update accounts set {column} = $3, updated_at = $4 where user_id = $1 and id = any($2)", ct, userId, ids, on, time.GetUtcNow());
 
     public static async ValueTask<Account?> SetInSumAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, bool inSum, CancellationToken ct) =>
         (await tx.QueryAsync($"update accounts set in_sum = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, inSum, time.GetUtcNow())).FirstOrDefault();

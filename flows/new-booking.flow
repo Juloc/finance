@@ -4,6 +4,7 @@ fill Amount = 7.25
 fill Counterparty = Flow kiosk ${run}
 press Save
 expect text Booking saved.
+open /bookings?q=Flow%20kiosk%20${run}
 press Flow kiosk ${run}
 expect text −7.25
 open /bookings/new

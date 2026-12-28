@@ -77,7 +77,13 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 ## Was zählt wo (`/accounts/counting`, 2026-12-28)
 
-Reached from the bar of Konten, on a phone from its "⋮". One line per account that is not hidden, with a round mark for each figure (Frei, Prognose, Ausgaben, Vermögen, Summe), saved at once; a dash where the figure cannot count the account. From 1100 px on the figures are columns with heads, below that they stand under the account with their words. The pen opens the account's form, where the kind is set. "Was heißt das?" on top says in a sentence each what a figure is.
+Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. Three looks (`Looks` "counting"):
+
+- **A** a card per figure with "4 von 7", folded open to its accounts bank by bank (`CheckTree`, `AccountGroups`); the head of a bank turns all of its accounts; saved with a key.
+- **B** a small table per bank, the figures as columns right beside the names; each box saves at once.
+- **C** a card per account with its figures in words, on or off; each saves at once.
+
+An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
 
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 

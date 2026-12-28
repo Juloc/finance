@@ -14,10 +14,10 @@ public static class Looks
     public const string Key = "looks";
     public const char First = 'a';
 
-    public const string FreeCard = "free-card", Free = "free", OwedCard = "owed-card", Owed = "owed", BudgetForm = "budget-form", PlannedForm = "planned-form";
+    public const string FreeCard = "free-card", Free = "free", OwedCard = "owed-card", Owed = "owed", BudgetForm = "budget-form", PlannedForm = "planned-form", Counting = "counting";
 
     /// <summary>What is offered in more than one look now.</summary>
-    public static readonly string[] All = [FreeCard, Free, OwedCard, Owed, BudgetForm, PlannedForm];
+    public static readonly string[] All = [FreeCard, Free, OwedCard, Owed, BudgetForm, PlannedForm, Counting];
 
     public static bool Valid(string? look) => look is "a" or "b" or "c";
 
