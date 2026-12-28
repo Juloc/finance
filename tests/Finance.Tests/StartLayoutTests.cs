@@ -32,7 +32,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
 
     private static async Task<string> PageAsync(Person p, string path = "/") => WebUtility.HtmlDecode(await (await p.RawGetAsync(path, withCookie: true)).Content.ReadAsStringAsync(None));
 
-    private static readonly string[] Pc = ["worth", "income", "spending", "left", "important", "flow", "budgets", "categories", "wealth"];
+    private static readonly string[] Pc = ["free", "owed", "worth", "income", "spending", "left", "important", "flow", "budgets", "categories", "wealth"];
 
     [Fact]
     public async Task Without_a_stored_board_the_page_is_the_default_one_and_reading_writes_nothing()
@@ -40,7 +40,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         Assert.Equal(Pc, await IdsAsync(p));
-        Assert.Equal(["worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
+        Assert.Equal(["free", "owed", "worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
         var html = await PageAsync(p);
         Assert.Contains("wb-board", html);
         Assert.Contains("sp-tiles", html);
@@ -56,12 +56,12 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         var old = new object[] { new { id = "w1", kind = "recent", width = 2, title = "Zuletzt", settings = new { rows = "8" } }, new { id = "w2", kind = "tiles", width = 2, settings = new { } } };
         await p.DoneAsync(p.SendAsync(HttpMethod.Put, "/api/start/layout-setting?key=start.layout", old));
         var before = await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id);
-        Assert.Equal(["recent", "worth", "income", "spending", "left"], await IdsAsync(p));
-        Assert.Equal(["recent", "worth", "income", "spending"], await IdsAsync(p, "phone"));
+        Assert.Equal(["free", "owed", "recent", "worth", "income", "spending", "left"], await IdsAsync(p));
+        Assert.Equal(["free", "owed", "recent", "worth", "income", "spending"], await IdsAsync(p, "phone"));
         Assert.Contains("Zuletzt", await PageAsync(p));
         Assert.Equal(0, await RowsAsync(p));
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "remove", id = "recent" }));
-        Assert.Equal(["worth", "income", "spending", "left"], await IdsAsync(p));
+        Assert.Equal(["free", "owed", "worth", "income", "spending", "left"], await IdsAsync(p));
         Assert.Equal(before, await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'start.layout'", None, p.Id));
     }
 
@@ -75,7 +75,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", device = "phone", kind = "upcoming" }));
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "set", device = "phone", id = "upcoming", title = "  Bald  ", settings = new { rows = "10", days = "30" } }));
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "remove", device = "phone", id = "budgets" }));
-        string[] phone = ["wealth", "worth", "income", "spending", "important", "upcoming"];
+        string[] phone = ["wealth", "worth", "free", "owed", "income", "spending", "important", "upcoming"];
         Assert.Equal(phone, await IdsAsync(p, "phone"));
         Assert.Equal(Pc, await IdsAsync(p));
         var card = (await p.OkAsync(p.Get("/api/start/layout"))).GetProperty("phone").EnumerateArray().Last();
@@ -84,7 +84,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Contains("Bald", await PageAsync(p));
 
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "reset", device = "phone" }));
-        Assert.Equal(["worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
+        Assert.Equal(["free", "owed", "worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "undo" }));
         Assert.Equal(phone, await IdsAsync(p, "phone"));
     }
@@ -103,7 +103,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Equal(HttpStatusCode.NotFound, (await EditAsync(p, new { @do = "remove", id = "nothing" })).Status);
         Assert.Equal(0, await RowsAsync(p));
 
-        for (var i = 0; i < 15; i++) await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind = "hints" }));
+        for (var i = 0; i < 13; i++) await p.OkAsync(p.Post("/api/start/layout", new { @do = "add", kind = "hints" }));
         Assert.Equal(24, (await IdsAsync(p)).Length);
         Assert.Equal((HttpStatusCode.BadRequest, "start.layout_invalid", "cards"), await EditAsync(p, new { @do = "add", kind = "hints" }));
         foreach (var bad in new object[] { new { pc = Array.Empty<object>() }, new { pc = new[] { new { id = "a", kind = "nothing", width = 1 } }, phone = Array.Empty<object>() } })

@@ -19,7 +19,7 @@ namespace Finance.Pages;
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 3, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, ChooseFreeVersion chooseFree, ChooseOwedVersion chooseOwed, TimeProvider time) : Page
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, ChooseOwedVersion chooseOwed, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
@@ -83,11 +83,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         {
             var chosen = await c.Run(chooseOwed, new OwedVersionChoice(form.Get(StartOwed.VersionField) == "2" ? 2 : 1));
             return chosen.Ok ? PageResult.Redirect("/") : PageResult.From(chosen.Error!);
-        }
-        if (what == StartFree.VersionField)
-        {
-            var chosen = await c.Run(chooseFree, new FreeVersionChoice(form.Get(StartFree.VersionField) == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect("/") : PageResult.Fail(chosen.Error!);
         }
         if (what is "own" or "own-apply") return await Window(c, form, what == "own-apply");
         if (c.Query("undo") == "1")
@@ -199,8 +194,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         }
         if (a.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
         var bar = Bar(amounts);
-        if (a.Free is { } free) page.Add(new StartFree(free, amounts, a.FreeVersion, _admin));
-        if (a.Owed is { } owed) page.Add(new StartOwed(owed, amounts, a.OwedVersion, _admin));
         page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); h.Class("stack"u8); Board(ref h, amounts); h.Close(Tag.Div); }));
         var figures = a.Cards.Pc.Concat(a.Cards.Phone).Any(x => x.Kind is "income" or "spending" or "left");
         if (a.Failed.Count > 0 || (figures && !a.Board!.MonthsComplete)) page.Add(new Muted("start.parts_incomplete"));
@@ -232,7 +225,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     /// <summary>Both devices in one markup: a card that is the same on both is written once; one whose title or choices differ is written once for each.</summary>
     private void Board(ref Html h, Amounts amounts)
     {
-        var (pc, phone) = (_answer.Cards.Pc, _answer.Cards.Phone);
+        var (pc, phone) = (_answer.Cards.Pc.Where(w => !Empty(w)).ToList(), _answer.Cards.Phone.Where(w => !Empty(w)).ToList());
         if (pc.Count == 0 && phone.Count == 0) { new Muted("start.edit_empty").Write(ref h); return; }
         static bool Same(BoardItem x, BoardItem y) => x.Id == y.Id && x.Title == y.Title && x.Settings.Count == y.Settings.Count && x.Settings.All(s => y.Settings.TryGetValue(s.Key, out var v) && v == s.Value);
         var cards = new List<BoardCard>();
@@ -252,6 +245,9 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         }
         new WidgetBoard([.. cards]).Write(ref h);
     }
+
+    // "Frei" and what is owed can have nothing to show: no hole stays on the page then
+    private bool Empty(BoardItem w) => w.Kind == BoardLayout.FreeCard && _answer.Free is null || w.Kind == BoardLayout.OwedCard && _answer.Owed is null;
 
     /// <summary>"Anpassen": the chosen device's cards as they are, with the base's keys on each, and below what can be added.</summary>
     private void Arrange(ref Html h, Amounts amounts)
@@ -292,6 +288,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         return w.Kind switch
         {
             "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
+            BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, BoardLayout.Setting(w, "parts") == "open") : new Card(null, new Muted("start.free_none")),
+            BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, _answer.OwedVersion, _admin && !_editing) : new Card(null, new Muted("start.owed_none")),
             "important" => new StartImportant(_answer, board, amounts, Number(w, "rows"), w.Title),
             "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom),
             "budgets" => new StartBudgets(board, amounts, Number(w, "rows"), w.Title),

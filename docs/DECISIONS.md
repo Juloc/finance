@@ -345,3 +345,4 @@ A loan payment counts as its interest (spending, in the booking's category) and 
 - **2026-12-28 Spellings of one merchant are proposed, never put together by themselves**, also by the weekly look, and one press takes back what one press did. Reason: a wrong merchant decides the categories of all its bookings.
 - **2026-12-28 No AI looks for duplicates.** The rule of 16.4 stays the only one. Reason: a wrong "the same" hides money, and the rule already compares account, amount and day exactly.
 - **2026-12-28 "Frei" counts the current accounts only, and what goes to another own account is saved, not free.** Each figure has its own mark on the account. Reason: the owner; money moved away is not meant to be spent.
+- **2026-12-28 "Frei" has one look on Start: short, with the parts folded under it, and is a card like every other.** Reason: the short version said too little and the exact one was too much for every day; a person arranges their start page themselves.

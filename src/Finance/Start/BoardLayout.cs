@@ -21,6 +21,7 @@ public sealed record BoardBefore(bool Phone, IReadOnlyList<BoardItem> Cards, IRe
 public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<BoardItem> Phone)
 {
     public const string Key = "start.board";
+    public const string FreeCard = "free", OwedCard = "owed";
     public const int MaxCards = 24, MaxTitle = 60, MaxId = 32;
 
     public BoardBefore? Before { get; init; }
@@ -30,6 +31,9 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
     /// <summary>The kinds in the order "Hinzufügen" offers them.</summary>
     public static readonly IReadOnlyList<BoardKind> Kinds =
     [
+        // the two on top: their headings say what they show ("bis zum Gehalt" or "bis zum 15."), so they have no title of their own; a page where one has nothing to show leaves it out
+        new(FreeCard, "wallet", false, false, [new("parts", ["closed", "open"], "closed")]),
+        new(OwedCard, "card", false, false, []),
         new("worth", "coins", true, true, []),
         new("income", "arrow-down", true, true, []),
         new("spending", "arrow-up", true, true, []),
@@ -64,8 +68,8 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
 
     /// <summary>The default of the draft for one device.</summary>
     public static IReadOnlyList<BoardItem> DefaultOf(bool phone) => phone
-        ? Standard(("worth", 2), ("income", 1), ("spending", 1), ("important", 2), ("budgets", 2), ("wealth", 2))
-        : Standard(("worth", 1), ("income", 1), ("spending", 1), ("left", 1), ("important", 2), ("flow", 2), ("budgets", 1), ("categories", 1), ("wealth", 2));
+        ? Standard((FreeCard, 2), (OwedCard, 2), ("worth", 2), ("income", 1), ("spending", 1), ("important", 2), ("budgets", 2), ("wealth", 2))
+        : Standard((FreeCard, 4), (OwedCard, 4), ("worth", 1), ("income", 1), ("spending", 1), ("left", 1), ("important", 2), ("flow", 2), ("budgets", 1), ("categories", 1), ("wealth", 2));
 
     public static BoardLayout Default() => new(DefaultOf(false), DefaultOf(true));
 
@@ -88,6 +92,8 @@ public sealed record BoardLayout(IReadOnlyList<BoardItem> Pc, IReadOnlyList<Boar
         var pc = new List<BoardItem>();
         var phone = new List<BoardItem>();
         var used = new Dictionary<string, int>();
+        // "Frei" and what is owed stood over the old page
+        foreach (var top in new[] { FreeCard, OwedCard }) { pc.Add(Make(top, top, 4)); phone.Add(Make(top, top, 2)); }
         BoardItem Next(string kind, int width, string? title, IReadOnlyDictionary<string, string> settings)
         {
             var n = used[kind] = used.GetValueOrDefault(kind) + 1;

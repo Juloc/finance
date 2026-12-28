@@ -8,14 +8,6 @@ using Finance.Free;
 
 namespace Finance.Services;
 
-/// <summary>Which version of "Frei" the person sees on Start (1 or 2). Only an administrator can choose; everybody else has version 1.</summary>
-public static class FreeVersion
-{
-    public const string Key = "free.version";
-
-    public static int Of(string? json) => json == "2" ? 2 : 1;
-}
-
 /// <summary>"Frei" with its calculation, and the choice it was worked out with; <see cref="Money"/> null: no account that counts has a balance.</summary>
 public sealed record FreeView(FreeMoney? Money, FreeChoice Choice);
 
@@ -65,21 +57,6 @@ public sealed class SaveFree(TimeProvider time) : Service<FreeChange, None>
         // what is stored is read by the same rule as everywhere, so nothing goes in that would not come out
         using (var d = System.Text.Json.JsonDocument.Parse(json)) if (FreeChoice.Normalize(d.RootElement) is null) return Error.Invalid("invalid", "The choice is not valid.");
         await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct, c.UserId, FreeChoice.Key, json);
-        return new None();
-    }
-}
-
-public sealed record FreeVersionChoice(int Version);
-
-[NoTool("how a page looks, chosen by an administrator")]
-public sealed class ChooseFreeVersion : Service<FreeVersionChoice, None>
-{
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Admin) { GoesOut = false };
-
-    protected override async ValueTask<Result<None>> Run(Call<FreeVersionChoice> c)
-    {
-        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct,
-            c.UserId, FreeVersion.Key, c.In.Version == 2 ? "2" : "1");
         return new None();
     }
 }

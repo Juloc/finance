@@ -14,16 +14,16 @@ public class StartBoardLayoutTests
     public void Nothing_stored_is_the_draft()
     {
         var b = BoardLayout.Read(null, null);
-        Assert.Equal(["worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:1", "categories:1", "wealth:2"], Cards(b.Pc));
-        Assert.Equal(["worth:2", "income:1", "spending:1", "important:2", "budgets:2", "wealth:2"], Cards(b.Phone));
+        Assert.Equal(["free:4", "owed:4", "worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:1", "categories:1", "wealth:2"], Cards(b.Pc));
+        Assert.Equal(["free:2", "owed:2", "worth:2", "income:1", "spending:1", "important:2", "budgets:2", "wealth:2"], Cards(b.Phone));
     }
 
     [Fact]
     public void The_old_default_stored_is_the_figures_then_the_cards_with_doubled_widths()
     {
         var b = BoardLayout.Read(null, StartLayout.Write(StartLayout.Default()));
-        Assert.Equal(["worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:1", "categories:1", "wealth:2"], Cards(b.Pc));
-        Assert.Equal(["worth:2", "income:1", "spending:1", "important:2", "flow:2", "budgets:2", "categories:2", "wealth:2"], Cards(b.Phone));
+        Assert.Equal(["free:4", "owed:4", "worth:1", "income:1", "spending:1", "left:1", "important:2", "flow:2", "budgets:1", "categories:1", "wealth:2"], Cards(b.Pc));
+        Assert.Equal(["free:2", "owed:2", "worth:2", "income:1", "spending:1", "important:2", "flow:2", "budgets:2", "categories:2", "wealth:2"], Cards(b.Phone));
     }
 
     [Fact]
@@ -32,9 +32,9 @@ public class StartBoardLayoutTests
         var old = StartLayout.Catalogue.Select((k, i) => StartLayout.Make(k, "w" + i) with { Title = "T" + i }).ToList();
         old.Add(StartLayout.Make(StartLayout.Find("recent")!, "w90") with { Width = 1, Settings = new Dictionary<string, string> { ["rows"] = "15" } });
         var b = BoardLayout.From(old);
-        // "tiles" is four cards, every other old kind is one of the new
-        Assert.Equal(old.Count + 3, b.Pc.Count);
-        Assert.Equal(old.Count + 2, b.Phone.Count);
+        // "tiles" is four cards, every other old kind is one of the new, and the two that stood over the page come before them
+        Assert.Equal(old.Count + 5, b.Pc.Count);
+        Assert.Equal(old.Count + 4, b.Phone.Count);
         foreach (var w in old.Where(w => w.Kind != "tiles"))
         {
             var card = b.Pc.First(c => c.Kind == w.Kind && c.Title == w.Title);
@@ -53,9 +53,9 @@ public class StartBoardLayoutTests
     [Fact]
     public void An_empty_or_broken_stored_text_is_read_as_what_it_is()
     {
-        Assert.Empty(BoardLayout.Read(null, "[]").Pc);
-        Assert.Equal(9, BoardLayout.Read(null, "nonsense").Pc.Count);
-        Assert.Equal(9, BoardLayout.Read("{\"pc\":1}", null).Pc.Count);
+        Assert.Equal(["free:4", "owed:4"], Cards(BoardLayout.Read(null, "[]").Pc));
+        Assert.Equal(11, BoardLayout.Read(null, "nonsense").Pc.Count);
+        Assert.Equal(11, BoardLayout.Read("{\"pc\":1}", null).Pc.Count);
     }
 
     [Theory]
@@ -87,7 +87,7 @@ public class StartBoardLayoutTests
     {
         var start = BoardLayout.Default();
         var b = start.Order(true, ["wealth", "worth", "nobody"]).Width(true, "income", 2).Remove(true, "budgets").Width(true, "spending", 3);
-        Assert.Equal(["wealth:2", "worth:2", "income:2", "spending:1", "important:2"], Cards(b.Phone));
+        Assert.Equal(["wealth:2", "worth:2", "free:2", "owed:2", "income:2", "spending:1", "important:2"], Cards(b.Phone));
         Assert.Equal(Cards(start.Pc), Cards(b.Pc));
         var back = b.Reset(true);
         Assert.Equal(Cards(start.Phone), Cards(back.Phone));

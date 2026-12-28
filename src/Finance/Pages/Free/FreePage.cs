@@ -52,16 +52,14 @@ public sealed class FreePage(ReadFree read) : Page
     private static void Result(ref Html h, FreeMoney f)
     {
         var amounts = new Amounts(false);
-        List<ItemFigure> foot = [new("free.there", new Piece((ref Html w) => w.Text(amounts.Money(w, f.Held, f.Currency))))];
-        if (f.In > 0) foot.Add(new("free.k.income", new Piece((ref Html w) => w.Text("+" + amounts.Money(w, f.In, f.Currency)))));
-        if (f.PerDay > 0 && f.End != "late") foot.Add(new("free.day", new Piece((ref Html w) => w.Text(amounts.Money(w, f.PerDay, f.Currency)))));
         new Card(null, new Piece((ref Html w) =>
         {
             w.Open(Tag.Div); w.Class("fr-figure"u8);
             w.Open(Tag.B); if (f.Free < 0) w.Class("fr-short"u8); w.Text(FreeWords.Figure(w, f, amounts)); w.Close(Tag.B);
             w.Open(Tag.Span); w.Text(FreeWords.Until(w, f) + " · " + FreeWords.Day(w, f, amounts)); w.Close(Tag.Span);
             w.Close(Tag.Div);
-            new Base.Ui.ShareBar("free.calc", FreeWords.Shares(w, f, amounts)) { Foot = foot }.Write(ref w);
+            w.Open(Tag.Div); w.Class("fr-bar"u8); FreeWords.Bar(ref w, f, amounts); w.Close(Tag.Div);
+            StartFrame.Tray(ref w, FreeWords.Parts(w, f, amounts));
         })).Write(ref h);
         foreach (var (kind, text) in FreeWords.Notes(h, f, amounts)) new Notice(kind, new Piece((ref Html w) => w.Text(text))).Write(ref h);
     }
