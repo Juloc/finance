@@ -131,12 +131,12 @@ internal sealed class PickKey(string does, string value, string textKey, string 
 }
 
 /// <summary>"A B C": the three looks of the list side by side to choose from, for an administrator, until one is chosen.</summary>
-internal sealed class PickLooks : IComponent
+internal sealed class PickLooks(string does = "pf-look") : IComponent
 {
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("pf-looks"u8);
-        foreach (var l in "abc") { h.Open(Tag.Button); h.Class("btn"u8); h.Class("small"u8); h.Class(l == 'a' ? "tonal"u8 : "ghost"u8); h.Set(Attr.Type, "button"); h.Set(Attr.Data("pf-look"), l.ToString()); h.Text(char.ToUpperInvariant(l).ToString()); h.Close(Tag.Button); }
+        foreach (var l in "abc") { h.Open(Tag.Button); h.Class("btn"u8); h.Class("small"u8); h.Class(l == 'a' ? "tonal"u8 : "ghost"u8); h.Set(Attr.Type, "button"); h.Set(Attr.Data(does), l.ToString()); h.Text(char.ToUpperInvariant(l).ToString()); h.Close(Tag.Button); }
         h.Close(Tag.Div);
     }
 }

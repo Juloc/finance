@@ -1,67 +1,70 @@
+using System.Globalization;
 using Base.Ui;
 using Base.Web;
 
 namespace Finance.Pages;
 
+/// <summary>One box of a <see cref="CheckTree"/> with its sign: what it stands for, a quiet second line and a figure at the end.</summary>
+internal sealed record Tick(string Value, string Text, bool On, IComponent Mark, string? Sub = null, string? End = null);
+
 /// <summary>
-/// One group of a <see cref="CheckTree"/>: its own box (<paramref name="Value"/>, null: the head only turns its rows), its name as a key or a text, and the rows under it. A head is a dash while only some of its rows are ticked.
+/// One group of a <see cref="CheckTree"/>: its own box (<paramref name="Value"/>, null: the head only turns its rows), its name and the rows under it. A head is a dash while only some of its rows are ticked. It has no sum: what is folded
+/// says how many it holds.
 /// </summary>
-internal sealed record CheckGroup(string? Value, string? TextKey, string? Text, bool On, IReadOnlyList<CheckRow> Rows)
+internal sealed record TickGroup(string? Value, string Text, bool On, IComponent? Mark, IReadOnlyList<Tick> Rows)
 {
-    public string? Icon { get; init; }
-    public int Cat { get; init; }
-    /// <summary>The group stands open at first.</summary>
-    public bool Open { get; init; }
-    /// <summary>What stands at the end of the head: its sum.</summary>
-    public string? End { get; init; }
+    /// <summary>A group that is no more than its rows: they stand in the list by themselves.</summary>
+    public static TickGroup Plain(Tick row) => new(null, "", true, null, [row]);
 }
 
 /// <summary>
-/// Check boxes in groups that fold open: the box stands first and close to its name, the head turns all of its rows, a head with some of them shows a dash (<c>CheckTree.js</c>). Real check boxes in a form: without script each box
-/// says what it says. With <see cref="Limited"/> the list has a height of its own and scrolls by itself, so what follows it stays in reach however many rows there are.
+/// Check boxes as raised rows in a tray, in groups that fold open (PAGES.md): the box stands first and close to its sign and name, the head turns all of its rows, a head with some of them shows a dash (<c>CheckTree.js</c>). A group that
+/// is open scrolls by itself, so what follows it stays in reach however many rows there are. Real check boxes in a form: without script each box says what it says and every group is open.
 /// </summary>
-internal sealed class CheckTree(string groupName, string rowName, string labelKey, FormState state, IReadOnlyList<CheckGroup> groups) : IComponent
+internal sealed class CheckTree(string groupName, string rowName, string labelKey, FormState state, IReadOnlyList<TickGroup> groups) : IComponent
 {
-    public bool Limited { get; init; }
+    /// <summary>The heading over the list; false: the card it stands in has the same one.</summary>
+    public bool Titled { get; init; } = true;
+
+    private static readonly Attr Expanded = Attr.Of("aria-expanded"), DataFold = Attr.Data("ck-fold");
 
     public void Write(ref Html h)
     {
-        h.Use("p/CheckTree.css");
-        h.Use("p/CheckTree.js");
+        h.Use("p/CheckTree.css"); h.Use("p/CheckTree.js"); h.Use(AccountCards.Css);
         var error = state.Error(rowName);
-        h.Open(Tag.Div); h.Class("ck"u8);
-        h.Open(Tag.Span); h.Class("field-label"u8); h.T(labelKey); h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("ck-list"u8); if (Limited) { h.Class("ck-limited"u8); h.Set(Attr.Tabindex, "0"); } h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, labelKey);
+        h.Open(Tag.Section); h.Class("ck"u8);
+        if (Titled) { h.Open(Tag.H3); h.T(labelKey); h.Close(Tag.H3); }
+        if (error is not null) { h.Open(Tag.P); h.Class("field-error"u8); Icon.WriteSmall(ref h, Ic.Alert); h.Open(Tag.Span); h.T("form.error." + error); h.Close(Tag.Span); h.Close(Tag.P); }
+        h.Open(Tag.Div); h.Class("ck-list"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, labelKey);
         foreach (var g in groups)
         {
-            // a group without a head of its own: its rows stand in the list
-            if (g.TextKey is null && g.Text is null) { foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false); continue; }
+            h.Open(Tag.Div); h.Class("ck-group"u8);
+            h.Open(Tag.Div); h.Class("ck-head"u8);
+            if (g.Mark is null) { foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false); h.Close(Tag.Div); h.Close(Tag.Div); continue; }
             var on = g.Rows.Count(r => r.On);
             var partly = g.On && on < g.Rows.Count && on > 0;
-            var head = new CheckRow(g.Value ?? "", g.TextKey, Text: g.Text, End: g.End, Icon: g.Icon) { Cat = g.Cat };
-            if (g.Rows.Count == 0) { Row(ref h, groupName, head, g.On, false, head: true); continue; }
-            h.Open(Tag.Details); h.Class("ck-group"u8); if (g.Open) h.Flag(Attr.Open);
-            h.Open(Tag.Summary);
-            Row(ref h, g.Value is null ? "" : groupName, head, g.On && on > 0, partly, head: true);
-            Base.Ui.Icon.WriteSmall(ref h, Ic.Down, "ck-fold");
-            h.Close(Tag.Summary);
-            h.Open(Tag.Div); h.Class("ck-rows"u8);
-            foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false);
+            Row(ref h, g.Value is null ? "" : groupName, new Tick(g.Value ?? "", g.Text, g.On, g.Mark), g.On && (on > 0 || g.Rows.Count == 0), partly);
+            if (g.Rows.Count > 0)
+            {
+                h.Open(Tag.Button); h.Class("ck-fold"u8); h.Set(Attr.Type, "button"); h.Flag(DataFold); h.AttrT(Attr.AriaLabel, "choose.fold", ("name", g.Text)); h.Set(Expanded, "false");
+                h.Open(Tag.Span); h.Text(g.Rows.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span); Icon.WriteSmall(ref h, Ic.Down);
+                h.Close(Tag.Button);
+            }
             h.Close(Tag.Div);
-            h.Close(Tag.Details);
+            if (g.Rows.Count > 0) { h.Open(Tag.Div); h.Class("ck-rows"u8); h.Set(Attr.Tabindex, "0"); h.Set(Attr.Role, "group"); h.Set(Attr.AriaLabel, g.Text); foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false); h.Close(Tag.Div); }
+            h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
-        if (error is not null) { h.Open(Tag.P); h.Class("field-error"u8); Base.Ui.Icon.WriteSmall(ref h, Ic.Alert); h.Open(Tag.Span); h.T("form.error." + error); h.Close(Tag.Span); h.Close(Tag.P); }
-        h.Close(Tag.Div);
+        h.Close(Tag.Section);
     }
 
-    private static void Row(ref Html h, string name, in CheckRow r, bool on, bool partly, bool head = false)
+    private static void Row(ref Html h, string name, Tick r, bool on, bool partly)
     {
-        h.Open(Tag.Label); h.Class("check"u8); h.Class("ck-row"u8); if (head) h.Class("ck-head"u8);
-        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); if (partly) h.Class("ck-part"u8); if (name.Length > 0) { h.Set(Attr.NameOf, name); h.Set(Attr.Value, r.Value); } if (on) h.Flag(Attr.Checked);
-        if (r.Icon is not null) new Avatar(r.Text ?? h.Plain(r.TextKey!)) { IconName = r.Icon, Cat = r.Cat ?? 0, Square = true }.Write(ref h);
+        h.Open(Tag.Label); h.Class("check"u8); h.Class("ck-row"u8);
+        h.Open(Tag.Input); if (partly) h.Class("ck-part"u8); h.Set(Attr.Type, "checkbox"); if (name.Length > 0) { h.Set(Attr.NameOf, name); h.Set(Attr.Value, r.Value); } if (on) h.Flag(Attr.Checked);
+        r.Mark.Write(ref h);
         h.Open(Tag.Span); h.Class("ck-name"u8);
-        h.Open(Tag.Span); if (r.TextKey is not null) h.T(r.TextKey); else h.Text(r.Text ?? ""); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Text(r.Text); h.Close(Tag.Span);
         if (r.Sub is not null) { h.Open(Tag.Span); h.Class("ck-sub"u8); h.Text(r.Sub); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         if (r.End is not null) { h.Open(Tag.Span); h.Class("ck-end"u8); h.Text(r.End); h.Close(Tag.Span); }

@@ -1612,7 +1612,7 @@ What a person knows of **one** payment to come: table `planned_payments` (migrat
 - **A booking that met a planned payment is no regular payment of a contract**: it meets no due day, is no price change and moves neither the rhythm nor the yearly cost.
 - **A guest** of a shared account sees none, and nobody plans on an account that is only shared with them.
 - **Merging contracts** moves the planned payments to the one that stays; taking the merge back gives them back.
-- **A page or card in three looks** (A, B, C; `Service/LookServices`): what is still being decided is shown in three looks. An administrator switches them on the page itself (`LookSwitch`, kept in `user_settings` "looks"); everybody else sees A. The planned payment and the budget share the parts of their form (`Pages/Plan/BudgetForm`). To end it, delete the two looks nobody took and their name in `Looks`.
+- **A page or card in three looks** (A, B, C; `Service/LookServices`): what is still being decided is shown in three looks. An administrator switches them on the page itself (`LookSwitch`, kept in `user_settings` "looks"); everybody else sees A. A window switches its looks by script and keeps nothing (`PickLooks`). To end it, delete the two looks nobody took and their name in `Looks`.
 
 ### 14.14 "Geändert ab" for a day to come (2026-12-28)
 

@@ -11,20 +11,12 @@ internal static class AccountGroups
     public static List<(string Bank, List<T> Rows)> ByBank<T>(IEnumerable<T> all, Func<T, string> bank) =>
         [.. all.GroupBy(a => bank(a).Trim(), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Select(g => (g.Key, g.ToList()))];
 
-    /// <summary>The groups for a list of check boxes. A bank with one account has no head: its row says the bank.</summary>
-    public static CheckGroup[] Of<T>(in Html h, IEnumerable<T> all, Func<T, string> bank, Func<T, bool, CheckRow> row)
+    /// <summary>The groups for a list of check boxes. A bank with one account has no head: its row carries the plate of the bank.</summary>
+    public static List<TickGroup> Of<T>(IEnumerable<T> all, Func<T, string> bank, Func<T, IComponent, Tick> row, Func<T, IComponent> alone)
     {
-        var groups = ByBank(all, bank);
-        var made = new CheckGroup[groups.Count];
-        for (var i = 0; i < made.Length; i++)
-        {
-            var (name, rows) = groups[i];
-            var alone = rows.Count == 1;
-            CheckRow[] under = [.. rows.Select(r => row(r, alone))];
-            made[i] = alone ? new(null, null, null, true, under)
-                : new(null, null, name.Length > 0 ? name : h.Plain("counting.no_bank"), true, under) { Icon = Icon, Cat = Colour(name), Open = true, End = under.Count(r => r.On) + "/" + under.Length };
-        }
-        return made;
+        return [.. ByBank(all, bank).SelectMany(g => g.Bank.Length > 0 && g.Rows.Count > 1
+            ? [new TickGroup(null, g.Bank, true, new BankPlate(g.Bank, true), [.. g.Rows.Select(r => row(r, alone(r)))])]
+            : g.Rows.Select(r => TickGroup.Plain(row(r, g.Bank.Length > 0 ? new BankPlate(g.Bank, true) : alone(r)))))];
     }
 
     public const string Icon = "bank";

@@ -46,11 +46,14 @@ public sealed class FreePage(ReadFree read) : Page
 
 /// <summary>"Anpassen": until when it looks, what stays untouched, which accounts count and what is taken off, by kind and line by line.</summary>
 [Page(FreeWords.Edit, FinanzenHost.Perm.Write, MaxBody = 128 * 1024)]
-public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
+[Budget(Calls = 3, Trips = 7)]
+public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) : Page
 {
     private const string FormId = "free-form", UntilField = "until", DayField = "day", KeepField = "keep", AccountField = "account", KindField = "kind", LineField = "line", ShownField = "shown";
     private FreeView _view = null!;
     private FormData? _posted;
+    private IReadOnlyDictionary<Guid, Sign> _signs = new Dictionary<Guid, Sign>();
+    private bool _admin;
 
     // after a refused post the ticks are the person's, not the stored ones
     private bool Ticked(string field, string value, bool stored) => _posted is null ? stored : _posted.GetAll(field).Contains(value);
@@ -60,6 +63,10 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        _admin = c.Allows(FinanzenHost.Perm.Admin);
+        if (_view.Money is not { } f) return;
+        var seen = await c.Run(signs, [.. f.Groups.SelectMany(g => g.Lines).Select(l => Guid.TryParseExact(l.Id, "D", out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct()]);
+        if (seen.Ok) _signs = seen.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -99,44 +106,52 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
             return;
         }
         var choice = _view.Choice;
-        IComponent[] left =
+        page.Add(new Piece((ref Html h) => h.Use(FreeWords.Css)));
+        IComponent[] parts =
         [
-            new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
-            new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
-            new AmountField(KeepField, "free.keep", Form, f.Currency, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency)) { HintKey = "free.keep_hint" },
-            new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, AccountGroups.Of(h, f.Accounts, a => a.Bank, Row(h, f))) { Limited = true }.Write(ref h)),
-            new Muted("free.accounts_hint"),
-        ];
-        IComponent[] right =
-        [
-            new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.takes", Form, Kinds(h, f, choice)).Write(ref h)),
+            .. _admin ? new IComponent[] { new PickLooks("ck-look") } : [],
+            new El(Tag.Div,
+                new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
+                new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
+                new AmountField(KeepField, "free.keep", Form, f.Currency, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency))).Class("fe-top"),
+            new El(Tag.Div,
+                new Piece((ref Html h) => new CheckTree("", AccountField, "free.accounts", Form, Accounts(h, f)).Write(ref h)),
+                new El(Tag.Div,
+                    new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.comes", Form, [Kind(h, f, choice, "income")]).Write(ref h)),
+                    new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.goes", Form, Goes(h, f, choice)).Write(ref h))).Class("fe-kinds")).Class("fe-areas"),
             .. f.Groups.SelectMany(g => g.Lines).Select(l => new HiddenField(ShownField, l.Id)),
         ];
-        page.AddDialog(new DialogCard("free.edit_title", FreeWords.Href, [new Form(FreeWords.Edit, new DialogCols(left, right)) { Id = FormId }], [],
+        page.AddDialog(new DialogCard("free.edit_title", FreeWords.Href, [new Form(FreeWords.Edit, parts) { Id = FormId, Layout = "fe look-a" }], [],
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 
-    private Func<FreeAccount, bool, CheckRow> Row(in Html h, FreeMoney f)
+    private List<TickGroup> Accounts(in Html h, FreeMoney f)
     {
-        var amounts = new Dictionary<Guid, string?>();
-        foreach (var a in f.Accounts) amounts[a.Id] = a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : null;
-        var none = h.Plain("free.no_balance");
-        return (a, alone) => new(a.Id.ToString("D"), null, Ticked(AccountField, a.Id.ToString("D"), a.On), a.Name, alone && a.Bank.Length > 0 ? a.Bank : null, End: amounts[a.Id] ?? none, Icon: "bank") { Cat = AccountRows.Colour(a.Id) };
+        var amounts = new Dictionary<Guid, string>();
+        foreach (var a in f.Accounts) amounts[a.Id] = a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : h.Plain("free.no_balance");
+        return AccountGroups.Of(f.Accounts, a => a.Bank, (a, mark) => new Tick(a.Id.ToString("D"), a.Name, Ticked(AccountField, a.Id.ToString("D"), a.On), mark, null, amounts[a.Id]),
+            a => new Avatar(a.Name) { IconName = "bank", Cat = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Square = true });
     }
 
-    private CheckGroup[] Kinds(in Html h, FreeMoney f, FreeChoice choice)
+    private TickGroup[] Goes(in Html h, FreeMoney f, FreeChoice choice)
     {
-        var rows = new CheckGroup[FreeMoney.Kinds.Length];
-        for (var i = 0; i < rows.Length; i++)
+        List<TickGroup> all = [];
+        foreach (var kind in FreeMoney.Kinds) if (kind != "income") all.Add(Kind(h, f, choice, kind));
+        return [.. all];
+    }
+
+    /// <summary>One kind with its lines, each with the sign of its category or its own; one without shows the sign of the kind.</summary>
+    private TickGroup Kind(in Html h, FreeMoney f, FreeChoice choice, string kind)
+    {
+        var takes = Ticked(KindField, kind, choice.Takes(kind));
+        var look = FreeWords.Look(kind);
+        List<Tick> under = [];
+        foreach (var l in f.Groups.FirstOrDefault(g => g.Kind == kind)?.Lines ?? [])
         {
-            var kind = FreeMoney.Kinds[i];
-            var takes = Ticked(KindField, kind, choice.Takes(kind));
-            var lines = f.Groups.FirstOrDefault(g => g.Kind == kind)?.Lines ?? [];
-            var under = new CheckRow[lines.Count];
-            for (var k = 0; k < under.Length; k++) under[k] = new(lines[k].Id, null, takes && Ticked(LineField, lines[k].Id, choice.Takes(lines[k].Id)), lines[k].Name, End: PlanText.Money(h, lines[k].Amount, f.Currency));
-            rows[i] = new(kind, "free.k." + kind, null, takes, under)
-                { Icon = FreeWords.Look(kind).Icon, Cat = FreeWords.Look(kind).Cat, End = lines.Count == 0 ? null : PlanText.Money(h, lines.Sum(l => l.Amount), f.Currency) };
+            var sign = Guid.TryParseExact(l.Id, "D", out var id) ? _signs.GetValueOrDefault(id) : null;
+            under.Add(new Tick(l.Id, l.Name, takes && Ticked(LineField, l.Id, choice.Takes(l.Id)),
+                new Avatar(l.Name) { IconName = sign?.Icon is { } icon && IconSprite.Has(icon) ? icon : look.Icon, Cat = (sign?.Color ?? look.Cat) % 10, Square = true }, null, PlanText.Money(h, l.Amount, f.Currency)));
         }
-        return rows;
+        return new TickGroup(kind, h.Plain("free.k." + kind), takes, new Avatar(h.Plain("free.k." + kind)) { IconName = look.Icon, Cat = look.Cat, Square = true }, under);
     }
 }

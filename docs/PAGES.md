@@ -534,7 +534,7 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 
 - **On Start** a card of the board. One quarter wide it is one figure like "Vermögen" and "Einnahmen"; wider it shows more, in three looks an administrator chooses from: A the figure, one bar and "Bereits verplant" to fold open; B a ring with what is planned beside it; C three tiles.
 - **`/free`**: the figure with its bar, under it the accounts and each kind as a card; on a wide window all cards are open in two columns, on a phone they fold (chosen 2026-12-28). What one has to know (the salary is late, it does not last) stands on top.
-- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count (the list scrolls by itself), and which kinds count. A kind folds open to its single lines; its box has a dash when only some of them count (`CheckTree`).
+- **"Anpassen"** (`/free/edit`): a window with until when, what always stays, the accounts under the plate of their bank, what comes in and what goes out. A bank or a kind folds open to its single lines, each with its own sign (`Service/ReadSigns`), and scrolls by itself so the window keeps its size; its box has a dash when only some of them count (`CheckTree`). In three looks an administrator switches in the window: A folds in the list, B shows the lines beside it, C has a tile for each.
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 

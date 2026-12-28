@@ -35,3 +35,39 @@
   .fm-cards { display: block; columns: 26rem; column-gap: var(--s3); }
   .fm-cards .fold-card { break-inside: avoid; margin-bottom: var(--s3); }
 }
+
+/* "Anpassen": the span and what stays on top, then what counts in areas of their own; the window keeps its size, the areas scroll */
+.fe { display: grid; gap: var(--s4); }
+.fe > .pf-looks { justify-self: end; margin: 0; }
+.fe-top { display: grid; gap: var(--s4); align-items: start; }
+.fe-areas { display: grid; gap: var(--s4); min-width: 0; }
+.fe-kinds { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; min-height: 0; }
+.fe-kinds > .ck:first-child { flex: none; }
+@media (width >= 900px) {
+  .fe-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fe-top > :has(input[name=day]) { grid-column: 1; grid-row: 2; }
+  .fe-areas { position: relative; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: clamp(18rem, 100dvh - 400px, 36rem); }
+  /* B: what counts at the left, what the chosen one holds at the right */
+  .look-b .fe-areas { display: flex; flex-direction: column; padding-inline-end: calc(50% + var(--s4) / 2); overflow-y: auto; scrollbar-width: none; }
+  .fe.look-b { position: relative; }
+  .look-b .fe-areas { position: static; }
+  .look-b :is(.ck, .ck-list, .fe-kinds) { flex: none; overflow: visible; }
+  .look-b .ck { container-type: normal; }
+  .look-b .ck-rows { position: absolute; inset-block-end: 0; inset-inline-end: 0; align-content: start; gap: var(--s2); width: calc(50% - var(--s4) / 2); height: clamp(18rem, 100dvh - 400px, 36rem); max-height: none; padding: var(--s2); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+  .look-b .ck-rows > .ck-row { min-height: 48px; background: var(--surface); box-shadow: var(--raised); }
+  .look-b .ck-group.open { box-shadow: 0 0 0 2px var(--accent-ink); }
+  .look-b .ck-fold .icon, .look-b .ck-group.open > .ck-head > .ck-fold .icon { rotate: -90deg; }
+}
+/* C: a tile for each; the one that is pressed shows what it holds over the whole width */
+.look-c .fe-areas { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.look-c :is(.ck, .fe-kinds) { flex: none; }
+.look-c .ck-list { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); grid-auto-flow: dense; overflow: visible; }
+.look-c .ck-group { display: contents; }
+.look-c .ck-head { position: relative; display: grid; align-content: space-between; min-width: 0; border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); }
+.look-c .ck-head > .ck-row { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 124px; padding: 40px 8px 10px; text-align: center; }
+.look-c .ck-head > .ck-row > input { position: absolute; top: 8px; inset-inline-start: 8px; }
+.look-c .ck-head > .ck-row > .avatar { width: 40px; height: 40px; border-radius: 12px; }
+.look-c .ck-head > .ck-row > .ck-end { grid-column: auto; margin: 0; font-size: var(--text-s); color: var(--text-2); }
+.look-c .ck-fold { width: 100%; min-height: 36px; justify-content: center; border-top: 1px solid var(--hair); }
+.look-c .ck-group.open > .ck-head { box-shadow: 0 0 0 2px var(--accent-ink); }
+.look-c .ck-rows { grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); padding: var(--s2); border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); }

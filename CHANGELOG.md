@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Adjust" of "Free until payday" shows the accounts under the sign of their bank and every line with its own sign, in areas of their own; what is opened scrolls by itself and the window keeps its size
 - One window to choose a category, an account or a contract, in every form: with search, signs, groups to fold and what was used last; a category can be made, changed and deleted right there
 - Every amount is one slim field that takes figures only, with the currency to choose beside it
 - The chosen looks: "Free until payday" shows all its parts open on a computer, "What is owed" shows month by month what is to pay and when it gets less, "What counts where" is a table per bank, and the other looks of these pages are gone
