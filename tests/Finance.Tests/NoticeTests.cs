@@ -17,14 +17,59 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static readonly RateBook Rates = new([(Today, "USD", 2m)]);
 
     private static Hint H(string code, string key = "k", string? day = null) => new(key, 0, code, day is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["day"] = day }, "/x");
-    private static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed = null, BankDebit[]? debits = null, NoticeChoice? choice = null) => NoticeRules.Of(hints, owed, debits ?? [], Rates, "EUR", Today, choice ?? NoticeChoice.Usual);
+    private static readonly DateOnly Until = new(2026, 12, 30);
+    private static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed = null, BankDebit[]? debits = null, NoticeChoice? choice = null) => NoticeRules.Of(hints, owed, debits ?? [], Rates, "EUR", Today, Until, choice ?? NoticeChoice.Usual);
+
+    [Theory]
+    [InlineData("2027-03-11", null)]
+    [InlineData("2027-03-10", "deadline3")]
+    [InlineData("2027-02-11", "deadline3")]
+    [InlineData("2027-02-10", "deadline2")]
+    [InlineData("2027-01-11", "deadline2")]
+    [InlineData("2027-01-10", "deadline1")]
+    [InlineData("2026-12-11", "deadline1")]                                                       // the last call is not switched on
+    public void A_cancellation_is_reminded_of_three_two_and_one_month_before(string day, string? group)
+    {
+        Assert.Equal(group, Of([H("hint.contract.deadline", day: day)]).SingleOrDefault()?.Group);
+    }
 
     [Fact]
-    public void A_deadline_is_told_only_when_it_is_near_and_a_cheaper_contract_not_at_all()
+    public void Each_reminder_is_an_occurrence_of_its_own_and_only_the_chosen_ones_come()
     {
-        Assert.Single(Of([H("hint.contract.deadline", day: "2026-12-24")]));
-        Assert.Empty(Of([H("hint.contract.deadline", day: "2026-12-25"), H("hint.contract.price_down"), H("hint.spending"), H("hint.transfers")]));
-        Assert.Single(Of([H("hint.contract.deadline", day: "2026-12-25")], choice: new(CancelDays: 15)));
+        Assert.Equal("k:2", Of([H("hint.contract.deadline", day: "2027-02-10")]).Single().Key);
+        Assert.Empty(Of([H("hint.contract.deadline", day: "2026-12-25")], choice: new(Remind: [NoticeChoice.TwoWeeks])));
+        Assert.Equal("deadline0", Of([H("hint.contract.deadline", day: "2026-12-24")], choice: new(Remind: [NoticeChoice.TwoWeeks])).Single().Group);
+        Assert.Empty(Of([H("hint.contract.deadline", day: "2026-12-24")], choice: new(Remind: [])));
+        Assert.Empty(Of([H("hint.contract.price_down"), H("hint.spending"), H("hint.transfers")]));
+    }
+
+    [Fact]
+    public void An_account_that_will_not_hold_is_told_once_the_salary_is_there_and_again_shortly_before()
+    {
+        Assert.Equal(("short_early", "k:early"), Of([H("hint.short", day: "2026-12-14")]).Select(n => (n.Group, n.Key)).Single());
+        Assert.Equal(("short", "k"), Of([H("hint.short", day: "2026-12-13")]).Select(n => (n.Group, n.Key)).Single());
+        Assert.Empty(Of([H("hint.short", day: "2026-12-14")], choice: new(Early: false)));
+        Assert.Equal("short", Of([H("hint.short", day: "2026-12-14")], choice: new(Early: false, NearDays: 4)).Single().Group);
+    }
+
+    [Fact]
+    public void An_instalment_is_told_once_the_salary_is_there_and_again_shortly_before()
+    {
+        Guid card = Guid.NewGuid(), other = Guid.NewGuid(), book = Guid.NewGuid();
+        Finance.Expected.ExpectedItem Debit(Guid id, string day) => new("card", id, DateOnly.Parse(day), -50m, "EUR", null, null, "Karte", false);
+        var owed = new OwedMoney("EUR", Today, 140m, [new(book, "Buchladen Beispiel", "", 40m, 40m, "EUR", new(2026, 12, 20), new(2026, 12, 20), true)], [], null, null, [])
+        { Debits = [Debit(card, "2026-12-12"), Debit(other, "2026-12-30"), Debit(card, "2026-12-31")] };
+        Assert.Equal([("owed", $"owed:{card:N}:2026-12-12"), ("owed_early", $"owed:{other:N}:2026-12-30:early"), ("owed_early", $"owed:{book:N}:early")], Of([], owed).Select(n => (n.Group, n.Key)));
+        Assert.Equal(["owed"], Of([], owed, choice: new(Early: false)).Select(n => n.Group));
+    }
+
+    [Fact]
+    public void What_is_still_to_be_told_stands_on_its_day()
+    {
+        var owed = new OwedMoney("EUR", Today, 40m, [new(Guid.NewGuid(), "Buchladen Beispiel", "", 40m, 40m, "EUR", new(2026, 12, 20), new(2026, 12, 20), true)], [], null, null, []);
+        Assert.Equal([(new DateOnly(2026, 12, 17), "Buchladen Beispiel"), (new DateOnly(2026, 12, 28), "")], NoticePlan.Of([], owed, new(2026, 12, 28), Today, NoticeChoice.Usual).Select(n => (n.Day, n.Name)));
+        Assert.Empty(NoticePlan.Of([], owed, new(2026, 12, 28), Today, new([NoticeChoice.Owed], Early: false)));
+        Assert.Empty(NoticePlan.Of([], owed, null, Today, new(NearDays: 10)));                    // its day to tell is today: it is no longer to come
     }
 
     [Fact]
@@ -53,10 +98,13 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
     [Fact]
     public void The_choice_reads_back_and_a_wrong_one_is_none()
     {
-        var c = new NoticeChoice([NoticeChoice.Price], 250.50m, 20, 5);
+        var c = new NoticeChoice([NoticeChoice.Price], 250.50m, [3, 0], false, 5);
         var back = NoticeChoice.Read(c.Write());
-        Assert.Equal((250.50m, 20, 5, false, true), (back.Large, back.CancelDays, back.OwedDays, back.Wants(NoticeChoice.Price), back.Wants(NoticeChoice.Bank)));
-        foreach (var wrong in new[] { "[]", "{\"off\":[\"x\"]}", "{\"large\":\"0\"}", "{\"large\":5}", "{\"cancel\":61}", "{\"owed\":0}", "{\"other\":1}" })
+        Assert.Equal((250.50m, false, 5, false, true), (back.Large, back.Early, back.NearDays, back.Wants(NoticeChoice.Price), back.Wants(NoticeChoice.Bank)));
+        Assert.Equal([3, 0], back.Reminded);
+        Assert.Equal([3, 2, 1], NoticeChoice.Read("{\"large\":\"300\",\"cancel\":20,\"owed\":4}").Reminded);      // a choice from before the reminders is still one
+        Assert.Equal(300m, NoticeChoice.Read("{\"large\":\"300\",\"cancel\":20,\"owed\":4}").Large);
+        foreach (var wrong in new[] { "[]", "{\"off\":[\"x\"]}", "{\"large\":\"0\"}", "{\"large\":5}", "{\"remind\":[4]}", "{\"early\":1}", "{\"owed\":0}", "{\"other\":1}" })
         {
             using var d = JsonDocument.Parse(wrong);
             Assert.Null(NoticeChoice.Normalize(d.RootElement));
@@ -89,7 +137,7 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal($"/bookings/{id}", one.Link);
         foreach (var hidden in new[] { "812", "Autohaus", "Alltag" }) Assert.DoesNotContain(hidden, one.Title + one.Body);
 
-        var fields = new[] { ("large", "600"), ("cancel", "14"), ("owed", "3"), ("_", "1") }.Concat(NoticeChoice.Kinds.Where(k => k != NoticeChoice.Debit).Select(k => ("kind", k)));
+        var fields = new[] { ("large", "600"), ("remind", "3"), ("early", "1"), ("owed", "3"), ("_", "1") }.Concat(NoticeChoice.Kinds.Where(k => k != NoticeChoice.Debit).Select(k => ("kind", k)));
         using var request = Person.Request(HttpMethod.Post, "/settings/notices", null, p.Cookie);
         request.Content = new FormUrlEncodedContent(fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)));
         var saved = await p.SendRawAsync(request);

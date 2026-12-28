@@ -2129,11 +2129,11 @@ It does not re-derive a budget (`Budgets` answers that, 14.2), it does not add c
 |---|---|---|
 | **Bank braucht dich** | a connection is `tan_needed`, `consent_ended`, or `failing` with a person's action | 6 |
 | **Budget fast aufgebraucht / überzogen** | `near` or `over` (an incomplete budget only when its lower bound is over) | 14.2 |
-| **Kündigungsfrist** | a deadline within 60 days; **Zahlung fehlt**; **Preisänderung** to confirm | 14.2 |
+| **Kündigungsfrist** | a deadline within three months; **Zahlung fehlt**; **Preisänderung** to confirm | 14.2 |
 | **Mögliche Umbuchungen** | transfer candidates exist | 13 |
 | **Ist das dieselbe Zahlung?** | two booked bookings of one account from different sources look like one payment (below) | 3 |
 | **Ist das die geplante Zahlung? / Kam noch nicht** | a booking may be a planned payment, or one is more than 14 days late | 14.13 |
-| **Konto reicht nicht** (2026-12-28, `Owed/ShortAccounts`, pure) | one current account of a bank falls below 0 within 14 days, by the plan's rows of this very account only: no budget, nothing without an account, no late income, no amount without a rate; a day counts as a whole, an account that is overdrawn already is left out, and so is one whose balance is older than 7 days. Ranks right after the bank and leads to the forecast of that account | 16.3 |
+| **Konto reicht nicht** (2026-12-28, `Owed/ShortAccounts`, pure) | one current account of a bank falls below 0 before the next salary (at least the next 14 days are looked at), by the plan's rows of this very account only: no budget, nothing without an account, no late income, no amount without a rate; a day counts as a whole, an account that is overdrawn already is left out, and so is one whose balance is older than 7 days. Ranks right after the bank and leads to the forecast of that account | 16.3 |
 | **Kontostand wird knapp** | the forecast's plan line goes below 0 (or its upper line stays above) within 90 days: "Am 14. Dez. fällt der Kontostand voraussichtlich unter 0" | 16.3 |
 | **Ausgaben auffällig** | a category's spending this period is above **150 % of the median of its last 6 closed periods and at least 50 in the report currency above it, with a median of at least 10** (a usual of 2 says nothing) (new numbers, deterministic; FullWorth's "spending shift") | 16.1 |
 | **Daten unvollständig** | a rate is missing, an account has no balance, a position is unpriced, a depot's purchase cannot be explained, a valuation is older than 12 months | 15 |
@@ -2788,16 +2788,16 @@ The base has the bell, its list, the push to a phone and the quiet hours (`Notif
 
 | Kind | When |
 |---|---|
-| `short` | a current account will not hold in the next 14 days (16.4) |
+| `short` | a current account will not hold until the next salary (16.4): once as soon as that is known, which is when the salary before it has come in, and again within 3 days of it |
 | `debit` | a booked row that a **bank** brought (not a file, not by hand) in the last 7 days, at least the person's amount in the report currency (500 until changed; no rate, no notice), no transfer, not ignored |
 | `budget` | a budget is near or over (the hint; its key holds the period and the state) |
-| `owed` | the next debit of a card with instalments, or a purchase paid later, within 3 days |
-| `contract` | a notice deadline within 14 days, a payment that is missing or stopped |
+| `owed` | a debit of a card with instalments, or a purchase paid later: the same two times |
+| `contract` | a notice deadline 3, 2 and 1 month before it (2 weeks can be added), each reminder a notice of its own that takes the place of the one before, until the contract is cancelled or the hint answered; a payment that is missing or stopped |
 | `price` | a contract became dearer (not cheaper) |
 | `bank` | a connection needs the person |
 
 - **Once per occurrence.** The first look at a person only remembers, but for `short`. What was gone for three days and is so again is told again, counted from the last whole look, so a server that was off repeats nothing. After a look in which a family of hints failed, that look does not count. What is over settles its notification in the bell. What the person answered or hid (16.4) is not told.
-- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on.
+- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on. The reminders (`remind`), whether it is told with the salary (`early`) and the days before (`owed`) are in it too; `NoticePlan` says from the same rules what will be told on which day.
 
 ### 19.6 The hub's start-page card, and the hub's view of the app
 

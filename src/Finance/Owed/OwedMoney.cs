@@ -32,6 +32,9 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
     /// <summary>How many months the picture shows at most.</summary>
     public const int MonthsShown = 12;
 
+    /// <summary>The coming debits of the cards something is paid off with, the next one first.</summary>
+    public IReadOnlyList<ExpectedItem> Debits { get; init; } = [];
+
     public bool About => Items.Any(i => i.About);
 
     /// <summary>Null when nothing is owed.</summary>
@@ -86,9 +89,9 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
         }
 
         var with = cards.Where(c => c.Plans.Any(p => p.Open)).ToList();
-        var debit = debits.Where(d => d.Source == ExpectedGenerator.CardSource && with.Any(c => c.CardId == d.RefId)).OrderBy(d => d.Day).FirstOrDefault();
+        var debit = debits.Where(d => d.Source == ExpectedGenerator.CardSource && with.Any(c => c.CardId == d.RefId)).OrderBy(d => d.Day).ToList();
         var paying = with.Select(c => c.PaidFrom).OfType<Guid>().ToHashSet();
-        return new(currency, today, items.Sum(i => Worth(i.Rest, i.Currency)), [.. items.OrderBy(i => i.Next).ThenBy(i => i.Last).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)], line, debit,
-            shorts.FirstOrDefault(s => paying.Contains(s.AccountId)), [.. missing]);
+        return new(currency, today, items.Sum(i => Worth(i.Rest, i.Currency)), [.. items.OrderBy(i => i.Next).ThenBy(i => i.Last).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)], line, debit.FirstOrDefault(),
+            shorts.FirstOrDefault(s => paying.Contains(s.AccountId)), [.. missing]) { Debits = debit };
     }
 }

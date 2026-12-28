@@ -32,17 +32,32 @@ public static class NoticeRules
     /// <summary>What was gone for this long and is so again is told again; a balance that goes up and down within a day is not.</summary>
     public static readonly TimeSpan Again = TimeSpan.FromDays(3);
 
-    public static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed, IEnumerable<BankDebit> debits, RateBook book, string currency, DateOnly today, NoticeChoice choice)
+    /// <param name="until">The last day the money that is there must reach for (<see cref="ShortAccounts.End"/>).</param>
+    public static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed, IEnumerable<BankDebit> debits, RateBook book, string currency, DateOnly today, DateOnly until, NoticeChoice choice)
     {
         var list = new List<Notice>();
+        var near = today.AddDays(choice.NearDays);
+        // twice, and never both at once: when the money it must reach for has come in, and again shortly before
+        void Ahead(string kind, string key, DateOnly day, string link)
+        {
+            if (day <= near) list.Add(new(kind, kind, key, link));
+            else if (choice.Early && day <= until) list.Add(new(kind, kind + "_early", key + ":early", link));
+        }
         foreach (var h in hints)
         {
+            if (h.Code is "hint.short" or "hint.contract.deadline")
+            {
+                if (!DateOnly.TryParseExact(h.Args.GetValueOrDefault("day"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
+                if (h.Code == "hint.short") Ahead(NoticeChoice.Short, h.Key, day, h.Link);
+                // the newest reminder that is due; each is an occurrence of its own, so it is said again until the contract is cancelled or the hint answered
+                else if (choice.Reminded.Where(m => NoticeChoice.From(day, m) <= today).OrderBy(m => m).Select(m => (int?)m).FirstOrDefault() is { } left)
+                    list.Add(new(NoticeChoice.Contract, "deadline" + left.ToString(CultureInfo.InvariantCulture), h.Key + ":" + left.ToString(CultureInfo.InvariantCulture), h.Link));
+                continue;
+            }
             var (kind, group) = h.Code switch
             {
-                "hint.short" => (NoticeChoice.Short, "short"),
                 "hint.budget.near" => (NoticeChoice.Budget, "near"),
                 "hint.budget.over" => (NoticeChoice.Budget, "over"),
-                "hint.contract.deadline" when DateOnly.TryParseExact(h.Args.GetValueOrDefault("day"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= today.AddDays(choice.CancelDays) => (NoticeChoice.Contract, "deadline"),
                 "hint.contract.missing" or "hint.contract.stopped" => (NoticeChoice.Contract, "missing"),
                 "hint.contract.price" => (NoticeChoice.Price, "price"),
                 _ when h.Code.StartsWith("hint.bank.", StringComparison.Ordinal) => (NoticeChoice.Bank, "bank"),
@@ -50,10 +65,9 @@ public static class NoticeRules
             };
             if (kind.Length > 0) list.Add(new(kind, group, h.Key, h.Link));
         }
-        var until = today.AddDays(choice.OwedDays);
-        if (owed?.NextDebit is { } next && next.Day >= today && next.Day <= until) list.Add(new(NoticeChoice.Owed, "owed", $"owed:{next.RefId:N}:{next.Day:yyyy-MM-dd}", "/owed"));
+        foreach (var d in owed?.Debits ?? []) if (d.Day >= today) Ahead(NoticeChoice.Owed, $"owed:{d.RefId:N}:{d.Day:yyyy-MM-dd}", d.Day, "/owed");
         // the day of a purchase that is paid later is only the usual one, so once its day is near it is told once and not again
-        foreach (var i in owed?.Items ?? []) if (i.Plan is null && i.Next <= until) list.Add(new(NoticeChoice.Owed, "owed", $"owed:{i.RefId:N}", "/owed"));
+        foreach (var i in owed?.Items ?? []) if (i.Plan is null) Ahead(NoticeChoice.Owed, $"owed:{i.RefId:N}", i.Next, "/owed");
         foreach (var d in debits)
             if (d.Amount < 0 && book.Convert(-d.Amount, d.Currency, currency, today).Value is { } worth && worth.Amount >= choice.Large) list.Add(new(NoticeChoice.Debit, "debit", DebitKey(d.Id), $"/bookings/{d.Id}"));
         return list;

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Warnings come earlier: a cancellation is reminded of 3, 2 and 1 month before its deadline, and an account that will not hold or an instalment as soon as the salary is there and again shortly before; in three looks
 - Suggested budgets for every category money is spent on, a little below what is usual, by subcategory where wanted, made all at once and taken back at once; in three looks
 - "Tidy up" has one row of tabs, its actions in the bar, a check box in front of every row and three looks an administrator can switch; every step says what it did with the way to undo it
 - The AI page in three looks: the accounts it may see are ticked bank by bank, and what is sent and what never stands as two short lists

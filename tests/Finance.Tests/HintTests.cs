@@ -28,12 +28,12 @@ public class HintTests
     }
 
     [Fact]
-    public void A_deadline_counts_from_today_to_60_days_and_a_valuation_is_old_after_12_months()
+    public void A_deadline_counts_from_today_to_three_months_and_a_valuation_is_old_after_12_months()
     {
         var today = D("2026-12-01");
         Assert.True(HintRules.DeadlineSoon(today, today));
-        Assert.True(HintRules.DeadlineSoon(today.AddDays(60), today));
-        Assert.False(HintRules.DeadlineSoon(today.AddDays(61), today));
+        Assert.True(HintRules.DeadlineSoon(today.AddMonths(3), today));
+        Assert.False(HintRules.DeadlineSoon(today.AddMonths(3).AddDays(1), today));
         Assert.False(HintRules.DeadlineSoon(today.AddDays(-1), today));      // passed: not a hint any more
         Assert.False(HintRules.ValuationOld(D("2025-12-01"), today));      // exactly twelve months
         Assert.True(HintRules.ValuationOld(D("2025-11-30"), today));

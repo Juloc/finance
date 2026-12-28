@@ -625,7 +625,9 @@ Until these exist, **Finanzen draws the history as the stacked area of one serie
 
 ### Einstellungen › Warnungen (`/settings/notices`), as built (2026-12-28)
 
-- One tick for each kind (account, large debit, budget, instalments, contracts, prices, bank) with a line on what it means; beside it the amount from which a debit is large and the days before a deadline and before a debit. Under it that a message holds no name and no amount, and the key to the account, where the phone is switched on.
+- Three sorts, each with its ticks and its times: **Geld** (account, instalments, budget; "Beim Gehaltseingang erinnern" and how many days before again), **Verträge** (deadline or missing payment, prices; the reminders before a deadline as chips: 3 Monate, 2 Monate, 1 Monat, 2 Wochen), **Buchungen und Bank** (large debit with its amount, bank connection). "Speichern" and "Handy einschalten" (the account page of the base) are in the bar.
+- Look `notices`: A the sorts below each other, ticks and times side by side; B a card for each sort beside each other; C at the left what will be told on which day (the next eight: contracts, debits, the next salary), the settings at the right.
+- A message holds no name and no amount.
 - The bell, its list and the quiet hours are the base's (ARCHITECTURE 19.5).
 
 ### Beleg in the booking and in the list (when Belege is bound)

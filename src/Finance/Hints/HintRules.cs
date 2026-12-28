@@ -16,7 +16,7 @@ public static class HintRules
 {
     public const int Bank = 0, Short = 1, Over = 2, Near = 3, Deadline = 4, Transfers = 5, Forecast = 6, Spending = 7, Data = 8;
     public const decimal SpendingFactor = 1.5m, SpendingMinimum = 50m, UsualMinimum = 10m;
-    public const int MinHistory = 3, DeadlineDays = 60, ValuationMonths = 12, ForecastDays = 90, UsualPeriods = 6;
+    public const int MinHistory = 3, DeadlineMonths = 3, ValuationMonths = 12, ForecastDays = 90, UsualPeriods = 6;
 
     public static Dictionary<string, string> Args(params (string Name, string Value)[] args) => args.ToDictionary(a => a.Name, a => a.Value);
 
@@ -39,8 +39,8 @@ public static class HintRules
         return current > median * SpendingFactor && current - median >= SpendingMinimum;
     }
 
-    /// <summary>A deadline within <see cref="DeadlineDays"/> days that has not passed.</summary>
-    public static bool DeadlineSoon(DateOnly deadline, DateOnly today) => deadline >= today && deadline.DayNumber - today.DayNumber <= DeadlineDays;
+    /// <summary>A deadline within <see cref="DeadlineMonths"/> months that has not passed: leaving a contract needs time, so it is said early.</summary>
+    public static bool DeadlineSoon(DateOnly deadline, DateOnly today) => deadline >= today && deadline.AddMonths(-DeadlineMonths) <= today;
 
     /// <summary>The tax year a hint asks to look at (ARCHITECTURE 20.6): in December the year that is ending, in January the year that has just ended; null in the other months.</summary>
     public static int? TaxYearToReview(DateOnly today) => today.Month == 12 ? today.Year : today.Month == 1 ? today.Year - 1 : null;

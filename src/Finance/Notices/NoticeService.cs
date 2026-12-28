@@ -53,7 +53,7 @@ public sealed class NoticeService(DataSources data, HintService hints, ForecastS
         var choice = NoticeChoice.Read(stored.Items.FirstOrDefault());
         var open = await hints.AllAsync(userId, ct, plan: plan);
         var owed = OwedMoney.Of(cards.Cards(), cards.Rows(today, plan.To), later.Items(today), [], plan.Book, plan.Currency, today);
-        var list = NoticeRules.Of(open.Items, owed, debits.Items, plan.Book, plan.Currency, today, choice);
+        var list = NoticeRules.Of(open.Items, owed, debits.Items, plan.Book, plan.Currency, today, ShortAccounts.End(plan), choice);
         var turn = NoticeRules.Turn(list, told.Items);
 
         await using (var tx = await SqlTx.BeginAsync(data.Write, ct))
@@ -75,7 +75,7 @@ public sealed class NoticeService(DataSources data, HintService hints, ForecastS
             var (first, n) = (group.First(), group.Count());
             await notifier.SendAsync(userId, new NotificationDraft("finance." + first.Kind,
                 n == 1 ? PersonTexts.Plain(words, "notice." + first.Group) : PersonTexts.Plain(words, "notice." + first.Group + "_n", ("n", n.ToString(System.Globalization.CultureInfo.InvariantCulture))),
-                PersonTexts.Plain(words, "notice." + first.Group + "_sub"), n == 1 ? first.Link : Place(first), first.Group is "short" or "over" ? "danger" : first.Group is "debit" or "owed" ? "info" : "warn", NotificationKey(first.Key)), ct);
+                PersonTexts.Plain(words, "notice." + first.Group + "_sub"), n == 1 ? first.Link : Place(first), first.Group is "short" or "over" ? "danger" : first.Group is "debit" or "owed" or "owed_early" ? "info" : "warn", NotificationKey(first.Key)), ct);
             sent++;
         }
         return sent;

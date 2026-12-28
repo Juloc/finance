@@ -1,0 +1,22 @@
+/* The warnings (NoticeSettingsPage): tokens only; the class names start with nt-. The three sorts are the same in every look and stand below each other (A), beside each other (B) or beside what is to come (C) */
+.nt { container: nt / inline-size; min-width: 0; }
+.nt-sorts { display: grid; gap: var(--s4); }
+.nt-sort { display: grid; align-content: start; gap: var(--s3) var(--s6); min-width: 0; padding: var(--s4) var(--s5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.nt-sort h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }
+/* a field for two digits */
+.nt-days { max-width: 260px; }
+.nt-kinds, .nt-when { min-width: 0; }
+.nt-when { display: grid; align-content: start; gap: var(--s3); padding: var(--s4); border-radius: 18px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.nt-when .field { margin: 0; }
+
+@container nt (min-width: 760px) {
+  .list .nt-sort { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .list .nt-sort h2 { grid-column: 1 / -1; }
+}
+@container nt (min-width: 700px) {
+  .cards .nt-sorts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: stretch; }
+  .cards .nt-sort { grid-template-rows: auto 1fr auto; padding: var(--s4); }
+}
+.nt.plan { display: grid; gap: var(--s4); align-items: start; }
+.nt-coming, .nt.plan > form { min-width: 0; }
+@media (min-width: 1100px) { .nt.plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s5); } }

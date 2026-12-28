@@ -185,6 +185,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
         return comes.Late || comes.Day <= today ? (Capped(today.AddDays(LateDays)), "late", null, pay.RefId) : (Capped(comes.Day.AddDays(-1)), "salary", comes.Day, pay.RefId);
     }
 
+    /// <summary>The day the next salary of a plan is expected, whatever account it goes to; null when none is known or the last one has not come yet.</summary>
+    internal static DateOnly? NextSalary(ForecastPlan plan) => Reach([.. plan.Moves], new FreeChoice(), plan.Today, plan.To).Payday;
+
     /// <summary>What a goal still wants of this month's money: its amount a month less what was put aside since <paramref name="since"/>.</summary>
     internal static decimal Rest(FreeGoal g, DateOnly since)
     {

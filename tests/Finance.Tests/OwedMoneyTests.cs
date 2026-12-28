@@ -38,6 +38,15 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public void It_looks_as_far_as_the_next_salary_when_that_is_more_than_two_weeks_away()
+    {
+        var pay = Goes("2027-01-08", 2000m, Other);                                                                 // whatever account it goes to
+        Assert.Equal(D("2027-01-07"), Short(100m, pay, Goes("2027-01-07", -150m, Daily)).Single().Day);
+        Assert.Empty(Short(100m, pay, Goes("2027-01-08", -150m, Daily)));
+        Assert.Equal(D("2026-12-24"), Short(100m, Goes("2026-12-15", 2000m, Other), Goes("2026-12-24", -150m, Daily)).Single().Day);      // never less than two weeks
+    }
+
+    [Fact]
     public void It_never_warns_on_a_guess_and_never_counts_on_a_late_income()
     {
         Assert.Empty(Short(100m, Goes("2026-12-12", -150m)));                                                       // no account named

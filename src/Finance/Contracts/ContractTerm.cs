@@ -3,9 +3,6 @@ namespace Finance.Contracts;
 /// <summary>The term of a contract and its notice (ARCHITECTURE 14.2): the deadline is derived, never stored.</summary>
 public static class ContractTerm
 {
-    /// <summary>The page warns this many days before a deadline (a mark, not a notice: push comes in milestone 7).</summary>
-    public const int WarnDays = 60;
-
     /// <summary>
     /// The day by which a cancellation must be sent: the next end of a term that is not before <paramref name="today"/>, minus the notice. The first end is the
     /// minimum term's; with <paramref name="autoRenews"/> each following cycle is one more, and a term whose deadline has passed, the first one too, is skipped for

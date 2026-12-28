@@ -13,16 +13,25 @@ public sealed record ShortAccount(Guid AccountId, string Name, string Currency, 
 /// </summary>
 public static class ShortAccounts
 {
-    /// <summary>How many days ahead it looks.</summary>
+    /// <summary>How many days ahead it looks at least.</summary>
     public const int Days = 14;
 
     /// <summary>A balance older than this says nothing about today: a bank that was not read for weeks, or a card that is filled up only when it is used.</summary>
     public const int BalanceDays = 7;
 
-    public static List<ShortAccount> Of(ForecastPlan plan, int days = Days)
+    /// <summary>
+    /// The last day it looks at: the day before the next salary, so that with the one that has just come in all is known that this money must reach for; two weeks when the salary is nearer or none is known.
+    /// </summary>
+    public static DateOnly End(ForecastPlan plan)
+    {
+        var least = plan.Today.AddDays(Days);
+        return Finance.Free.FreeMoney.NextSalary(plan) is { } pay && pay.AddDays(-1) > least ? pay.AddDays(-1) : least;
+    }
+
+    public static List<ShortAccount> Of(ForecastPlan plan)
     {
         var found = new List<ShortAccount>();
-        var end = plan.Today.AddDays(days);
+        var end = End(plan);
         foreach (var a in plan.All.Where(a => a.Kind == "current" && ForecastService.Liquid(a) && !PaymentProviders.IsProviderAccount(a.Name, a.Institution)))
         {
             // an account in two currencies has no one figure to run out of
