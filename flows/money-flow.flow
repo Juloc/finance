@@ -4,7 +4,9 @@ press Money flow
 expect url /analysis/flow
 expect text Spent
 open /analysis/flow/p%3Dyear
-press Other categories
+press Wohnen
+expect text No subcategory
+expect text All bookings
 open /analysis/choose/period?q=p%3Dyear&page=flow
 press Apply
 expect url /analysis/flow/p%3Dyear
