@@ -5,6 +5,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - Tidy up: put together a merchant the bank writes in several ways, also with the help of the AI, and answer payments that stand twice in one list; both can be taken back
+- The AI page says where the AI comes from and which model answers, with the way to change it
 
 ## 1.0.5-dev.77 (pre-release)
 

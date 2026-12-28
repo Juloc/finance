@@ -4,6 +4,7 @@ using Base.Data;
 using Base.Web;
 using Finance.Categories;
 using Finance.Jobs;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -145,5 +146,27 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var people = await Answering([], "Wohnen").WeeklyPeopleAsync(None);
         Assert.Contains(p.Id, people);
         Assert.DoesNotContain(other.Id, people);
+    }
+
+    [Fact]
+    public async Task The_page_says_which_AI_answers_and_never_shows_its_key()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        async Task<string> PageAsync() => WebUtility.HtmlDecode(await (await p.RawGetAsync("/settings/tidy-ai", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("Keine KI verbunden", await PageAsync());
+        var keys = app.Services.GetRequiredService<HubKeyStore>();
+        await keys.SaveAiAsync("https://ai.example.com", null, "made-up-key-of-the-ai", None);
+        try
+        {
+            var html = await PageAsync();
+            Assert.Contains("ai.example.com", html);
+            Assert.Contains("Modell nach Wahl der Zentrale · für dich aus", html);
+            Assert.DoesNotContain("made-up-key-of-the-ai", html);
+            await app.Db.ExecAsync("insert into instance_settings (key, value) values ('ai.model', '\"maker/model-one\"')", None);
+            await app.Db.ExecAsync("insert into user_settings (user_id, key, value) values ($1, 'ai.enabled', 'true')", None, p.Id);
+            Assert.Contains("Modell maker/model-one · für dich an", await PageAsync());
+        }
+        finally { await app.Db.ExecAsync("delete from instance_settings where key like 'ai.%'", None); }
     }
 }

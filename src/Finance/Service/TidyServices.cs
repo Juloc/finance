@@ -385,18 +385,40 @@ public sealed class UndoTidyStep(TimeProvider time) : Service<TidyUndo, TidyUndo
 /// <summary>An account of the person and whether the AI may see its bookings.</summary>
 public sealed record TidyAccount(Guid Id, string Name, bool Seen);
 
-public sealed record TidyAiSettings(IReadOnlyList<TidyAccount> Accounts, bool Weekly);
+/// <summary>Where the AI comes from: nowhere, the hub, an address of its own, or what the server was started with.</summary>
+public enum AiSource { None, Hub, Own, Server }
 
-/// <summary>What the AI may see and whether it looks once a week by itself.</summary>
+/// <summary>The AI this installation uses, for the person: its source, its address (never the key), the model that was chosen for this app (null: the source decides), and whether the person switched it on.</summary>
+public sealed record TidyAiAccess(AiSource Source, string? Host, string? Model, bool On);
+
+public sealed record TidyAiSettings(IReadOnlyList<TidyAccount> Accounts, bool Weekly, TidyAiAccess Access);
+
+/// <summary>Which AI answers, what it may see and whether it looks once a week by itself.</summary>
 [NoTool("a page needs it, a model has no use for it")]
-public sealed class ReadTidyAiSettings(SettingRules rules) : Service<None, TidyAiSettings>
+public sealed class ReadTidyAiSettings(HubKeyStore keys) : Service<None, TidyAiSettings>
 {
+    private static readonly string[] Installed = [.. HubKeyStore.ConnectionKeys, HubAi.ModelKey];
+
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<TidyAiSettings>> Run(Call<None> c)
     {
-        var accounts = await c.Sql.QueryAsync("select id, name || case when coalesce(institution, '') in ('', name) then '' else ' · ' || institution end, not ai_hidden from accounts where user_id = $1 order by is_active desc, lower(name), id", r => new TidyAccount(r.GetGuid(0), r.GetString(1), r.GetBoolean(2)), c.Ct, c.UserId);
-        return new TidyAiSettings(accounts, (await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(TidyAiWeekly.Key) == "true");
+        var batch = c.Sql.Batch();
+        var accounts = batch.Add("select id, name || case when coalesce(institution, '') in ('', name) then '' else ' · ' || institution end, not ai_hidden from accounts where user_id = $1 order by is_active desc, lower(name), id", r => new TidyAccount(r.GetGuid(0), r.GetString(1), r.GetBoolean(2)), c.UserId);
+        var installed = batch.Add("select key, value::text from instance_settings where key = any($1)", r => (Key: r.GetString(0), Json: r.GetString(1)), (object)Installed);
+        var mine = batch.Add("select key, value::text from user_settings where user_id = $1 and key = any($2)", r => (Key: r.GetString(0), Json: r.GetString(1)), c.UserId, new[] { HubAi.EnabledKey, TidyAiWeekly.Key });
+        await batch.RunAsync(c.Ct);
+        bool Is(string key) => mine.Items.Any(r => r.Key == key && r.Json == "true");
+        return new TidyAiSettings(accounts.Items, Is(TidyAiWeekly.Key), Access(installed.Items.ToDictionary(r => r.Key, r => r.Json, StringComparer.Ordinal), Is(HubAi.EnabledKey)));
+    }
+
+    private TidyAiAccess Access(IReadOnlyDictionary<string, string> rows, bool on)
+    {
+        var ai = keys.AiFrom(rows);
+        if (!ai.Complete) return new TidyAiAccess(AiSource.None, null, null, on);
+        if (ai.Platform) return new TidyAiAccess(AiSource.Server, ai.Host, ai.Model, on);
+        var chosen = rows.TryGetValue(HubAi.ModelKey, out var json) ? JsonSerializer.Deserialize<string>(json) : null;
+        return new TidyAiAccess(ai.Own ? AiSource.Own : AiSource.Hub, ai.Host, chosen is null or "default" ? null : chosen, on);
     }
 }
 
