@@ -1,4 +1,4 @@
-/* "Geldfluss": the picture in its three looks; tokens only, the class names start with fl- */
+/* "Geldfluss": tokens only, the class names start with fl- */
 .fl { display: grid; gap: var(--s4); min-width: 0; container: fl / inline-size; }
 .fl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); }
 .fl-three { flex: 1 1 18rem; max-width: 34rem; }
@@ -7,7 +7,7 @@
 .fl-notes p { margin: 0; }
 .fl h2 { margin: 0; font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
 
-/* A: the two sides, the bar and the bands between them; every height comes from the server */
+/* the two sides, the bar and the bands between them; every height comes from the server */
 .fl-bands { display: grid; grid-template-columns: minmax(0, 6.2rem) minmax(20px, 1fr) 12px minmax(28px, 1.6fr) minmax(0, 9.4rem); align-items: center; row-gap: var(--s3); min-width: 0; }
 .fl-bands > h2 { grid-column: 1 / 3; }
 .fl-bands > h2 + h2 { grid-column: 4 / 6; justify-self: end; }
@@ -42,21 +42,3 @@ a.fl-row:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 0
   .fl-name > b { font-size: inherit; }
   .fl-name small { display: inline; }
 }
-
-/* B: one area, cut anew for a wide and for a narrow place */
-.fl-areas { display: grid; gap: var(--s3); }
-.fl-map { display: block; min-width: 0; }
-.fl-wide { display: none; }
-@container fl (min-width: 760px) { .fl-wide { display: block; } .fl-tall { display: none; } }
-.fl-area > rect { fill: color-mix(in oklab, var(--cat) 26%, var(--surface)); }
-.fl-map a:hover rect { fill: color-mix(in oklab, var(--cat) 40%, var(--surface)); }
-.fl-map a:focus-visible { outline: none; }
-.fl-map a:focus-visible rect { fill: color-mix(in oklab, var(--cat) 48%, var(--surface)); }
-.fl-area > text { fill: var(--text); font-size: 15px; }
-.fl-area > .fl-t { font-weight: 600; }
-.fl-area > .fl-v { font-variant-numeric: tabular-nums; }
-.fl-area > .fl-s { fill: var(--text-2); font-size: 13px; }
-.fl-sign { overflow: visible; }
-.fl-sign > .icon { width: 18px; height: 18px; translate: -9px -9px; color: color-mix(in oklab, var(--cat) 60%, var(--text)); }
-.fl-list { display: grid; gap: var(--s2); min-width: 0; }
-.fl-list > h2 { padding-inline: var(--s4); }

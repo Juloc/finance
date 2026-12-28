@@ -8,27 +8,23 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Analyse › Geldfluss (PAGES.md): where the money of the period came from and where it went, as one picture from the same figures as Auswertung. The address holds the period and the accounts as there; <c>?in=</c> looks into one category
-/// (<c>none</c> without one, <c>rest</c> the small ones together). Three looks until the owner has chosen (<see cref="Looks.MoneyFlow"/>).
+/// (<c>none</c> without one, <c>rest</c> the small ones together).
 /// </summary>
 [Page("/analysis/flow/{q?}", FinanzenHost.Perm.Read)]
-[Budget(Calls = 2, Trips = 21, Kb = 150, Ms = 150)]
-public sealed class FlowPage(ReadAnalysisView read, ReadLooks looks, TimeProvider time) : Page
+[Budget(Calls = 1, Trips = 21, Kb = 150, Ms = 150)]
+public sealed class FlowPage(ReadAnalysisView read, TimeProvider time) : Page
 {
     private AnalysisAddress _address = new();
     private AnalysisView _view = null!;
     private DateOnly _today;
-    private bool _admin;
-    private char _look = Looks.First;
 
     public override async ValueTask Load(PageContext c)
     {
         _address = AnalysisAddress.Read(c.Route("q")) with { Page = AnalysisAddress.FlowPage, In = AnalysisAddress.Into(c.Query("in")) };
         _today = AnalysisService.Today(time);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, _address.Ask());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } set) _look = set.Value[Looks.MoneyFlow];
     }
 
     public override void Define(PageBody page)
@@ -43,7 +39,6 @@ public sealed class FlowPage(ReadAnalysisView read, ReadLooks looks, TimeProvide
             page.Add(new Notice("warn", new T("err.analysis.no_pay_day")));
             return;
         }
-        if (_admin) page.Add(new LookSwitch(Looks.MoneyFlow, _look, _address.Href()));
         page.Add(new Piece((ref Html h) =>
         {
             var words = new AnalysisWords(h.Texts.Language == "de", look, _view);
@@ -56,7 +51,7 @@ public sealed class FlowPage(ReadAnalysisView read, ReadLooks looks, TimeProvide
             Figures(ref h, look, words, flow, parts);
             h.Close(Tag.Div);
             if (shown.Total <= 0) new Card(null, new EmptyState(Ic.Search, "analysis.empty.title", "analysis.empty.text")).Write(ref h);
-            else new FlowPicture(shown, parts, _look).Write(ref h);
+            else new FlowPicture(shown, parts).Write(ref h);
             Notes(ref h, look);
             h.Close(Tag.Div);
         }));
@@ -175,14 +170,7 @@ internal sealed class FlowParts(AnalysisLookData look, AnalysisView view, Analys
     }
 
     /// <summary>All bookings of the category that is looked into.</summary>
-    public string? AllBookings => inside is null ? null : BookingsOf(inside);
-
-    public string BookingsOf(LookCategory c) => Bookings("out", c.Id is null ? null : c.Subtree, null, c.Id is null);
-
-    /// <summary>The category a part stands for, with what it is made of.</summary>
-    public LookCategory? Of(FlowPart p) => inside is null && p.Kind is FlowPart.Category or FlowPart.NoCategory ? look.Categories.FirstOrDefault(c => c.Id == p.Id) : null;
-
-    public FlowParts Within(LookCategory c) => new(look, view, address, words, c, within);
+    public string? AllBookings => inside is null ? null : Bookings("out", inside.Id is null ? null : inside.Subtree, null, inside.Id is null);
 
     private string Bookings(string direction, Guid[]? categories, Guid? merchant = null, bool uncategorised = false) => AnalysisLinks.Bookings(look.Period, address, direction, categories, merchant, uncategorised);
 

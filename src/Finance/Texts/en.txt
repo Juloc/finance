@@ -3720,7 +3720,6 @@ flow.out = Spent
 flow.kept = Kept
 flow.over = Overspent
 flow.to = Where it goes
-flow.each = In detail
 flow.incomplete = Without amounts that lack a rate: {what}.
 flow.k.income_rest = Other income
 flow.k.refund = Refunds

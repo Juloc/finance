@@ -91,24 +91,6 @@ public class MoneyFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((35m, 5m, 10m), (Of(merchants.To, FlowPart.Merchant), Of(merchants.To, FlowPart.NoMerchant), Of(merchants.From, FlowPart.Refund)));
     }
 
-    [Theory]
-    [InlineData(700, 440)]
-    [InlineData(300, 540)]
-    public void The_areas_are_as_large_as_the_shares_and_do_not_overlap(double width, double height)
-    {
-        double[] shares = [0.02, 0.4, 0.25, 0.13, 0.1, 0.06, 0.04];
-        var places = FlowAreas.Cut(shares, width, height);
-        for (var i = 0; i < places.Length; i++)
-        {
-            var p = places[i];
-            Assert.True(p.X >= 0 && p.Y >= 0 && p.X + p.W <= width + 0.01 && p.Y + p.H <= height + 0.01);
-            Assert.InRange(p.W * p.H, shares[i] * width * height - (p.W + p.H + 8) * 4, shares[i] * width * height + 0.01);       // less the gap beside it
-            for (var j = 0; j < i; j++)
-                Assert.True(p.X + p.W <= places[j].X + 0.01 || places[j].X + places[j].W <= p.X + 0.01 || p.Y + p.H <= places[j].Y + 0.01 || places[j].Y + places[j].H <= p.Y + 0.01);
-        }
-        Assert.Single(FlowAreas.Cut([1], width, height));
-    }
-
     [Fact]
     public async Task The_page_shows_the_figures_of_the_analysis_and_never_another_persons()
     {
@@ -127,7 +109,6 @@ public class MoneyFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var whole = await PageAsync(p, address);
         foreach (var amount in new[] { "1.000 €", "235 €", "765 €", "175 €", "60 €" }) Assert.Contains(amount, whole);
         Assert.Contains("?in=" + tree["food"].ToString("D"), whole);
-        Assert.DoesNotContain("name=\"look\"", whole.Replace("&quot;", "\""));       // the looks are an administrator's
 
         var inside = await PageAsync(p, address + "?in=" + tree["food"].ToString("D"));
         Assert.Contains("45 €", inside);        // the subcategory
