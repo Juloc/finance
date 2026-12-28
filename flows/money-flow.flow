@@ -4,7 +4,7 @@ press Money flow
 expect url /analysis/flow
 expect text Spent
 open /analysis/flow/p%3Dyear
-press Wohnen
+press Wohnen*
 expect text No subcategory
 expect text All bookings
 open /analysis/choose/period?q=p%3Dyear&page=flow
