@@ -1,5 +1,6 @@
 using System.Net;
 using Base.Data;
+using Base.Service;
 using Base.Web.Settings;
 using Finance.Banks;
 using Finance.Merchants;
@@ -45,6 +46,27 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(["n26.com", "www.sparkasse.de"], AskedHosts);                                 // DKB has no picture of its own: its sign stays
         Assert.Equal(2, await RowsAsync("bytes is null"));
+    }
+
+    /// <summary>In a window of the desk the session is the framed cookie: a picture answers it as the page does (404: let in, no such picture), and only when the browser says the request is of this origin.</summary>
+    [Theory]
+    [InlineData("/api/banks/pictures/nothing")]
+    [InlineData("/api/merchants/00000000-0000-7000-8000-00000000abcd/picture")]
+    public async Task A_picture_takes_the_session_of_a_framed_window(string url)
+    {
+        FinanceApp.SkipIfMissing();
+        var framed = Cookies.FramedName(new AppId(FinanzenHost.AppIdValue), https: false) + app.Anna.Cookie[app.Anna.Cookie.IndexOf('=')..];
+        async Task<HttpStatusCode> Ask(string? site)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("Cookie", framed);
+            if (site is not null) request.Headers.Add("Sec-Fetch-Site", site);
+            using var answer = await app.Anna.SendRawAsync(request, HttpCompletionOption.ResponseHeadersRead, None);
+            return answer.StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.NotFound, await Ask("same-origin"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Ask("cross-site"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Ask(null));
     }
 
     [Fact]

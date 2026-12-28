@@ -87,8 +87,10 @@ internal sealed class LegacyGuard(RequestDelegate next, AppId app)
             return;
         }
         var scope = ctx.RequestServices.GetRequiredService<RequestScope>();
-        var caller = await scope.ResolveCallerAsync(request.Cookies[Cookies.SessionName(app, request.IsHttps)], ctx.RequestAborted);
-        if (scope.NewSessionToken is { } fresh) ctx.Response.Cookies.Append(Cookies.SessionName(app, request.IsHttps), fresh, Cookies.Options(request, TimeSpan.FromDays(Cookies.SessionDays)));
+        // the base's own reading: in a window of the desk (JulOS) the session is the framed cookie, never only the normal one
+        var read = Cookies.ReadSession(app, request);
+        var caller = await scope.ResolveCallerAsync(read.Value, ctx.RequestAborted);
+        if (scope.NewSessionToken is { } fresh) Cookies.WriteSession(ctx.Response, request, app, fresh, read.Framed);
         if (caller is null) { await HttpErrors.WriteAsync(ctx, Error.Unauthorized()); return; }
         if (!scope.Allows(changes ? FinanzenHost.Perm.Write : FinanzenHost.Perm.Read)) { await HttpErrors.WriteAsync(ctx, Error.Forbidden()); return; }
         // the body limit comes after the session and the permission (as in 0.x): a larger limit the endpoint declares counts only behind them, an anonymous caller never gets it and never has a body read

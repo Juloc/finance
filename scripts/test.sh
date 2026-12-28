@@ -10,7 +10,7 @@ if [ -z "${FINANCE_TEST_DB:-}" ]; then
   # the label names the chat that started it, so its cleanup finds it (C-08)
   docker run -d --rm --name "$name" --label agent.chat="${AGENT_CHAT:-manual}" -e POSTGRES_DB=finance -e POSTGRES_USER=finance -e POSTGRES_PASSWORD=test-throwaway \
     -p 127.0.0.1::5432 postgres:18 >/dev/null
-  trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+  trap 'docker rm -fv "$name" >/dev/null 2>&1 || true' EXIT
   port="$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')"
   for _ in $(seq 1 60); do
     docker exec "$name" pg_isready -U finance -d finance >/dev/null 2>&1 && break
