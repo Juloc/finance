@@ -93,7 +93,7 @@
 .tu-side small { color: var(--ok); font-size: var(--text-s); }
 .tu-side.off small { color: var(--text-2); }
 .tu-note { grid-column: 1 / -1; color: var(--text-2); font-size: var(--text-s); }
-@media (max-width: 899px) { .tu-pairs > li { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1199px) { .tu-pairs > li { grid-template-columns: minmax(0, 1fr); } }
 .tu-names .tu-what b { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 599px) {
   .tu-names li { display: grid; padding: var(--s2) 0; }
