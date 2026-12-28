@@ -413,7 +413,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, status);
         foreach (var id in new[] { top, under })
         {
-            Assert.Contains($"data-pf-card=\"/categories/{id}\"", html);
+            Assert.Contains($"data-pf-card=\"/categories/{id}/edit\"", html);
             Assert.Contains($"data-pf-card=\"/categories/new?parent={id}\"", html);
         }
         var fold = html[html.IndexOf($"value=\"{top}\"", StringComparison.Ordinal)..];

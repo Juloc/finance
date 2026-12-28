@@ -329,6 +329,16 @@ The base's `PickField`, `PickList` and `CheckTree` for all three; `Picks` turns 
 
 The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with its main category, "Zusammenlegen" and "Beide behalten" (the question about this pair stays away, "Zurück" in the message; kept in `hint_answers` as `tidy:<source key>:<target key>`), and a link to all of them when there are more. A phone says under a group how many bookings it has and what is left of its budget. Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
 
+### One category, one merchant, one collection (`/categories/{id}`, `/merchants/{id}`, `/collections/{id}`), as built (2026-12-29)
+
+All three open on the result, built like the page of a loan or an asset (`ResultScreen`); the form is behind "Bearbeiten" as a window (`…/edit`, the one the category picker opens too).
+
+- **Head:** mark, name, what it lies under; for a category and a merchant this month, the average of the months that are over (from the first booking on) and the last twelve months. A thing most of whose bookings come in speaks of income; what went the other way stands small under the year.
+- **A category** counts everything under it: a column a month, its subcategories with their year (what lies on the category itself is a row of its own, so the rows make up the year), the latest bookings.
+- **A merchant:** a column a month, the latest bookings, its spellings (each can go but the last one) and "Gehört vielleicht dazu".
+- **A collection:** spent, received and net (in the report currency when it holds several), its note, what it was spent on by main category, the latest bookings.
+- What counts is `counted_rows`, booked: a payment into savings and the whole payment of a loan count here, other than on Auswertung.
+
 ### Kategorien (`#/categories`, Einstellungen › Ordnen)
 
 - **A page with its name and the back arrow**; no sum. A toolbar on top: search, and one chip "Archivierte zeigen".

@@ -1,3 +1,4 @@
+using Finance.Analysis;
 using System.Globalization;
 using Base.Core;
 using Base.Service;
@@ -69,76 +70,109 @@ public sealed class CollectionsPage(ReadCollections read) : Page
     }
 }
 
-/// <summary>One collection: its sums per currency (and in the report currency), what is pending, and the ways on to its bookings, to adding bookings and to its form.</summary>
+/// <summary>One collection, to read: what it cost and brought in, what it was spent on, its latest bookings; adding bookings and its form are in the bar.</summary>
 [Page("/collections/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class CollectionPage(ReadCollections read, ConvertCollections convert) : Page
+[Budget(Calls = 6, Trips = 14)]    // the converted sums and what it was spent on are read on their own connections (the report currency, the rows, the rates)
+public sealed class CollectionPage(ReadCollections read, ConvertCollections convert, ReadCollectionParts parts, ReadCategories categories, ReadBookings bookings) : Page
 {
     private CollectionRow _row = null!;
     private CollectionConverted? _converted;
+    private CollectionParts _parts = null!;
+    private IReadOnlyList<Category> _categories = [];
+    private BookingsView _bookings = null!;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var r = await c.Run(read, new CollectionsQuery(c.RouteGuid("id") ?? Guid.Empty));
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new CollectionsQuery(id));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _row = r.Value.Rows[0];
-        // the report-currency figure only when the collection holds more than one currency or one that is not the report's: with one currency the sums say it all
+        // the report-currency figure only when the collection holds more than one currency: with one the sums say it all
         if (_row.Sums.Count > 1)
         {
             var conv = await c.Run(convert, r.Value);
             if (conv.Ok) _converted = conv.Value.GetValueOrDefault(_row.Id);
         }
+        var p = await c.Run(parts, new ById(id));
+        var all = await c.Run(categories, default);
+        var b = await c.Run(bookings, ThingParts.Latest(null, null, id));
+        if (!p.Ok || !all.Ok || !b.Ok) { c.Fail((p.Error ?? all.Error ?? b.Error)!); return; }
+        (_parts, _categories, _bookings) = (p.Value, all.Value.Items, b.Value);
     }
 
     public override void Define(PageBody page)
     {
-        page.TitleOf(_row.Name).Back("/collections").Layout("narrow stack");
+        page.TitleOf(_row.Name).Back("/collections").HeadUnseen();
+        var here = "/collections/" + _row.Id;
         var dates = CollectionLook.Dates(_row);
-        if (dates.Length > 0) page.SubOf(dates);
-        if (_row.Note.Length > 0) page.Add(new Card(null, new Text(_row.Note)));
-        page.Add(new Card("collection.numbers", new SumsCard(_row.Sums)));
-        if (_row.Pending > 0) page.Add(new Notice("", new Say("collection.pending." + (_row.Pending == 1 ? "one" : "other"), ("n", _row.Pending.ToString(CultureInfo.InvariantCulture)))));
-        if (_converted is { } c)
-        {
-            page.Add(new Notice("", new Piece((ref Html h) => new Say("collection.in_report", ("out", PlanText.Money(h, PlanText.Num(c.Out.Amount), c.Out.Currency)), ("in", PlanText.Money(h, PlanText.Num(c.In.Amount), c.In.Currency))).Write(ref h))));
-            // a sum without the amounts that lack a rate is never shown as if it were whole (a missing rate is 'incomplete', never 1:1 or 0)
-            if (!c.Out.Complete || !c.In.Complete)
-                page.Add(new Notice("warn", new Say("total.missing", ("what", string.Join(", ", c.Out.Missing.Keys.Union(c.In.Missing.Keys).Order())))));
-        }
-        if (_row.Bookings == 0) page.Add(new EmptyState(Ic.List, "collection.empty.title", "collection.empty.text"));
-        else page.Add(new Card(null, new LinkRow("collection.view_bookings", _row.Bookings.ToString(CultureInfo.InvariantCulture), "/bookings?collectionId=" + _row.Id)));
+        IComponent sub = dates.Length > 0 ? new Text(dates) : new T("collection.state." + _row.Status);
+        var head = new ResultHead(new Avatar(_row.Name) { IconName = _row.Icon is { } own && IconSprite.Has(own) ? own : "folder", Cat = _row.Color ?? 0 }, _row.Name, sub, Figures());
+        List<IComponent> left = [];
+        if (_row.Note.Length > 0) left.Add(new ResultPart("collection.note", new Text(_row.Note)));
+        left.AddRange(Spent());
+        if (_row.Sums.Count > 1) left.Add(new ResultPart("collection.numbers", new SumsCard(_row.Sums)));
+        List<IComponent> right = [ThingParts.Bookings(_bookings, new BookingsQuery(CollectionId: _row.Id))];
+        if (_row.Pending > 0) right.Add(new Muted(new Say("collection.pending." + (_row.Pending == 1 ? "one" : "other"), ("n", _row.Pending.ToString(CultureInfo.InvariantCulture)))));
+        page.Add(new ResultScreen(head, [.. left], [.. right]));
         if (_write)
             page.Add(new ActionBar(null, null,
-                new LinkButton($"/collections/{_row.Id}/add", "collection.add_bookings", ButtonKind.Primary) { IconName = Ic.Plus },
-                new LinkButton($"/collections/{_row.Id}/edit", "collection.edit", ButtonKind.Quiet) { IconName = Ic.Edit }));
+                new LinkButton(here + "/add", "collection.add_bookings", ButtonKind.Primary) { IconName = Ic.Plus },
+                new LinkButton(here + "/edit", "common.edit", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
+                new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }) { Pill = true });
+    }
+
+    /// <summary>What went out, what came in and what is left between them: in its one currency, or in the report currency when it holds several.</summary>
+    private ResultFigure[] Figures()
+    {
+        static decimal Num(string value) => ImportNumber.TryParse(value, ImportNumber.ThreeDigitTail.Decimal, out var n) ? n : 0m;
+        var (paid, received, currency) = _converted is { } c ? (PlanText.Num(c.Out.Amount), PlanText.Num(c.In.Amount), c.Out.Currency)
+            : _row.Sums.Count == 1 ? (Num(_row.Sums[0].Out), Num(_row.Sums[0].In), _row.Sums[0].Currency) : (0m, 0m, _parts.Currency);
+        // a sum without the amounts that lack a rate is never shown as if it were whole (a missing rate is 'incomplete', never 1:1 or 0)
+        IComponent? left = _converted is { } v && (!v.Out.Complete || !v.In.Complete) ? new Say("total.missing", ("what", string.Join(", ", v.Out.Missing.Keys.Union(v.In.Missing.Keys).Order()))) : null;
+        Piece Whole(decimal value) => new((ref Html h) => h.Text(PlanText.Money(h, value, currency)));
+        return
+        [
+            new("collection.out", Whole(Math.Abs(paid)), new Piece((ref Html h) => h.Plural("categories.bookings", (int)Math.Min(_row.Bookings, int.MaxValue)))),
+            new("collection.in", Whole(received)),
+            new("collection.net", Whole(paid + received), left),
+        ];
+    }
+
+    /// <summary>What it was spent on, by main category, the largest first.</summary>
+    private IComponent[] Spent()
+    {
+        var byId = _categories.ToDictionary(x => x.Id);
+        Guid Root(Guid id) { while (byId.TryGetValue(id, out var c) && c.ParentId is { } up) id = up; return id; }
+        var sums = _parts.Parts.GroupBy(p => Root(p.Category)).Select(g => (Category: byId.GetValueOrDefault(g.Key), Sum: g.Sum(p => p.Spending))).Where(x => x.Sum > 0).OrderByDescending(x => x.Sum).ToList();
+        if (sums.Count == 0) return [];
+        var rows = new ResultRows(sums.Select(x => new ResultRow(
+            new Avatar(x.Category?.Name ?? "") { IconName = x.Category?.Icon is { } icon && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = x.Category?.Color ?? 0 },
+            x.Category is { } c ? new Text(c.Name) : new T("category.none"), null, new Piece((ref Html h) => h.Text(PlanText.Money(h, x.Sum, _parts.Currency))),
+            BookingsAddress.Href("/bookings", x.Category is { } of ? new BookingsQuery(CollectionId: _row.Id, CategoryIds: [.. byId.Keys.Where(k => Root(k) == of.Id)]) : new BookingsQuery(CollectionId: _row.Id, Uncategorised: true)))));
+        return [new ResultPart("collection.spent_on", rows) { Bare = true }, .. _parts.Missing.Count == 0 ? Array.Empty<IComponent>() : [new Muted(new Say("wealth.without", ("what", string.Join(", ", _parts.Missing))))]];
     }
 
     private sealed class SumsCard(IReadOnlyList<CollectionSum> sums) : IComponent
     {
         public void Write(ref Html h)
         {
-            if (sums.Count == 0) { h.T("collection.empty.title"); return; }
             List<ValueLine> lines = [];
             foreach (var s in sums)
             {
-                var outgoing = (ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m);
-                var incoming = (ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m);
-                lines.Add(Line("collection.out", outgoing, s.Currency));
-                lines.Add(Line("collection.in", incoming, s.Currency));
-                lines.Add(Line("collection.net", outgoing + incoming, s.Currency));
+                var outgoing = ImportNumber.TryParse(s.Out, ImportNumber.ThreeDigitTail.Decimal, out var o) ? o : 0m;
+                var incoming = ImportNumber.TryParse(s.In, ImportNumber.ThreeDigitTail.Decimal, out var i) ? i : 0m;
+                lines.Add(new(new Text(s.Currency), new Piece((ref Html w) => MoneyText.Write(ref w, outgoing + incoming, s.Currency, plusSign: true))));
             }
             new ValuesBox([.. lines]).Write(ref h);
         }
-
-        private static ValueLine Line(string key, decimal amount, string currency) =>
-            new(new T(key), new Piece((ref Html h) => MoneyText.Write(ref h, amount, currency, plusSign: key == "collection.in")));
     }
 }
 
 internal static class CollectionForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, CollectionRow? c, string back, string? deleteHref)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, CollectionRow? c, string back)
     {
         const string id = "dialog-form";
         return new DialogCard(titleKey, back,
@@ -149,7 +183,7 @@ internal static class CollectionForm
                 new FormControl("endsOn", "collection.to", state, ControlKind.Date, start: c?.EndsOn?.ToString("yyyy-MM-dd") ?? ""),
                 new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""),
                 new FormWide(new FormControl("note", "collection.note", state, ControlKind.Multiline, 2000, start: c?.Note ?? "")))) { Id = id }],
-            deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
+            [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
@@ -169,7 +203,7 @@ public sealed class CollectionNewPage(CreateCollection create) : Page
         return made.Ok ? PageResult.Redirect("/collections/" + made.Value.Id, "collection.added") : PageResult.From(made.Error!);
     }
 
-    public override void Define(PageBody page) => page.Title("collection.new").AddDialog(CollectionForm.Dialog("collection.new", "/collections/new", Form, null, "/collections", null));
+    public override void Define(PageBody page) => page.Title("collection.new").AddDialog(CollectionForm.Dialog("collection.new", "/collections/new", Form, null, "/collections"));
 }
 
 [Page("/collections/{id:guid}/edit", FinanzenHost.Perm.Write)]
@@ -192,7 +226,7 @@ public sealed class CollectionEditPage(ReadCollections read, UpdateCollection up
     }
 
     public override void Define(PageBody page) =>
-        page.Title("collection.edit").AddDialog(CollectionForm.Dialog("collection.edit", $"/collections/{_row.Id}/edit", Form, _row, "/collections/" + _row.Id, $"/collections/{_row.Id}/delete"));
+        page.Title("collection.edit").AddDialog(CollectionForm.Dialog("collection.edit", $"/collections/{_row.Id}/edit", Form, _row, "/collections/" + _row.Id));
 }
 
 /// <summary>The question before a collection is deleted: its bookings stay, a budget's scope that names it refuses.</summary>

@@ -60,11 +60,15 @@ public sealed class ResultPart(string titleKey, params IComponent[] body) : ICom
     /// <summary>The body brings its own box (the rows of a list); without it, it stands in a card.</summary>
     public bool Bare { get; init; }
 
+    /// <summary>What stands small at the right of the title: the time the figures of the rows are of.</summary>
+    public IComponent? Right { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("vc-part"u8);
         h.Open(Tag.H2); h.Class("vc-title"u8);
         h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span);
+        if (Right is not null) { h.Open(Tag.Small); Right.Write(ref h); h.Close(Tag.Small); }
         h.Close(Tag.H2);
         if (!Bare) { h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-price"u8); }
         foreach (var part in body) part.Write(ref h);

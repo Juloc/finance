@@ -75,6 +75,25 @@ public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts
     }
 }
 
+/// <summary>One merchant, or a category with the ones under it.</summary>
+public sealed record ThingAsk(Guid? Merchant = null, Guid[]? Categories = null);
+
+/// <summary>The last twelve months of a merchant or a category, for its page.</summary>
+// stopgap (move to base 1.0): see ReadAnalysis
+[NoTool("feeds the pages of a merchant and a category; the tool reads the analysis or the bookings")]
+public sealed class ReadThingMonths(AnalysisService analysis) : StoreRead<ThingAsk, ThingMonths>
+{
+    protected override async ValueTask<Result<ThingMonths>> Run(Call<ThingAsk> c) => await analysis.ThingAsync(c.UserId, c.In.Merchant, c.In.Categories ?? (c.In.Merchant is null ? [] : null), c.Ct);
+}
+
+/// <summary>What a collection was spent on, for its page.</summary>
+// stopgap (move to base 1.0): see ReadAnalysis
+[NoTool("feeds the page of a collection; the tool reads the analysis of a collection")]
+public sealed class ReadCollectionParts(AnalysisService analysis) : StoreRead<ById, CollectionParts>
+{
+    protected override async ValueTask<Result<CollectionParts>> Run(Call<ById> c) => await analysis.CollectionPartsAsync(c.UserId, c.In.Id, c.Ct);
+}
+
 /// <summary>A name the page of the analysis writes: of an account, a merchant or the collection it is narrowed to.</summary>
 public sealed record AnalysisName(Guid Id, string Name);
 

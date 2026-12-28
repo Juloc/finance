@@ -62,7 +62,7 @@ internal static class Picks
             return new PickRow(x.Id.ToString(), x.Name, x.ParentId?.ToString())
             {
                 Icon = icon is not null && IconSprite.Has(icon) ? icon : null, Colour = (x.Color ?? parent?.Color ?? 9) % 10,
-                EditHref = "/categories/" + x.Id.ToString("D"), AddHref = Depth(x) < CategoryStore.MaxDepth ? "/categories/new?parent=" + x.Id.ToString("D") : null,
+                EditHref = "/categories/" + x.Id.ToString("D") + "/edit", AddHref = Depth(x) < CategoryStore.MaxDepth ? "/categories/new?parent=" + x.Id.ToString("D") : null,
             };
         })];
     }

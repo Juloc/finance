@@ -4,6 +4,7 @@ using Base.Service;
 using Base.Ui;
 using Finance.Bookings;
 using Finance.Budgets;
+using Finance.Analysis;
 using Finance.Categories;
 using Finance.Services;
 
@@ -273,7 +274,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         Mark(ref h, root);
         h.Open(Tag.Span); h.Class("kg-name"u8);
         h.Open(Tag.B);
-        if (children.Count == 0 && write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + root.Id.ToString("D")); h.Text(root.Name); h.Close(Tag.A); } else h.Text(root.Name);
+        if (children.Count == 0) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + root.Id.ToString("D")); h.Text(root.Name); h.Close(Tag.A); } else h.Text(root.Name);
         h.Close(Tag.B);
         h.Open(Tag.Span); h.Class("kg-wide"u8);
         if (children.Count > 0) { SubNumber(ref h, "categories.subs", children.Count); h.Text(" · "); }
@@ -306,7 +307,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
                 Mark(ref h, child);
                 h.Open(Tag.Span); h.Class("kg-name"u8);
                 h.Open(Tag.B);
-                if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + child.Id.ToString("D")); h.Text(child.Name); h.Close(Tag.A); } else h.Text(child.Name);
+                h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + child.Id.ToString("D")); h.Text(child.Name); h.Close(Tag.A);
                 h.Close(Tag.B);
                 h.Open(Tag.Span);
                 if (child.ParentId != root.Id) h.Text(string.Join(" › ", CategoryLook.Path(child, _byId, root)) + " · ");
@@ -368,7 +369,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         if (!write) return new Menu("common.more_choices", view) { IconName = "more-vertical" };
         var archived = c.ArchivedAt is not null;
         return new Menu("common.more_choices",
-            MenuItem.Link("common.edit", "/categories/" + id, Ic.Edit),
+            MenuItem.Link("common.edit", $"/categories/{id}/edit", Ic.Edit),
             MenuItem.Link("category.add_child", "/categories/new?parent=" + id, Ic.Plus),
             view,
             MenuItem.Link("category.merge", $"/categories/{id}/merge", Ic.List),
@@ -392,7 +393,7 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
             h.Open(Tag.Li);
             Mark(ref h, c);
             h.Open(Tag.Span); h.Class("kg-name"u8);
-            h.Open(Tag.B); if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + c.Id.ToString("D")); h.Text(c.Name); h.Close(Tag.A); } else h.Text(c.Name); h.Close(Tag.B);
+            h.Open(Tag.B); h.Open(Tag.A); h.Set(Attr.Href, "/categories/" + c.Id.ToString("D")); h.Text(c.Name); h.Close(Tag.A); h.Close(Tag.B);
             h.Open(Tag.Span); SubNumber(ref h, "categories.bookings", c.Bookings); h.Close(Tag.Span);
             h.Close(Tag.Span);
             MenuOf(c).Write(ref h);
@@ -447,17 +448,16 @@ public sealed class CategoryTidyPage(ReadCategoryTidy read, MergeCategories merg
 
 internal static class CategoryForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, Category? c, IReadOnlyList<ChoiceCategory> all, Guid? parent, string? deleteHref, params IComponent[] more)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, Category? c, IReadOnlyList<ChoiceCategory> all, Guid? parent, string back)
     {
         const string id = "dialog-form";
-        return new DialogCard(titleKey, "/categories",
-            [new El(Tag.Div, new Form(action, new FormGrid(
+        return new DialogCard(titleKey, back,
+            [new Form(action, new FormGrid(
                 new FormControl("name", "category.name", state, maxLength: 100, start: c?.Name ?? "").Required().Autofocus(),
                 new PickField("parentId", "category.parent", state, CategoryLook.Parents(all, c?.Id)) { Start = c?.ParentId?.ToString() ?? parent?.ToString() ?? "", NoneKey = "category.root", NoneIcon = Ic.Folder },
                 new Muted("category.color_hint"),
-                new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""))) { Id = id }, new KeyRow(more)).Class("stack")],
-            deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/categories", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
+                new MarkChoice(state, CategoryDefaults.Marks, c?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", c?.Icon ?? ""))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
@@ -499,19 +499,89 @@ public sealed class CategoryNewPage(ReadBookingChoices choices, CreateCategory c
         return made.Ok ? PageResult.Redirect("/categories?made=" + made.Value.Id.ToString("D"), "category.added") : PageResult.From(made.Error!);
     }
 
-    public override void Define(PageBody page) => page.Title("category.new").AddDialog(CategoryForm.Dialog("category.new", "/categories/new", Form, null, _choices.Categories, _parent, null));
+    public override void Define(PageBody page) => page.Title("category.new").AddDialog(CategoryForm.Dialog("category.new", "/categories/new", Form, null, _choices.Categories, _parent, "/categories"));
 }
 
+/// <summary>
+/// One category with everything under it, to read: what it took this month and in a usual one, its twelve months, its subcategories and its latest bookings. "Bearbeiten" opens the form as a window (<see cref="CategoryEditPage"/>).
+/// </summary>
 [Page("/categories/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices choices, UpdateCategory update) : Page
+[Budget(Calls = 4, Trips = 12)]    // the months are read on their own connections (the report currency, the cells, the rates)
+public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, ReadBookings bookings) : Page
 {
     private Category _category = null!;
-    private BookingChoices _choices = new([], [], [], []);
+    private Dictionary<Guid, Category> _all = [];
+    private Guid[] _tree = [];
+    private ThingMonths _months = null!;
+    private BookingsView _bookings = null!;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        var r = await c.Run(read, default);
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _all = r.Value.Items.ToDictionary(x => x.Id);
+        if (c.RouteGuid("id") is not { } id || !_all.TryGetValue(id, out var found)) { c.Fail(Error.NotFound()); return; }
+        _category = found;
+        _tree = Tree(id);
+        var m = await c.Run(months, new ThingAsk(Categories: _tree));
+        var b = await c.Run(bookings, ThingParts.Latest(null, _tree));
+        if (!m.Ok || !b.Ok) { c.Fail((m.Error ?? b.Error)!); return; }
+        (_months, _bookings) = (m.Value, b.Value);
+    }
+
+    private Guid[] Tree(Guid id) => [id, .. _all.Values.Where(x => x.ParentId == id).SelectMany(x => Tree(x.Id))];
+
+    private Category? Parent(Category c) => c.ParentId is { } p ? _all.GetValueOrDefault(p) : null;
+
+    private int Colour(Category c) => c.Color ?? (Parent(c) is { } up ? Colour(up) : 0);
+
+    private Avatar Sign(Category c)
+    {
+        var icon = c.Icon;
+        for (var up = Parent(c); icon is null && up is not null; up = Parent(up)) icon = up.Icon;
+        return new Avatar(c.Name) { IconName = icon is not null && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = Colour(c) };
+    }
+
+    public override void Define(PageBody page)
+    {
+        var here = "/categories/" + _category.Id.ToString("D");
+        page.TitleOf(_category.Name).Back("/categories").HeadUnseen();
+        IComponent under = Parent(_category) is { } up ? new Link("/categories/" + up.Id.ToString("D"), new Text(up.Name)) : new T("category.root");
+        page.Add(new ResultScreen(new ResultHead(Sign(_category), _category.Name, under, ThingParts.Figures(_months)),
+            [.. ThingParts.Course(_months, Colour(_category)), .. Below()], [ThingParts.Bookings(_bookings, new BookingsQuery(CategoryIds: _tree))]));
+        if (_write) page.Add(new ActionBar(null, null, [
+            new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+            new LinkButton("/categories/new?parent=" + _category.Id.ToString("D"), "category.add_child", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(here + "/merge", "category.merge", ButtonKind.Quiet) { IconName = Sym.Arrows, Dialog = true },
+            new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }]) { Pill = true });
+    }
+
+    /// <summary>The categories right under it, each with everything under itself over the twelve months, the largest first.</summary>
+    private IComponent[] Below()
+    {
+        decimal Took(Category c) { var tree = Tree(c.Id); return _months.Parts.Where(p => tree.Contains(p.Category)).Sum(p => _months.Incoming ? p.Income : p.Spending); }
+        var under = _all.Values.Where(x => x.ParentId == _category.Id && x.ArchivedAt is null).Select(x => (Category: x, Sum: Took(x))).OrderByDescending(x => x.Sum).ThenBy(x => x.Category.Sort).ToList();
+        if (under.Count == 0) return [];
+        Piece Sum(decimal sum) => new((ref Html h) => h.Text(PlanText.Whole(h, sum, _months.Currency)));
+        List<ResultRow> rows = [.. under.Select(x => new ResultRow(Sign(x.Category), new Text(x.Category.Name), null, Sum(x.Sum), "/categories/" + x.Category.Id.ToString("D")))];
+        // what lies on the category itself, so the rows make up its year
+        var own = _months.Parts.Where(p => p.Category == _category.Id).Sum(p => _months.Incoming ? p.Income : p.Spending);
+        if (own != 0) rows.Add(new ResultRow(Sign(_category), new T("category.itself"), null, Sum(own), null));
+        return [new ResultPart("category.below", new ResultRows(rows)) { Bare = true, Right = new T("thing.year") }];
+    }
+}
+
+/// <summary>The form of one category as a window (<c>/categories/{id}/edit</c>), also over the window a category is chosen in.</summary>
+[Page("/categories/{id:guid}/edit", FinanzenHost.Perm.Write)]
+public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices choices, UpdateCategory update) : Page
+{
+    private Category _category = null!;
+    private BookingChoices _choices = new([], [], [], []);
+
+    public override async ValueTask Load(PageContext c)
+    {
         var r = await c.Run(read, default);
         if (!r.Ok) { c.Fail(r.Error!); return; }
         if (r.Value.Items.FirstOrDefault(x => x.Id == c.RouteGuid("id")) is not { } found) { c.Fail(Error.NotFound()); return; }
@@ -522,21 +592,13 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        if (!c.Allows(FinanzenHost.Perm.Write)) return PageResult.Fail(Error.Forbidden());
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var done = await c.Run(update, new CategoryUpdate(id, CategoryForm.Read(form, null)));
-        return done.Ok ? PageResult.Redirect("/categories", "category.saved") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect("/categories/" + id, "category.saved") : PageResult.From(done.Error!);
     }
 
-    public override void Define(PageBody page)
-    {
-        IComponent[] more = _write ? [
-                new LinkButton("/categories/new?parent=" + _category.Id, "category.add_child", ButtonKind.Tonal) { IconName = Ic.Plus }, new LinkButton($"/categories/{_category.Id}/merge", "category.merge", ButtonKind.Tonal) { IconName = Sym.Arrows },
-                new PostButton("/categories", "category.up") { IconName = Sym.Up, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "up")], Mini = false },
-                new PostButton("/categories", "category.down") { IconName = Ic.Down, Fields = [("do", "move"), ("id", _category.Id.ToString()), ("direction", "down")], Mini = false },
-                new PostButton("/categories", _category.ArchivedAt is null ? "category.archive" : "category.unarchive") { IconName = Ic.Inbox, Fields = [("do", "archive"), ("id", _category.Id.ToString()), ("archived", _category.ArchivedAt is null ? "1" : "0")], Mini = false }] : [];
-        page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", "/categories/" + _category.Id, Form, _category, _choices.Categories, null, _write ? $"/categories/{_category.Id}/delete" : null, more));
-    }
+    public override void Define(PageBody page) =>
+        page.Title("category.edit").AddDialog(CategoryForm.Dialog("category.edit", $"/categories/{_category.Id}/edit", Form, _category, _choices.Categories, null, "/categories/" + _category.Id));
 }
 
 /// <summary>"Alles aus „Kaffee“ nach …": the picker of the base chooses where everything goes; the first is deleted, or archived with the check box.</summary>

@@ -17,6 +17,9 @@ public sealed record DetailRow(string Month, string? Category, string? Merchant,
 public sealed record LargeRow(Guid Id, DateOnly Day, string Counterparty, string Purpose, string? Merchant, decimal Amount, string Currency, Guid? Category);
 
 /// <summary>The one reader of <c>counted_rows</c> for the analysis (ARCHITECTURE 16.1): booked rows only, grouped by what the page asks, a foreign currency kept by day so each day converts at its own rate. Every statement names the owner (DATA-03).</summary>
+/// <summary>What a merchant or a category took in one month, by category and currency.</summary>
+public sealed record ThingCell(string Month, Guid? Category, string Currency, DateOnly? RateDay, decimal Out, decimal In, long N, long NIn);
+
 public sealed class AnalysisStore(NpgsqlDataSource db)
 {
     public const string ByBucketMonth = "month", ByBucketDay = "day", ByCategoryMonth = "category_month", ByCategory = "category";
@@ -153,7 +156,7 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
         """
         select day, category_id, currency,
                coalesce(sum(amount) filter (where amount < 0 or original_account_id is not null), 0),
-               coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*)
+               coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*), count(*) filter (where amount > 0 and original_account_id is null)
         from counted_rows where status = 'booked' and user_id = $1 and day between $2 and $3
         group by 1, 2, 3
         """, r => new DayCell(r.GetFieldValue<DateOnly>(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetDecimal(3), r.GetDecimal(4), r.GetInt64(5)), userId, from, to);
@@ -201,6 +204,17 @@ public sealed class AnalysisStore(NpgsqlDataSource db)
         return [.. rows.Where(r => words.ContainsKey(r.Id)).Select(r => (Row: r, Words: words[r.Id])).Select(x =>
             new CountedRow(x.Row.Day, x.Words.Who, Banks.EnableBanking.TransactionPurpose.Readable(x.Words.Purpose), x.Row.Category, x.Row.Amount, x.Row.Currency, x.Words.Account, x.Row.Refund))];
     }
+
+    /// <summary>The booked rows that count of one merchant, of some categories or of a collection, by month, category and currency; a row of another currency by its day too, for its rate.</summary>
+    public Task<List<ThingCell>> ThingAsync(Guid userId, DateOnly from, DateOnly to, Guid? merchant, Guid[]? categories, string currency, CancellationToken ct, Guid? collection = null) => db.QueryAsync(
+        """
+        select to_char(date_trunc('month', day), 'YYYY-MM'), category_id, currency, case when currency = $6 then null else day end,
+               coalesce(sum(amount) filter (where amount < 0 or original_account_id is not null), 0), coalesce(sum(amount) filter (where amount > 0 and original_account_id is null), 0), count(*), count(*) filter (where amount > 0 and original_account_id is null)
+        from counted_rows where status = 'booked' and user_id = $1 and day between $2 and $3 and ($4::uuid is null or merchant_id = $4) and ($5::uuid[] is null or category_id = any($5))
+          and ($7::uuid is null or booking_id in (select m.booking_id from booking_collections m where m.user_id = $1 and m.collection_id = $7))
+        group by 1, 2, 3, 4
+        """, r => new ThingCell(r.GetString(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3), r.GetDecimal(4), r.GetDecimal(5), r.GetInt64(6), r.GetInt64(7)),
+        ct, userId, from, to, merchant, categories, currency, collection);
 
     /// <summary>The pending rows in the same window: not counted, and the page says how many.</summary>
     public Task<long> PendingAsync(Guid userId, DateOnly from, DateOnly to, AnalysisFilter filter, CancellationToken ct) =>

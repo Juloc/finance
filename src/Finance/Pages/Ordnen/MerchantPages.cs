@@ -2,6 +2,8 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Analysis;
+using Finance.Bookings;
 using Finance.Categories;
 using Finance.Merchants;
 using Finance.Services;
@@ -67,7 +69,7 @@ public sealed class MerchantsCommonPart(ReadCommonCounterparties read) : Part
 
 internal static class MerchantForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, MerchantRow? m, string firstSpelling, IReadOnlyList<ChoiceCategory> categories, string back, string? deleteHref, params IComponent[] more)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, MerchantRow? m, string firstSpelling, IReadOnlyList<ChoiceCategory> categories, string back)
     {
         const string id = "dialog-form";
         List<IComponent> fields =
@@ -77,8 +79,7 @@ internal static class MerchantForm
             new MarkChoice(state, CategoryDefaults.Marks, m?.Color?.ToString(CultureInfo.InvariantCulture) ?? "", m?.Icon ?? ""),
         ];
         if (m is null) fields.Add(new FormControl("spelling", "merchant.spelling_as", state, maxLength: 200, start: firstSpelling).Hint("merchant.spelling_as_hint"));
-        return new DialogCard(titleKey, back, [new Form(action, new FormGrid([.. fields])) { Id = id }, .. more],
-            deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
+        return new DialogCard(titleKey, back, [new Form(action, new FormGrid([.. fields])) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
@@ -105,38 +106,41 @@ public sealed class MerchantNewPage(ReadBookingChoices choices, CreateMerchant c
         return made.Ok ? PageResult.Redirect("/merchants/" + made.Value.Merchant.Id, "merchant.added") : PageResult.From(made.Error!);
     }
 
-    public override void Define(PageBody page) => page.Title("merchant.new").AddDialog(MerchantForm.Dialog("merchant.new", "/merchants/new", Form, null, _spelling, _choices.Categories, "/merchants", null));
+    public override void Define(PageBody page) => page.Title("merchant.new").AddDialog(MerchantForm.Dialog("merchant.new", "/merchants/new", Form, null, _spelling, _choices.Categories, "/merchants"));
 }
 
-/// <summary>One merchant: its name, category (a rule you can see on Regeln), colour and symbol, its spellings with what might belong to it, its picture, and the way to merge or delete it.</summary>
+/// <summary>
+/// One merchant, to read: what it took this month and in a usual one, its twelve months, its latest bookings, its spellings and what might belong to it. "Bearbeiten" opens the form as a window (<see cref="MerchantEditPage"/>).
+/// </summary>
 [Page("/merchants/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class MerchantPage(ReadMerchant read, ReadBookingChoices choices, UpdateMerchant update, AddMerchantSpelling add, RemoveMerchantSpelling remove, AnswerMerchantProposal answer, RemoveMerchantPicture removePicture) : Page
+[Budget(Calls = 4, Trips = 12)]    // the months are read on their own connections (the report currency, the cells, the rates)
+public sealed class MerchantPage(ReadMerchant read, ReadThingMonths months, ReadBookings bookings, RemoveMerchantSpelling remove, AnswerMerchantProposal answer, RemoveMerchantPicture removePicture) : Page
 {
     private MerchantDetail _detail = null!;
-    private BookingChoices _choices = new([], [], [], []);
+    private ThingMonths _months = null!;
+    private BookingsView _bookings = null!;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var r = await c.Run(read, new ById(id));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _detail = r.Value;
-        var all = await c.Run(choices, new ChoiceQuery());
-        if (all.Ok) _choices = all.Value;
+        var m = await c.Run(months, new ThingAsk(Merchant: id));
+        var b = await c.Run(bookings, ThingParts.Latest(id, null));
+        if (!m.Ok || !b.Ok) { c.Fail((m.Error ?? b.Error)!); return; }
+        (_months, _bookings) = (m.Value, b.Value);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        if (!c.Allows(FinanzenHost.Perm.Write)) return PageResult.Fail(Error.Forbidden());
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var here = "/merchants/" + id;
         switch (form.Get("do"))
         {
-            case "add_spelling":
-            {
-                var done = await c.Run(add, new SpellingInput(id, form.Get("text")));
-                return done.Ok ? PageResult.Redirect(here, "merchant.saved") : done.Error!.Code == "merchant.spelling_taken" ? PageResult.Redirect(here, "err.merchant.spelling_taken") : PageResult.Fail(done.Error);
-            }
             case "remove_spelling":
             {
                 var done = await c.Run(remove, new SpellingInput(id, form.Get("spelling")));
@@ -152,11 +156,7 @@ public sealed class MerchantPage(ReadMerchant read, ReadBookingChoices choices, 
                 var done = await c.Run(removePicture, new ById(id));
                 return done.Ok ? PageResult.Redirect(here, "merchant.picture_removed") : PageResult.Fail(done.Error!);
             }
-            default:
-            {
-                var done = await c.Run(update, new MerchantUpdate(id, MerchantForm.Read(form, false)));
-                return done.Ok ? PageResult.Redirect("/merchants", "merchant.saved") : PageResult.From(done.Error!);
-            }
+            default: return PageResult.Redirect(here);
         }
     }
 
@@ -164,31 +164,92 @@ public sealed class MerchantPage(ReadMerchant read, ReadBookingChoices choices, 
     {
         var m = _detail.Merchant;
         var here = "/merchants/" + m.Id;
-        List<IComponent> more =
+        var icon = m.Icon is { } own && IconSprite.Has(own) ? own : null;
+        page.TitleOf(m.Name).Back("/merchants").HeadUnseen();
+        var head = new ResultHead(new Avatar(m.Name) { Image = MerchantLook.Picture(m), IconName = icon, Cat = m.Color ?? (icon is null ? null : 0) }, m.Name,
+            m.CategoryId is { } category && m.CategoryName is { } name ? new Link("/categories/" + category.ToString("D"), new Text(name)) : new T("category.none"), ThingParts.Figures(_months));
+        IComponent[] spellings = [Spellings(here), .. _write ? [new Deferred($"/merchants/{m.Id}/proposals", 120, 120)] : Array.Empty<IComponent>()];
+        page.Add(new ResultScreen(head, ThingParts.Course(_months, m.Color ?? 1), [ThingParts.Bookings(_bookings, new BookingsQuery(MerchantId: m.Id))], spellings));
+        if (!_write) return;
+        List<IComponent> actions =
         [
-            new Card("merchant.spellings", new SpellingList(m.Id, _detail.Spellings, _write)),
+            new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+            new LinkButton(here + "/spelling", "merchant.spelling", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(here + "/merge", "merchant.merge", ButtonKind.Quiet) { IconName = Sym.Arrows, Dialog = true },
+            new LinkButton(here + "/picture", "merchant.photo", ButtonKind.Quiet) { IconName = Sym.Upload, Dialog = true, InMenu = true },
+            new LinkButton(here + "/logo", "merchant.fetch_logo", ButtonKind.Quiet) { IconName = Ic.Globe, Dialog = true, InMenu = true },
+            new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true },
         ];
-        if (_write)
-        {
-            more.Add(new Form(here, new HiddenField("do", "add_spelling"), new FormControl("text", "merchant.add_spelling", Form, maxLength: 200, start: "")) { Id = "spelling-form" });
-            more.Add(new Button("merchant.add", ButtonKind.Quiet) { IconName = Ic.Plus, FormId = "spelling-form" });
-            more.Add(new Deferred($"/merchants/{m.Id}/proposals", 120, 120));
-            List<IComponent> picture = [new LinkButton($"/merchants/{m.Id}/picture", "merchant.photo", ButtonKind.Quiet) { IconName = Sym.Upload }, new LinkButton($"/merchants/{m.Id}/logo", "merchant.fetch_logo", ButtonKind.Quiet) { IconName = Ic.Globe }];
-            if (m.PictureVersion is not null) picture.Add(new PostButton(here, "merchant.remove_picture") { IconName = Ic.Trash, Fields = [("do", "remove_picture")], Mini = false });
-            more.Add(new Card("merchant.change_picture", [.. picture]));
-            more.Add(new LinkButton($"/merchants/{m.Id}/merge", "merchant.merge", ButtonKind.Quiet) { IconName = Sym.Arrows });
-        }
-        if (!_write) { page.Title("merchants.title").TitleOf(m.Name).Back("/merchants").Add(new Card(null, new OrderRows([MerchantLook.Row(m) with { Href = null }]))); return; }
-        page.Title("merchant.title").AddDialog(MerchantForm.Dialog("merchant.title", here, Form, m, "", _choices.Categories, "/merchants", $"/merchants/{m.Id}/delete", [.. more]));
+        page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 
-    private sealed class SpellingList(Guid id, IReadOnlyList<string> spellings, bool write) : IComponent
+    /// <summary>How the banks write it; the last one cannot go.</summary>
+    private ResultPart Spellings(string here)
     {
-        public void Write(ref Html h)
+        if (_detail.Spellings.Count == 0) return new ResultPart("merchant.spellings", new Muted("merchant.no_spellings"));
+        List<IComponent> body = [new ResultRows(_detail.Spellings.Select(s => new ResultRow(null, new Text(s), null, null)
         {
-            new RowList(spellings.Select(s => new ListRow(null, new Text(s), null,
-                write && spellings.Count > 1 ? [new Piece((ref Html w) => PostButton.Write(ref w, "/merchants/" + id, "common.delete", ButtonKind.Quiet, null, false, [("do", "remove_spelling"), ("spelling", s)]))] : []))).Write(ref h);
-        }
+            Key = _write && _detail.Spellings.Count > 1 ? new PostButton(here, "common.delete") { IconName = Ic.Trash, IconOnly = true, Fields = [("do", "remove_spelling"), ("spelling", s)] } : null,
+        }))];
+        if (_write && _detail.Merchant.PictureVersion is not null) body.Add(new KeyRow(new PostButton(here, "merchant.remove_picture") { IconName = Ic.Trash, Fields = [("do", "remove_picture")], Mini = false }));
+        return new ResultPart("merchant.spellings", [.. body]) { Bare = true };
+    }
+}
+
+/// <summary>The form of one merchant as a window (<c>/merchants/{id}/edit</c>): its name, category (a rule you can see on Regeln), colour and symbol.</summary>
+[Page("/merchants/{id:guid}/edit", FinanzenHost.Perm.Write)]
+public sealed class MerchantEditPage(ReadMerchant read, ReadBookingChoices choices, UpdateMerchant update) : Page
+{
+    private MerchantRow _merchant = null!;
+    private BookingChoices _choices = new([], [], [], []);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _merchant = r.Value.Merchant;
+        var all = await c.Run(choices, new ChoiceQuery());
+        if (all.Ok) _choices = all.Value;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(update, new MerchantUpdate(id, MerchantForm.Read(form, false)));
+        return done.Ok ? PageResult.Redirect("/merchants/" + id, "merchant.saved") : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("merchant.edit").AddDialog(MerchantForm.Dialog("merchant.edit", $"/merchants/{_merchant.Id}/edit", Form, _merchant, "", _choices.Categories, "/merchants/" + _merchant.Id));
+}
+
+/// <summary>One more spelling of a merchant, as a window.</summary>
+[Page("/merchants/{id:guid}/spelling", FinanzenHost.Perm.Write)]
+public sealed class MerchantSpellingPage(ReadMerchant read, AddMerchantSpelling add) : Page
+{
+    private MerchantRow _merchant = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _merchant = r.Value.Merchant;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(add, new SpellingInput(id, form.Get("text")));
+        if (done.Ok) return PageResult.Redirect("/merchants/" + id, "merchant.saved");
+        return PageResult.From(done.Error!.Code == "merchant.spelling_taken" ? FormAmount.Wrong(done.Error, "text") : done.Error);
+    }
+
+    public override void Define(PageBody page)
+    {
+        const string id = "dialog-form";
+        var back = "/merchants/" + _merchant.Id;
+        page.Title("merchant.add_spelling").AddDialog(new DialogCard("merchant.add_spelling", back, [new Form(back + "/spelling", new FormControl("text", "merchant.spelling_as", Form, maxLength: 200, start: "").Required().Autofocus()) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("merchant.add", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 
@@ -206,22 +267,16 @@ public sealed class MerchantProposalsPart(ReadMerchantProposals read) : Part
         if (r.Ok) _proposals = r.Value;
     }
 
-    public override IComponent Define() => _proposals.Count == 0 ? new El(Tag.Div) : new Card("merchant.maybe", new Proposals(_id, _proposals));
-
-    private sealed class Proposals(Guid id, IReadOnlyList<Proposal> list) : IComponent
+    public override IComponent Define() => _proposals.Count == 0 ? new El(Tag.Div) : new ResultPart("merchant.maybe", new ResultRows(_proposals.Select(p => new ResultRow(null, new Text(p.Example), null, null)
     {
-        public void Write(ref Html h)
+        Key = new Piece((ref Html w) =>
         {
-            new RowList(list.Select(p => new ListRow(null, new Text(p.Example), null,
-                new Piece((ref Html w) =>
-                {
-                    w.Open(Tag.Span); w.Class("row-end"u8);
-                    PostButton.Write(ref w, "/merchants/" + id, "merchant.take", ButtonKind.Tonal, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "1")]);
-                    PostButton.Write(ref w, "/merchants/" + id, "merchant.no", ButtonKind.Quiet, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "0")]);
-                    w.Close(Tag.Span);
-                })))).Write(ref h);
-        }
-    }
+            w.Open(Tag.Span); w.Class("row-end"u8);
+            PostButton.Write(ref w, "/merchants/" + _id, "merchant.take", ButtonKind.Tonal, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "1")]);
+            PostButton.Write(ref w, "/merchants/" + _id, "merchant.no", ButtonKind.Quiet, null, false, [("do", "proposal"), ("spelling", p.Spelling), ("accept", "0")]);
+            w.Close(Tag.Span);
+        }),
+    }))) { Bare = true };
 }
 
 /// <summary>The person's own picture (a png, jpeg or webp up to 256 KB): the file field of the base, read from the form's files and checked by its bytes, never by its name or the type the browser says.</summary>

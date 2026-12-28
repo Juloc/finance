@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A category, a merchant and a collection open on the result: this month, a usual month, twelve months as columns, what it was spent on and the latest bookings; the form is behind "Edit"
 - An asset opens on what it is worth: its value, its gain since the purchase, the line of its value, valuations and loans; the form is behind "Edit"
 - The window of a card of Start is new: the card is large and keeps its height, the choices are short, and what is counted is ticked in groups with the amounts beside it
 - Free until payday, what is still owed, warnings, budget suggestions, money flow, a new wealth page, a start page to arrange and one look for every page.
