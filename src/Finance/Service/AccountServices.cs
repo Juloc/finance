@@ -168,6 +168,35 @@ public sealed class SetAccountInSum(TimeProvider time) : Service<AccountInSum, A
         await AccountsWrite.SetInSumAsync(c.Tx, time, c.UserId, c.In.Id, c.In.InSum, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
 }
 
+/// <summary>Every account of the person that is not hidden, for "Was zählt wo".</summary>
+[NoTool("only feeds a page; read_accounts has the accounts")]
+public sealed class ReadCounting : Service<None, IReadOnlyList<Account>>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<IReadOnlyList<Account>>> Run(Call<None> c) =>
+        await c.Sql.QueryAsync($"select {AccountStore.Columns} from accounts where user_id = $1 and is_active order by array_position($2, kind), name, id limit {AccountsRead.MaxRows}", AccountStore.Read, c.Ct, c.UserId, AccountStore.Kinds);
+}
+
+public sealed record AccountCounts(Guid Id, string Figure, bool On);
+
+/// <summary>Counts an account in one figure or leaves it out (<see cref="AccountCounting"/>).</summary>
+[NoTool("the person sets on the page what their own figures count")]
+public sealed class SetAccountCounts(TimeProvider time) : Service<AccountCounts, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(AccountCounts input)
+    {
+        var v = new Validator();
+        v.OneOf("figure", input.Figure, AccountCounting.Figures);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<AccountCounts> c) =>
+        await AccountsWrite.SetCountsAsync(c.Tx, time, c.UserId, c.In.Id, AccountCounting.Column(c.In.Figure)!, c.In.On, c.Ct) is null ? Error.NotFound() : new None();
+}
+
 /// <summary>Deletes a manual account that has no bookings and that no budget's scope names; one that came from a file or a bank is hidden instead.</summary>
 [Tool]
 public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>

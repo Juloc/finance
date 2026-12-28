@@ -8,11 +8,12 @@ namespace Finance.Accounts;
 
 public sealed record Account(
     Guid Id, Guid? GroupId, string Kind, string Name, string Institution, string Currency, string? IbanLast4, string Source,
-    bool IsActive, bool InNetWorth, Guid? CountsAsId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool InSum = true);
+    bool IsActive, bool InNetWorth, Guid? CountsAsId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool InSum = true, bool? InFree = null, bool InForecast = true, bool InSpending = true);
 
 /// <summary>What the person sets on an account. A sync never writes these (owner fields, ARCHITECTURE 0); kind and institution only change on a manual account.</summary>
+/// <param name="OwnKind">What the person says an account of a bank or a file is (<see cref="AccountStore.OwnKinds"/>); null leaves it as it is. A depot and a loan stay what they are.</param>
 /// <param name="Iban">The account's reference, typed in clear once and turned into a token and its last four characters at once (never stored): null leaves it as it is, empty clears it. A bank's account keeps the reference its bank gave.</param>
-public sealed record AccountFields(string Name, string Kind, string Institution, Guid GroupId, bool InNetWorth, Guid? CountsAsId, string? Iban = null);
+public sealed record AccountFields(string Name, string Kind, string Institution, Guid GroupId, bool InNetWorth, Guid? CountsAsId, string? Iban = null, string? OwnKind = null);
 
 /// <summary>
 /// The accounts of a person. Every statement names the owner (DATA-03), and a group or a "counts as" account of somebody else is refused by the
@@ -22,14 +23,17 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
 {
     public static readonly string[] Kinds = ["current", "savings", "credit_card", "wallet", "cash", "depot", "loan", "other"];
 
+    /// <summary>What a person can say an account of a bank or a file is: the bank often calls a savings account a current one.</summary>
+    public static readonly string[] OwnKinds = ["current", "savings", "credit_card", "wallet", "other"];
+
     /// <summary>Whether a new account of this kind counts in the sum on top of Konten until the person says otherwise: what one pays with day by day does, what is put aside or owed does not (the start values of migration 057).</summary>
     public static bool StartsInSum(string? kind) => kind is "current" or "credit_card" or "cash" or "wallet";
 
-    internal const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at, in_sum";
+    internal const string Columns = "id, group_id, kind, name, institution, currency, iban_last4, source, is_active, in_net_worth, counts_as_id, created_at, updated_at, in_sum, in_free, in_forecast, in_spending";
 
     internal static Account Read(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.TextOrNull(6), r.GetString(7),
-        r.GetBoolean(8), r.GetBoolean(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.Time(11), r.Time(12), r.GetBoolean(13));
+        r.GetBoolean(8), r.GetBoolean(9), r.IsDBNull(10) ? null : r.GetGuid(10), r.Time(11), r.Time(12), r.GetBoolean(13), r.IsDBNull(14) ? null : r.GetBoolean(14), r.GetBoolean(15), r.GetBoolean(16));
 
     /// <summary>
     /// The accounts of the person, hidden ones too (the page shows those as a group of their own), page by page in the order they were made

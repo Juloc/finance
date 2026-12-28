@@ -7,15 +7,15 @@ using Finance.Forecast;
 namespace Finance.Free;
 
 /// <summary>
-/// What a person decides about "Frei" (<c>free.choice</c>): the accounts whose money counts (null: the everyday ones), how far it looks (<see cref="Until"/>), what is not taken off (<see cref="Off"/>: a kind of <see cref="FreeMoney.Kinds"/>
-/// or the id of one line) and an amount that always stays untouched, in the report currency. One place reads and writes it: the page, the service and a restore.
+/// What a person decides about "Frei" (<c>free.choice</c>): how far it looks (<see cref="Until"/>), what is not taken off (<see cref="Off"/>: a kind of <see cref="FreeMoney.Kinds"/>
+/// or the id of one line) and an amount that always stays untouched, in the report currency. Which accounts count is on the account (<see cref="Accounts.AccountCounting"/>). One place reads and writes it: the page, the service and a restore.
 /// </summary>
-public sealed record FreeChoice(IReadOnlyList<Guid>? Accounts = null, string Until = FreeChoice.Salary, int Day = 1, IReadOnlyList<string>? Off = null, decimal Keep = 0)
+public sealed record FreeChoice(string Until = FreeChoice.Salary, int Day = 1, IReadOnlyList<string>? Off = null, decimal Keep = 0)
 {
     public const string Key = "free.choice";
     public const string Salary = "salary", Month = "month", OwnDay = "day";
     public static readonly string[] Ends = [Salary, Month, OwnDay];
-    public const int MostAccounts = 100, MostOff = 500;
+    public const int MostOff = 500;
 
     public static readonly FreeChoice Usual = new();
 
@@ -40,10 +40,7 @@ public sealed record FreeChoice(IReadOnlyList<Guid>? Accounts = null, string Unt
         {
             switch (p.Name)
             {
-                case "accounts":
-                    if (Texts(p.Value, MostAccounts) is not { } ids || ids.Any(x => !Guid.TryParseExact(x, "D", out _))) return null;
-                    c = c with { Accounts = ids.Count == 0 ? null : [.. ids.Select(x => Guid.ParseExact(x, "D")).Distinct()] };
-                    break;
+                case "accounts": break;       // a file from before migration 075: it is on the account now
                 case "until":
                     if (p.Value.ValueKind != JsonValueKind.String || !Ends.Contains(p.Value.GetString())) return null;
                     c = c with { Until = p.Value.GetString()! };
@@ -80,7 +77,6 @@ public sealed record FreeChoice(IReadOnlyList<Guid>? Accounts = null, string Unt
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
-            if (Accounts is { } accounts) { w.WriteStartArray("accounts"); foreach (var a in accounts) w.WriteStringValue(a.ToString("D", CultureInfo.InvariantCulture)); w.WriteEndArray(); }
             w.WriteString("until", Until);
             if (Until == OwnDay) w.WriteNumber("day", Day);
             if (Off is { } off) { w.WriteStartArray("off"); foreach (var x in off) w.WriteStringValue(x); w.WriteEndArray(); }

@@ -19,7 +19,7 @@ public sealed record GroupRequest(string? Name)
 }
 
 /// <summary>What a person types for an account; every field is checked by <see cref="Check"/> before anything is read or written.</summary>
-public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban)
+public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban, string? OwnKind = null)
 {
     public const int MaxName = 100, MaxInstitution = 100;
 
@@ -28,11 +28,12 @@ public sealed record AccountRequest(string? Name, string? Kind, string? Institut
     {
         var name = v.Text("name", Name, MaxName);
         var kind = v.OneOf("kind", Kind, AccountStore.Kinds);
+        if (OwnKind is not null && !AccountStore.OwnKinds.Contains(OwnKind)) v.Fail("ownKind", Validator.NotValid);
         var institution = v.OptionalText("institution", Institution, MaxInstitution);
         // a reference is an IBAN or an account number: letters and digits, spaces ignored; it is turned into a token at once and never stored
         var iban = Iban is null ? null : IbanToken.Normalise(Iban);
         if (iban is { Length: > 0 } && (iban.Length is < 8 or > 34 || !iban.All(char.IsAsciiLetterOrDigit))) v.Fail("iban", Validator.NotValid);
-        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth ?? true, CountsAsId, iban) : null;
+        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth ?? true, CountsAsId, iban, OwnKind) : null;
     }
 }
 

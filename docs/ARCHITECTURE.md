@@ -2283,11 +2283,19 @@ A widget kind of another app (Gehalt's expected salary) comes with phase I throu
 ### 16.12 "Frei bis zum Gehalt" (2026-12-28)
 
 - **One figure, no second opinion** (`Finance.Free.FreeMoney`, pure): it is worked out from one `ForecastPlan` (16.3), so a contract, a budget or a card counts here exactly as in the forecast. On Start it is the plan the page has already read.
-- **What lies there:** the booked balances of the everyday accounts (current, cash, wallet; a person with only savings accounts has those). A move of an account that does not count is passed over, one without an account counts.
+- **What lies there:** the booked balances of the accounts that are there to be spent from (16.13): the current accounts until the person says otherwise. A person who has none and has said nothing has cash and wallets, and without those what there is. A move of an account that does not count is passed over, one without an account counts.
 - **Until when:** the day before the next salary, the largest income of a contract in the next 62 days. A salary that is due and not there never counts, and the figure looks three days ahead. Without a salary it is the end of the month. The person can choose the end of the month or a day of the month instead.
 - **What goes off:** noted bookings, contracts, cards and instalments, planned payments, the share of each budget for the days until then, what each savings goal still wants this month (its amount a month less what its steps put aside since the last salary, never less than nothing), and an amount the person always keeps. Income that comes before then is added.
+- **What is put aside** (`FreeTransfers`): a transfer from an account that counts to an own account that does not is saving, not spending. It is no contract, so the plan does not know it: the same amount between the same two accounts, three months in a row, is expected again a month after the last one, five days late at most. What is transferred goes towards the goals first, so the same money is not taken off twice.
 - **Rounding:** every line is rounded to the cent and the figure is the sum of the lines. "A day" is rounded down. When less is left on a day before the end, that day is named; so is a currency without a rate.
-- **The choice** is the person setting `free.choice` (`FreeChoice`, one rule for the page, the service and a restore): accounts, end, what is kept, and what is left out by kind or by the id of one line. The form decides only about the lines it showed. `free.version` is which of the two versions of the card an administrator sees on Start.
+- **The choice** is the person setting `free.choice` (`FreeChoice`, one rule for the page, the service and a restore): end, what is kept, and what is left out by kind or by the id of one line. The form decides only about the lines it showed. `free.version` is which of the two versions of the card an administrator sees on Start.
+
+### 16.13 Which account counts where (2026-12-28)
+
+- **One place** (`AccountCounting`, migration 075): each figure has a column on the account. `in_free` ("Frei"; null follows the rule: a current account whose name does not say saving), `in_forecast` (the forecast begins with it), `in_spending` (its bookings are in the evaluations and the budgets), `in_net_worth` and `in_sum` as before.
+- **`counted_rows` leaves out the accounts that are not in spending**; `all_counted_rows` is the same without that, and only the taxes read it: what a person looks at does not decide what they can deduct.
+- **"Frei" does not depend on the forecast's choice:** it asks for a plan over all accounts money can lie on (`ForecastQuery.AllLiquid`). An account that is not in the net worth is in neither.
+- **The kind of a bank's or a file's account can be set by the person** (`kind_set`), because banks call savings accounts current ones; from then on a sync leaves it alone. A depot and a loan stay what they are.
 
 ## 17. Milestone 8: sharing
 

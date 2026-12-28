@@ -19,7 +19,9 @@ internal static class AccountForm
         List<IComponent> fields =
         [
             new FormControl("name", "account.name", state, maxLength: AccountRequest.MaxName, start: existing?.Name ?? "").Required().Autofocus(),
-            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? "current") : new Notice("", new Say("account.kind_fixed", ("kind", existing!.Kind))),
+            manual ? new FormSelect("kind", "account.kind", state, kinds, existing?.Kind ?? "current")
+                : existing!.Kind is "depot" or "loan" ? new Notice("", new Say("account.kind_fixed", ("kind", existing.Kind)))
+                : new FormSelect("ownKind", "account.kind", state, [.. AccountStore.OwnKinds.Select(k => new Choice(k, "kind." + k))], existing.Kind).Hint("account.own_kind_hint"),
         ];
         if (manual) fields.Add(new FormControl("institution", "account.institution", state, maxLength: AccountRequest.MaxInstitution, start: existing?.Institution ?? ""));
         if (existing is null) fields.Add(new FormControl("currency", "account.currency", state, maxLength: 3, start: "EUR").Required().Hint("account.currency_hint").Raw("characters"));
@@ -33,7 +35,7 @@ internal static class AccountForm
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
-        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, f.Get("inNetWorth") is "on" or "true" or "1", null, f.Get("iban") is { Length: > 0 } iban ? iban : null);
+        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, f.Get("inNetWorth") is "on" or "true" or "1", null, f.Get("iban") is { Length: > 0 } iban ? iban : null, f.Get("ownKind") is { Length: > 0 } own ? own : null);
 }
 
 /// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankzugang), by FinTS where the installation has it, or an account by hand.</summary>

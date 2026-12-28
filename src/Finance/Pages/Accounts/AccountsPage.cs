@@ -72,11 +72,12 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         }
         page.Add(new Body(this));
         // the groups are rare: a line of the phone's "⋮" (the draft has no dots on a computer; there "Bank oder Konto" leads to them)
-        if (_write) page.HeadMenu(MenuItem.Link("accounts.groups", "/accounts/groups/new", Ic.Folder, dialog: true));
+        if (_write) page.HeadMenu(MenuItem.Link("counting.title", AccountCountingPage.Href, Ic.Sliders), MenuItem.Link("accounts.groups", "/accounts/groups/new", Ic.Folder, dialog: true));
         if (_write)
-            // three keys, so each keeps its word on a computer: read every bank, add a bank or an account, read a file
+            // read every bank, add a bank or an account, which account counts where, read a file
             page.Add(new ActionBar(null, null, [.. FetchAll().Count > 0 ? new IComponent[] { new Button("accounts.fetch_all", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "fetch-all" } } : [],
                 new LinkButton("/accounts/add", "accounts.add", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton(AccountCountingPage.Href, "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders },
                 new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }
 

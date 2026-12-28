@@ -121,15 +121,16 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
         var keep = FormAmount.Read(form.Get(KeepField), money.Currency, out var wrong);
         if (wrong) return PageResult.From(FormAmount.Refused(KeepField));
 
-        var ticked = form.GetAll(AccountField).Select(x => Guid.TryParseExact(x, "D", out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).Distinct().ToList();
-        // nothing ticked, or just the everyday accounts: no choice of its own, so an account that is added later counts too
-        IReadOnlyList<Guid>? accounts = ticked.Count == 0 || ticked.ToHashSet().SetEquals(money.Accounts.Where(a => a.Usual).Select(a => a.Id)) ? null : ticked;
+        // as long as nothing is changed every account follows the rule, and one that is added later counts by it; a change is the person's own word about all that stood there
+        var ticked = form.GetAll(AccountField).ToHashSet(StringComparer.Ordinal);
+        if (!money.Accounts.Any(a => ticked.Contains(a.Id.ToString("D")))) return PageResult.From(FormAmount.Refused(AccountField));
+        List<(Guid, bool)> accounts = money.Accounts.All(a => ticked.Contains(a.Id.ToString("D")) == a.On) ? [] : [.. money.Accounts.Select(a => (a.Id, ticked.Contains(a.Id.ToString("D"))))];
         // a line that was left out and does not fall due in this span stays left out: only what the form showed is decided by it
         var shown = form.GetAll(ShownField).ToHashSet(StringComparer.Ordinal);
         var (kinds, lines) = (form.GetAll(KindField), form.GetAll(LineField));
         List<string> off = [.. FreeMoney.Kinds.Where(k => !kinds.Contains(k)), .. (_view.Choice.Off ?? []).Where(x => !FreeMoney.Kinds.Contains(x) && !shown.Contains(x)),
             .. shown.Where(x => Guid.TryParseExact(x, "D", out _) && !lines.Contains(x))];
-        var done = await c.Run(save, new FreeChoice(accounts, until, day, off.Count == 0 ? null : [.. off.TakeLast(FreeChoice.MostOff)], keep ?? 0));
+        var done = await c.Run(save, new FreeChange(new(until, day, off.Count == 0 ? null : [.. off.TakeLast(FreeChoice.MostOff)], keep ?? 0), accounts));
         return done.Ok ? PageResult.Redirect(FreeWords.Href, "free.saved") : PageResult.From(done.Error!);
     }
 
@@ -148,6 +149,7 @@ public sealed class FreeEditPage(ReadFree read, SaveFree save) : Page
             new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
             new FormControl(KeepField, "free.keep", Form, ControlKind.Text, 30, choice.Keep == 0 ? "" : FormAmount.Show(choice.Keep, f.Currency)).Hints("off", "decimal").Hint("free.keep_hint"),
             new Piece((ref Html h) => new CheckList(AccountField, "free.accounts", Form, Rows(h, f)).Write(ref h)),
+            new Muted("free.accounts_hint"),
         ];
         var lines = f.Groups.SelectMany(g => g.Lines.Select(l => (g.Kind, Line: l))).ToList();
         IComponent[] right =

@@ -51,7 +51,7 @@ public static class AccountsRead
              select a.*, not a.is_active as hid, coalesce(g.sort, 0) as gsort from a left join account_groups g on g.user_id = $1 and g.id = a.grp
              order by hid, gsort, coalesce(a.grp, '00000000-0000-0000-0000-000000000000'::uuid), a.id limit {MaxRows * 10}
              """,
-            r => (Account: AccountStore.Read(r), Group: r.IsDBNull(14) ? (Guid?)null : r.GetGuid(14), Hidden: r.GetBoolean(15), Sort: r.GetInt32(16)), userId);
+            r => (Account: AccountStore.Read(r), Group: r.IsDBNull(17) ? (Guid?)null : r.GetGuid(17), Hidden: r.GetBoolean(18), Sort: r.GetInt32(19)), userId);
         var latest = batch.Add(
             $"""
              select {BalanceStore.Columns} from balances b

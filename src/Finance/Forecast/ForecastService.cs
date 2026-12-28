@@ -12,8 +12,9 @@ using Finance.Wealth;
 
 namespace Finance.Forecast;
 
-/// <summary>What the person asks of the forecast: the horizon, the accounts (none means the liquid ones), the contracts to leave out and the one-off payments (in the report currency): scenarios live in the request, never in the database.</summary>
-public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency, bool Behaviour = false);
+/// <summary>What the person asks of the forecast: the horizon, the accounts (none means the liquid ones that count in the forecast), the contracts to leave out and the one-off payments (in the report currency): scenarios live in the request, never in the database.</summary>
+/// <param name="AllLiquid">Every account money can lie on, also those the person took out of the forecast: what "Frei" is worked out from.</param>
+public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency, bool Behaviour = false, bool AllLiquid = false);
 
 public sealed record StartDto(Guid AccountId, string Amount, string Currency, string Kind);
 /// <summary><see cref="Low"/> and <see cref="High"/> are the band of typical months around <see cref="Plan"/> (equal to it when the behaviour is not counted); <see cref="Fixed"/> is the plan with only contracts and income.</summary>
@@ -118,7 +119,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
 
         var all = shared?.Accounts ?? accountRows!.Items;
         var currency = q.Currency ?? shared?.Currency ?? ReportOf(setting!.Items, all, latestRows.Items);
-        var chosen = (q.Accounts is { } ids ? all.Where(a => ids.Contains(a.Id)) : all.Where(Liquid)).ToList();
+        var chosen = (q.Accounts is { } ids ? all.Where(a => ids.Contains(a.Id)) : all.Where(q.AllLiquid ? Liquid : AccountCounting.InForecast)).ToList();
         var chosenIds = chosen.Select(a => a.Id).ToArray();
 
         if (page is not null)
@@ -296,7 +297,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         if (!plan.AccountsOwned) return new(null, null, [], [], []);
         var answer = Answer(plan, q.Step);
         var (chosen, moves) = Moves(plan, day);
-        return new(answer, chosen, moves, [.. plan.All.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, Liquid(a), a.IsActive))], [.. plan.Contracts.Select(c => new ChoiceName(c.Id, c.Name))]);
+        return new(answer, chosen, moves, [.. plan.All.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, AccountCounting.InForecast(a), a.IsActive))], [.. plan.Contracts.Select(c => new ChoiceName(c.Id, c.Name))]);
     }
 
     internal static ForecastAnswer Answer(ForecastPlan plan, string? step)

@@ -271,7 +271,10 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var f = plan is null ? null : await Part("forecast", () => Task.FromResult(ForecastService.Answer(plan, "day")));
         // the same plan says what is free until the next salary
         var free = plan is null || preview || d.Broken.Contains("free") ? null
-            : await Part("free", () => Task.FromResult(Finance.Free.FreeMoney.Of(plan, d.FreeGoals.Items(today), Finance.Free.FreeChoice.Read(settings.GetValueOrDefault(Finance.Free.FreeChoice.Key)))));
+            : await Part("free", async () => Finance.Free.FreeMoney.Of(
+                // an account that is left out of the forecast can still count here: then the plan is made once more with all of them
+                all.Any(a => ForecastService.Liquid(a) && !a.InForecast) ? await forecast.PlanAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null, AllLiquid: true), ct, new(all, currency, snapshot!, coming, expectedRows)) : plan,
+                d.FreeGoals.Items(today), d.FreeGoals.Transfers(today), Finance.Free.FreeChoice.Read(settings.GetValueOrDefault(Finance.Free.FreeChoice.Key))));
         // what is owed for purchases, and whether the account it goes off will hold
         var owed = preview || d.Broken.Contains("owed") || d.Broken.Contains("contracts") ? null
             : await Part("owed", () => Task.FromResult(Finance.Owed.OwedMoney.Of(d.Cards.Cards(), d.Cards.Rows(today, today.AddDays(HintRules.ForecastDays)), d.Later.Items(today), plan is null ? [] : Finance.Owed.ShortAccounts.Of(plan), book, currency, today)));

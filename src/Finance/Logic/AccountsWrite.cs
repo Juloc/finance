@@ -52,13 +52,14 @@ public static class AccountsWrite
             var changed = await tx.QueryAsync(
                 $"""
                  update accounts set name = $3, group_id = $4, in_net_worth = $5, counts_as_id = $6,
-                   kind = case when source = 'manual' then $7 else kind end,
+                   kind = case when source = 'manual' then $7 when kind not in ('depot', 'loan') then coalesce($13, kind) else kind end,
+                   kind_set = kind_set or (source <> 'manual' and kind not in ('depot', 'loan') and coalesce($13 <> kind, false)),
                    institution = case when source = 'manual' then $8 else institution end,
                    iban_token = case when $10 and source in ('manual', 'file') then $11 else iban_token end,
                    iban_last4 = case when $10 and source in ('manual', 'file') then $12 else iban_last4 end,
                    updated_at = $9
                  where user_id = $1 and id = $2 returning {AccountStore.Columns}
-                 """, AccountStore.Read, ct, userId, id, f.Name, f.GroupId, f.InNetWorth, f.CountsAsId, f.Kind, f.Institution, time.GetUtcNow(), f.Iban is not null, token, last4);
+                 """, AccountStore.Read, ct, userId, id, f.Name, f.GroupId, f.InNetWorth, f.CountsAsId, f.Kind, f.Institution, time.GetUtcNow(), f.Iban is not null, token, last4, f.OwnKind);
             if (changed.Count == 0) return Error.NotFound();
             var latest = await tx.QueryAsync(
                 $"""
@@ -91,6 +92,10 @@ public static class AccountsWrite
         (await tx.QueryAsync($"update accounts set is_active = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, active, time.GetUtcNow())).FirstOrDefault();
 
     /// <summary>Counts an account in the sum on top of Konten or leaves it out (owner field). The net worth has its own field and does not move.</summary>
+    /// <summary>Whether the account counts in one of the figures (<see cref="AccountCounting"/>); a figure that does not exist is refused before.</summary>
+    public static async ValueTask<Account?> SetCountsAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, string column, bool on, CancellationToken ct) =>
+        (await tx.QueryAsync($"update accounts set {column} = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, on, time.GetUtcNow())).FirstOrDefault();
+
     public static async ValueTask<Account?> SetInSumAsync(SqlTx tx, TimeProvider time, Guid userId, Guid id, bool inSum, CancellationToken ct) =>
         (await tx.QueryAsync($"update accounts set in_sum = $3, updated_at = $4 where user_id = $1 and id = $2 returning {AccountStore.Columns}", AccountStore.Read, ct, userId, id, inSum, time.GetUtcNow())).FirstOrDefault();
 

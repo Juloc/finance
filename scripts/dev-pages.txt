@@ -3,6 +3,7 @@
 /free/edit
 /accounts
 /accounts/add
+/accounts/counting
 /bookings
 /tidy
 /tidy/merchants

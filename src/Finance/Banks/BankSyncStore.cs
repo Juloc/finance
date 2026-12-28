@@ -356,7 +356,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                 """
                 update accounts a set kind = $3, updated_at = $4
                 from bank_accounts b
-                where b.user_id = $1 and b.id = $2 and a.user_id = b.user_id and a.id = b.account_id and a.source = 'fints' and a.kind = 'current'
+                where b.user_id = $1 and b.id = $2 and a.user_id = b.user_id and a.id = b.account_id and a.source = 'fints' and a.kind = 'current' and not a.kind_set
                 returning a.id
                 """, userId, bankAccountId, kind, time.GetUtcNow()).ExecuteScalarAsync(ct);
             if (changed is not Guid accountId) return false;

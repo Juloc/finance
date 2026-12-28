@@ -18,6 +18,7 @@ internal static class FreeWords
         FreeMoney.Contracts => (0, Sym.Receipt),
         FreeMoney.Cards => (4, "card"),
         FreeMoney.Planned => (7, "calendar"),
+        FreeMoney.Saving => (5, Sym.Piggy),
         FreeMoney.Budgets => (1, "cart"),
         _ => (6, Sym.Piggy),
     };
@@ -30,6 +31,7 @@ internal static class FreeWords
         FreeMoney.Noted => "/bookings/" + id,
         FreeMoney.Cards => "/accounts/" + id + CardWords.Part,
         FreeMoney.Planned => "/planned/" + id,
+        FreeMoney.Saving => "/accounts/" + id,
         FreeMoney.Budgets => "/budgets/" + id,
         FreeMoney.Goals => "/goals/" + id,
         _ => "/contracts/" + id,

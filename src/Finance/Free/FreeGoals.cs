@@ -4,18 +4,22 @@ using Finance.Goals;
 
 namespace Finance.Free;
 
-/// <summary>The goals that want something every month, with their steps: what "Frei" takes off for them. Two statements of the caller's batch.</summary>
+/// <summary>The goals that want something every month, with their steps, and the transfers between the own accounts: what "Frei" takes off for saving. Three statements of the caller's batch.</summary>
 public sealed class FreeGoals
 {
     private const string Open = "due > current_date and saved < target";
     private SqlBatch.Rows<SavingsGoals.Raw> _goals = null!;
     private SqlBatch.Rows<GoalStep> _steps = null!;
+    private SqlBatch.Rows<FreeTransferRow> _transfers = null!;
 
-    public static FreeGoals Add(SqlBatch batch, Guid userId) => new()
+    public static FreeGoals Add(SqlBatch batch, Guid userId, DateOnly today) => new()
     {
         _goals = SavingsGoals.AddWhere(batch, userId, Open),
         _steps = GoalSteps.AddWhere(batch, userId, $"goal_id in (select id from savings_goals where user_id = $1 and {Open})"),
+        _transfers = FreeTransfers.Add(batch, userId, today),
     };
+
+    public IReadOnlyList<FreeTransfer> Transfers(DateOnly today) => FreeTransfers.Next(_transfers.Items, today);
 
     public IReadOnlyList<FreeGoal> Items(DateOnly today)
     {

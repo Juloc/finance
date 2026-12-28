@@ -167,7 +167,7 @@ internal sealed class StartData
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
-        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId)),
+        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId, today)),
         ("owed", "owed", batch => Later = OpenPurchases.Add(batch, userId, today)),
         ("goals", "goals", batch =>
         {

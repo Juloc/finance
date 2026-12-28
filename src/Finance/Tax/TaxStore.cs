@@ -99,7 +99,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             r => new TaxMapping(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.TextOrNull(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetString(5), r.TextOrNull(6), r.GetDecimal(7)), ct, userId));
 
     /// <summary>
-    /// The counted rows of a tax year, streamed to <paramref name="each"/> from one statement (ARCHITECTURE 20.3): nothing is kept here, so a year of 100 000 bookings costs one read and the memory of what the caller keeps. <c>counted_rows</c> leaves
+    /// The counted rows of a tax year, streamed to <paramref name="each"/> from one statement (ARCHITECTURE 20.3): nothing is kept here, so a year of 100 000 bookings costs one read and the memory of what the caller keeps. <c>all_counted_rows</c> leaves
     /// out ignored bookings and transfers and has a split booking as its lines; what is read is booked, outgoing and <b>net of the booking's refunds</b> (in its own currency, paid back in the year of the booking; a split booking's refund is spread over its lines, largest first).
     /// </summary>
     public async Task ReadRowsAsync(Guid userId, int year, Action<TaxRow> each, CancellationToken ct)
@@ -107,7 +107,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
         await using var cmd = db.Cmd($"""
             with {RefundItems}
             select cr.booking_id, cr.line_id, cr.day, cr.amount + coalesce(rl.refunded, 0), cr.currency, cr.category_id, c.key, cr.merchant_id, coalesce(m.name, ''), b.counterparty, b.counterparty_norm, b.purpose, b.contract_id is not null
-            from counted_rows cr
+            from all_counted_rows cr
             join bookings b on b.id = cr.booking_id and b.user_id is not distinct from cr.user_id
             left join categories c on c.id = cr.category_id and c.user_id = cr.user_id
             left join merchants m on m.id = cr.merchant_id and m.user_id = cr.user_id
@@ -243,14 +243,14 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
               from keys k cross join lateral (select ob.id from bookings ob where ob.user_id = $1 and ob.merchant_id is null and ob.counterparty_norm <> '' and ob.counterparty_norm = k.cn and ob.status = 'booked' and ob.day >= make_date(k.tax_year, 1, 1) and ob.day < make_date(k.tax_year + 1, 1, 1) offset 0) ob where k.cn is not null),
             counted as materialized (    -- how many counted rows of the year each key has, the status condition by the kind of case; the rows of a booking are looked up one booking at a time
               select h.tax_year, h.rej, h.mid, h.cn, count(*) as n
-              from hits h cross join lateral (select o.user_id, o.booking_id, o.line_id from counted_rows o where o.user_id = $1 and o.booking_id = h.booking_id
+              from hits h cross join lateral (select o.user_id, o.booking_id, o.line_id from all_counted_rows o where o.user_id = $1 and o.booking_id = h.booking_id
                                                  and o.status = 'booked' and o.amount < 0 and o.day >= make_date(h.tax_year, 1, 1) and o.day < make_date(h.tax_year + 1, 1, 1)
                                                  offset 0) o      -- offset 0: the planner keeps the lookup per booking and does not read the whole view
               left join tax_candidates x on x.user_id = o.user_id and x.booking_id = o.booking_id and coalesce(x.line_id, '00000000-0000-0000-0000-000000000000') = coalesce(o.line_id, '00000000-0000-0000-0000-000000000000')
               where case when h.rej then x.status = 'suggested'                                       -- a rejected case: the other open suggestions
                          else x.id is null or (x.status = 'suggested' and x.reviewed_at is null) end   -- any other: rows with no case, or a suggestion nobody has reviewed (a booking or a line has at most one case)
               group by 1, 2, 3, 4)
-            select c.id, coalesce(k.n, 0)::int - (select count(*) from counted_rows o       -- the case's own row is not one of the others
+            select c.id, coalesce(k.n, 0)::int - (select count(*) from all_counted_rows o       -- the case's own row is not one of the others
                                                   where (c.mid is not null or c.cn is not null) and o.user_id = c.user_id and o.booking_id = c.booking_id and o.line_id is not distinct from c.line_id
                                                     and o.status = 'booked' and o.amount < 0 and o.day >= make_date(c.tax_year, 1, 1) and o.day < make_date(c.tax_year + 1, 1, 1)
                                                     and case when c.rej then exists (select 1 from tax_candidates x where x.id = c.id and x.status = 'suggested')
@@ -387,7 +387,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
         if (await CountAsync(w, "select count(*) from bookings where user_id = $1 and id = $2", ct, userId, bookingId) == 0) return Error.NotFound();
         if (lineId is { } line && await CountAsync(w, "select count(*) from booking_lines where user_id = $1 and id = $2 and booking_id = $3", ct, userId, line, bookingId) == 0) return Error.NotFound();
         // what the sorter looks at: a counted, booked, outgoing row with a day
-        var year = await ScalarOrNullAsync<int>(w, "select extract(year from day)::int from counted_rows where user_id = $1 and booking_id = $2 and line_id is not distinct from $3 and status = 'booked' and amount < 0 and day is not null", ct, userId, bookingId, lineId);
+        var year = await ScalarOrNullAsync<int>(w, "select extract(year from day)::int from all_counted_rows where user_id = $1 and booking_id = $2 and line_id is not distinct from $3 and status = 'booked' and amount < 0 and day is not null", ct, userId, bookingId, lineId);
         if (year is null) return Error.Conflict("tax.not_a_candidate", "Only a booked expense that counts can be a tax case.");
         if (!GermanyTax.Supports(year.Value)) return Error.Conflict("tax.year_unsupported", "There are no rules for this tax year.");
         var now = time.GetUtcNow();

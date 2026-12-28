@@ -25,7 +25,7 @@ Written by `POST /api/export`, read by `POST /api/export/import/plan` and `/appl
 
 **Proposed contracts.** `contract_dismissals.answer` says whether the proposal was `done` or `ignored`. A file from before it has no such field; every one is then `ignored`.
 
-**Accounts.** `in_sum` says whether the account counts in the sum on top of Konten. A file from before it has no such field; the restore then takes the start value of the kind (true for `current`, `credit_card`, `cash` and `wallet`, else false).
+**Accounts.** `in_sum` says whether the account counts in the sum on top of Konten. A file from before it has no such field; the restore then takes the start value of the kind (true for `current`, `credit_card`, `cash` and `wallet`, else false). `in_free` (or `null` for the rule), `in_forecast`, `in_spending` and `kind_set` (the person set the kind) came later; without them a restore takes `null`, true, true and false.
 
 **Contracts.** `renew_months` is by how many months a contract's term renews, or `null` for its payment rhythm. A file from before it has no such field; it is read as `null`.
 

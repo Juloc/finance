@@ -75,6 +75,10 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 - What has no choice here (a merchant, a collection, a contract, "wie in der Auswertung") travels along and is taken off with its chip over the list.
 - "Filter" is a key beside the search, on a phone a round one.
 
+## Was zählt wo (`/accounts/counting`, 2026-12-28)
+
+Reached from the bar of Konten, on a phone from its "⋮". One line per account that is not hidden, with a round mark for each figure (Frei, Prognose, Ausgaben, Vermögen, Summe), saved at once; a dash where the figure cannot count the account. From 1100 px on the figures are columns with heads, below that they stand under the account with their words. The pen opens the account's form, where the kind is set. "Was heißt das?" on top says in a sentence each what a figure is.
+
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 
 - **Refreshing per account only:** no button for all banks. A bank account shows "aktualisiert vor …" in its second line and has its own ↻; a warning (a consent that ends) takes the place of that text. The app refreshes by itself in the background anyway.
@@ -520,7 +524,7 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 
 - **On Start**, above the board and not a card of it: one card, the whole of it the link to the calculation. Version 1 is the figure with the day and what is left a day, and a meter; version 2 has the divided bar with every part beside the figure. Only an administrator sees the switch; everybody else has version 1. "Beträge verbergen" hides the figures and the bars. Without an account with a balance there is no card.
 - **`/free`**: at the left the figure, the divided bar with its parts, and what one has to know (the salary is late, a day on the way with less); at the right the accounts and each kind as a group that folds, up to five lines open. A line leads to its contract, booking, budget, goal, account or planned payment. What is left out stays in the list and says "zählt nicht mit".
-- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count, which kinds count, and folded away the single lines.
+- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count (at least one; the others are said to be saved), which kinds count, and folded away the single lines.
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
