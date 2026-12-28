@@ -8,7 +8,7 @@ using Finance.Wealth;
 
 namespace Finance.Pages;
 
-/// <summary>The form of an asset and its translation to the request of the service. What only one kind has (<see cref="AssetFacts"/>) is a field each, named <c>fact_&lt;key&gt;</c>; the kind is chosen first and then fixed.</summary>
+/// <summary>The form of an asset and its translation to the request of the service. The way a value is known is the field <c>valuedHow</c>: a field named "method" would hide the method of its form from the scripts. What only one kind has (<see cref="AssetFacts"/>) is a field each, named <c>fact_&lt;key&gt;</c>; the kind is chosen first and then fixed.</summary>
 internal static class AssetForm
 {
     public static IComponent[] Fields(FormState state, string kind, AssetRow? a)
@@ -33,7 +33,7 @@ internal static class AssetForm
         {
             fields.Add(new AmountField("amount", "asset.first_value", state, currency) { HintKey = "asset.first_value_hint" });
             fields.Add(new FormControl("valuedOn", "asset.valued_on", state, ControlKind.Date, start: "").Hint("asset.valued_on_hint"));
-            fields.Add(new FormSelect("method", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true });
+            fields.Add(new FormSelect("valuedHow", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true });
         }
         fields.Add(new FormSwitch("inNetWorth", "asset.in_net_worth", state, a?.InNetWorth ?? true));
         fields.Add(new FormControl("note", "asset.note", state, ControlKind.Text, 500, a?.Note ?? ""));
@@ -64,7 +64,7 @@ internal static class AssetForm
         decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out badShare);
         if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
         var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
-            JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("method") : null);
+            JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("valuedHow") : null);
         wrongField = bad;
         return request;
     }
@@ -105,17 +105,114 @@ public sealed class AssetNewPage(CreateAsset create) : Page
     }
 }
 
-/// <summary>One asset as a dialog page: its value and equity, the form, the values it has had and the loans against it.</summary>
+/// <summary>
+/// One asset, to read: the head (its value, what it gained since it was bought, the equity when there are loans on it), the line of its value, the values it has had, the loans against it and what was entered.
+/// "Bearbeiten" opens the form as a window (<see cref="AssetEditPage"/>).
+/// </summary>
 [Page("/wealth/assets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
+public sealed class AssetPage(ReadAsset read, TimeProvider time) : Page
 {
     private AssetRow _asset = null!;
     private bool _write;
+    private DateOnly _today;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _asset = r.Value;
+    }
+
+    public override void Define(PageBody page)
+    {
+        var here = "/wealth/assets/" + _asset.Id;
+        page.TitleOf(_asset.Name).Back("/wealth").HeadUnseen();
+        page.Add(new ResultScreen(Head(), [.. Course(), .. Loans()], [.. History(here)], [Facts()]));
+        if (_write) page.Add(new ActionBar(null, null, [
+            new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+            new LinkButton(here + "/value", "asset.add_value", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(here + "/debts", "asset.loans", ButtonKind.Quiet) { IconName = Sym.Debt, Dialog = true },
+            new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }]) { Pill = true });
+    }
+
+    private Piece Whole(decimal value) => new((ref Html w) => w.Text(PlanText.Whole(w, value, _asset.Currency)));
+
+    private ResultHead Head()
+    {
+        var a = _asset;
+        List<ResultFigure> figures = [new("asset.value", a.Value is { } v ? Whole(PlanText.Num(v.Counted)) : new Text("–"), new Piece((ref Html w) =>
+        {
+            if (a.Value is not { } value) { w.T("asset.no_value_short"); return; }
+            w.T("asset.valued_at", "day", PlanText.Day(value.ValuedOn));
+            if (value.Stale) { w.Text(" · "); w.T("asset.stale"); }
+        }))];
+        if (AssetCourse.SinceBought(a) is { } gain)
+            figures.Add(new("asset.since_bought", new Piece((ref Html w) => w.Text((gain.Amount > 0 ? "+" : "") + PlanText.Whole(w, gain.Amount, a.Currency))),
+                new Piece((ref Html w) => w.Text((gain.Percent > 0 ? "+" : gain.Percent < 0 ? "−" : "") + PlanText.Number(w.Texts.Language == "de", Math.Abs(gain.Percent), "0.#") + " %"))));
+        if (a.Equity is { } equity) figures.Add(new("asset.equity_label", Whole(PlanText.Num(equity)), new T("asset.equity_under")));
+        return new ResultHead(new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5 }, a.Name, new T("asset.kind." + a.Kind), [.. figures]);
+    }
+
+    /// <summary>The line of the value; a single day is no line.</summary>
+    private List<IComponent> Course()
+    {
+        var points = AssetCourse.Of(_asset, _today);
+        if (points.Count < 2) return [];
+        List<IComponent> body = [new PlanChart([.. points.Select(p => new ChartPoint(p.Day, (double)p.Amount, null, p.Computed))], int.MaxValue, points[0].Day, null, _asset.Currency, "asset.course", true,
+            new("asset.chart_summary", ("pc-sw-line", "asset.chart_valued"), ("pc-sw-faint", "asset.chart_computed"))) { Cat = 5 }];
+        return [new ResultPart("asset.course", [.. body])];
+    }
+
+    /// <summary>The values it has had, the newest first, each of the person's share as the head has it.</summary>
+    private List<IComponent> History(string here)
+    {
+        if (_asset.Valuations is not { Count: > 0 } values) return [new ResultPart("asset.history", new Muted("asset.no_value"))];
+        var part = _asset.SharePercent != "100";
+        return [new ResultPart("asset.history", new ResultRows(values.OrderByDescending(v => v.ValuedOn).ThenByDescending(v => v.RecordedAt).Select(v => new ResultRow(null, new Text(PlanText.Day(v.ValuedOn)),
+            new Piece((ref Html w) =>
+            {
+                w.T("asset.method." + v.Method);
+                if (part) { w.Text(" · "); w.T("asset.whole", "amount", PlanText.Whole(w, PlanText.Num(v.Amount), _asset.Currency).Replace(' ', '\u00a0')); }
+                if (v.Note.Length > 0) { w.Text(" · "); w.Text(v.Note); }
+            }), Whole(AssetCourse.Counted(PlanText.Num(v.Amount), _asset)))
+            { Key = _write ? new LinkButton($"{here}/valuations/{v.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, IconOnly = true, Dialog = true } : null }))) { Bare = true }];
+    }
+
+    /// <summary>The loans against it, each leads to its own page.</summary>
+    private List<IComponent> Loans() => _asset.Debts.Count == 0 ? [] :
+        [new ResultPart("asset.loans", new ResultRows(_asset.Debts.Select(d => new ResultRow(new Avatar(d.Name) { IconName = Sym.Debt, Cat = 0 }, new Text(d.Name),
+            new Piece((ref Html w) => w.T("asset.debt_share", "n", PlanText.Number(w.Texts.Language == "de", d.AllocationPercent, "0.##"))),
+            d.Debt is { } debt ? Whole(PlanText.Num(debt)) : null, "/wealth/loans/" + d.LoanId.ToString("D"))))) { Bare = true }];
+
+    /// <summary>What was entered: a fact without a value is left out.</summary>
+    private ResultPart Facts()
+    {
+        var a = _asset;
+        static IComponent? Day(DateOnly? day) => day is { } d ? new Text(PlanText.Day(d)) : null;
+        List<(string, IComponent?)> facts = [("asset.acquired_on", Day(a.AcquiredOn)), ("asset.purchase_price", a.PurchasePrice is { } price ? Whole(PlanText.Num(price)) : null)];
+        foreach (var (key, type) in AssetFacts.Of(a.Kind))
+            facts.Add((WealthText.FactKey(key), !a.Facts.TryGetProperty(key, out var f) ? null
+                : f.ValueKind == JsonValueKind.Number ? new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", f.GetDecimal(), "0.###")))
+                : type == FactType.Day ? Day(PlanText.ReadDay(f.GetString())) : new Text(f.GetString() ?? "")));
+        if (a.SharePercent != "100") facts.Add(("asset.share", new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", PlanText.Num(a.SharePercent), "0.###") + " %"))));
+        facts.Add(("asset.in_net_worth", new T(a.InNetWorth ? "contract.yes" : "contract.no_word")));
+        facts.Add(("asset.note", a.Note.Length > 0 ? new Text(a.Note) : null));
+        return new ResultPart("contract.details", new ResultFacts(facts));
+    }
+}
+
+/// <summary>The form of one asset as a window (<c>/wealth/assets/{id}/edit</c>); <c>/wealth/assets/{id}</c> is what is read and "Bearbeiten" leads here.</summary>
+[Page("/wealth/assets/{id:guid}/edit", FinanzenHost.Perm.Write)]
+[Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
+public sealed class AssetEditPage(ReadAsset read, UpdateAsset update) : Page
+{
+    private AssetRow _asset = null!;
+
+    public override async ValueTask Load(PageContext c)
+    {
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _asset = r.Value;
@@ -134,35 +231,9 @@ public sealed class AssetPage(ReadAsset read, UpdateAsset update) : Page
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var a = _asset;
-        var back = "/wealth/assets/" + a.Id;
-        List<IComponent> body = [new AssetFigures(a)];
-        body.Add(new Form(back, AssetForm.Fields(Form, a.Kind, a)) { Id = id });
-        if (a.Valuations is { Count: > 0 } values)
-            body.Add(new FoldCard("asset.history", new RowList(values.Select(v => new ListRow(new Lead(Sym.Coins), new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(v.Amount), a.Currency))),
-                new Piece((ref Html w) => { w.T("asset.valued_at", "day", PlanText.Day(v.ValuedOn)); w.Text(" · "); w.T("asset.method." + v.Method); }),
-                _write ? [new LinkButton($"{back}/valuations/{v.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [])))) { SubText = values.Count.ToString(CultureInfo.InvariantCulture) });
-        if (_write)
-        {
-            body.Add(new LinkRow("asset.new_value", null, back + "/value"));
-            body.Add(new LinkRow("asset.loans", a.Debts.Count == 0 ? null : string.Join(", ", a.Debts.Select(d => d.Name)), back + "/debts", "asset.loans_none"));
-        }
-        page.Title("nav.wealth").AddDialog(new DialogCard("nav.wealth", "/wealth", [.. body],
-            _write ? [new LinkButton(back + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }] : [],
-            [new LinkButton("/wealth", "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? [new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }] : Array.Empty<IComponent>()], 'l'));
-    }
-
-    /// <summary>The value that counts, its day, and the equity when there are loans on it.</summary>
-    private sealed class AssetFigures(AssetRow a) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            if (a.Value is not { } v) { new Muted("asset.no_value").Write(ref h); return; }
-            List<TrioItem> items = [new(new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(v.Counted), a.Currency))), new T("asset.value")),
-                new(new Text(PlanText.Day(v.ValuedOn)), new Piece((ref Html w) => { w.T("asset.method." + v.Method); if (v.Stale) { w.Text(" · "); w.T("asset.stale"); } }))];
-            if (a.Equity is { } equity) items.Add(new(new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(equity), a.Currency))), new T("asset.equity_label")));
-            new NumberTrio([.. items]).Write(ref h);
-        }
+        var back = "/wealth/assets/" + _asset.Id;
+        page.Title("asset.edit").AddDialog(new DialogCard("asset.edit", back, [new Form(back + "/edit", new FormGrid(AssetForm.Fields(Form, _asset.Kind, _asset))) { Id = id }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -186,7 +257,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
         var current = await c.Run(read, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var amount = FormAmount.Read(form.Get("amount"), current.Value.Currency, out var wrong);
-        var done = await c.Run(add, new ValuationChange(id, new(amount, PlanText.ReadDay(form.Get("valuedOn")), form.Get("method"), form.Get("note"))));
+        var done = await c.Run(add, new ValuationChange(id, new(amount, PlanText.ReadDay(form.Get("valuedOn")), form.Get("valuedHow"), form.Get("note"))));
         if (done.Ok) return PageResult.Redirect("/wealth/assets/" + id, "asset.value_saved");
         return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
     }
@@ -198,7 +269,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
         page.Title("asset.new_value").AddDialog(new DialogCard("asset.new_value", back, [new Form(back + "/value", new FormGrid(
                 new AmountField("amount", "asset.value", Form, _asset.Currency) { Required = true, Autofocus = true },
                 new FormControl("valuedOn", "asset.valued_on", Form, ControlKind.Date, start: "").Required().Hint("asset.valued_on_hint"),
-                new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true },
+                new FormSelect("valuedHow", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true },
                 new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("asset.add_value", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }

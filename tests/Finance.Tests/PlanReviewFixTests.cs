@@ -81,12 +81,12 @@ public class PlanReviewFixTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("3.125", loan.GetProperty("rate").GetString());                                                          // PW-3, was refused as out of range
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await PostAsync(p, "/wealth/loans/new", ("name", "Rate Zwei"), ("kind", "installment"), ("currency", "EUR"), ("amount", "1000"), ("asOf", Ago(30)), ("interestRate", "abc"), ("payment", "100"), ("cycle", "monthly"), ("firstPaymentOn", Ago(10)))).Status);
 
-        var asset = await PostAsync(p, "/wealth/assets/new", ("kind", "precious_metal"), ("name", "Barren Beispiel"), ("currency", "EUR"), ("sharePercent", "33,333"), ("fact_metal", "gold"), ("fact_weightGrams", "31,103"), ("amount", "1500"), ("valuedOn", Ago(5)), ("method", "manual"));
+        var asset = await PostAsync(p, "/wealth/assets/new", ("kind", "precious_metal"), ("name", "Barren Beispiel"), ("currency", "EUR"), ("sharePercent", "33,333"), ("fact_metal", "gold"), ("fact_weightGrams", "31,103"), ("amount", "1500"), ("valuedOn", Ago(5)), ("valuedHow", "manual"));
         Assert.Equal(HttpStatusCode.SeeOther, asset.Status);
         var item = (await p.OkAsync(p.Get("/api/assets"))).GetProperty("items").EnumerateArray().Single();
         Assert.Equal(31.103m, item.GetProperty("facts").GetProperty("weightGrams").GetDecimal());                             // was stored as 31103 without a word
         Assert.Equal("33.333", item.GetProperty("sharePercent").GetString());
-        var wrong = await PostAsync(p, "/wealth/assets/new", ("kind", "precious_metal"), ("name", "Barren Zwei"), ("currency", "EUR"), ("fact_weightGrams", "1.25"), ("amount", "1"), ("valuedOn", Ago(5)), ("method", "manual"));
+        var wrong = await PostAsync(p, "/wealth/assets/new", ("kind", "precious_metal"), ("name", "Barren Zwei"), ("currency", "EUR"), ("fact_weightGrams", "1.25"), ("amount", "1"), ("valuedOn", Ago(5)), ("valuedHow", "manual"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.Status);
     }
 

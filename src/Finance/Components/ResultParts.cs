@@ -90,7 +90,11 @@ public sealed class ResultFacts(IEnumerable<(string Key, IComponent? Value)> fac
 }
 
 /// <summary>A row of <see cref="ResultRows"/>: its sign, two lines, a figure at its end; with an address a tap opens it.</summary>
-public sealed record ResultRow(IComponent? Sign, IComponent Title, IComponent? Sub, IComponent? End, string? Href = null);
+public sealed record ResultRow(IComponent? Sign, IComponent Title, IComponent? Sub, IComponent? End, string? Href = null)
+{
+    /// <summary>A key at the end of a row that leads nowhere itself.</summary>
+    public IComponent? Key { get; init; }
+}
 
 /// <summary>Rows in the tray of the contract pages, the look of the payments of a contract.</summary>
 public sealed class ResultRows(IEnumerable<ResultRow> rows) : IComponent
@@ -109,6 +113,7 @@ public sealed class ResultRows(IEnumerable<ResultRow> rows) : IComponent
             if (r.Sub is not null) { h.Open(Tag.Span); h.Class("vt-rm"u8); r.Sub.Write(ref h); h.Close(Tag.Span); }
             h.Close(Tag.Span);
             if (r.End is not null) { h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); r.End.Write(ref h); h.Close(Tag.B); h.Close(Tag.Span); }
+            r.Key?.Write(ref h);
             h.Close(r.Href is null ? Tag.Div : Tag.A);
             h.Close(Tag.Li);
         }
