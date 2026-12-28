@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.75 (pre-release)
+
+- Read the monthly statement of the credit card, tidy up payee by payee, free until payday, budgets from payday to payday and for projects, warnings on the bell and the phone
+
 ## 1.0.5-dev.74 (pre-release)
 
 - Planned payments: enter a single payment that is coming in or going out, and every figure about the future counts it once; a contract's amount can change from a day to come; "Gekündigt" takes the last day
