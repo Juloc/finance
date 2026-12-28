@@ -107,6 +107,7 @@ public class SamePaymentTests
 
         var many = Enumerable.Range(1, 25).SelectMany(i => new[] { Manual() with { Amount = -i }, Bank() with { Amount = -i } }).ToArray();
         Assert.Equal(20, SamePayment.Pairs(many, Nothing, Today).Count);
+        Assert.True(SamePayment.Pairs(many, Nothing, Today, SamePayment.MostListed).Count > 20);
     }
 
     [Fact]

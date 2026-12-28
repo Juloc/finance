@@ -143,6 +143,27 @@ public class TidyNamesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Two_groups_that_get_one_name_in_one_press_go_back_with_one_press()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        await p.BookingAsync(account, "2026-11-01", -5m, "Drogerie Sonne");
+        var two = await p.BookingAsync(account, "2026-11-02", -6m, "DROGERIE SONNE 0412");
+        var three = await p.BookingAsync(account, "2026-11-03", -7m, "SNN*ONLINE");
+        await p.BookingAsync(account, "2026-11-04", -8m, "Sonnenversand");
+        var ai = new MerchantAi(app.Db, (_, _, _, _) => Task.FromResult<Result<string>>("[[\"Drogerie Sonne\",1,2]]"), TimeProvider.System);
+        await ai.RunAsync(p.Id, JobProgress.None, None);
+        var groups = await OfAsync(p);
+        Assert.Equal(2, groups.Count);
+        await PostAsync(p, "/tidy/merchants", [.. groups.Select(g => ("take", g.Key + "|" + g.Stamp))]);
+        Assert.Equal(("Drogerie Sonne", "Drogerie Sonne"), (await MerchantOfAsync(two), await MerchantOfAsync(three)));
+        await PostAsync(p, "/tidy/merchants?undo=" + await StepAsync(p));
+        Assert.Equal((null, null), (await MerchantOfAsync(two), await MerchantOfAsync(three)));
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from merchants where user_id = $1", None, p.Id));
+    }
+
+    [Fact]
     public async Task What_was_left_out_must_not_hold_what_was_chosen_and_no_is_remembered_until_it_is_taken_back()
     {
         FinanceApp.SkipIfMissing();

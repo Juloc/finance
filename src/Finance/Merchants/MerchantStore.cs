@@ -319,7 +319,8 @@ public sealed class MerchantStore(NpgsqlDataSource db, Assigner assigner, AppAud
             union
             select m.id from merchants m join tidy_name_steps t on t.user_id = $1 and t.merchant_id = m.id and t.batch_id = $2 and t.made
             where m.user_id = $1 and (m.updated_at <> m.created_at
-              or exists (select 1 from merchant_spellings s where s.user_id = $1 and s.merchant_id = m.id and s.spelling_norm <> all(t.spellings))
+              or exists (select 1 from merchant_spellings s where s.user_id = $1 and s.merchant_id = m.id
+                and not exists (select 1 from tidy_name_steps o where o.user_id = $1 and o.batch_id = $2 and o.merchant_id = m.id and s.spelling_norm = any(o.spellings)))
               or exists (select 1 from category_rules r where r.user_id = $1 and r.merchant_id = m.id) or exists (select 1 from budget_merchants g where g.user_id = $1 and g.merchant_id = m.id)
               or exists (select 1 from tax_mappings x where x.user_id = $1 and x.merchant_id = m.id) or exists (select 1 from merchant_pictures p where p.user_id = $1 and p.merchant_id = m.id)
               or exists (select 1 from bookings b where b.user_id = $1 and b.merchant_id = m.id and b.merchant_source in ('import', 'manual')))
