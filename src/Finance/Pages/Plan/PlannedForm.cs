@@ -128,7 +128,7 @@ internal sealed class PlannedFormOne(PlannedForm f) : IComponent
 
     public void Write(ref Html h) => new PlannedGrid(
         new PlannedWide(new FormSegmented("direction", "planned.direction", f.State, [new Choice("expense", "planned.goes_out", "arrow-up"), new Choice("income", "planned.comes_in", "arrow-down")], f.Start.Direction)),
-        new El(Tag.Div, f.Name().Placeholder("planned.name_example").Autofocus(), f.Amount().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(f.Start.Currency))), new FormSwitch("about", "planned.about", f.State, f.Start.About)).Class("stack"),
+        new El(Tag.Div, f.Name().Placeholder("planned.name_example").Autofocus(), f.Amount().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(f.Start.Currency))), new FormSwitch("about", "planned.about_switch", f.State, f.Start.About)).Class("stack"),
         _when).Write(ref h);
 }
 

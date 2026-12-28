@@ -1363,6 +1363,7 @@ planned.goes_out = Goes out
 planned.comes_in = Comes in
 planned.amount = Amount
 planned.about = roughly
+planned.about_switch = Amount only roughly
 planned.about_amount = roughly {amount}
 planned.name = Name
 planned.name_example = e.g. electricity back payment
