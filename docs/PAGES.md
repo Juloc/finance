@@ -77,11 +77,7 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 ## Was zählt wo (`/accounts/counting`, 2026-12-28)
 
-Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. Three looks (`Looks` "counting"):
-
-- **A** a card per figure with "4 von 7", folded open to its accounts bank by bank (`CheckTree`, `AccountGroups`); the head of a bank turns all of its accounts; saved with a key.
-- **B** a small table per bank, the figures as columns right beside the names; each box saves at once.
-- **C** a card per account with its figures in words, on or off; each saves at once.
+Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28).
 
 An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
 
@@ -316,16 +312,16 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 
 ### Aufräumen (`/tidy`, first tab of Kategorien, Händler, Regeln), as built (2026-12-28)
 
-- **One row of tabs:** "Ohne Kategorie", "Vorschläge", "Zu prüfen", "Händler", "Duplikate". Under it how much waits, and for an administrator the looks A, B and C. Actions stand in the pill of a computer and the top bar of a phone: the main one, "Mit KI zuordnen" or "Mit KI suchen", "Verlauf"; the neighbours (Mögliche Umbuchungen, Kategorien aufräumen, Kategorien, Händler, Regeln) behind the dots.
-- **"Ohne Kategorie", "Zu prüfen"** (look `tidy`): A the payees, most bookings first, beside the open one, on a phone the list and then the payee; B a tile for each with two categories, "Weitere" and "Buchungen"; C one after the other with "Überspringen".
-- **The payee:** up to eight categories as keys, the proposed one first and framed, "Umbuchung", "Weitere Kategorien" (the window with all, with search), "Für künftige Buchungen merken" (on), and its bookings, all ticked, which scroll by themselves on a wide window. A key orders and goes on to the next payee.
-- **Lists (look `tidy-list`):** A rows with the check box first, B tiles, C one after the other. Nothing is ticked at first: "Alle übernehmen" or "Alle zusammenfassen" takes all shown, as soon as some are ticked the pill takes only those. "Alle auswählen" ticks the list.
+- **One row of tabs:** "Ohne Kategorie", "Vorschläge", "Zu prüfen", "Händler", "Duplikate". Actions stand in the pill of a computer and the top bar of a phone: the main one, "Mit KI zuordnen" or "Mit KI suchen", "Verlauf"; the neighbours (Mögliche Umbuchungen, Kategorien aufräumen, Kategorien, Händler, Regeln) behind the dots.
+- **"Ohne Kategorie", "Zu prüfen"** (chosen 2026-12-28): from 1280 px the payees, most bookings first, beside the open one; below that a card for each with two categories, "Kategorien" and "Buchungen". There several cards can be ticked and get one category together ("Kategorie wählen").
+- **The payee:** up to eight categories as keys, the proposed one first and framed, "Umbuchung", "Kategorien" (the window with all, with search), "Für künftige Buchungen merken" (on), and its bookings, all ticked, which scroll by themselves on a wide window. A key orders and goes on to the next payee.
+- **Lists:** raised rows with the check box first, the heading in one line with "Alle auswählen". Nothing is ticked at first: "Alle übernehmen" or "Alle zusammenfassen" takes all shown, as soon as some are ticked the pill takes only those. "Alle auswählen" ticks the list.
 - **"Vorschläge"** (`?what=offers`): what the person's own bookings say ("wie frühere Buchungen") or the AI, with "Übernehmen" and "Ändern". While the AI works its progress stands above the list; when it is off, the key leads to its switch.
-- **"Händler"** (`/tidy/merchants`): the bank's texts that look like one merchant, folded in a row, with "Zusammenfassen", "Ändern" (a window: name, texts to tick) and "Getrennt lassen".
+- **"Händler"** (`/tidy/merchants`): the bank's texts that look like one merchant; up to three stand there, of more the first two and the rest folds open on a phone, with "Zusammenfassen", "Ändern" (a window: name, texts to tick) and "Getrennt lassen".
 - **"Duplikate"** (`/tidy/double`): both bookings side by side (day, where from, what for, which one counts), "Eine Zahlung" or "Zwei Zahlungen". Each side opens its booking.
 - **Every step is answered by the usual message** with its number and "Rückgängig"; the page keeps no list of what was done.
-- **"Verlauf"** (`/history`, look `history`): the last hundred steps of this page, the newest first, each with "Rückgängig"; what was taken back stays and says so. A by day, B as tiles, C by kind.
-- **Einstellungen › KI › Zuordnen** (`/settings/tidy-ai`, look `ai`): "KI-Verbindung" (where the AI comes from, its address, the model, whether it is on for the person; "Aktivieren" while it is off, "Ändern" or "Verbinden" to Verwaltung › Verbindungen for an administrator), the accounts whose bookings the AI may see, bank by bank, "Wöchentliche Vorschläge", and what is sent and what never. A: two columns; B: the state as tiles and a list for each bank; C: four parts that fold open, each with its answer in the head.
+- **"Verlauf"** (`/history`): the last hundred steps of this page, the newest first, each with "Rückgängig"; what was taken back stays and says so. Tabs by kind on top (all, categories, merchants, duplicates), under them raised rows day by day.
+- **Einstellungen › KI › Zuordnen** (`/settings/tidy-ai`): the state as three tiles on top, under it "KI-Verbindung" (where the AI comes from, its address, the model, whether it is on for the person; "Aktivieren" while it is off, "Ändern" or "Verbinden" to Verwaltung › Verbindungen for an administrator), the accounts whose bookings the AI may see, bank by bank, "Wöchentliche Vorschläge", and what is sent and what never. On a computer the accounts stand at the left and scroll by themselves, the rest at the right.
 - **Several bookings of the list** ("Auswählen", Kategorie) get theirs through the same picker as a single one.
 
 ### Kategorien (`/categories`), as built (2026-12-24)
@@ -538,13 +534,13 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 ### Frei bis zum Gehalt (`/free`, on top of Start), as built (2026-12-28)
 
 - **On Start** a card of the board. One quarter wide it is one figure like "Vermögen" and "Einnahmen"; wider it shows more, in three looks an administrator chooses from: A the figure, one bar and "Bereits verplant" to fold open; B a ring with what is planned beside it; C three tiles.
-- **`/free`** in three looks: A the figure with its bar and the accounts and each kind as a card that folds; B the calculation line by line, each line folds, the result at the foot; C day by day, with a line of what is left and every debit under its day. What one has to know (the salary is late, it does not last) stands on top.
+- **`/free`**: the figure with its bar, under it the accounts and each kind as a card; on a wide window all cards are open in two columns, on a phone they fold (chosen 2026-12-28). What one has to know (the salary is late, it does not last) stands on top.
 - **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count (the list scrolls by itself), and which kinds count. A kind folds open to its single lines; its box has a dash when only some of them count (`CheckTree`).
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
 - **On Start** a card seen only while something is owed. One quarter wide it is one figure; wider in three looks: A the sum with how much is paid, B the next debits as rows, C three tiles.
-- **`/owed`** in three looks: A three tiles and a card with a ring for each purchase, B the sum going down over the months beside the purchases with a bar each, C the months, each folds open to its debits. Purchases that are paid at once stand on their own. A warning that an account will not hold stands on top.
+- **`/owed`**: three tiles on top; at the left the purchases with a bar each, then "Zahlung pro Monat" as columns and "Noch offen" as an area; at the right "Monat für Monat", each month folds open to its debits and says when it is less and why (chosen 2026-12-28). Purchases that are paid at once stand on their own. A warning that an account will not hold stands on top.
 
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 

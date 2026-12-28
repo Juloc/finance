@@ -420,6 +420,6 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.DoesNotContain(Switch, html);
         Assert.DoesNotContain(mark, html);
-        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(member, "/look", ("what", "free"), ("look", "b"))).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(member, "/look", ("what", "free-card"), ("look", "b"))).Status);
     }
 }

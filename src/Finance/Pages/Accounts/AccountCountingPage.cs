@@ -7,23 +7,19 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>"Was zählt wo" (PAGES.md): which account counts in which figure, in three looks (<see cref="Looks"/>). A saves one figure at a time, B and C one account at a time, as soon as a box is ticked.</summary>
-[Page(Href, FinanzenHost.Perm.Write, MaxBody = 512 * 1024), Budget(Calls = 2, Trips = 4)]
-public sealed class AccountCountingPage(ReadCounting read, SetAccountCounts set, ReadLooks looks) : Page
+/// <summary>"Was zählt wo" (PAGES.md): which account counts in which figure, a small table for each bank with the figures as its columns. An account is saved as soon as a box is ticked.</summary>
+[Page(Href, FinanzenHost.Perm.Write, MaxBody = 512 * 1024), Budget(Calls = 1, Trips = 3)]
+public sealed class AccountCountingPage(ReadCounting read, SetAccountCounts set) : Page
 {
     public const string Href = "/accounts/counting";
     internal const string FigureField = "figure", ShownField = "shown", AccountField = "account";
     private IReadOnlyList<Account> _accounts = [];
-    private char _look = Looks.First;
-    private bool _admin;
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _accounts = r.Value;
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.Counting];
     }
 
     // what the page showed (one figure and its accounts, or one account and its figures) and what is ticked of it
@@ -42,8 +38,7 @@ public sealed class AccountCountingPage(ReadCounting read, SetAccountCounts set,
     {
         page.Title("counting.title").Back("/accounts").Layout("stack");
         if (_accounts.Count == 0) { page.Add(new EmptyState(Ic.List, "accounts.empty.title", "accounts.empty.text", "/accounts/new", "accounts.new")); return; }
-        if (_admin) page.Add(new LookSwitch(Looks.Counting, _look, Href));
-        page.Add(_look switch { 'b' => new CountingTable(_accounts), 'c' => new CountingChips(_accounts), _ => new CountingFigures(_accounts, Form) });
+        page.Add(new CountingTable(_accounts));
     }
 }
 
@@ -92,42 +87,7 @@ internal static class CountingWords
     }
 }
 
-/// <summary>A: a card for each figure, "5 von 9 Konten", that folds open to its accounts bank by bank.</summary>
-internal sealed class CountingFigures(IReadOnlyList<Account> all, FormState state) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Use(CountingWords.Css);
-        var named = AccountStore.Named(all);
-        h.Open(Tag.Div); h.Class("cn-figures"u8);
-        foreach (var f in AccountCounting.Figures)
-        {
-            var fit = all.Where(a => AccountCounting.Fits(a, f)).ToArray();
-            var id = "cn-" + f;
-            h.Open(Tag.Details); h.Class("card"u8); h.Class("cn-figure"u8);
-            h.Open(Tag.Summary);
-            CountingWords.Mark(h, f).Write(ref h);
-            h.Open(Tag.Span); h.Open(Tag.B); h.T("counting." + f); h.Close(Tag.B); h.Open(Tag.Small); h.T("counting." + f + "_text"); h.Close(Tag.Small); h.Close(Tag.Span);
-            h.Open(Tag.Strong); h.Text(h.Plain("counting.of").Replace("{on}", fit.Count(a => AccountCounting.Chosen(a, f)).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{all}", fit.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)); h.Close(Tag.Strong);
-            Icon.WriteSmall(ref h, Ic.Down);
-            h.Close(Tag.Summary);
-            if (fit.Length == 0) new Muted("counting.none").Write(ref h);
-            else new Form(AccountCountingPage.Href, [new HiddenField(AccountCountingPage.FigureField, f), .. fit.Select(a => new HiddenField(AccountCountingPage.ShownField, a.Id.ToString("D"))),
-                new Piece((ref Html w) =>
-                {
-                    var kinds = new Dictionary<string, string>();
-                    foreach (var a in fit) kinds.TryAdd(a.Kind, w.Plain("kind." + a.Kind));
-                    new CheckTree("", AccountCountingPage.AccountField, "counting.accounts", state, AccountGroups.Of(w, fit, a => a.Institution, (a, alone) =>
-                        new(a.Id.ToString("D"), null, AccountCounting.Chosen(a, f), named(a), kinds[a.Kind] + (alone && a.Institution.Length > 0 ? " · " + a.Institution : ""), Icon: AccountRows.KindIcon(a.Kind)) { Cat = AccountRows.Colour(a.Id) })) { Limited = true }.Write(ref w);
-                }),
-                new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }]) { Id = id }.Write(ref h);
-            h.Close(Tag.Details);
-        }
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>B: a small table for each bank, the figures as its columns, right beside the names.</summary>
+/// <summary>A small table for each bank, the figures as its columns, right beside the names.</summary>
 internal sealed class CountingTable(IReadOnlyList<Account> all) : IComponent
 {
     public void Write(ref Html h)
@@ -155,40 +115,6 @@ internal sealed class CountingTable(IReadOnlyList<Account> all) : IComponent
                 }));
             h.Close(Tag.Section);
         }
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>C: a card for each account; what it counts in stands on it in words, on or off.</summary>
-internal sealed class CountingChips(IReadOnlyList<Account> all) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        h.Use(CountingWords.Css);
-        var named = AccountStore.Named(all);
-        CountingWords.Legend(ref h);
-        h.Open(Tag.Div); h.Class("cn-cards"u8);
-        foreach (var (bank, rows) in AccountGroups.ByBank(all, a => a.Institution))
-            foreach (var a in rows)
-            {
-                h.Open(Tag.Div); h.Class("card"u8); h.Class("cn-card"u8);
-                CountingWords.AccountForm(ref h, a, named, new Piece((ref Html w) =>
-                {
-                    w.Open(Tag.Div); w.Class("cn-name"u8); AccountRows.Mark(a.Id, a.Name, AccountRows.KindIcon(a.Kind)).Write(ref w);
-                    w.Open(Tag.Span); w.Open(Tag.B); w.Text(named(a)); w.Close(Tag.B); w.Open(Tag.Small); w.T("kind." + a.Kind); if (bank.Length > 0) { w.Text(" · "); w.Text(bank); } w.Close(Tag.Small); w.Close(Tag.Span); w.Close(Tag.Div);
-                    w.Open(Tag.Div); w.Class("cn-chips"u8);
-                    foreach (var f in AccountCounting.Figures)
-                    {
-                        if (!AccountCounting.Fits(a, f)) continue;
-                        w.Open(Tag.Label); w.Class("cn-chip"u8); w.Class("cn-" + f); w.Class("cat-" + CountingWords.Look(f).Cat);
-                        CountingWords.Box(ref w, a, f, named(a));
-                        Icon.WriteSmall(ref w, CountingWords.Look(f).Icon); w.Open(Tag.Span); w.T("counting." + f); w.Close(Tag.Span);
-                        w.Close(Tag.Label);
-                    }
-                    w.Close(Tag.Div);
-                }));
-                h.Close(Tag.Div);
-            }
         h.Close(Tag.Div);
     }
 }

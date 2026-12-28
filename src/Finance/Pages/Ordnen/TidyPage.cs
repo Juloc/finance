@@ -11,15 +11,14 @@ namespace Finance.Pages;
 
 /// <summary>
 /// "Aufräumen" (PAGES.md): who was paid, with the bookings that have no category, or one the app gave them by itself. One press on a category orders all chosen bookings of a payee and teaches the rule for later ones; the message says so and
-/// takes it back, and every step stands in the history (<see cref="HistoryPage"/>). Three looks (<see cref="Looks.Tidy"/>): A the list beside the open payee, B a tile for each, C one after the other.
+/// takes it back, and every step stands in the history (<see cref="HistoryPage"/>).
+/// On a wide window the payees stand beside the open one; on a narrow one each is a tile with its two likely categories, and several can be ticked and get one category together.
 /// </summary>
 [Page("/tidy", FinanzenHost.Perm.Read, MaxBody = 128 * 1024, Window = PageWindow.Never)]
-public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob, ReadLooks looks) : Page
+public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob) : Page
 {
     private TidyPageView _view = null!;
-    private bool _write, _asked, _admin;
-    private char _look = Looks.First;
-    private string? _at;
+    private bool _write, _asked;
     private (Guid Id, JobView? View)? _job;
     private (string, string)[]? _choosing;
 
@@ -34,14 +33,11 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var what = What(c.Query("what"));
         var payee = c.Query("p");
         var r = await c.Run(read, new TidyQuery(what, PayeeKey.Parse(payee) is null ? null : payee));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _at = c.Query("at");
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[what == TidyWhat.Offers ? Looks.TidyList : Looks.Tidy];
         if (what == TidyWhat.Offers && c.QueryGuid("job") is { } job) _job = (job, await c.Run(readJob, new ById(job)) is { Ok: true } found ? found.Value : null);
         // a payee that is done already: the list, not the page of another one
         _asked = payee is not null && _view.Open?.Group.Key == payee;
@@ -68,6 +64,7 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
             case "take": return await Take(c, form);
             case "choose": return await Choose(c, form, what);
         }
+        if (form.GetAll("payees").Any()) return await Several(c, form, what);
         var payee = form.Get("payee");
         var here = Href(what, payee.Length > 0 ? payee : null);
         var transfer = form.Get("do") == "transfer";
@@ -86,25 +83,38 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
 
     private async ValueTask<PageResult> Take(PageContext c, FormData form)
     {
-        var here = TidyShell.After(Href(TidyWhat.Offers), form.Get("next"));
+        var here = Href(TidyWhat.Offers);
         // each box holds the payee and the category that stood beside it, so that what the person saw is what happens
         var items = form.GetAll("take").Select(x => x.Split('|', 2)).Where(x => x.Length == 2 && Guid.TryParse(x[0], out _)).Select(x => (x[1], Guid.Parse(x[0]))).ToList();
         if (items.Count == 0) return PageResult.Redirect(here, "tidyup.none_ticked");
-        var taken = await c.Run(take, new TidyTake(items));
-        if (!taken.Ok) return taken.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(here, "tidyup.gone") : PageResult.Fail(taken.Error);
-        return PageResult.Redirect(here, Said("tidyup.done", taken.Value.Bookings), [("n", taken.Value.Bookings)], new HintAction(Href(TidyWhat.Offers, undo: taken.Value.Batch), "common.undo", Post: true));
+        return await Order(c, new TidyTake(items), here, TidyWhat.Offers);
     }
 
-    /// <summary>"Weitere Kategorien": the window with all of them, which sends what was chosen with it.</summary>
+    /// <summary>The ticked payees get one category, all of their bookings that wait.</summary>
+    private async ValueTask<PageResult> Several(PageContext c, FormData form, TidyWhat what)
+    {
+        if (!Guid.TryParse(form.Get("category"), out var category)) return PageResult.Redirect(Href(what), "tidyup.no_category");
+        return await Order(c, new TidyTake([.. form.GetAll("payees").Distinct().Select(p => (p, category))]) { What = what }, Href(what), what);
+    }
+
+    private async ValueTask<PageResult> Order(PageContext c, TidyTake what, string here, TidyWhat place)
+    {
+        var taken = await c.Run(take, what);
+        if (!taken.Ok) return taken.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(here, "tidyup.gone") : PageResult.Fail(taken.Error);
+        return PageResult.Redirect(here, Said("tidyup.done", taken.Value.Bookings), [("n", taken.Value.Bookings)], new HintAction(Href(place, undo: taken.Value.Batch), "common.undo", Post: true));
+    }
+
+    /// <summary>"Kategorien": the window with all of them, which sends what was chosen with it.</summary>
     private async ValueTask<PageResult> Choose(PageContext c, FormData form, TidyWhat what)
     {
-        var payee = form.Get("payee");
-        if (form.Get("all") != "1" && !form.GetAll("ids").Any()) return PageResult.Redirect(Href(what, payee), "bulk.none");
+        var several = form.GetAll("payees").Distinct().ToList();
+        var payee = several.Count > 0 ? several[0] : form.Get("payee");
+        if (several.Count == 0 && form.Get("all") != "1" && !form.GetAll("ids").Any()) return PageResult.Redirect(Href(what, payee), "bulk.none");
         var r = await c.Run(read, new TidyQuery(what, PayeeKey.Parse(payee) is null ? null : payee));
         if (!r.Ok) return PageResult.Fail(r.Error!);
         if (r.Value.Open?.Group.Key != payee) return PageResult.Redirect(Href(what), "tidyup.gone");
         _view = r.Value;
-        _choosing = [.. new[] { "payee", "next", "all", "always" }.Select(n => (n, form.Get(n))).Where(f => f.Item2.Length > 0), .. form.GetAll("ids").Select(id => ("ids", id))];
+        _choosing = several.Count > 0 ? [.. several.Select(p => ("payees", p))] : [.. new[] { "payee", "next", "all", "always" }.Select(n => (n, form.Get(n))).Where(f => f.Item2.Length > 0), .. form.GetAll("ids").Select(id => ("ids", id))];
         return PageResult.Render();
     }
 
@@ -114,36 +124,30 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         var words = new TidyWords(_view);
         if (_choosing is { } fields)
         {
-            var back = Href(_view.What, _view.Open!.Group.Key);
-            page.AddDialog(new DialogCard("tidyup.other", back, [new CategoryPicker(Href(_view.What), "category", Picker.Items(_view.Categories)) { Fields = fields, AllowNone = false, NewHref = "/categories/new" }], [], []));
+            var back = Href(_view.What, fields.Any(x => x.Item1 == "payees") ? null : _view.Open!.Group.Key);
+            page.AddDialog(new DialogCard("tidyup.ask", back, [new CategoryPicker(Href(_view.What), "category", Picker.Items(_view.Categories)) { Fields = fields, AllowNone = false, NewHref = "/categories/new" }], [], []));
             return;
         }
         var offers = _view.What == TidyWhat.Offers;
         var here = Href(_view.What);
-        // one payee opened from its tile, or from the list on a phone, has the way back to them
-        if (_asked && _look != 'c') page.Back(here);
-        page.Add(new El(Tag.Div, TidyShell.Head(here, _view.BookingsInAll, Said(_view.What switch { TidyWhat.Guessed => "tidyup.head_guessed", TidyWhat.Offers => "tidyup.head_offers", _ => "tidyup.head_open" }, (int)Math.Min(int.MaxValue, _view.BookingsInAll)), _view.GroupsInAll,
-            _admin ? new LookSwitch(offers ? Looks.TidyList : Looks.Tidy, _look, here) : null)).Class(_asked && _look != 'c' ? "tu-top tu-asked" : "tu-top"));
+        // one payee opened from its tile has the way back to them
+        if (_asked) page.Back(here);
+        page.Add(new El(Tag.Div, TidyShell.Head(here, offers ? null : TidyShell.Waiting(_view.BookingsInAll, Said(_view.What == TidyWhat.Guessed ? "tidyup.head_guessed" : "tidyup.head_open", (int)Math.Min(int.MaxValue, _view.BookingsInAll)), _view.GroupsInAll))).Class(_asked ? "tu-top tu-asked" : "tu-top"));
         if (_write) page.Add(TidyShell.Asking(Href(TidyWhat.Offers)));
         if (offers) { Offers(page, words); return; }
 
         if (_view.Open is not { } open)
         {
             page.Add(words.Nothing());
-            if (_write) page.Add(TidyShell.Bar(null, null, null));
+            if (_write) page.Add(TidyShell.Bar(null, null));
             return;
         }
         var at = _view.Groups.TakeWhile(g => g.Key != open.Group.Key).Count();
         var next = _view.Groups.Count > 1 ? _view.Groups[(at + 1) % _view.Groups.Count] : null;
-        // from a tile the page goes back to the tiles
-        var goesOn = _look == 'b' ? null : next;
-        page.Add((_look, _asked) switch
-        {
-            ('b', false) => new TidyCards(words, _write),
-            ('b' or 'c', _) => new TidyFocus(words, open, goesOn, _write, _look == 'c' ? at + 1 : null),
-            _ => new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key)), new SplitPane(new TidyAsk(words, open, goesOn, _write))) { Alone = _asked ? SplitAlone.Entry : SplitAlone.List },
-        });
-        if (_write) page.Add(TidyShell.Bar(null, "tidyup.ai", _look != 'c' || next is null ? null : Href(_view.What, next.Key)));
+        page.Add(new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key)), new SplitPane(new TidyAsk(words, open, next, _write))) { Narrow = _asked ? null : new TidyCards(words, _write) });
+        if (!_write) return;
+        page.Add(new Form(here) { Layout = "", Id = TidyCards.FormId });
+        page.Add(TidyShell.Bar(null, "tidyup.ai", (TidyCards.FormId, [new Piece((ref Html h) => TidyWords.More(ref h, "tidyup.ask", TidyCards.FormId))])));
     }
 
     /// <summary>"Vorschläge": every payee something is proposed for, by the person's own bookings or by the AI. Taken one by one, some or all at once.</summary>
@@ -156,16 +160,16 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         if (_view.Groups.Count == 0)
         {
             if (_job is not { View.State: "running" }) page.Add(words.Nothing());
-            if (_write) page.Add(TidyShell.Bar(null, "tidyup.ai", null));
+            if (_write) page.Add(TidyShell.Bar(null, "tidyup.ai"));
             return;
         }
         var items = _view.Groups.Select(g => words.Item(g, here)).ToList();
-        page.Add(new TidyList(_look, form, "tidyup.payees", "tidyup.offered", items, _at, _write));
+        page.Add(new TidyList(form, TidyShell.Waiting(_view.BookingsInAll, Said("tidyup.head_offers", (int)Math.Min(int.MaxValue, _view.BookingsInAll)), _view.GroupsInAll), items, _write));
         if (_view.GroupsInAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.shown", ("n", TidyShell.Number(_view.Groups.Count)), ("of", TidyShell.Number(_view.GroupsInAll)))));
         if (!_write) return;
         page.Add(new Form(here, new HiddenField("do", "take")) { Layout = "", Id = form });
         page.Add(new Form(here, [new HiddenField("do", "take"), .. items.Select(i => new HiddenField("take", i.Box!))]) { Layout = "", Id = all });
-        page.Add(TidyShell.Bar(new Button("tidyup.take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.ai", TidyList.Skip(_look, here, items, _at),
+        page.Add(TidyShell.Bar(new Button("tidyup.take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.ai",
             (form, [new Button("tidyup.take", ButtonKind.Primary) { IconName = Ic.Check, FormId = form }])));
     }
 }
@@ -173,7 +177,7 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
 /// <summary>What the page says and draws of a payee: the mark and the keys of a category, what is proposed.</summary>
 internal sealed class TidyWords(TidyPageView view)
 {
-    /// <summary>The categories a payee gets as keys at once; all others are in the window behind "Weitere Kategorien".</summary>
+    /// <summary>The categories a payee gets as keys at once; all others are in the window behind "Kategorien".</summary>
     public const int Keys = 8;
 
     private readonly Dictionary<Guid, ChoiceCategory> _byId = view.Categories.ToDictionary(x => x.Id);
@@ -217,11 +221,11 @@ internal sealed class TidyWords(TidyPageView view)
         if (transfer && !g.Moves) Key(ref h, "do", "transfer", new Avatar("") { IconName = Sym.Arrows, Square = true }, null, false);
     }
 
-    /// <summary>"Weitere Kategorien": opens the window with all of them over the page, with what the form holds.</summary>
-    public static void More(ref Html h, string label)
+    /// <summary>"Kategorien": opens the window with all of them over the page, with what the form holds.</summary>
+    public static void More(ref Html h, string label, string? form = null)
     {
         h.Use("c/DialogHost.js"); h.Use("c/CategoryPicker.js");
-        h.Open(Tag.Button); h.Class("btn"u8); h.Class("tonal"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "do"); h.Set(Attr.Value, "choose"); h.Flag(Attr.Data("dialog"));
+        h.Open(Tag.Button); h.Class("btn"u8); h.Class("tonal"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "do"); h.Set(Attr.Value, "choose"); h.Flag(Attr.Data("dialog")); if (form is not null) h.Set(Attr.FormId, form);
         Icon.WriteSmall(ref h, Sym.Tag); h.Open(Tag.Span); h.T(label); h.Close(Tag.Span);
         h.Close(Tag.Button);
     }
@@ -237,11 +241,11 @@ internal sealed class TidyWords(TidyPageView view)
             h.Open(Tag.Span); h.Open(Tag.B); h.Text(Named(h, g) ?? "?"); h.Close(Tag.B); h.Open(Tag.Small); h.T(g.ByAi ? "tidyup.by_ai" : "tidyup.by_you"); h.Close(Tag.Small); h.Close(Tag.Span);
             h.Close(Tag.Span);
         });
-        return new TidyItem(g.Key, new Avatar(g.Name) { Square = true }, g.Name, new Piece((ref Html h) => h.Text(Facts(h, g))), to, to, next =>
+        return new TidyItem(new Avatar(g.Name) { Square = true }, g.Name, new Piece((ref Html h) => h.Text(Facts(h, g))), to,
         [
-            TidyShell.Key(here, "tidyup.take", Ic.Check, ButtonKind.Tonal, next, ("do", "take"), ("take", value)),
+            TidyShell.Key(here, "tidyup.take", Ic.Check, ButtonKind.Tonal, ("do", "take"), ("take", value)),
             new LinkButton(TidyPage.Href(TidyWhat.Open, g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit },
-        ]) { Box = value, Plain = true };
+        ]) { Box = value };
     }
 
     public IComponent Nothing() => new Card(null, view.What == TidyWhat.Offers
@@ -256,7 +260,7 @@ internal sealed class TidyWords(TidyPageView view)
     }
 }
 
-/// <summary>The left side of look A: the payees, those with the most bookings first.</summary>
+/// <summary>The payees at the left of a wide window, those with the most bookings first.</summary>
 internal sealed class TidyPayees(TidyWords words, string current) : IComponent
 {
     public void Write(ref Html h)
@@ -332,28 +336,11 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
     }
 }
 
-/// <summary>Look C, and a payee opened from its tile: who it is and the categories at the left, its bookings at the right; one under the other on a narrow window.</summary>
-internal sealed class TidyFocus(TidyWords words, TidyOpen open, TidyGroup? next, bool write, int? place) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var ask = new TidyAsk(words, open, next, write);
-        h.Open(Tag.Div); h.Class("tu-focus"u8);
-        h.Open(Tag.Div); h.Class("tu-focus-ask"u8);
-        h.Open(Tag.Section); h.Class("tu-part"u8);
-        if (place is { } n) TidyList.Progress(ref h, n, words.View.GroupsInAll);
-        ask.Who(ref h);
-        h.Close(Tag.Section);
-        if (write) ask.Keys(ref h);
-        h.Close(Tag.Div);
-        ask.Bookings(ref h);
-        h.Close(Tag.Div);
-    }
-}
-
-/// <summary>Look B: a tile for each payee with two categories as keys (one press orders all of its bookings), the window with all others, and its bookings.</summary>
+/// <summary>The payees on a narrow window: a tile for each with a box to tick it, two categories as keys (one press orders all of its bookings), the window with all others, and its bookings.</summary>
 internal sealed class TidyCards(TidyWords words, bool write) : IComponent
 {
+    public const string FormId = "tidy-cards";
+
     public void Write(ref Html h)
     {
         var view = words.View;
@@ -361,22 +348,27 @@ internal sealed class TidyCards(TidyWords words, bool write) : IComponent
         foreach (var g in view.Groups)
         {
             h.Open(Tag.Li);
-            h.Open(Tag.Div); h.Class("tu-card-head"u8);
+            h.Open(write ? Tag.Label : Tag.Div); h.Class("tu-card-head"u8);
+            if (write) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "payees"); h.Set(Attr.FormId, FormId); h.Set(Attr.Value, g.Key); }
             h.Open(Tag.B); h.Text(g.Name); h.Close(Tag.B);
             h.Open(Tag.B); h.Class("tu-sum"u8); h.Text(TidyWords.Sum(h, g)); h.Close(Tag.B);
             h.Open(Tag.Small); h.Text(TidyShell.Line(TidyShell.Count(h, g.Count), g.Last is { } last ? AnalysisWords.Day(h, last) : "")); h.Close(Tag.Small);
-            h.Close(Tag.Div);
-            var look = new LinkButton(TidyPage.Href(view.What, g.Key), "tidyup.look", ButtonKind.Quiet) { IconName = Ic.List };
+            h.Close(write ? Tag.Label : Tag.Div);
+            // the same word stands on every card, so the payee is in its name for a screen reader
+            var look = new Piece((ref Html w) =>
+            {
+                w.Open(Tag.A); w.Class("btn"u8); w.Class("ghost"u8); w.Set(Attr.Href, TidyPage.Href(view.What, g.Key)); w.Set(Attr.AriaLabel, w.Plain("tidyup.look") + ": " + g.Name);
+                Icon.Write(ref w, Ic.List); w.T("tidyup.look"); w.Close(Tag.A);
+            });
             if (write)
                 new Form(TidyPage.Href(view.What), new HiddenField("payee", g.Key), new HiddenField("all", "1"), new HiddenField("always", "on"), new Piece((ref Html w) =>
                 {
                     w.Open(Tag.Div); w.Class("tu-keys"u8); w.Class("few"u8); words.Offer(ref w, g, 2, false); w.Close(Tag.Div);
-                    w.Open(Tag.Div); w.Class("tu-row-keys"u8); TidyWords.More(ref w, "tidyup.other_short"); look.Write(ref w); w.Close(Tag.Div);
+                    w.Open(Tag.Div); w.Class("tu-row-keys"u8); TidyWords.More(ref w, "tidyup.other"); look.Write(ref w); w.Close(Tag.Div);
                 })) { Layout = "tu-ask" }.Write(ref h);
             else look.Write(ref h);
             h.Close(Tag.Li);
         }
         h.Close(Tag.Ul);
-        words.Rest(ref h);
     }
 }

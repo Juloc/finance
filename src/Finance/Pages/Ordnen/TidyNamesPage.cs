@@ -13,28 +13,23 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Aufräumen › Händler (PAGES.md): bank texts that probably mean one shop. One press puts a group together, the ticked ones or all; "Getrennt lassen" ends a proposal. The message takes back what was done, and it stands in the history
-/// (<see cref="HistoryPage"/>). "Ändern" opens a group with its name and texts. Three looks (<see cref="TidyList"/>).
+/// (<see cref="HistoryPage"/>). "Ändern" opens a group with its name and texts.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 64 * 1024)]
-public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob, ReadLooks looks) : Page
+public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob) : Page
 {
     public const string Address = "/tidy/merchants";
 
     private TidyNamesView _view = null!;
-    private bool _write, _admin;
-    private char _look = Looks.First;
-    private string? _at;
+    private bool _write;
     private (Guid Id, JobView? View)? _job;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _at = c.Query("at");
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.TidyList];
         if (c.QueryGuid("job") is { } job) _job = (job, await c.Run(readJob, new ById(job)) is { Ok: true } found ? found.Value : null);
     }
 
@@ -53,7 +48,6 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
             var again = await c.Run(apart, new TidyNamesApart(key, true));
             return again.Ok ? PageResult.Redirect(home, "tidyup.undone") : again.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(home, "tidyup.undone_gone") : PageResult.Fail(again.Error);
         }
-        var here = TidyShell.After(Address, form.Get("next"));
         switch (form.Get("do"))
         {
             case "ask":
@@ -62,14 +56,14 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
                 if (started.Ok) return PageResult.Redirect(Address + "?job=" + started.Value.ToString("D"));
                 return started.Error!.Code == AiCodes.Off ? PageResult.Redirect(AiCard.Address + "?next=" + Uri.EscapeDataString(Address), "tidyup.ai_off") : PageResult.Fail(started.Error);
             }
-            case "apart": return await Apart(c, apart, form.Get("key"), here);
+            case "apart": return await Apart(c, apart, form.Get("key"), Address);
             default:
             {
                 // each box holds the group and how it looked, so that what the person saw is what happens
                 var items = form.GetAll("take").Select(x => x.Split('|')).Where(x => x.Length == 2).Select(x => new TidyNameItem(x[0], x[1])).ToList();
-                if (items.Count == 0) return PageResult.Redirect(here, "tidyup.none_ticked");
+                if (items.Count == 0) return PageResult.Redirect(Address, "tidyup.none_ticked");
                 var taken = await c.Run(take, new TidyNamesTake(items));
-                return taken.Ok ? Done(here, taken.Value) : Refused(taken.Error!);
+                return taken.Ok ? Done(Address, taken.Value) : Refused(taken.Error!);
             }
         }
     }
@@ -90,43 +84,57 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
     {
         const string form = "tidy-names", all = "tidy-names-all";
         page.Title("tidyup.title").Layout("stack");
-        page.Add(TidyShell.Head(Address, _view.InAll, TidyPage.Said("tidyup.head_names", _view.InAll), 0, _admin ? new LookSwitch(Looks.TidyList, _look, Address) : null));
+        page.Add(TidyShell.Head(Address));
         if (_write) page.Add(TidyShell.Asking(Address));
         if (_job is { View: not { State: "done" } } running) page.Add(JobAddress.Region(running.Id, running.View, Address, Address));
         else if (_job is { View.Result: TidyOffered { Count: 0 } }) page.Add(Notice.Info("tidyup.names_ai_none"));
         if (_view.Groups.Count == 0)
         {
             if (_job is not { View.State: "running" }) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.names_title", "tidyup.none.names")));
-            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai", null));
+            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai"));
             return;
         }
         var items = _view.Groups.Select(Item).ToList();
-        page.Add(new TidyList(_look, form, "tidyup.names_who", "tidyup.names_texts", items, _at, _write));
+        page.Add(new TidyList(form, TidyShell.Waiting(_view.InAll, TidyPage.Said("tidyup.head_names", _view.InAll)), items, _write));
         if (_view.InAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.names_shown", ("n", TidyShell.Number(_view.Groups.Count)), ("of", TidyShell.Number(_view.InAll)))));
         if (!_write) return;
         page.Add(new Form(Address, new HiddenField("do", "take")) { Layout = "", Id = form });
         page.Add(new Form(Address, [new HiddenField("do", "take"), .. items.Select(i => new HiddenField("take", i.Box!))]) { Layout = "", Id = all });
-        page.Add(TidyShell.Bar(new Button("tidyup.names_take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.names_ai", TidyList.Skip(_look, Address, items, _at),
+        page.Add(TidyShell.Bar(new Button("tidyup.names_take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.names_ai",
             (form, [new Button("tidyup.names_take", ButtonKind.Primary) { IconName = Ic.Check, FormId = form }])));
     }
 
-    private static TidyItem Item(MerchantGroup g) => new(g.Key, new Avatar(g.Name) { Square = true }, g.Name, new Piece((ref Html h) =>
+    private static TidyItem Item(MerchantGroup g) => new(new Avatar(g.Name) { Square = true }, g.Name, new Piece((ref Html h) =>
         {
             h.Text(TidyShell.Count(h, (int)g.Bookings)); h.Text(" · "); h.T(g.Merchant is not null ? "tidyup.why_known" : g.ByAi ? "tidyup.by_ai" : "tidyup.why_words");
         }),
-        new Piece((ref Html h) => h.T("tidyup.texts_n", "n", TidyShell.Number(g.Names.Count))), new Piece((ref Html h) => Tiles(ref h, g)), next =>
+        new Piece((ref Html h) => Tiles(ref h, g)),
         [
-            TidyShell.Key(Address, "tidyup.names_take", Ic.Check, ButtonKind.Tonal, next, ("do", "take"), ("take", g.Key + "|" + g.Stamp)),
+            TidyShell.Key(Address, "tidyup.names_take", Ic.Check, ButtonKind.Tonal, ("do", "take"), ("take", g.Key + "|" + g.Stamp)),
             new LinkButton(TidyNamePage.Href(g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
-            TidyShell.Key(Address, "tidyup.names_no", Ic.X, ButtonKind.Quiet, next, ("do", "apart"), ("key", g.Key)),
+            TidyShell.Key(Address, "tidyup.names_no", Ic.X, ButtonKind.Quiet, ("do", "apart"), ("key", g.Key)),
         ]) { Box = g.Key + "|" + g.Stamp };
 
-    /// <summary>The bank's texts of a group, each a small tile with how often it stands on a booking.</summary>
+    /// <summary>How many texts of a group stand there at once when it has more than <see cref="All"/>, and with how many the rest is folded also on a wide window.</summary>
+    private const int First = 2, All = 3, Many = 7;
+
+    /// <summary>The bank's texts of a group, each a small tile with how often it stands on a booking. Of many the first two; the rest folds open.</summary>
     private static void Tiles(ref Html h, MerchantGroup g)
     {
-        h.Open(Tag.Span); h.Class("tu-tiles"u8);
-        foreach (var n in g.Names) { h.Open(Tag.Span); h.Open(Tag.Span); h.Text(n.Example); h.Close(Tag.Span); h.Open(Tag.Small); h.Text(TidyShell.Number(n.Count) + "×"); h.Close(Tag.Small); h.Close(Tag.Span); }
-        h.Close(Tag.Span);
+        var folds = g.Names.Count > All;
+        h.Open(Tag.Div); h.Class("tu-tiles"u8);
+        for (var i = 0; i < g.Names.Count; i++)
+        {
+            if (folds && i == First)
+            {
+                h.Open(Tag.Details); h.Class("tu-more"u8); if (g.Names.Count < Many) h.Class("wide"u8);
+                h.Open(Tag.Summary); h.T("tidyup.more_n", "n", TidyShell.Number(g.Names.Count - First)); Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary);
+                h.Open(Tag.Div); h.Class("tu-tiles"u8);
+            }
+            h.Open(Tag.Span); h.Open(Tag.Span); h.Text(g.Names[i].Example); h.Close(Tag.Span); h.Open(Tag.Small); h.Text(TidyShell.Number(g.Names[i].Count) + "×"); h.Close(Tag.Small); h.Close(Tag.Span);
+        }
+        if (folds) { h.Close(Tag.Div); h.Close(Tag.Details); }
+        h.Close(Tag.Div);
     }
 }
 

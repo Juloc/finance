@@ -9,24 +9,20 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// "Frei bis zum Gehalt" (PAGES.md) in one of three looks (<see cref="Looks"/>): A the bar with its parts and the kinds as cards, all folded; B the calculation line by line like a receipt; C the days until payday with what is
-/// left after each. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
+/// "Frei bis zum Gehalt" (PAGES.md): the figure, the bar with its parts and the kinds as cards. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
 /// </summary>
 [Page(FreeWords.Href, FinanzenHost.Perm.Read)]
-public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
+public sealed class FreePage(ReadFree read) : Page
 {
     private FreeMoney? _free;
-    private bool _write, _admin;
-    private char _look = Looks.First;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _free = r.Value.Money;
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.Free];
     }
 
     public override void Define(PageBody page)
@@ -38,13 +34,12 @@ public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
             page.Add(new Card(null, new EmptyState("wallet", "free.none_title", "free.none_text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
-        if (_admin) page.Add(new LookSwitch(Looks.Free, _look, FreeWords.Href));
         page.Add(new Piece((ref Html h) =>
         {
             var amounts = new Amounts(false);
             foreach (var (kind, text) in FreeWords.Notes(h, f, amounts)) new Notice(kind, new Piece((ref Html w) => w.Text(text))).Write(ref h);
         }));
-        page.Add(_look switch { 'b' => new FreeSheet(f), 'c' => new FreeDays(f), _ => new FreeOverview(f) });
+        page.Add(new FreeOverview(f));
         if (_write) page.Add(new ActionBar(null, null, [new LinkButton(FreeWords.Edit, "free.edit", ButtonKind.Primary) { IconName = Ic.Sliders, Dialog = true }]) { Pill = true });
     }
 }

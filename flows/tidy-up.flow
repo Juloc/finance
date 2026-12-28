@@ -5,7 +5,7 @@ fill Counterparty = Flow garden ${run}
 press Save
 expect text Booking saved.
 open /tidy
-press Flow garden ${run}*
+press *Flow garden ${run}*
 expect url /tidy?p=*
 expect text Choose a category
 press Leisure | Freizeit

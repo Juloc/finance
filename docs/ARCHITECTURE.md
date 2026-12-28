@@ -1318,7 +1318,6 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **"Umbuchung"** stands among the keys: the bookings are marked as transfers instead of getting a category, as on one booking (`transfer_source = 'manual'`), and the same switch remembers it as a transfer rule without a target. Taken back, a booking that found its other side since stays a transfer.
 - **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
 - **The history** (`ReadHistory`, `/history`) is read from what the way back needs anyway: `tidy_steps`, `tidy_name_steps` and the answers `double:` and `names:` in `hint_answers`. What one press did is one entry. Nothing is written for it.
-- **Looks** (`LookServices`): the pages have three each, switched by an administrator (13.12 and 13.14: `tidy`, `tidy-list`, `history`). The services and the forms are the same in all.
 
 ### 13.13 The AI proposes, the person takes (2026-12-28)
 
@@ -1646,7 +1645,7 @@ What a person bought and has not paid yet, as one sum with its months (`Owed/Owe
 - **From two sources:** the open plans of the cards (14.15) and the purchases of PayPal "pay later" that no debit has paid (`Transfers/OpenPurchases`, the same matching as `PayLater`, read backwards). A loan has its own page and is not in it.
 - **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich". A purchase of a file that the bank brought too (16.4, "dieselbe Zahlung") is asked about and not owed twice, and a row that names PayPal itself is PayPal settling an earlier purchase, not one of its own.
 - **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
-- **Three looks** of the card on Start and of the page (`Looks` "owed-card", "owed"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
+- **Three looks** of the card on Start (`Looks` "owed-card"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 

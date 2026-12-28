@@ -166,6 +166,38 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("Pflanzenhof", await HtmlAsync(stranger, "/tidy?p=" + Uri.EscapeDataString(Payee)));
     }
 
+    /// <summary>On a narrow window several payees are ticked and get one category together: one press, one way back.</summary>
+    [Fact]
+    public async Task Several_ticked_payees_get_one_category_and_go_back_together()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var one = await p.BookingAsync(account, "2026-11-01", -5m, "Pflanzenhof Zwei");
+        var two = await p.BookingAsync(account, "2026-11-02", -6m, "Radwerk Drei");
+        var other = await p.BookingAsync(account, "2026-11-03", -7m, "Segelhafen Vier");
+        var category = await app.Db.ScalarAsync<Guid>("select id from categories where user_id = $1 and parent_id is null order by sort, name limit 1", None, p.Id);
+        const string first = "o.n.PFLANZENHOF ZWEI", second = "o.n.RADWERK DREI";
+        async Task<HttpResponseMessage> Send(string path, params KeyValuePair<string, string>[] fields)
+        {
+            var request = Person.Request(HttpMethod.Post, path, null, p.Cookie);
+            request.Content = new FormUrlEncodedContent(fields);
+            return await p.SendRawAsync(request);
+        }
+
+        var window = WebUtility.HtmlDecode(await (await Send("/tidy", new("payees", first), new("payees", second), new("do", "choose"))).Content.ReadAsStringAsync(None));
+        Assert.Contains($"name=\"payees\" value=\"{first}\"", window);
+        Assert.Contains($"name=\"payees\" value=\"{second}\"", window);
+
+        await Send("/tidy", new("payees", first), new("payees", second), new("category", category.ToString()));
+        Assert.Equal((category, category), ((await OfAsync(one)).Category, (await OfAsync(two)).Category));
+        Assert.Null((await OfAsync(other)).Category);
+
+        await Send("/tidy?undo=" + await app.Db.ScalarAsync<Guid>("select distinct batch_id from tidy_steps where user_id = $1", None, p.Id));
+        Assert.Null((await OfAsync(one)).Category);
+        Assert.Null((await OfAsync(two)).Category);
+    }
+
     [Fact]
     public async Task The_window_with_all_categories_keeps_what_was_chosen_for_one_payee()
     {
@@ -178,7 +210,7 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         request.Content = new FormUrlEncodedContent([new("payee", Payee), new("ids", one.ToString()), new("always", "on"), new("do", "choose")]);
         var html = WebUtility.HtmlDecode(await (await p.SendRawAsync(request)).Content.ReadAsStringAsync(None));
 
-        Assert.Contains("Weitere Kategorien", html);
+        Assert.Contains("Kategorie wählen", html);
         Assert.Contains($"name=\"ids\" value=\"{one}\"", html);
         Assert.Contains("name=\"always\" value=\"on\"", html);
         Assert.Null((await OfAsync(one)).Category);

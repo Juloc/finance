@@ -1,0 +1,8 @@
+/* Fold cards that stand open on a wide window, where there is room for all of them, and fold on a narrow one. Without ::details-content they fold everywhere. */
+@media (min-width: 1100px) {
+  @supports selector(::details-content) {
+    .wide-open > details::details-content { content-visibility: visible; block-size: auto; }
+    .wide-open > details > summary { pointer-events: none; }
+    .wide-open > details > summary > :is(.fold-chevron, .icon:last-child) { display: none; }
+  }
+}

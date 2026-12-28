@@ -1,31 +1,28 @@
 /* What the AI may see: the state, the accounts bank by bank, what is sent. Tokens only. */
-.ai-columns, .ai-side, .ai-tiles, .ai-folds, .ai-banks { display: grid; gap: var(--s4); align-items: start; min-width: 0; }
-.ai-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-.ai-tiles > .card, .card.ai-card, .card.ai-fold { margin: 0; }
+.ai-columns, .ai-side { display: grid; gap: var(--s4); align-items: start; min-width: 0; }
+.card.ai-card { margin: 0; }
 .card.ai-card { display: grid; gap: var(--s3); min-width: 0; }
-.ai-tiles + .ai-banks, .ai-banks + .card.ai-card, .fg-room + .ai-tiles { margin-top: var(--s4); }
-.ai-card > h2, .ai-banks > h2, .ai-fold > summary > h2 { margin: 0; font-size: var(--text-m); font-weight: 600; }
-.ai-card p, .ai-banks > p, .ai-fold p { margin: 0; }
-.ai-tiles .field-label, .ai-card .field-label, .ai-fold .field-label { display: none; }
+.fg-room + .ai-columns { margin-top: var(--s4); }
+.ai-card > h2 { margin: 0; font-size: var(--text-m); font-weight: 600; }
+.ai-card p { margin: 0; }
+.ai-card .field-label { display: none; }
 .ai-source { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .ai-source > div { flex: 1 1 0; display: grid; gap: 2px; min-width: 0; }
 .ai-source b { font-weight: 600; }
 .ai-source span:not([class]) { color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
 .ai-source .badge { flex: none; }
 .ai-keys { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.ai-data { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
-.ai-data > div { display: grid; align-content: start; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: 16px; background: var(--surface-2); }
+.ai-data { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.ai-data > div { display: grid; align-content: start; gap: 6px; padding: var(--s3); border-radius: 16px; background: var(--surface-2); }
 .ai-data h3 { margin: 0; font-size: var(--text-s); font-weight: 600; }
-.ai-data ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 0; font-size: var(--text-s); }
+.ai-data ul { list-style: none; display: grid; gap: 3px; margin: 0; padding: 0; font-size: var(--text-s); }
 .ai-data li { display: flex; align-items: center; gap: var(--s2); }
-.ai-data .icon { flex: none; }
+.ai-data .icon { flex: none; width: 16px; height: 16px; }
 .ai-data .yes .icon { color: var(--ok); }
 .ai-data .no .icon { color: var(--danger); }
-.card.ai-fold { padding: 0; }
-.ai-fold > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 20px; align-items: center; gap: var(--s3); min-height: 68px; padding: var(--s3) var(--s4); list-style: none; cursor: pointer; }
-.ai-fold > summary::-webkit-details-marker { display: none; }
-.ai-fold > summary > span:not([class]) { font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
-.ai-fold > summary > .icon { color: var(--text-3); transition: rotate .2s var(--ease); }
-.ai-fold[open] > summary > .icon { rotate: 180deg; }
-.ai-fold > div { display: grid; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
-@media (min-width: 1100px) { .ai-columns > .card:last-child { grid-column: 1 / -1; } .ai-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ai-folds { width: min(100%, 860px); } }
+/* the list of accounts takes the height of the window: what it stands beside is seen whole */
+.ai-columns .ck-limited { max-height: 60dvh; }
+@media (min-width: 1100px) {
+  .ai-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ai-columns .ck-limited { max-height: max(20rem, calc(100dvh - 430px)); }
+}

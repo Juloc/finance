@@ -1,7 +1,7 @@
 # One shop the bank writes in several ways (made-up data): merged under one merchant with one press, with the way back; and one payment that stands twice, answered in the list.
 open /tidy/merchants
 expect text Drogerie Sonnenschein
-expect text 3 spellings
+expect text DROGERIE SONNENSCHEIN 0412
 press Merge all
 expect url /tidy/merchants
 expect no text Drogerie Sonnenschein

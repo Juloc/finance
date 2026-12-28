@@ -9,27 +9,22 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Aufräumen › Duplikate (PAGES.md): every pair of bookings that may be one payment, with both answers beside it. The same question stands on Start one at a time (<see cref="SamePaymentPart"/>). The message takes an answer back, and it
-/// stands in the history (<see cref="HistoryPage"/>). Three looks (<see cref="TidyList"/>).
+/// stands in the history (<see cref="HistoryPage"/>).
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer, ReadLooks looks) : Page
+public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer) : Page
 {
     public const string Address = "/tidy/double";
 
     private IReadOnlyList<TidyDouble> _pairs = [];
-    private bool _write, _admin;
-    private char _look = Looks.First;
-    private string? _at;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _pairs = r.Value;
-        _at = c.Query("at");
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.TidyList];
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -47,17 +42,17 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
         var same = form.Get("do") == "same";
         var done = await c.Run(answer, new HintAnswer(key, same ? HintStore.Done : HintStore.Ignored));
         if (!done.Ok) return done.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.doubles_gone") : PageResult.Fail(done.Error);
-        return PageResult.Redirect(TidyShell.After(Address, form.Get("next")), same ? "same.hidden" : "same.two_noted", action: new HintAction(Address + "?again=" + Uri.EscapeDataString(key), "common.undo", Post: true));
+        return PageResult.Redirect(Address, same ? "same.hidden" : "same.two_noted", action: new HintAction(Address + "?again=" + Uri.EscapeDataString(key), "common.undo", Post: true));
     }
 
     public override void Define(PageBody page)
     {
         page.Title("tidyup.title").Layout("stack");
-        page.Add(TidyShell.Head(Address, _pairs.Count, TidyPage.Said("tidyup.head_doubles", _pairs.Count), 0, _admin ? new LookSwitch(Looks.TidyList, _look, Address) : null));
+        page.Add(TidyShell.Head(Address));
         var items = _pairs.Select(Item).ToList();
         if (items.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
-        else page.Add(new TidyList(_look, "tidy-doubles", "tidyup.payees", "nav.bookings", items, _at, _write));
-        if (_write) page.Add(TidyShell.Bar(null, null, TidyList.Skip(_look, Address, items, _at)));
+        else page.Add(new TidyList("tidy-doubles", TidyShell.Waiting(_pairs.Count, TidyPage.Said("tidyup.head_doubles", _pairs.Count)), items, _write));
+        if (_write) page.Add(TidyShell.Bar(null, null));
     }
 
     private static string Name(TidyDouble d) => d.Pair.Sides.OrderByDescending(s => s.Kept).Select(s => s.Counterparty).FirstOrDefault(n => n.Length > 0) ?? "–";
@@ -76,11 +71,11 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
             }
             h.Close(Tag.Div);
         });
-        return new TidyItem(d.Pair.Key, new Avatar(Name(d)) { Square = true }, Name(d), new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency), d.Account))), both, both, next =>
+        return new TidyItem(new Avatar(Name(d)) { Square = true }, Name(d), new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency), d.Account))), both,
         [
-            TidyShell.Key(Address, "same.one", Ic.Check, ButtonKind.Tonal, next, ("key", d.Pair.Key), ("do", "same")),
-            TidyShell.Key(Address, "same.two", Ic.X, ButtonKind.Quiet, next, ("key", d.Pair.Key), ("do", "two")),
-        ]) { Plain = true };
+            TidyShell.Key(Address, "same.one", Ic.Check, ButtonKind.Tonal, ("key", d.Pair.Key), ("do", "same")),
+            TidyShell.Key(Address, "same.two", Ic.X, ButtonKind.Quiet, ("key", d.Pair.Key), ("do", "two")),
+        ]);
     }
 
     /// <summary>One of the two: its day, where it comes from, what for, and whether it counts on when they are the same. Opens the booking.</summary>

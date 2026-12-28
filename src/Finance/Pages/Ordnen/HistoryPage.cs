@@ -7,18 +7,18 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// "Verlauf" (PAGES.md): what the person did in Aufräumen, the newest first, each with "Rückgängig" for as long as it can be taken back; what was taken back stays and says so. Three looks (<see cref="Looks.History"/>): A a list for each day,
-/// B a tile for each, C a list for each kind.
+/// "Verlauf" (PAGES.md): what the person did in Aufräumen, the newest first, each with "Rückgängig" for as long as it can be taken back; what was taken back stays and says so.
+/// The tabs on top show one kind alone.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class HistoryPage(ReadHistory read, ReadLooks looks) : Page
+public sealed class HistoryPage(ReadHistory read) : Page
 {
     public const string Address = "/history";
     private const string From = "from=history";
 
     private HistoryView _view = new([], []);
-    private bool _write, _admin;
-    private char _look = Looks.First;
+    private bool _write;
+    private string? _kind;
 
     /// <summary>Where a step that was taken back leads: to the history when it was taken back there, else to its own page.</summary>
     public static string Back(PageContext c, string home) => c.Query("from") == "history" ? Address : home;
@@ -26,19 +26,18 @@ public sealed class HistoryPage(ReadHistory read, ReadLooks looks) : Page
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
+        _kind = HistoryList.Kinds.Any(k => k.Name == c.Query("kind")) ? c.Query("kind") : null;
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.History];
     }
 
     public override void Define(PageBody page)
     {
         page.Title("steps.title").Back(TidyPage.Href(TidyWhat.Open)).Layout("stack");
         if (_view.Entries.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Clock, "steps.none_title", "steps.none"))); return; }
-        if (_admin) page.Add(new LookSwitch(Looks.History, _look, Address));
-        page.Add(new HistoryList(_view, _look, _write));
+        page.Add(new Capsule("steps.kinds", [new NavLink(Address, "steps.all", _kind is null), .. HistoryList.Kinds.Select(k => new NavLink(Address + "?kind=" + k.Name, k.Key, _kind == k.Name))]));
+        page.Add(new HistoryList(_view, _kind, _write));
     }
 
     /// <summary>What takes an entry back: the page of its kind does it and comes back here.</summary>
@@ -51,18 +50,29 @@ public sealed class HistoryPage(ReadHistory read, ReadLooks looks) : Page
     } + "&" + From;
 }
 
-internal sealed class HistoryList(HistoryView view, char look, bool write) : IComponent
+internal sealed class HistoryList(HistoryView view, string? kind, bool write) : IComponent
 {
     private readonly Dictionary<Guid, ChoiceCategory> _byId = view.Categories.ToDictionary(c => c.Id);
+
+    /// <summary>What the tabs show one at a time.</summary>
+    public static readonly (string Name, string Key, HistoryKind[] Of)[] Kinds =
+    [
+        ("category", "steps.kind_category", [HistoryKind.Category, HistoryKind.Transfer]), ("merchant", "steps.kind_merchant", [HistoryKind.Merchant, HistoryKind.Apart]),
+        ("double", "steps.kind_double", [HistoryKind.OnePayment, HistoryKind.TwoPayments]),
+    ];
 
     public void Write(ref Html h)
     {
         h.Use(TidyShell.Css);
-        switch (look)
+        var zone = h.Context.Zone;
+        var shown = kind is null ? view.Entries : [.. view.Entries.Where(e => Kinds.First(k => k.Name == kind).Of.Contains(e.Kind))];
+        if (shown.Count == 0) { new Card(null, new EmptyState(Ic.Clock, "steps.none_title", "steps.none_kind")).Write(ref h); return; }
+        foreach (var day in shown.GroupBy(e => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(e.At, zone).DateTime)))
         {
-            case 'b': Tiles(ref h); break;
-            case 'c': Kinds(ref h); break;
-            default: Days(ref h); break;
+            h.Open(Tag.Section); h.Class("tu-day"u8);
+            h.Open(Tag.H2); h.DayName(day.First().At); h.Close(Tag.H2);
+            StartFrame.Tray(ref h, [.. day.Select(e => (IComponent)Row(e))]);
+            h.Close(Tag.Section);
         }
     }
 
@@ -97,49 +107,6 @@ internal sealed class HistoryList(HistoryView view, char look, bool write) : ICo
 
     private IComponent? End(HistoryEntry e) => e.UndoneAt is not null ? new Badge("steps.undone", BadgeKind.Neutral) : write ? new PostButton(HistoryPage.Undo(e), "common.undo") { IconName = Ic.Undo, Mini = true } : null;
 
-    private ListRow Row(HistoryEntry e, bool day) => new(Mark(e), new Piece((ref Html h) => h.Text(Name(h, e))),
-        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); if (day) { h.DayName(e.At); h.Text(", "); } h.Clock(e.At); }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
-
-    private void Days(ref Html h)
-    {
-        var zone = h.Context.Zone;
-        foreach (var day in view.Entries.GroupBy(e => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(e.At, zone).DateTime)))
-        {
-            h.Open(Tag.Section); h.Class("tu-day"u8);
-            h.Open(Tag.H2); h.DayName(day.First().At); h.Close(Tag.H2);
-            new Card(null, new RowList([.. day.Select(e => Row(e, false))])).Write(ref h);
-            h.Close(Tag.Section);
-        }
-    }
-
-    private void Tiles(ref Html h)
-    {
-        h.Open(Tag.Ul); h.Class("tu-cards"u8);
-        foreach (var e in view.Entries)
-        {
-            h.Open(Tag.Li);
-            h.Open(Tag.Div); h.Class("tu-who"u8);
-            Mark(e).Write(ref h);
-            h.Open(Tag.Span); h.Class("tu-what"u8); h.Open(Tag.B); h.Text(Name(h, e)); h.Close(Tag.B); h.Open(Tag.Small); h.Text(Said(h, e)); h.Close(Tag.Small); h.Close(Tag.Span);
-            h.Close(Tag.Div);
-            h.Open(Tag.Div); h.Class("tu-when"u8);
-            h.Open(Tag.Small); h.DayName(e.At); h.Text(", "); h.Clock(e.At); h.Close(Tag.Small);
-            End(e)?.Write(ref h);
-            h.Close(Tag.Div);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
-    }
-
-    private void Kinds(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("tu-kinds"u8);
-        foreach (var (key, kinds) in new[] { ("steps.kind_category", new[] { HistoryKind.Category, HistoryKind.Transfer }), ("steps.kind_merchant", [HistoryKind.Merchant, HistoryKind.Apart]), ("steps.kind_double", [HistoryKind.OnePayment, HistoryKind.TwoPayments]) })
-        {
-            var rows = view.Entries.Where(e => kinds.Contains(e.Kind)).ToList();
-            if (rows.Count == 0) continue;
-            new Card(key, new RowList([.. rows.Select(e => Row(e, true))])).Write(ref h);
-        }
-        h.Close(Tag.Div);
-    }
+    private ListRow Row(HistoryEntry e) => new(Mark(e), new Piece((ref Html h) => h.Text(Name(h, e))),
+        new Piece((ref Html h) => { h.Text(Said(h, e)); h.Text(" · "); h.Clock(e.At); }), End(e) is { } end ? [end] : []) { State = e.UndoneAt is null ? RowState.None : RowState.Past };
 }

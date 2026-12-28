@@ -244,7 +244,11 @@ public sealed class OrderPayee(TidyWork work) : Service<TidyOrder, TidyDone>
 }
 
 /// <summary>The proposals the person takes: each payee with the category that stood beside it on the page (<see cref="TidyTarget.Transfer"/>: a transfer).</summary>
-public sealed record TidyTake(IReadOnlyList<(string Payee, Guid Category)> Items);
+public sealed record TidyTake(IReadOnlyList<(string Payee, Guid Category)> Items)
+{
+    /// <summary>Which bookings of the payees are ordered: those without a category, or the ones the app guessed.</summary>
+    public TidyWhat What { get; init; } = TidyWhat.Open;
+}
 
 /// <summary>What was taken, with what its steps have in common (<see cref="UndoTidyStep"/>).</summary>
 public sealed record TidyTaken(Guid Batch, int Payees, int Bookings);
@@ -266,7 +270,7 @@ public sealed class TakeTidyOffers(TidyWork work) : Service<TidyTake, TidyTaken>
         foreach (var (payee, category) in c.In.Items.DistinctBy(i => i.Payee))
         {
             var who = PayeeKey.Parse(payee)!.Value;
-            var done = category == TidyTarget.Transfer ? await work.TransferAsync(c.Tx, c.UserId, who, null, true, TidyWhat.Open, batch, c.Ct) : await work.OrderAsync(c.Tx, c.UserId, who, null, category, true, TidyWhat.Open, batch, c.Ct);
+            var done = category == TidyTarget.Transfer ? await work.TransferAsync(c.Tx, c.UserId, who, null, true, c.In.What, batch, c.Ct) : await work.OrderAsync(c.Tx, c.UserId, who, null, category, true, c.In.What, batch, c.Ct);
             if (!done.Ok) { if (done.Error!.Kind == ErrorKind.NotFound) continue; return done.Error; }
             payees++;
             bookings += done.Value.Count;
