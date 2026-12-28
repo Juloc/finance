@@ -16,6 +16,9 @@ public static class ShortAccounts
     /// <summary>How many days ahead it looks.</summary>
     public const int Days = 14;
 
+    /// <summary>A balance older than this says nothing about today: a bank that was not read for weeks, or a card that is filled up only when it is used.</summary>
+    public const int BalanceDays = 7;
+
     public static List<ShortAccount> Of(ForecastPlan plan, int days = Days)
     {
         var found = new List<ShortAccount>();
@@ -24,6 +27,7 @@ public static class ShortAccounts
         {
             // an account in two currencies has no one figure to run out of
             if (plan.Starts.Where(s => s.AccountId == a.Id).ToList() is not [var start]) continue;
+            if (start.AsOf is { } asOf && asOf < plan.Today.AddDays(-BalanceDays)) continue;
             if (start.Amount < 0) continue;                                          // overdrawn already: the person sees that, and it says nothing about what is to come
             var known = true;
             decimal Worth(Move m)

@@ -8,8 +8,8 @@ namespace Finance.Forecast;
 /// </summary>
 public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label, decimal Amount, string Currency, bool Late, bool InPlan, bool InFixed, DateOnly? SpreadFrom = null, Guid? AccountId = null);
 
-/// <summary>The balance an account starts from: its booked one, or an available one (<see cref="Available"/>) when the bank gives no other, in the account's own currency.</summary>
-public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available);
+/// <summary>The balance an account starts from: its booked one, or an available one (<see cref="Available"/>) when the bank gives no other, in the account's own currency, and the day it is from.</summary>
+public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available, DateOnly? AsOf = null);
 
 /// <summary><see cref="Low"/> and <see cref="High"/> are the band of the behaviour around <see cref="Plan"/> (equal to it when there is none).</summary>
 public sealed record SeriesPoint(DateOnly Day, decimal Plan, decimal Fixed, decimal Low, decimal High);

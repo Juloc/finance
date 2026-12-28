@@ -156,19 +156,19 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             .Select(g =>
             {
                 var anchor = CurrentBalance.Choose(g.Select(x => x.Balance), g.Key.Currency).Headline!;
-                return (g.Key.AccountId, g.Key.Currency, Amount: anchor.AsOf >= today ? anchor.Amount - g.First().Moved : anchor.Amount + g.First().Moved);
+                return (g.Key.AccountId, g.Key.Currency, Amount: anchor.AsOf >= today ? anchor.Amount - g.First().Moved : anchor.Amount + g.First().Moved, anchor.AsOf);
             }).ToLookup(b => b.AccountId);
         var latest = latestRows.Items.ToLookup(b => b.AccountId);
         foreach (var a in chosen)
         {
             if (bookedList.Contains(a.Id))
             {
-                foreach (var b in bookedList[a.Id].OrderBy(b => b.Currency, StringComparer.Ordinal)) starts.Add(new(a.Id, b.Amount, b.Currency, false));
+                foreach (var b in bookedList[a.Id].OrderBy(b => b.Currency, StringComparer.Ordinal)) starts.Add(new(a.Id, b.Amount, b.Currency, false, b.AsOf));
                 continue;
             }
             var current = CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency;
             if (current.Count == 0) { assumptions.Add(new("account_no_balance", a.Id.ToString())); continue; }
-            foreach (var b in current) starts.Add(new(a.Id, b.Amount, b.Currency, true));
+            foreach (var b in current) starts.Add(new(a.Id, b.Amount, b.Currency, true, b.AsOf));
             availableOnly.Add(a.Id);
             assumptions.Add(new("account_available_only", a.Id.ToString()));
         }

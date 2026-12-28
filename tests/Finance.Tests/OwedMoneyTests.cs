@@ -47,6 +47,10 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Empty(Short(-20m, Goes("2026-12-12", -150m, Daily)));                                                // overdrawn already
         Assert.Empty(Short(Acc(Daily, "savings"), 100m, Goes("2026-12-12", -150m, Daily)));
         Assert.Empty(Short(Acc(Daily, "current", "PayPal"), 100m, Goes("2026-12-12", -150m, Daily)));
+        // a balance that is a week old still counts, an older one says nothing
+        List<ShortAccount> From(DateOnly asOf) => ShortAccounts.Of(new ForecastPlan("EUR", Today, Today.AddDays(90), [new(Daily, 100m, "EUR", false, asOf)], [Goes("2026-12-12", -150m, Daily)], Rates, [], [Acc(Daily, "current")], [], false));
+        Assert.Single(From(Today.AddDays(-7)));
+        Assert.Empty(From(Today.AddDays(-8)));
         Assert.Single(Short(100m, Goes("2026-12-11", 500m, Daily, late: true), Goes("2026-12-12", -150m, Daily)));
         Assert.Equal(25m, Short(50m, Goes("2026-12-12", -150m, Daily, currency: "USD")).Single().Missing);          // 150 dollars at 2 are 75
     }
