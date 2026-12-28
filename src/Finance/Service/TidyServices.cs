@@ -346,7 +346,7 @@ public sealed class UndoTidyStep(TimeProvider time) : Service<TidyUndo, TidyUndo
 }
 
 /// <summary>An account of the person and whether the AI may see its bookings.</summary>
-public sealed record TidyAccount(Guid Id, string Name, bool Seen);
+public sealed record TidyAccount(Guid Id, string Name, string Bank, string Kind, bool Seen);
 
 /// <summary>Where the AI comes from: nowhere, the hub, an address of its own, or what the server was started with.</summary>
 public enum AiSource { None, Hub, Own, Server }
@@ -367,7 +367,7 @@ public sealed class ReadTidyAiSettings(HubKeyStore keys) : Service<None, TidyAiS
     protected override async ValueTask<Result<TidyAiSettings>> Run(Call<None> c)
     {
         var batch = c.Sql.Batch();
-        var accounts = batch.Add("select id, name || case when coalesce(institution, '') in ('', name) then '' else ' · ' || institution end, not ai_hidden from accounts where user_id = $1 order by is_active desc, lower(name), id", r => new TidyAccount(r.GetGuid(0), r.GetString(1), r.GetBoolean(2)), c.UserId);
+        var accounts = batch.Add("select id, name, coalesce(institution, ''), kind, not ai_hidden from accounts where user_id = $1 order by is_active desc, lower(name), id", r => new TidyAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)), c.UserId);
         var installed = batch.Add("select key, value::text from instance_settings where key = any($1)", r => (Key: r.GetString(0), Json: r.GetString(1)), (object)Installed);
         var mine = batch.Add("select key, value::text from user_settings where user_id = $1 and key = any($2)", r => (Key: r.GetString(0), Json: r.GetString(1)), c.UserId, new[] { HubAi.EnabledKey, TidyAiWeekly.Key });
         await batch.RunAsync(c.Ct);

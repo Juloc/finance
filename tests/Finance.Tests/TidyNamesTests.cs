@@ -191,7 +191,7 @@ public class TidyNamesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var one = await p.BookingAsync(open, "2026-11-01", -5m, "BLMKST*ONLINE");
         await p.BookingAsync(open, "2026-11-02", -6m, "Blumenkiste Versand");
         await p.BookingAsync(hidden, "2026-11-03", -7m, "Geheimer Laden");
-        await PostAsync(p, "/settings/tidy-ai", ("shown", open.ToString()), ("shown", hidden.ToString()), ("see_" + open, "1"));
+        await PostAsync(p, "/settings/tidy-ai", ("shown", open.ToString()), ("shown", hidden.ToString()), ("see", open.ToString()));
         var asked = new List<string>();
         var ai = new MerchantAi(app.Db, (_, _, text, _) => { asked.Add(text); return Task.FromResult<Result<string>>("[[\"Blumenkiste\",1,2]]"); }, TimeProvider.System);
 

@@ -45,8 +45,8 @@ public sealed class ReadHistory : Service<None, HistoryView>
             r => new HistoryEntry(r.GetBoolean(6) ? HistoryKind.Transfer : HistoryKind.Category, r.GetGuid(0).ToString("D"), r.GetFieldValue<DateTimeOffset>(1), r.GetInt64(3) == 1 ? r.GetString(2) : "", (int)r.GetInt64(3), (int)r.GetInt64(4))
             { CategoryId = r.IsDBNull(5) ? null : r.GetGuid(5), UndoneAt = r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7) }, c.UserId, Most);
         var merchants = batch.Add(
-            "select batch_id, max(created_at) as at, min(name), count(*), sum(texts)::int, max(undone_at) from tidy_name_steps where user_id = $1 group by 1 order by at desc, 1 limit $2",
-            r => new HistoryEntry(HistoryKind.Merchant, r.GetGuid(0).ToString("D"), r.GetFieldValue<DateTimeOffset>(1), r.GetInt64(3) == 1 ? r.GetString(2) : "", (int)r.GetInt64(3), r.GetInt32(4))
+            "select batch_id, max(created_at) as at, min(name), count(*), array_agg(texts), max(undone_at) from tidy_name_steps where user_id = $1 group by 1 order by at desc, 1 limit $2",
+            r => new HistoryEntry(HistoryKind.Merchant, r.GetGuid(0).ToString("D"), r.GetFieldValue<DateTimeOffset>(1), r.GetInt64(3) == 1 ? r.GetString(2) : "", (int)r.GetInt64(3), r.GetFieldValue<int[]>(4).Sum())
             { UndoneAt = r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5) }, c.UserId, Most);
         var pairs = batch.Add(
             $"""

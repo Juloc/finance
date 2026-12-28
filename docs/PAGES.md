@@ -325,7 +325,7 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - **"Duplikate"** (`/tidy/double`): both bookings side by side (day, where from, what for, which one counts), "Eine Zahlung" or "Zwei Zahlungen". Each side opens its booking.
 - **Every step is answered by the usual message** with its number and "Rückgängig"; the page keeps no list of what was done.
 - **"Verlauf"** (`/history`, look `history`): the last hundred steps of this page, the newest first, each with "Rückgängig"; what was taken back stays and says so. A by day, B as tiles, C by kind.
-- **Einstellungen › KI › Ordnen** (`/settings/tidy-ai`): "Zugang" (where the AI comes from, its address, the model chosen for this app, whether it is on for the person; "Einschalten" while it is off, "Ändern" or "Verbinden" to Verwaltung › Verbindungen for an administrator), what the AI gets to see, the accounts it may see, and "Einmal in der Woche Vorschläge holen".
+- **Einstellungen › KI › Zuordnen** (`/settings/tidy-ai`, look `ai`): "KI-Verbindung" (where the AI comes from, its address, the model, whether it is on for the person; "Aktivieren" while it is off, "Ändern" or "Verbinden" to Verwaltung › Verbindungen for an administrator), the accounts whose bookings the AI may see, bank by bank, "Wöchentliche Vorschläge", and what is sent and what never. A: two columns; B: the state as tiles and a list for each bank; C: four parts that fold open, each with its answer in the head.
 - **Several bookings of the list** ("Auswählen", Kategorie) get theirs through the same picker as a single one.
 
 ### Kategorien (`/categories`), as built (2026-12-24)

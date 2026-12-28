@@ -5,6 +5,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - "Tidy up" has one row of tabs, its actions in the bar, a check box in front of every row and three looks an administrator can switch; every step says what it did with the way to undo it
+- The AI page in three looks: the accounts it may see are ticked bank by bank, and what is sent and what never stands as two short lists
 - A history of what was done in "Tidy up", where every step can be undone later
 - "Free until payday" and what is owed: new cards on Start and new pages, each in three looks an administrator can switch; a narrow card shows only its figure
 - "What counts where" in three looks: figure by figure, as a small table per bank, or account by account in words; several accounts can be changed at once

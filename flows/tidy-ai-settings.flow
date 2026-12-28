@@ -1,7 +1,7 @@
 # What the AI may see is chosen account by account; without an AI the key "Categorise with AI" leads to where it is switched on.
 open /settings/tidy-ai
 expect text No AI connected
-expect text The AI may see these accounts
+expect text Accounts for the AI
 press Save
 expect url /settings/tidy-ai
 expect text Saved.

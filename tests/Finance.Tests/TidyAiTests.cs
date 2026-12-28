@@ -70,7 +70,7 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var one = await p.BookingAsync(open, "2026-11-01", -5m, "Pflanzenhof Zwei");
         var two = await p.BookingAsync(open, "2026-11-02", -6m, "Schuster Drei");
         var secret = await p.BookingAsync(hidden, "2026-11-03", -7m, "Geheimer Laden");
-        await PostAsync(p, "/settings/tidy-ai", ("shown", open.ToString()), ("shown", hidden.ToString()), ("see_" + open, "1"));
+        await PostAsync(p, "/settings/tidy-ai", ("shown", open.ToString()), ("shown", hidden.ToString()), ("see", open.ToString()));
 
         var asked = new List<string>();
         var ai = Answering(asked, "Wohnen");
@@ -161,11 +161,14 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var html = await PageAsync();
             Assert.Contains("ai.example.com", html);
-            Assert.Contains("Modell nach Wahl der Zentrale · für dich aus", html);
+            Assert.Contains("Standardmodell", html);
+            Assert.Contains("Aktivieren", html);
             Assert.DoesNotContain("made-up-key-of-the-ai", html);
             await app.Db.ExecAsync("insert into instance_settings (key, value) values ('ai.model', '\"maker/model-one\"')", None);
             await app.Db.ExecAsync("insert into user_settings (user_id, key, value) values ($1, 'ai.enabled', 'true')", None, p.Id);
-            Assert.Contains("Modell maker/model-one · für dich an", await PageAsync());
+            html = await PageAsync();
+            Assert.Contains("Modell maker/model-one", html);
+            Assert.DoesNotContain("Aktivieren", html);
         }
         finally { await app.Db.ExecAsync("delete from instance_settings where key like 'ai.%'", None); }
     }
