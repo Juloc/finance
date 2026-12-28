@@ -11,12 +11,12 @@ public readonly record struct BudgetPeriod(DateOnly Start, DateOnly End)
 /// <summary>
 /// The window a budget is measured over (ARCHITECTURE 14.2; <c>BudgetCycleCalculator</c> of FullWorth, ported with its tests, <c>daily</c> dropped).
 /// <c>monthly</c>, <c>quarterly</c> and <c>yearly</c> are calendar periods; <c>weekly</c> and <c>biweekly</c> are cycles of 7 and 14 days counted from the anchor
-/// (none: Monday 2024-01-01); <c>custom</c> is its length in days from the anchor; <c>pay_cycle</c> runs from the pay day of one month to the day before the next,
+/// (none: Monday 2024-01-01); <c>custom</c> is its length in days from the anchor, <c>project</c> the same, once (the budget begins and ends with it); <c>pay_cycle</c> runs from the pay day of one month to the day before the next,
 /// the anchor's day of the month clamped to the month's length (a 31 falls on 28 February). Pure: no clock, no I/O, so carry-over and forecasts are reproducible.
 /// </summary>
 public readonly record struct BudgetCycle
 {
-    public static readonly string[] Periods = ["weekly", "biweekly", "monthly", "quarterly", "yearly", "pay_cycle", "custom"];
+    public static readonly string[] Periods = ["weekly", "biweekly", "monthly", "quarterly", "yearly", "pay_cycle", "custom", "project"];
     private static readonly DateOnly Monday = new(2024, 1, 1);
 
     private BudgetCycle(string kind, int payDay, DateOnly anchor, int length) { Kind = kind; PayDay = payDay; Anchor = anchor; Length = length; }
@@ -34,7 +34,7 @@ public readonly record struct BudgetCycle
         "quarterly" => new("quarter", 0, default, 0),
         "yearly" => new("year", 0, default, 0),
         "pay_cycle" => new("pay", Math.Clamp(anchorOn?.Day ?? 1, 1, 31), default, 0),
-        "custom" when anchorOn is { } start && lengthDays is >= 1 => new("days", 0, start, lengthDays.Value),
+        "custom" or "project" when anchorOn is { } start && lengthDays is >= 1 => new("days", 0, start, lengthDays.Value),
         _ => new("month", 0, default, 0),
     };
 

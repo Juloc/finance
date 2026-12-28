@@ -1,0 +1,7 @@
+/* The form of a budget: only where the fields stand, never how they look. The width of the window it stands in decides on two columns. */
+.bf { container: bf / inline-size; min-width: 0; }
+.bf-cols { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.bf-col { display: grid; gap: var(--s4); min-width: 0; }
+@container bf (min-width: 680px) { .bf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bf-ground { display: grid; gap: var(--s4); margin: 0; min-width: 0; }
+.bf-ground > h3 { margin: 0; font-size: 1rem; font-weight: 600; }

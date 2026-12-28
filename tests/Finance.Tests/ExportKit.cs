@@ -148,6 +148,8 @@ internal static class ExportKit
         var goal = Guid.NewGuid();
         await db.ExecAsync("insert into savings_goals (id, user_id, name, target, currency, saved, due, created_at, updated_at) values ($1, $2, 'Ziel Beispiel', 1500.00, 'EUR', 250.50, '2027-06-01', now(), now())", ct, goal, p.Id);
         await db.ExecAsync("insert into savings_goal_steps (id, user_id, goal_id, at, saved) values (gen_random_uuid(), $1, $2, now() - interval '40 days', 100.00), (gen_random_uuid(), $1, $2, now(), 250.50)", ct, p.Id, goal);
+        await db.ExecAsync("update budgets set rest_goal_id = $2, rest_since = '2026-10-01' where user_id = $1", ct, p.Id, goal);
+        await db.ExecAsync("insert into budget_rests (user_id, budget_id, period_start, goal_id, amount, at) select $1, id, '2026-10-01', $2, 20.50, now() from budgets where user_id = $1", ct, p.Id, goal);
         await db.ExecAsync("insert into planned_payments (id, user_id, direction, amount, currency, is_about, planned_month, name, account_id, category_id, contract_id, note, created_at, updated_at) values (gen_random_uuid(), $1, 'income', 300, 'EUR', true, '2027-03-01', 'Rückzahlung Beispiel', $2, $3, $4, 'Notiz', now(), now())", ct, p.Id, a1, tree["food"], contract);
         await db.ExecAsync("insert into contract_changes_ahead (id, user_id, contract_id, day, amount, created_at, updated_at) values (gen_random_uuid(), $1, $2, '2027-04-09', 12.99, now(), now())", ct, p.Id, contract);
         var statement = Guid.NewGuid();

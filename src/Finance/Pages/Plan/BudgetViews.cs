@@ -233,7 +233,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         var months = g.Items.Select(b => view.Look!.Months.GetValueOrDefault(b.Id)).FirstOrDefault(m => m is { Count: > 0 });
         h.Open(Tag.Div); h.Class("bg-block"u8);
         Title(ref h, several ? h.Plain("budget.group." + g.Period) : h.Plain("budget.each"),
-            months is null ? null : h.Plain("budget.columns").Replace("{from}", ColumnName(h, g.Period, months[0].Start), StringComparison.Ordinal).Replace("{to}", ColumnName(h, g.Period, months[^1].Start), StringComparison.Ordinal));
+            months is null || g.Period == "project" ? null : h.Plain("budget.columns").Replace("{from}", ColumnName(h, g.Period, months[0].Start), StringComparison.Ordinal).Replace("{to}", ColumnName(h, g.Period, months[^1].Start), StringComparison.Ordinal));
         h.Open(Tag.Div); h.Class("bg-tray"u8);
         h.Open(Tag.Ul);
         foreach (var b in g.Items) Row(ref h, b);
@@ -264,7 +264,9 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         if (b.PerDay is { } perDay) { h.Open(Tag.Span); h.T("budget.per_day_short", "amount", PlanText.Money(h, PlanText.Num(perDay), b.Currency)); h.Close(Tag.Span); }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("bg-bar"u8); BudgetPieces.Meter(ref h, b, cat); h.Close(Tag.Span);
-        if (view.Look!.Months.TryGetValue(b.Id, out var months)) Mini(ref h, b, months, cat);
+        // a project has no earlier periods: its span stands where the others show them
+        if (b.Period == "project") { h.Open(Tag.Span); h.Class("bg-mini"u8); h.Class("bg-note"u8); h.Text(BudgetPieces.Span(h, b.PeriodStart, b.PeriodEnd)); h.Close(Tag.Span); }
+        else if (view.Look!.Months.TryGetValue(b.Id, out var months)) Mini(ref h, b, months, cat);
         h.Close(Tag.A);
         h.Close(Tag.Li);
     }
@@ -278,7 +280,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         {
             var m = months[i];
             values[i] = (double)m.Spent;
-            var at = b.Period == "monthly" ? BudgetPieces.ShortMonth(h, m.Start) : BudgetPieces.Initial(h, b.Period, m.Start);
+            var at = b.Period is "monthly" or "pay_cycle" ? BudgetPieces.ShortMonth(h, m.Start) : BudgetPieces.Initial(h, b.Period, m.Start);
             moments[i] = new(at, PlanText.Money(h, m.Spent, b.Currency), ColumnName(h, b.Period, m.Start));
         }
         h.Open(Tag.Span); h.Class("bg-mini"u8);

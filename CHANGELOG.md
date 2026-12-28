@@ -15,6 +15,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- Budgets for a month, from payday to payday, for a year or for a project with a first and a last day. What is left at the end is gone, is collected up to a limit, or goes to a savings goal by itself; an overspend can be taken off the next period. The form asks only what the chosen kind needs.
 - "Free until payday" on top of Start: what is on the everyday accounts less everything that still goes off until the next salary, and what that is a day. A tap shows the calculation line by line; until when, which accounts and what counts can be chosen.
 - "Sort with AI": the AI suggests categories for the payees that have none. Nothing changes until the person takes the suggestions, one press takes them all back, and each account can be hidden from the AI. Once a week by itself, if wanted.
 - "Tidy up": one place that asks payee by payee which category fits, for all of its bookings at once or only the chosen ones. One key orders and goes on, the next bookings of the payee follow by themselves, and every step can be taken back.

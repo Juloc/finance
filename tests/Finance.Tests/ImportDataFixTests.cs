@@ -119,16 +119,17 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- AI-4: the format version ------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Version_six_is_written_older_ones_are_still_read_and_version_seven_is_not()
+    public void Version_seven_is_written_older_ones_are_still_read_and_version_eight_is_not()
     {
-        Assert.Equal(6, ExportWriter.Version);
+        Assert.Equal(7, ExportWriter.Version);
         Assert.True(ExportMigrations.Reads(1));
         Assert.True(ExportMigrations.Reads(2));
         Assert.True(ExportMigrations.Reads(3));
         Assert.True(ExportMigrations.Reads(4));
         Assert.True(ExportMigrations.Reads(5));
         Assert.True(ExportMigrations.Reads(6));
-        Assert.False(ExportMigrations.Reads(7));
+        Assert.True(ExportMigrations.Reads(7));
+        Assert.False(ExportMigrations.Reads(8));
         var line = Encoding.UTF8.GetBytes("{\"id\":\"x\"}");
         Assert.Equal("{\"id\":\"x\"}", Encoding.UTF8.GetString(ExportMigrations.Line(line, "accounts", 1)));
         Assert.Equal("{\"id\":\"x\"}", Encoding.UTF8.GetString(ExportMigrations.Line(line, "accounts", 2)));

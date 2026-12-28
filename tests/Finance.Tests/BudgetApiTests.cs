@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Base.Data;
+using Finance.Budgets;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
@@ -297,6 +299,54 @@ public class BudgetApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         // an income that is no refund counts toward nothing
         var income = (await p.OkAsync(p.Get("/api/bookings?q=Gehalt"))).GetProperty("items")[0].GetProperty("id").GetGuid();
         Assert.Empty((await p.OkAsync(p.Get($"/api/bookings/{income}"))).GetProperty("budgets").EnumerateArray());
+    }
+
+    // ---- the rest of a period to a savings goal
+
+    [Fact]
+    public async Task What_is_left_of_a_closed_period_goes_to_the_goal_once()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, _, _, tree, _) = await FixtureAsync();
+        var store = app.Services.GetRequiredService<BudgetStore>();
+        var goal = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into savings_goals (id, user_id, name, target, currency, saved, created_at, updated_at) values ($1, $2, 'Ziel Beispiel', 5000, 'EUR', 10, now(), now())", None, goal, p.Id);
+        object Body(string currency, Guid to) => new { name = "Essen", amount = 200m, currency, period = "monthly", categories = Food(tree["food"]), endsOn = "2026-11-30", restGoalId = to };
+
+        Assert.Equal("budget.goal_currency", (await p.Post("/api/budgets", Body("USD", goal))).Body.GetProperty("fields").GetProperty("restGoalId").GetString());
+        var id = (await BudgetAsync(p, Body("EUR", goal))).GetProperty("id").GetGuid();
+        var stranger = await PersonAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.Post("/api/budgets", new { name = "Fremd", amount = 1m, currency = "EUR", period = "monthly", restGoalId = goal })).Status);
+
+        // chosen today: a period that closed before is never moved
+        Task<decimal> Saved() => app.Db.ScalarAsync<decimal>("select saved from savings_goals where id = $1", None, goal);
+        await app.Db.ExecAsync("update budgets set rest_since = '2026-12-10' where id = $1", None, id);
+        Assert.Equal((0, 10m), (await store.SaveRestsAsync(p.Id, None), await Saved()));
+
+        // from October on: 200 - 130 and 200 - 90.50 (the hand sums of the fixture), each once and with its step
+        await app.Db.ExecAsync("update budgets set rest_since = '2026-10-07' where id = $1", None, id);
+        Assert.Equal((2, 189.5m), (await store.SaveRestsAsync(p.Id, None), await Saved()));
+        Assert.Equal((0, 189.5m), (await store.SaveRestsAsync(p.Id, None), await Saved()));
+        Assert.Equal([70m, 109.5m], await app.Db.QueryAsync("select amount from budget_rests where budget_id = $1 order by period_start", r => r.GetDecimal(0), None, id));
+        Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from savings_goal_steps where goal_id = $1", None, goal));
+
+        // without its goal the budget stays
+        await app.Db.ExecAsync("delete from savings_goals where id = $1", None, goal);
+        Assert.False((await p.OkAsync(p.Get($"/api/budgets/{id}"))).TryGetProperty("restGoalId", out var none) && none.ValueKind != JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task A_project_counts_all_of_its_span_and_shows_it_before_and_after()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, _, _, tree, _) = await FixtureAsync();
+        var id = (await BudgetAsync(p, new { name = "Umbau", amount = 300m, currency = "EUR", period = "project", startsOn = "2026-10-10", endsOn = "2026-11-10", categories = Food(tree["food"]) })).GetProperty("id").GetGuid();
+        foreach (var at in new[] { "2026-09-01", "2026-10-20", "2026-12-20" })
+        {
+            var b = await p.OkAsync(p.Get($"/api/budgets/{id}?at={at}"));
+            Assert.Equal(new[] { "2026-10-10", "2026-11-10" }, new[] { Text(b, "periodStart"), Text(b, "periodEnd") });
+        }
+        Assert.Equal("100.5", Text(await p.OkAsync(p.Get($"/api/budgets/{id}?at=2026-11-10")), "spent"));       // 30 + 50 + 20.50; the refund came two days after the end
     }
 
     // ---- categories

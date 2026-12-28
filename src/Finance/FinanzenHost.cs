@@ -93,6 +93,7 @@ public static class FinanzenHost
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
             new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(BudgetFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(FreeVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
@@ -276,6 +277,7 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
         services.AddSingleton<Finance.Categories.CategoryFillStore>();
         services.AddSingleton(sp => RunnerJobs.CategoryFill(sp.GetRequiredService<Finance.Categories.CategoryFillStore>(), sp.GetRequiredService<ILogger<Finance.Categories.CategoryFillStore>>()));
+        services.AddSingleton(sp => RunnerJobs.BudgetRests(sp.GetRequiredService<Finance.Budgets.BudgetStore>(), sp.GetRequiredService<ILogger<Finance.Budgets.BudgetStore>>()));
         services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>()));
         services.AddSingleton(sp => RunnerJobs.PayLater(sp.GetRequiredService<TransferService>()));
         services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));

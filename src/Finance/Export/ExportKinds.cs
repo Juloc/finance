@@ -104,8 +104,12 @@ public static class ExportKinds
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at"), new("answer", ColType.Text, Missing: "ignored")], ["provider_key", "currency", "amount"]),
         new("hint_answers", "hint_answers", [S("key"), S("answer"), T("answered_at")], ["key"]),
         new("budget_proposal_dismissals", "budget_proposal_dismissals", [U("category_id", "categories"), T("dismissed_at")], ["category_id"]),
+        // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
+        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), S("icon"), T("created_at"), T("updated_at")], Id),
         new("budgets", "budgets", [U("id"), S("name"), M("amount"), S("currency"), S("period"), D("anchor_on"), I("length_days"), D("starts_on"), D("ends_on"), S("carry"), S("carry_start"), D("carry_from"), B("is_active"),
-            T("created_at"), T("updated_at")], Id),
+            T("created_at"), T("updated_at"), O(M("carry_cap")), O(U("rest_goal_id", "savings_goals")), O(D("rest_since"))], Id),
+        // version 7: which closed periods have given their rest to a goal, so a restore gives none twice
+        new("budget_rests", "budget_rests", [U("budget_id", "budgets"), D("period_start"), U("goal_id", "savings_goals"), N("amount"), T("at")], ["budget_id", "period_start"]),
         new("budget_categories", "budget_categories", [U("budget_id", "budgets"), U("category_id", "categories"), B("include_children")], ["budget_id", "category_id"]),
         new("budget_accounts", "budget_accounts", [U("budget_id", "budgets"), U("account_id", "accounts")], ["budget_id", "account_id"]),
         new("budget_merchants", "budget_merchants", [U("budget_id", "budgets"), U("merchant_id", "merchants")], ["budget_id", "merchant_id"]),
@@ -130,8 +134,6 @@ public static class ExportKinds
             T("created_at"), T("updated_at"), T("reviewed_at")], Id),
         new("tax_mappings", "tax_mappings", [U("id"), S("match_kind"), U("merchant_id", "merchants"), S("counterparty_norm"), U("category_id", "categories"), S("action"), S("tax_code"), N("eligible_percent"), T("created_at")], Id),
         new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
-        // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
-        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), S("icon"), T("created_at"), T("updated_at")], Id),
         // version 3: the course of each goal; it comes back with a goal that is new in the restore
         new("savings_goal_steps", "savings_goal_steps", [U("id"), U("goal_id", "savings_goals"), T("at"), N("saved")], Id, RidesWith: "goal_id"),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],

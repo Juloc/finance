@@ -203,7 +203,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var cats = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).Take(2).ToArray();
         var (archived, other) = (cats[0], cats[1]);
-        var made = await PostAsync(p, "/budgets/new", ("name", "Archiv Seite"), ("amount", "100"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"), ("isActive", "on"));
+        var made = await PostAsync(p, "/budgets/new", ("name", "Archiv Seite"), ("amount", "100"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "none"), ("carryStart", "first"), ("isActive", "on"));
         var id = Guid.Parse(made.Location!.Split('/')[^1]);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", archived.ToString()))).Status);
         await app.Db.ExecAsync("update categories set archived_at = now() where user_id = $1 and id = $2", None, p.Id, archived);
@@ -226,10 +226,10 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var foodRow = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().First(c => c.GetProperty("key").GetString() == "food");
         var (food, foodName) = (foodRow.GetProperty("id").GetGuid(), foodRow.GetProperty("name").GetString()!);
         await p.BookingAsync(account, Ago(1), -42m, "Laden Seite");
-        var made = await PostAsync(p, "/budgets/new", ("name", "Essen Seite"), ("amount", "200"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"), ("isActive", "on"));
+        var made = await PostAsync(p, "/budgets/new", ("name", "Essen Seite"), ("amount", "200"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "none"), ("carryStart", "first"), ("isActive", "on"));
         Assert.Equal(HttpStatusCode.SeeOther, made.Status);
         var id = Guid.Parse(made.Location!.Split('/')[^1]);
-        await PostAsync(p, "/budgets/new", ("name", "Woche Seite"), ("amount", "50"), ("currency", "EUR"), ("period", "weekly"), ("carry", "off"), ("carryStart", "first"), ("isActive", "on"));
+        await PostAsync(p, "/budgets/new", ("name", "Woche Seite"), ("amount", "50"), ("currency", "EUR"), ("kind", "other"), ("rhythm", "weekly"), ("rest", "none"), ("carryStart", "first"), ("isActive", "on"));
         var (status, list) = await GetAsync(p, "/budgets");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Essen Seite", list);
@@ -249,10 +249,11 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", food.ToString()))).Status);
         Assert.Contains(System.Net.WebUtility.HtmlEncode(foodName), (await GetAsync(p, $"/budgets/{id}")).Html);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
-        var edit = await PostAsync(p, $"/budgets/{id}/edit", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("period", "monthly"), ("carry", "off"), ("carryStart", "first"));
+        var edit = await PostAsync(p, $"/budgets/{id}/edit", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "none"), ("carryStart", "first"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.Status);
-        var saved = await PostAsync(p, $"/budgets/{id}/edit", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("period", "monthly"), ("carry", "positive"), ("carryStart", "first"), ("isActive", "on"));
+        var saved = await PostAsync(p, $"/budgets/{id}/edit", ("name", "Essen Neu Seite"), ("amount", "250"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "collect"), ("cap", "80"), ("over", "on"), ("carryStart", "first"), ("isActive", "on"));
         Assert.Equal(HttpStatusCode.SeeOther, saved.Status);
+        Assert.Equal(("full", 80m), (await app.Db.QueryAsync("select carry, carry_cap from budgets where id = $1", r => (r.GetString(0), r.GetDecimal(1)), None, id)).Single());
         Assert.Contains("Essen Neu Seite", (await GetAsync(p, $"/budgets/{id}")).Html);
         Assert.Contains("Essen Neu Seite", (await GetAsync(p, $"/budgets/{id}/suggest")).Html.Length > 0 ? (await GetAsync(p, "/budgets")).Html : "");
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/budgets/{id}/suggest")).Status);

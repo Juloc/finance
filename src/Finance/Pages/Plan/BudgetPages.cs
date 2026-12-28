@@ -63,79 +63,13 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
     }
 }
 
-/// <summary>The form of a budget and its translation to and from the request of the service: the scope is not in it (each kind has a page of its own, so a form never carries hundreds of check boxes).</summary>
-internal static class BudgetForm
-{
-    public static IComponent[] Fields(FormState state, BudgetRow? b)
-    {
-        string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
-        var currency = b?.Currency ?? "EUR";
-        List<IComponent> fields =
-        [
-            (b is null ? new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required().Autofocus() : new FormControl("name", "budget.name", state, maxLength: 100, start: b?.Name ?? "").Required()),
-            new FormControl("amount", "budget.amount", state, ControlKind.Text, 30, b is null ? "" : FormAmount.Show(PlanText.Num(b.Amount), currency)).Required().Hints("off", "decimal"),
-            new FormControl("currency", "budget.currency", state, maxLength: 3, start: currency).Required().Raw("characters"),
-            new FormSelect("period", "budget.period", state, [.. BudgetCycle.Periods.Select(p => new Choice(p, "budget.period." + p))], b?.Period ?? "monthly"),
-            new FormControl("anchorOn", "budget.first_day", state, ControlKind.Date, start: Day(b?.AnchorOn)).Hint("budget.anchor_hint"),
-            new FormControl("lengthDays", "budget.length", state, ControlKind.Number, 4, b?.LengthDays?.ToString(CultureInfo.InvariantCulture) ?? "").Range("1", "3660"),
-            new FormControl("startsOn", "budget.starts_on", state, ControlKind.Date, start: Day(b?.StartsOn)),
-            new FormControl("endsOn", "budget.ends_on", state, ControlKind.Date, start: Day(b?.EndsOn)),
-            new FormSelect("carry", "budget.carry", state, [.. BudgetCarryOver.Modes.Select(m => new Choice(m, "budget.carry." + m))], b?.Carry ?? "off"),
-            new FormSelect("carryStart", "budget.carry_start", state, [.. BudgetCarryOver.Starts.Select(m => new Choice(m, "budget.carry_start." + m))], b?.CarryStart ?? "first"),
-            new FormControl("carryFrom", "budget.carry_from", state, ControlKind.Date, start: Day(b?.CarryFrom)),
-            new FormSwitch("isActive", "budget.active", state, b?.IsActive ?? true),
-        ];
-        return [.. fields];
-    }
-
-    public static BudgetRequest Read(FormData f, BudgetScope scope, out bool wrongAmount)
-    {
-        var currency = f.Get("currency").Trim().ToUpperInvariant();
-        var amount = FormAmount.Read(f.Get("amount"), currency, out wrongAmount);
-        var period = f.Get("period");
-        return new BudgetRequest(f.Get("name"), amount, currency, period, PlanText.ReadDay(f.Get("anchorOn")), period == "custom" && int.TryParse(f.Get("lengthDays"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null,
-            PlanText.ReadDay(f.Get("startsOn")), PlanText.ReadDay(f.Get("endsOn")), f.Get("carry"), f.Get("carryStart"), PlanText.ReadDay(f.Get("carryFrom")), f.Get("isActive") is "on" or "true" or "1", Scope(scope).Categories, scope.Accounts.ToArray(), scope.Merchants.ToArray(), scope.Collections.ToArray());
-    }
-
-    public static (ScopeCategoryRequest[] Categories, Guid[] Accounts, Guid[] Merchants, Guid[] Collections) Scope(BudgetScope s) =>
-        ([.. s.Categories.Select(c => new ScopeCategoryRequest(c.Id, c.IncludeChildren))], [.. s.Accounts], [.. s.Merchants], [.. s.Collections]);
-
-    /// <summary>What a budget is now as the request of the service, with another scope or amount (a change of one thing without the person's form).</summary>
-    public static BudgetRequest Of(BudgetRow b, BudgetScope? scope = null, decimal? amount = null)
-    {
-        var s = Scope(scope ?? b.Scope);
-        return new(b.Name, amount ?? PlanText.Num(b.Amount), b.Currency, b.Period, b.AnchorOn, b.LengthDays, b.StartsOn, b.EndsOn, b.Carry, b.CarryStart, b.CarryFrom, b.IsActive, s.Categories, s.Accounts, s.Merchants, s.Collections);
-    }
-}
-
-/// <summary>A budget by hand: the form as a dialog page. What it counts is chosen on the budget's page after it is made (nothing chosen counts everything that is spent).</summary>
-[Page("/budgets/new", FinanzenHost.Perm.Write)]
-public sealed class BudgetNewPage(CreateBudget create) : Page
-{
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var made = await c.Run(create, BudgetForm.Read(form, BudgetScope.Everything, out var wrong));
-        if (made.Ok) return PageResult.Redirect("/budgets/" + made.Value, "budget.added");
-        return PageResult.From(wrong ? FormAmount.Wrong(made.Error!, "amount") : made.Error!);
-    }
-
-    public override void Define(PageBody page)
-    {
-        const string id = "dialog-form";
-        page.Title("budget.new").AddDialog(new DialogCard("budget.new", "/budgets", [new Form("/budgets/new", BudgetForm.Fields(Form, null)) { Id = id }], [],
-            [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
-    }
-}
-
 /// <summary>
 /// One budget (<c>/budgets/{id}</c>), to read (<see cref="BudgetScreen"/>). "Bearbeiten" opens the form (<see cref="BudgetEditPage"/>).
 /// </summary>
 // the figures with what the page draws (2 trips and the rates) and one for the bookings it counts
 [Page("/budgets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 3, Trips = 4)]
-public sealed class BudgetPage(ReadBudgetDetail read) : Page
+public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo) : Page
 {
     private BudgetDetail _detail = null!;
     private bool _write;
@@ -148,6 +82,15 @@ public sealed class BudgetPage(ReadBudgetDetail read) : Page
         _detail = r.Value;
     }
 
+    /// <summary>The rest of a period is taken back out of its savings goal.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        if (PlanText.ReadDay(form.Get("rest")) is not { } start) return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        var done = await c.Run(undo, new BudgetRestQuery(id, start));
+        return done.Ok ? PageResult.Redirect("/budgets/" + id, "budget.rest_taken") : PageResult.Fail(done.Error!);
+    }
+
     public override void Define(PageBody page)
     {
         var b = _detail.Row;
@@ -155,42 +98,10 @@ public sealed class BudgetPage(ReadBudgetDetail read) : Page
         page.Add(new BudgetScreen(_detail, _write));
         if (_write)
             page.Add(new ActionBar(null, null,
-                new LinkButton($"/budgets/{b.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
-                new LinkButton($"/budgets/{b.Id}/suggest", "budget.suggest_limit", ButtonKind.Quiet) { IconName = "spark", Dialog = true },
+                [new LinkButton($"/budgets/{b.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
+                .. b.Period == "project" ? Array.Empty<IComponent>() : [new LinkButton($"/budgets/{b.Id}/suggest", "budget.suggest_limit", ButtonKind.Quiet) { IconName = "spark", Dialog = true }],
                 new LinkButton($"/budgets/{b.Id}/scope/collections", "budget.add_collections", ButtonKind.Quiet) { IconName = Ic.Folder, InMenu = true, Dialog = true },
-                new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }) { Pill = true });
-    }
-}
-
-/// <summary>The form of a budget as a dialog page (<c>/budgets/{id}/edit</c>).</summary>
-[Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update) : Page
-{
-    private BudgetRow _row = null!;
-
-    public override async ValueTask Load(PageContext c)
-    {
-        var r = await c.Run(read, new BudgetQuery(c.RouteGuid("id") ?? Guid.Empty));
-        if (!r.Ok) { c.Fail(r.Error!); return; }
-        _row = r.Value;
-    }
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var id = c.RouteGuid("id") ?? Guid.Empty;
-        var current = await c.Run(read, new BudgetQuery(id));
-        if (!current.Ok) return PageResult.Fail(current.Error!);
-        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Read(form, current.Value.Scope, out var wrong)));
-        if (done.Ok) return PageResult.Redirect("/budgets/" + id, "budget.saved");
-        return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
-    }
-
-    public override void Define(PageBody page)
-    {
-        const string id = "dialog-form";
-        var back = "/budgets/" + _row.Id;
-        page.Title("plan.budgets").AddDialog(new DialogCard("plan.budgets", back, [new Form(back + "/edit", BudgetForm.Fields(Form, _row)) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
+                new LinkButton($"/budgets/{b.Id}/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }]) { Pill = true });
     }
 }
 

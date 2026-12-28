@@ -181,7 +181,8 @@ public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Serv
         var v = new Validator();
         PlanDates.Check(v, "anchorOn", b.AnchorOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
         currency = MoneyJson.Currency(v, b.Currency);
-        period = v.OneOf("period", b.Period ?? "monthly", BudgetCycle.Periods);
+        // a project happens once: there is nothing before it to suggest from
+        period = v.OneOf("period", b.Period ?? "monthly", [.. BudgetCycle.Periods.Where(p => p != "project")]);
         if (period is "pay_cycle" or "custom" && b.AnchorOn is null) v.Fail("anchorOn", Validator.Required);
         if (period == "custom") v.Int("lengthDays", b.LengthDays, 1, 3660);
         scope = BudgetInput.Scope(v, b.Categories, b.Accounts, b.Merchants, b.Collections);

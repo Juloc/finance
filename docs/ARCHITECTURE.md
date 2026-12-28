@@ -1387,11 +1387,12 @@ create index bookings_contract_idx on bookings (user_id, contract_id, day desc) 
 create table budgets (
   id uuid primary key, user_id uuid not null references users (id) on delete cascade,
   name text not null, amount numeric not null check (amount >= 0), currency currency_code,
-  period text not null check (period in ('weekly','biweekly','monthly','quarterly','yearly','pay_cycle','custom')),
+  period text not null check (period in ('weekly','biweekly','monthly','quarterly','yearly','pay_cycle','custom','project')),
   anchor_on date,                    -- weekly, biweekly: a day a period starts (none: Monday 2024-01-01); pay_cycle: its day of the month is the pay day; custom: the first day
-  length_days int check (length_days >= 1),             -- custom only
+  length_days int check (length_days >= 1),             -- custom and project
   starts_on date, ends_on date,      -- before and after these days nothing is counted
-  carry text not null default 'off' check (carry in ('off','positive','full')),   -- Disabled, PositiveOnly, Enabled
+  carry text not null default 'off' check (carry in ('off','positive','negative','full')),   -- nothing, what is left, an overspend, both
+  carry_cap numeric, rest_goal_id uuid, rest_since date,   -- 072: the most that is collected; the savings goal that gets the rest, and since when
   carry_start text not null default 'first' check (carry_start in ('first','this_period','from_date')), carry_from date,
   is_active boolean not null default true,
   created_at timestamptz not null, updated_at timestamptz not null,
@@ -1469,6 +1470,9 @@ Nothing is stored for the future: expected payments are computed when read (14.4
 ### 14.4 The expected future
 
 `Expected` (a pure generator and `ExpectedStore`) is what Buchungen shows after today, **in the same list as the real bookings, not as something to fold away** (PAGES), and what milestone 6's forecast reads, so there is one source of "what is coming".
+- **A project** (`period = project`, 2026-12-28) is one span from its first to its last day: it never repeats, carries nothing, gets no suggestion, and shows its span before it begins and after it ends.
+- **What a period leaves** has three ends: it is gone (`off`, `negative`), it is collected by the budget (`positive`, `full`; `carry_cap` is the most that is ever carried in, applied at every period), or it goes to a savings goal (`rest_goal_id`, the same owner and currency, only when the budget does not collect). An overspend is forgotten or taken off the next period (`negative`, `full`) on its own; the cap is no floor.
+- **The rest to a goal** (`BudgetStore.SaveRestsAsync`, job `budget_rests`, daily): three days after a period closed (`RestDays`: card payments of the last day come late) its rest, `max(0, limit + carry - spent)`, is added to `savings_goals.saved` with a step in the course of the goal. `budget_rests` holds one row per closed period, also with 0, so a period is moved once, whatever is corrected later; `rest_since` is the day the goal was chosen, and no period that closed before it is ever moved. "Zurücknehmen" on the page of the budget takes a rest back out of the goal (never below 0) and leaves the row at 0. No money moves.
 
 **A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `planned` (a payment the person planned, 14.13), `card` (what the bank collects for a credit card, 14.15), `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
 

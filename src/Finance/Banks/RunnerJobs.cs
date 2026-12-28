@@ -109,6 +109,18 @@ public static class RunnerJobs
         if (failed > 0) log.LogWarning("Filling categories failed for {Count} people", failed);
     });
 
+    /// <summary>Daily, after the bookings of the same tick (ARCHITECTURE 14.2): what is left of the closed periods of a budget goes to its savings goal. A person who fails does not stop the next.</summary>
+    public static RunnerJob BudgetRests(Finance.Budgets.BudgetStore budgets, ILogger<Finance.Budgets.BudgetStore> log) => new("budget_rests", TimeSpan.FromDays(1), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await budgets.RestPeopleAsync(ct))
+        {
+            try { await budgets.SaveRestsAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("Saving the rests of budgets failed for a person: {Failure}", FailureLog.Describe(e)); }
+        }
+        if (failed > 0) throw new InvalidOperationException($"{failed} rest(s) failed");
+    });
+
     /// <summary>Weekly: the AI proposes categories for the people who asked for it (ARCHITECTURE 13.13). It changes no booking; an AI that is off or away is no failure of the job, the person can ask by hand.</summary>
     public static RunnerJob TidyOffers(Finance.Categories.TidyAi ai) => new("tidy_offers", TimeSpan.FromDays(7), async ct =>
     {

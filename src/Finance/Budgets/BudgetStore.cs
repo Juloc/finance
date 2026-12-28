@@ -34,7 +34,7 @@ public sealed record ScopeSet(Guid[] Categories, Guid[] Accounts, Guid[] Merchan
 }
 
 public sealed record BudgetFields(string Name, decimal Amount, string Currency, string Period, DateOnly? AnchorOn, int? LengthDays, DateOnly? StartsOn, DateOnly? EndsOn,
-    string Carry, string CarryStart, DateOnly? CarryFrom, bool IsActive, BudgetScope Scope);
+    string Carry, string CarryStart, DateOnly? CarryFrom, bool IsActive, BudgetScope Scope, decimal? CarryCap = null, Guid? RestGoalId = null);
 
 public sealed record OtherCurrency(string Currency, long Bookings);
 public sealed record PeriodSpend(DateOnly Start, DateOnly End, string Spent);
@@ -43,7 +43,7 @@ public sealed record PeriodSpend(DateOnly Start, DateOnly End, string Spent);
 public sealed record BudgetRow(Guid Id, string Name, string Amount, string Currency, string Period, DateOnly? AnchorOn, int? LengthDays, DateOnly? StartsOn, DateOnly? EndsOn,
     string Carry, string CarryStart, DateOnly? CarryFrom, bool IsActive, BudgetScope Scope,
     DateOnly PeriodStart, DateOnly PeriodEnd, string CarriedIn, string Effective, string Spent, string Left, decimal Percent, string State, int DaysLeft, string? PerDay,
-    IReadOnlyList<OtherCurrency> OtherCurrencies, IReadOnlyList<PeriodSpend>? History);
+    IReadOnlyList<OtherCurrency> OtherCurrencies, IReadOnlyList<PeriodSpend>? History, string? CarryCap = null, Guid? RestGoalId = null);
 
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and beside them those of other people that count only accounts shared with the person (ARCHITECTURE 17.4).</summary>
 public sealed record BudgetsView(IReadOnlyList<BudgetRow> Items, IReadOnlyList<SharedBudgetDto> Shared)
@@ -61,6 +61,10 @@ public sealed record BudgetDetail(BudgetRow Row, BudgetScopeNames Names)
     /// <summary>What the page of a budget draws beside its figures: for a page only.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public BudgetPeriodLook? Look { get; init; }
+
+    /// <summary>The savings goal the rest goes to, and what the last closed periods gave (at most six, newest first).</summary>
+    public string? GoalName { get; init; }
+    public IReadOnlyList<BudgetRest> Rests { get; init; } = [];
 }
 
 /// <summary>The rows a person may put in the scope of a budget (one kind: the names of what they made, at most <see cref="BudgetStore.MaxChoices"/>) and what the budget has now.</summary>
@@ -90,12 +94,12 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
 
     internal sealed record Raw(Guid Id, BudgetFields Fields, DateTimeOffset CreatedAt);
 
-    private const string Columns = "id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at";
+    private const string Columns = "id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, carry_cap, rest_goal_id";
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
 
     private static Raw ReadRaw(NpgsqlDataReader r, BudgetScope scope) => new(r.GetGuid(0),
-        new(r.GetString(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetInt32(6), Day(r, 7), Day(r, 8), r.GetString(9), r.GetString(10), Day(r, 11), r.GetBoolean(12), scope), r.Time(13));
+        new(r.GetString(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetInt32(6), Day(r, 7), Day(r, 8), r.GetString(9), r.GetString(10), Day(r, 11), r.GetBoolean(12), scope, r.IsDBNull(14) ? null : r.GetDecimal(14), r.IsDBNull(15) ? null : r.GetGuid(15)), r.Time(13));
 
     // ---- scopes and the tree: the first trip of every read
 
@@ -244,12 +248,16 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     /// <summary>Which periods a budget's figures need, before anything is read: the current one, those a carry reaches, and with history the five before it.</summary>
     internal sealed record Frame(BudgetCycle Cycle, BudgetPeriod Current, List<BudgetPeriod> Prior, List<BudgetPeriod> History, DateOnly First);
 
+    /// <summary>The day whose period a budget shows: after its end the last one, and a project that has not begun as it will be.</summary>
+    private static DateOnly Held(BudgetFields f, DateOnly at) => f.EndsOn is { } end && at > end ? end : f.Period == "project" && f.StartsOn is { } begin && at < begin ? begin : at;
+
     private static Frame FrameOf(Raw raw, DateOnly at, int back)
     {
         var f = raw.Fields;
         var cycle = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays);
         // the current period is the one that holds the day, or the last one when the budget has ended
-        var current = cycle.Current(f.EndsOn is { } end && at > end ? end : at);
+        var current = cycle.Current(Held(f, at));
+        if (f.Period == "project") back = 0;
         var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle);
         var prior = f.Carry == "off" ? [] : BudgetCarryOver.PriorPeriods(cycle, carryFrom, current);
         var history = new List<BudgetPeriod>();
@@ -266,7 +274,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     {
         var f = raw.Fields;
         var days = ledger.DaySums(scope, f.Currency, frame.First, until is { } u && u > frame.Current.End ? u : frame.Current.End, pending);
-        var carried = BudgetCarryOver.CarriedIn(f.Carry, f.Amount, [.. frame.Prior.Select(p => Spend(days, p, f.StartsOn, f.EndsOn, f.Currency))]);
+        var carried = BudgetCarryOver.CarriedIn(f.Carry, f.Amount, [.. frame.Prior.Select(p => Spend(days, p, f.StartsOn, f.EndsOn, f.Currency))], f.CarryCap);
         return new(frame.Current, carried, f.Amount + carried, Spend(days, frame.Current, f.StartsOn, f.EndsOn, f.Currency), [.. frame.History.Append(frame.Current).Select(p => (p, Spend(days, p, f.StartsOn, f.EndsOn, f.Currency)))], scope, days);
     }
 
@@ -282,7 +290,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         return new(raw.Id, f.Name, MoneyJson.Text(f.Amount), f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, f.Scope,
             current.Start, current.End, MoneyJson.Text(figures.Carried), MoneyJson.Text(effective), MoneyJson.Text(spent), MoneyJson.Text(left), percent, others.Count == 0 ? BudgetCarryOver.State(percent) : percent >= 100m ? "over" : "unknown", daysLeft,
             left > 0 && daysLeft > 0 ? MoneyJson.Text(Math.Round(left / daysLeft, Money.Digits(f.Currency), MidpointRounding.AwayFromZero)) : null, others,
-            withHistory ? [.. figures.History.TakeLast(ApiHistory + 1).Select(h => new PeriodSpend(h.Period.Start, h.Period.End, MoneyJson.Text(h.Spent)))] : null);
+            withHistory ? [.. figures.History.TakeLast(ApiHistory + 1).Select(h => new PeriodSpend(h.Period.Start, h.Period.End, MoneyJson.Text(h.Spent)))] : null, f.CarryCap is { } cap ? MoneyJson.Text(cap) : null, f.RestGoalId);
     }
 
     /// <summary>Reads what a set of budgets needs and expands their scopes: the frames, one ledger over the widest range, one tree.</summary>
@@ -417,6 +425,8 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
             foreach (var (table, column, from) in new[] { ("budget_categories", "category_id", "categories"), ("budget_accounts", "account_id", "accounts"), ("budget_merchants", "merchant_id", "merchants"), ("budget_collections", "collection_id", "collections") })
                 names.Add(batch.Add($"select x.name from {table} b join {from} x on x.user_id = b.user_id and x.id = b.{column} where b.user_id = $1 and b.budget_id = $2 order by lower(x.name), x.id", r => r.GetString(0), userId, id));
         var signs = page ? AddSigns(batch, userId) : null;
+        var goal = page ? batch.Add("select g.name from budgets b join savings_goals g on g.user_id = b.user_id and g.id = b.rest_goal_id where b.user_id = $1 and b.id = $2", r => r.GetString(0), userId, id) : null;
+        var rests = page ? batch.Add("select period_start, amount from budget_rests where user_id = $1 and budget_id = $2 and amount > 0 and goal_id is not null order by period_start desc limit 6", r => new BudgetRest(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), userId, id) : null;
         await batch.RunAsync(ct);
         if (basics.Raws() is not [var raw]) return null;
         var day = at ?? Today;
@@ -424,6 +434,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         var row = StatusOf(raw, items[0].Frame, day, true, items[0].Scope, ledger);
         return new(row, withNames ? new(names[0].Items, names[1].Items, names[2].Items, names[3].Items) : new([], [], [], []))
         {
+            GoalName = goal?.Items is [var name] ? name : null, Rests = rests?.Items ?? [],
             Look = signs is null ? null : await PeriodLookAsync(sql, userId, items[0].Raw, items[0].Frame, items[0].Scope, ledger, day, signs.Items, ct),
         };
     }
@@ -468,7 +479,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         await batch.RunAsync(ct);
         if (basics.Raws() is not [var raw]) return null;
         var f = raw.Fields;
-        var current = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays).Current(f.EndsOn is { } end && (at ?? Today) > end ? end : at ?? Today);
+        var current = BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays).Current(Held(f, at ?? Today));
         var scope = Expand(f.Scope, basics.Tree());
         var (from, to) = (f.StartsOn is { } s && s > current.Start ? s : current.Start, f.EndsOn is { } e && e < current.End ? e : current.End);
         return [.. (await LedgerAsync(sql, userId, from, to, scope.Collections, [f.Currency], ct)).Matching(scope, f.Currency, from, to, false).Select(r => r.BookingId).Distinct()];
@@ -500,6 +511,18 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         return f with { CarryFrom = Today };
     }
 
+    /// <summary>The goal the rest goes to is the person's own and in the budget's currency: nothing is converted into a goal.</summary>
+    private static async Task<Error?> GoalAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct)
+    {
+        if (f.RestGoalId is not { } goal) return null;
+        var currency = (await db.QueryAsync("select currency from savings_goals where user_id = $1 and id = $2", r => r.GetString(0), ct, userId, goal)).FirstOrDefault();
+        if (currency is null) return Error.NotFound();
+        if (currency == f.Currency) return null;
+        var v = new Validator();
+        v.Fail("restGoalId", "budget.goal_currency");
+        return v.Error;
+    }
+
     /// <summary>Makes the budget in the call's transaction; the id of it, or "not found" for a scope that names a row of somebody else.</summary>
     public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, BudgetFields f, CancellationToken ct = default)
     {
@@ -508,13 +531,14 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         {
             f = await WithCarryDayAsync(db, userId, null, f, ct);
             if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
+            if (await GoalAsync(db, userId, f, ct) is { } no) return no;
             await PersonLock.TakeAsync(db, userId, ct);       // the cap is counted under the person's lock (ARCHITECTURE 13.11)
             if ((await db.QueryAsync("select count(*) from budgets where user_id = $1", r => r.GetInt64(0), ct, userId))[0] >= MaxBudgets) return Error.Conflict("budget.too_many", "There are too many budgets.");
             await db.ExecAsync(
                 """
-                insert into budgets (id, user_id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, updated_at)
-                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
-                """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
+                insert into budgets (id, user_id, name, amount, currency, period, anchor_on, length_days, starts_on, ends_on, carry, carry_start, carry_from, is_active, created_at, updated_at, carry_cap, rest_goal_id, rest_since)
+                values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, $16, $17, $18)
+                """, ct, id, userId, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow(), f.CarryCap, f.RestGoalId, f.RestGoalId is null ? null : Today);
             await WriteScopeAsync(db, userId, id, f.Scope, ct);
             await audit.AddAsync(db, userId, "budget.created", id, null, ct);
             return id;
@@ -528,11 +552,14 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         {
             f = await WithCarryDayAsync(db, userId, id, f, ct);
             if (!await ScopeOwnedAsync(db, userId, f.Scope, ct)) return Error.NotFound();
+            if (await GoalAsync(db, userId, f, ct) is { } no) return no;
             var changed = await db.ExecAsync(
                 """
                 update budgets set name = $3, amount = $4, currency = $5, period = $6, anchor_on = $7, length_days = $8, starts_on = $9, ends_on = $10, carry = $11, carry_start = $12, carry_from = $13,
-                  is_active = $14, updated_at = $15 where user_id = $1 and id = $2
-                """, ct, userId, id, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow());
+                  is_active = $14, updated_at = $15, carry_cap = $16,
+                  -- the goal holds from the period of the day it was chosen: a rest of before stays where it was
+                  rest_since = case when $17::uuid is null then null when rest_goal_id is not null then rest_since else $18::date end, rest_goal_id = $17 where user_id = $1 and id = $2
+                """, ct, userId, id, f.Name, f.Amount, f.Currency, f.Period, f.AnchorOn, f.LengthDays, f.StartsOn, f.EndsOn, f.Carry, f.CarryStart, f.CarryFrom, f.IsActive, time.GetUtcNow(), f.CarryCap, f.RestGoalId, Today);
             if (changed == 0) return Error.NotFound();
             await WriteScopeAsync(db, userId, id, f.Scope, ct);
             return Result.Success;
