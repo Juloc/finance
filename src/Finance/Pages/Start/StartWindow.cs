@@ -20,12 +20,10 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         var apply = new Button("start.own.apply", ButtonKind.Primary) { FormId = FormId, IconName = Ic.Check, Name = "do", Value = "own-apply", Disabled = shape.Nothing || shape.TooMany };
         var fields = new CardFields(pick, Data, shape, amounts, look.Currency);
         var picture = new CardPicture(new Piece((ref Html w) => Picture(ref w, Data, shape)));
-        IComponent body = kind switch
-        {
-            'b' => Tabs(fields, picture),
-            'c' => new Piece((ref Html w) => Columns(ref w, "sp-three", [fields.What(true)], [picture, fields.How(), fields.Course()], [fields.Which(), fields.Name()])),
-            _ => new Piece((ref Html w) => Columns(ref w, "sp-short", [picture, fields.How(), fields.Course()], [fields.What(false), fields.Which(), fields.Name()])),
-        };
+        IComponent? top = kind switch { 'b' => fields.What(true), 'c' => fields.How(), _ => null };
+        IComponent[] left = kind == 'c' ? [picture, fields.Course()] : [picture, fields.How(), fields.Course()];
+        IComponent[] right = kind == 'b' ? [fields.Which(), fields.Name()] : [fields.What(false), fields.Which(), fields.Name()];
+        var body = new Piece((ref Html w) => Columns(ref w, top, left, right));
         new DialogCard("start.own.title", back, [Frame(action, body, new HiddenField("for", pick.What))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, apply], 'l') { Over = true }.Write(ref h);
     }
 
@@ -33,9 +31,10 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
     internal static IComponent Frame(string action, IComponent body, IComponent? hidden = null) =>
         new Form(action, hidden ?? new Piece(static (ref Html _) => { }), body) { Id = FormId, Layout = "" };
 
-    internal static void Columns(ref Html h, string layout, params IComponent[][] columns)
+    internal static void Columns(ref Html h, IComponent? top, params IComponent[][] columns)
     {
-        h.Open(Tag.Div); h.Class("sp-make"u8); h.Class(layout);
+        h.Open(Tag.Div); h.Class("sp-make"u8);
+        if (top is not null) { h.Open(Tag.Div); h.Class("sp-top"u8); top.Write(ref h); h.Close(Tag.Div); }
         foreach (var column in columns)
         {
             h.Open(Tag.Div); h.Class("sp-col"u8);
@@ -43,36 +42,6 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
             h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
-    }
-
-    // two fields beside each other where there is room
-    private static Piece Pair(params IComponent[] fields) => new((ref Html h) =>
-    {
-        h.Open(Tag.Div); h.Class("sp-pair"u8);
-        foreach (var f in fields) f.Write(ref h);
-        h.Close(Tag.Div);
-    });
-
-    // the picture over three tabs, turned by the choice itself, without script
-    private static Piece Tabs(CardFields fields, CardPicture picture)
-    {
-        const string part = "see";
-        var state = fields.State;
-        ShownWhen[] panels =
-        [
-            new(state, part, ["content"], Pair(fields.What(true), fields.Which())),
-            new(state, part, ["look"], Pair(fields.How(), fields.Course())),
-            new(state, part, ["name"], Pair(fields.Name())),
-        ];
-        var tabs = new FormSegmented(part, "start.own.f.part", state, [new("content", "start.own.part.content", "layers"), new("look", "start.own.part.look", "chart"), new("name", "start.own.part.name", "edit")], "content");
-        return new Piece((ref Html h) =>
-        {
-            h.Open(Tag.Div); h.Class("sp-make"u8); h.Class("sp-tabs"u8);
-            picture.Write(ref h);
-            tabs.Write(ref h);
-            foreach (var p in panels) p.Write(ref h);
-            h.Close(Tag.Div);
-        });
     }
 
     // the card as it will stand on the board
@@ -131,9 +100,20 @@ internal sealed class CardFields(OwnPick pick, OwnData data, OwnShape shape, Amo
         h.Close(Tag.Div);
     });
 
-    public IComponent What(bool tiles) => Field("what", true, tiles
-        ? new ChoiceTiles("what", "start.own.f.what", State, [.. Sources.Select(s => new Tile(s.What, "start.own.what." + s.What) { Icon = s.Icon, Cat = s.Colour })], pick.What)
-        : new FormSelect("what", "start.own.f.what", State, [.. Sources.Select(s => new Choice(s.What, "start.own.what." + s.What, s.Icon))], pick.What) { Dropdown = true, Search = false });
+    /// <summary>What the card shows: the window every choice of the app opens, or all of them as a strip of tiles.</summary>
+    public IComponent What(bool strip) => Field("what", true, new Piece((ref Html h) =>
+    {
+        if (!strip)
+        {
+            var rows = new List<PickRow>();
+            foreach (var s in Sources) rows.Add(new PickRow(s.What, h.Plain("start.own.what." + s.What)) { Icon = s.Icon, Colour = s.Colour });
+            new PickField("what", "start.own.f.what", State, rows) { Start = pick.What }.Write(ref h);
+            return;
+        }
+        h.Open(Tag.Div); h.Class("sp-strip"u8); h.Open(Tag.Div);
+        new ChoiceTiles("what", "start.own.f.what", State, [.. Sources.Select(s => new Tile(s.What, "start.own.what." + s.What) { Icon = s.Icon, Cat = s.Colour })], pick.What).Write(ref h);
+        h.Close(Tag.Div); h.Close(Tag.Div);
+    }));
 
     // only what goes with the source is offered
     public IComponent How() => Field("how", true, new FormSegmented("how", "start.own.f.how", State, [.. OwnCard.Goes.First(g => g.What == pick.What).How.Select(w => new Choice(w, "start.own.how." + w, Ways[w]))], shape.Card.How));
@@ -194,7 +174,7 @@ internal sealed class CardFields(OwnPick pick, OwnData data, OwnShape shape, Amo
 }
 
 /// <summary>The same window for a card that is not put together: the card itself (<paramref name="card"/>), its title and the choices of its kind. The script and the key "Vorschau" of <see cref="StartWindow"/> serve it too.</summary>
-internal sealed class StartSetWindow(BoardItem item, IComponent card, string action, string back, char look) : IComponent
+internal sealed class StartSetWindow(BoardItem item, IComponent card, string action, string back) : IComponent
 {
     // the name of a choice in the post
     public const string Setting = "s.";
@@ -212,7 +192,7 @@ internal sealed class StartSetWindow(BoardItem item, IComponent card, string act
             fields.Add(new FormSegmented(name, key, state, [.. s.Values.Select(v => new Choice(v, key + "." + v, null, few ? v : null))], BoardLayout.Setting(item, s.Key)));
         }
         if (kind.Titled) fields.Add(new FormControl("title", "start.f.title", state, maxLength: BoardLayout.MaxTitle, start: item.Title ?? "").Placeholder("form.placeholder_value", ("value", h.Plain("start.w." + item.Kind))));
-        var body = new Piece((ref Html w) => StartWindow.Columns(ref w, look == 'b' ? "sp-tabs" : "sp-short", [new CardPicture(card)], [.. fields]));
+        var body = new Piece((ref Html w) => StartWindow.Columns(ref w, null, [new CardPicture(card)], [.. fields]));
         new DialogCard("start.settings", back, [StartWindow.Frame(action, body)], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = StartWindow.FormId, IconName = Ic.Check, Name = "do", Value = "own-apply" }], 'l') { Over = true }.Write(ref h);
     }

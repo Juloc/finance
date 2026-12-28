@@ -76,7 +76,7 @@
 /* "Karte zusammenstellen": the card in a tray, and the choices; on a phone the card is over them and stays in sight */
 .sp-make [hidden] { display: none; }
 .sp-make { display: grid; gap: var(--s4) var(--s5); align-items: start; }
-.sp-col, .sp-pair, .sp-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-content: start; min-width: 0; }
+.sp-col, .sp-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-content: start; min-width: 0; }
 .sp-view { padding: var(--s4); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
 /* always the same height, so nothing under it moves when the card is another */
 .sp-make-card { display: grid; align-items: safe center; height: 344px; overflow: auto; min-width: 0; }
@@ -91,13 +91,15 @@
 .sp-dot > span:not(:empty) { padding: 0 8px; }
 .sp-dot > input:checked + span { outline: 3px solid var(--text); outline-offset: 2px; }
 .sp-dot > input:focus-visible + span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+/* all sources in one row, which scrolls where the window is narrow */
+.sp-strip { overflow-x: auto; overscroll-behavior-x: contain; margin: -3px; padding: 3px 3px 6px; }
+.sp-strip .field-label { position: sticky; left: 0; justify-self: start; width: max-content; }
+.sp-strip > div { min-width: 700px; }
+.sp-strip .choice:has(input:checked) { scroll-initial-target: nearest; }
 @media (scripting: enabled) { .sp-make-again { display: none; } }
 @media (min-width: 900px) {
-  .sp-short { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
-  .sp-three { grid-template-columns: 152px minmax(0, 1fr) 284px; }
-  .sp-three .ck-list { max-height: 480px; }
-  .sp-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sp-tabs .sp-make-card { height: 336px; }
+  .sp-make { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .sp-top { grid-column: 1 / -1; }
 }
 @media (max-width: 899px) {
   /* one column: the card, what, how, which, the rest */
@@ -107,7 +109,7 @@
   .sp-col > [data-field="how"] { order: 2; }
   .sp-col > [data-field="ids"] { order: 3; }
   .sp-make .sp-view { order: 0; position: sticky; top: -1px; z-index: 3; background: var(--surface-2); padding: var(--s2); }
-  .sp-tabs > .field { order: 1; }
+  .sp-make > .sp-top { order: 1; }
   .sp-make .sp-view::before { content: ""; position: absolute; inset-inline: 0; bottom: 100%; height: var(--s4); background: var(--surface); }
   .sp-make .sp-make-card { height: min(248px, 34dvh); }
   /* the card a little smaller, so that it is seen whole over the choices */

@@ -254,7 +254,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     private IComponent Own(Amounts amounts)
     {
         var here = "/?edit=1&device=" + (_phone ? "phone" : "pc");
-        if (_set is { } set) return new StartSetWindow(set, Widget(set with { Width = _phone ? 2 : Math.Max(2, set.Width) }, "preview", amounts), here + "&own=" + Uri.EscapeDataString(_own) + Kind, here, _kind);
+        if (_set is { } set) return new StartSetWindow(set, Widget(set with { Width = _phone ? 2 : Math.Max(2, set.Width) }, "preview", amounts), here + "&own=" + Uri.EscapeDataString(_own) + Kind, here);
         return new Piece((ref Html h) => new StartWindow(_pick!, _look!, amounts, here + "&own=" + Uri.EscapeDataString(_own) + Kind, here, _kind).Write(ref h));
     }
 
