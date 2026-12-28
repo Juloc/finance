@@ -53,16 +53,21 @@ internal sealed class StartData
     public Func<int> Offers { get; private set; } = null!;
     public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedPayment> Planned { get; private set; } = null!;
+    public Finance.Cards.CardStore.OutlookRead Cards { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedCandidate> PlannedBookings { get; private set; } = null!;
     /// <summary>Read only for a board that has the card: none else has rows.</summary>
     public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
     public SqlBatch.Rows<SavingsGoals.Raw> Goals { get; private set; } = null!;
+    /// <summary>What "Frei" takes off for the savings goals.</summary>
+    public Finance.Free.FreeGoals FreeGoals { get; private set; } = null!;
 
     // the cards the person has are in the settings the same batch reads, so the statement asks them itself; a kind that no default and no old layout has can only be in a stored board
     private static string OnBoard(string kind) => $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
 
     /// <summary>The payments of contracts by day, and the course of the savings goals: read only for an own card of those, else no rows.</summary>
     public SqlBatch.Rows<OwnFigures.Paid> Paid { get; private set; } = null!;
+    /// <summary>The purchases that are paid later and not paid yet.</summary>
+    public OpenPurchases.Read Later { get; private set; } = null!;
     public SqlBatch.Rows<GoalStep> Steps { get; private set; } = null!;
 
     // the same for a card a person put together, by what it shows; a choice that is only being looked at (a window's preview) counts as one
@@ -141,6 +146,7 @@ internal sealed class StartData
         {
             Contracts = ContractStore.AddStanding(batch, userId, today, zone);
             Planned = PlannedStore.AddOpen(batch, userId);
+            Cards = Finance.Cards.CardStore.AddOutlook(batch, userId, today);
             Changes = batch.Add(ContractStore.PriceChangesSql, ContractStore.ReadPriceChange, userId);
         }),
         ("answers", "answers", batch => Answered = HintStore.AddAnswers(batch, userId, today)),
@@ -161,6 +167,8 @@ internal sealed class StartData
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
+        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId)),
+        ("owed", "owed", batch => Later = OpenPurchases.Add(batch, userId, today)),
         ("goals", "goals", batch =>
         {
             Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");

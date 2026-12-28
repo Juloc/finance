@@ -224,6 +224,7 @@ read_tax_candidates.limit = How many cases to a page, 1 to 200.
 
 read_tax_mappings = Reads what the tax sorter learned from the person's decisions: always assign a name to a code, or never suggest it again.
 
+read_owed = Reads everything the person has bought and not paid yet: purchases in instalments on a card and purchases paid later, with the rest of each, what goes off month by month, the next debit and whether its account will hold it.
 read_hints = Lists what needs the person's attention, the most important first, one page at a time: each hint has a key, a rank (lower is more important), a code that names the kind (a bank that wants the person, a budget near or over its limit, a contract to cancel in time, the forecast falling below zero, spending that rose, data to check, the tax year to review), the figures it is about as args, and the page where it is handled as link. "incomplete" is true when one kind of hint could not be worked out, so the list is not a whole one. Hints the person hid are left out. Use it to answer "what should I look at?".
 read_hints.limit = How many hints at most. Leave it out for the usual page size.
 read_hints.cursor = The "next" value of the previous page, to get the page after it. Leave it out for the first page.
@@ -332,6 +333,13 @@ read_budget_proposals = Lists the budgets the app suggests from the person's spe
 dismiss_budget_proposal = Sets a suggested budget aside so it is not offered again. This changes data.
 create_budget = Makes a new budget with a name, an amount, a period and what it covers. Returns its id. This changes data.
 update_budget = Changes the fields of one budget; the id says which. Send the whole set of fields as the page would. This changes data.
+create_budget.period = weekly, biweekly, monthly, quarterly, yearly, pay_cycle (from payday to payday; anchorOn is one payday), custom (lengthDays from anchorOn) or project (once, from startsOn to endsOn).
+create_budget.carry = What the next period takes over: off (nothing), positive (what is left), negative (an overspend is taken off), full (both).
+create_budget.carryCap = The most a budget collects over the periods, a decimal; only with positive or full. Leave it out for no limit.
+create_budget.restGoalId = The savings goal that gets what is left of each closed period (id from read_savings_goals, same currency); only when the budget does not collect it.
+undo_budget_rest = Takes what one closed period of a budget gave to its savings goal back out of that goal. It moves no money. This changes data.
+undo_budget_rest.id = The id of the budget (from read_budgets).
+undo_budget_rest.periodStart = The first day of the closed period, written 2026-01-01.
 delete_budget = Deletes one budget for good. Only when the person asked for it. This deletes data.
 create_contract = Makes a new contract (a standing payment such as rent or a subscription) and returns its id. When its term renews for another length than its payment rhythm (a policy paid monthly that renews by the year), renewMonths says how many months (1 to 120). This changes data.
 update_contract = Changes the fields of one contract; the id says which. renewMonths is by how many months the term renews (1 to 120); leave it out when it renews by the payment rhythm. This changes data.

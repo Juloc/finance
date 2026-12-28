@@ -84,7 +84,7 @@ internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amo
             {
                 var text = StartHintWords.Of(h, hint, amounts);
                 // an overdrawn budget is red (the base's danger chip)
-                chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
+                chips.Add(new Chip(hint.Link, null, Text: text, IconName: hint.Rank is HintRules.Bank or HintRules.Short or HintRules.Over ? Ic.Alert : Ic.Info, Tone: hint.Rank == HintRules.Over ? "danger" : null));
             }
             new Chips("start.hints", [.. chips]) { Wrap = true }.Write(ref h);
         }
@@ -168,7 +168,7 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, Amounts amounts, 
 
     private IComponent Row(NextTile n)
     {
-        var href = (n.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : n.Source == ExpectedGenerator.PendingSource ? "/bookings/" : n.Source == ExpectedGenerator.PlannedSource ? "/planned/" : "/contracts/") + n.RefId;
+        var href = (n.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : n.Source == ExpectedGenerator.PendingSource ? "/bookings/" : n.Source == ExpectedGenerator.PlannedSource ? "/planned/" : n.Source == ExpectedGenerator.CardSource ? "/accounts/" : "/contracts/") + n.RefId + (n.Source == ExpectedGenerator.CardSource ? CardWords.Part : "");
         var lead = new Piece((ref Html h) =>
         {
             new DayLead(n.Day, today).Write(ref h);
@@ -176,7 +176,7 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, Amounts amounts, 
         });
         var sub = new Piece((ref Html h) =>
         {
-            h.T(n.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : n.Source == ExpectedGenerator.PendingSource ? "booking.pending" : n.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : "booking.contract_mark");
+            h.T(n.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : n.Source == ExpectedGenerator.PendingSource ? "booking.pending" : n.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : n.Source == ExpectedGenerator.CardSource ? "booking.card_mark" : "booking.contract_mark");
             if (n.CancelBy is { } by) { h.Text(" · "); h.T("start.cancel_by", "day", PlanText.Day(by)); }
             if (n.Late) { h.Text(" · "); h.T("start.missing"); }
         });

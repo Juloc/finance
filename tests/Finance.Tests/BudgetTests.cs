@@ -141,6 +141,44 @@ public class BudgetTests
         Assert.Equal(0m, BudgetCarryOver.CarriedIn("positive", 200m, [150m, 100m, 400m]));     // 50, 150, then 350 - 400 would be -50: kept at 0
     }
 
+    [Fact]
+    public void Negative_takes_an_overspend_off_and_never_collects_what_is_left()
+    {
+        Assert.Equal(-60m, BudgetCarryOver.CarriedIn("negative", 200m, [260m]));
+        Assert.Equal(0m, BudgetCarryOver.CarriedIn("negative", 200m, [150m]));
+        Assert.Equal(-10m, BudgetCarryOver.CarriedIn("negative", 200m, [260m, 150m]));         // 60 over, then 140 - 150
+        Assert.Equal(0m, BudgetCarryOver.CarriedIn("negative", 200m, [260m, 100m]));           // 60 over, then 40 left: paid back, nothing collected
+    }
+
+    [Fact]
+    public void A_cap_is_the_most_that_is_ever_collected_and_no_floor_of_an_overspend()
+    {
+        Assert.Equal(80m, BudgetCarryOver.CarriedIn("positive", 200m, [150m, 100m], 80m));     // 50, then 150 kept at 80
+        Assert.Equal(30m, BudgetCarryOver.CarriedIn("positive", 200m, [0m, 250m], 80m));       // kept at 80 after the first, so 280 - 250 and not 400 - 250
+        Assert.Equal(0m, BudgetCarryOver.CarriedIn("full", 200m, [100m], 0m));
+        Assert.Equal(-100m, BudgetCarryOver.CarriedIn("full", 200m, [300m], 80m));
+    }
+
+    [Fact]
+    public void The_rests_are_what_is_left_and_not_collected()
+    {
+        Assert.Equal([50m, 0m, 200m], BudgetCarryOver.Rests("off", 200m, [150m, 260m, 0m]));
+        Assert.Equal([50m, 0m, 140m], BudgetCarryOver.Rests("negative", 200m, [150m, 260m, 0m]));   // the 60 over are paid back first
+        Assert.Equal([0m, 0m, 0m], BudgetCarryOver.Rests("positive", 200m, [150m, 260m, 0m]));      // collected by the budget itself
+    }
+
+    [Fact]
+    public void A_project_is_one_span_from_its_first_to_its_last_day()
+    {
+        var request = new BudgetRequest("Renovierung Beispiel", 2000m, "EUR", "project", null, null, D(2026, 3, 10), D(2026, 4, 20), "full", "first", null, true, null, null, null, null, 50m);
+        var f = BudgetInput.Fields(request, D(2026, 3, 1), out var error)!;
+        Assert.Null(error);
+        Assert.Equal((D(2026, 3, 10), 42, "off", null), (f.AnchorOn, f.LengthDays, f.Carry, f.CarryCap));
+        Assert.Equal(new BudgetPeriod(D(2026, 3, 10), D(2026, 4, 20)), BudgetCycle.Resolve(f.Period, f.AnchorOn, f.LengthDays).Current(D(2026, 4, 1)));
+        Assert.Null(BudgetInput.Fields(request with { EndsOn = null }, D(2026, 3, 1), out error));
+        Assert.Contains("endsOn", error!.Fields!.Keys);
+    }
+
     private static readonly BudgetCycle Cycle = Monthly;
     private static readonly DateOnly Reference = D(2026, 8, 15);
 

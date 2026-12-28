@@ -80,6 +80,12 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
     /// <summary>The person's cards on both devices.</summary>
     public BoardLayout Cards { get; init; } = BoardLayout.Default();
     public FillNotice? Fill { get; init; }
+    /// <summary>"Frei bis zum Gehalt"; null when no account that counts has a balance or it could not be worked out. <see cref="FreeVersion"/>: which version of it the person sees.</summary>
+    public Finance.Free.FreeMoney? Free { get; init; }
+    public int FreeVersion { get; init; } = 1;
+    /// <summary>What is bought and not paid yet; null when there is nothing.</summary>
+    public Finance.Owed.OwedMoney? Owed { get; init; }
+    public int OwedVersion { get; init; } = 1;
 }
 
 /// <summary>
@@ -156,7 +162,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         var snapshot = ledger ? await Part("budgets", async () => await BudgetStore.FinishSnapshotAsync(sql, counting!, today, ct)) : null;
         var budgetRows = snapshot is null ? null : await Part("budgets", () => Task.FromResult(budgets.Statuses(snapshot)));
-        var rows = snapshot is null || preview ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, d.Planned, today), snapshot, null, today)));
+        var rows = snapshot is null || preview ? null : await Part("expected", () => Task.FromResult(expected.Compose(new ExpectedStore.ContractsRead(d.Contracts, d.Planned, d.Cards, today), snapshot, null, today)));
         var contractRows = await Part("contracts", () => Task.FromResult(d.Contracts.Rows())) ?? [];
         var coming = d.Coming.Items;
 
@@ -260,8 +266,15 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         // one forecast serves the hint (the next 90 days) and the card (to the end of the month, which lies inside them)
         var expectedRows = rows;
-        var f = snapshot is null || expectedRows is null ? null
-            : await Part("forecast", async () => await forecast.ForecastAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
+        var plan = snapshot is null || expectedRows is null ? null
+            : await Part("forecast", async () => await forecast.PlanAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
+        var f = plan is null ? null : await Part("forecast", () => Task.FromResult(ForecastService.Answer(plan, "day")));
+        // the same plan says what is free until the next salary
+        var free = plan is null || preview || d.Broken.Contains("free") ? null
+            : await Part("free", () => Task.FromResult(Finance.Free.FreeMoney.Of(plan, d.FreeGoals.Items(today), Finance.Free.FreeChoice.Read(settings.GetValueOrDefault(Finance.Free.FreeChoice.Key)))));
+        // what is owed for purchases, and whether the account it goes off will hold
+        var owed = preview || d.Broken.Contains("owed") || d.Broken.Contains("contracts") ? null
+            : await Part("owed", () => Task.FromResult(Finance.Owed.OwedMoney.Of(d.Cards.Cards(), d.Cards.Rows(today, today.AddDays(HintRules.ForecastDays)), d.Later.Items(today), plan is null ? [] : Finance.Owed.ShortAccounts.Of(plan), book, currency, today)));
         var monthEnd = thisMonth.AddMonths(1).AddDays(-1);
         var available = f is null || f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.FirstOrDefault(p => p.Day == monthEnd)?.Plan, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
 
@@ -269,7 +282,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var spending = days0.Where(c => c.Day >= usualFrom)
             .Select(c => CellOf((c.Category?.ToString("D") ?? "") + "|" + new DateOnly(c.Day.Year, c.Day.Month, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), c, 0)).ToList();
         var pre = preview ? null : new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book) { Payments = d.Payments.Items, Planned = (d.Planned.Items, d.PlannedBookings.Items) };
-        var shown = pre is null ? null : await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre }));
+        var shown = pre is null ? null : await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre, Plan = plan }));
         // a part the hints are made of that could not be read makes the list an incomplete one
         var partial = d.Broken.Overlaps(["budgets", "contracts", "answers", "banks", "data", "tax", "transfers", "wealth", "month", "payments"]);
         var items = (shown?.Items ?? []).Take(ShownHints)
@@ -361,7 +374,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
         {
-            Cards = cards, Fill = fill,
+            Cards = cards, Fill = fill, Owed = owed, OwedVersion = Finance.Services.OwedVersion.Of(settings.GetValueOrDefault(Finance.Services.OwedVersion.Key)), Free = free, FreeVersion = Finance.Services.FreeVersion.Of(settings.GetValueOrDefault(Finance.Services.FreeVersion.Key)),
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
             { WorthComputed = line?.Computed.Count > 0, PriceOf = now?.PriceOf,
                 Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,

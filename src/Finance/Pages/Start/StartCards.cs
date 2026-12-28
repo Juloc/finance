@@ -203,6 +203,10 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
                     w.Close(Tag.Span);
                 });
         }
+        if (hint.Code == "hint.short")
+            return new("bank", 8, hint.Link, (ref Html w) => w.T("start.imp.short", "name", hint.Args["name"]),
+                (ref Html w) => w.T("start.imp.short_sub", ("day", ContractWords.Near(w, DateOnly.ParseExact(hint.Args["day"], "yyyy-MM-dd", CultureInfo.InvariantCulture), board.Today)),
+                    ("amount", amounts.Money(w, PlanText.Num(hint.Args["amount"]), hint.Args["currency"]))), (ref Html w) => BudgetPieces.Tag(ref w, "danger", w.Plain("start.imp.short_tag")));
         var (icon, colour) = parts[0] switch
         {
             "bank" => ("bank", 3), "transfers" => ("repeat", 0), "forecast" => ("chart", 8), "spending" => ("chart", 3), "tax" => ("file", 6), "rename" => ("link", 4), "contract" or "price" => ("clock", 5), _ => ("info", 9),

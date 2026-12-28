@@ -203,6 +203,8 @@ public static class CategoriesLogic
         // what the tax sorter learned about the source's category goes to the target; where the target has its own, that stays (ARCHITECTURE 20.2)
         await tx.ExecAsync("delete from tax_mappings where user_id = $1 and category_id = $2 and exists (select 1 from tax_mappings t where t.user_id = $1 and t.category_id = $3)", ct, userId, source, target);
         await tx.ExecAsync("update tax_mappings set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target);
+        // what the AI proposed and nobody took yet follows too
+        await tx.ExecAsync("update tidy_offers set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target);
         if (archive) await tx.ExecAsync("update categories set archived_at = $3, updated_at = $3 where user_id = $1 and id = $2", ct, userId, source, time.GetUtcNow());
         else await tx.ExecAsync("delete from categories where user_id = $1 and id = $2", ct, userId, source);
         counts["key"] = from.Key;

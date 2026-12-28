@@ -77,6 +77,7 @@ public static class FinanzenHost
         SettingsBeside = true,                            // the settings areas stand beside the section, the frame writes the one way back (UI-12, UI-13)
         Embeddable = true,                                // JulOS shows Finanzen as a window of its desktop (SHELL-04): frame-ancestors is only the linked hub, nobody else
         AiToolsOffByDefault = true,                       // the AI tools are off until the person turns them on (setting ai.tools, page /settings/ai-tools)
+        AiTab = new AiAppTab(TidyAiPage.Address, "tidyai.tab", Ic.Spark),      // what the AI may see when it proposes categories, beside the base's own pages of the AI
         Migrations = [Migrations],
         // the guided setup of the base frame (/setup/steps): the steps are Finanzen's, one list per person (Finance.Setup.FinanceSetup)
         Setup = [.. Finance.Setup.FinanceSetup.Declared],
@@ -90,14 +91,22 @@ public static class FinanzenHost
             // the board that takes its place (start.board); the old one stays as it was, for the way back
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
+            new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(BudgetFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(FreeVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
+            new(OwedVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
+            SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =
         [
-            new("/", "nav.start", "home", Perm.Read),
+            new("/", "nav.start", "home", Perm.Read, Also: ["/free", "/owed"]),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
-            new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/categories", "/rules", "/merchants"]),
+            new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
@@ -108,6 +117,7 @@ public static class FinanzenHost
             new("/settings/import", "settings.import", "archive", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.import_sub"),
             new("/settings/sharing", "settings.sharing", "share", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.sharing_sub"),
             new("/settings/tax", "settings.tax", "coin", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.tax_sub"),
+            new("/settings/notices", "settings.notices", "bell", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.notices_sub"),
             new("/settings/figures", "settings.figures", "chart", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.figures_sub"),
             new("/settings/data", "settings.data", "disk", Perm.Write, SettingsGroup: "settings.group.finance", SubKey: "settings.data_sub"),
             new("/settings/legal", "settings.legal", "shield", Permissions.Session, SettingsGroup: "settings.group.finance", SubKey: "settings.legal_sub"),
@@ -179,6 +189,11 @@ public static class FinanzenHost
         services.AddSingleton<Assigner>();
         services.AddSingleton<CategoryStore>();
         services.AddSingleton<RuleStore>();
+        services.AddSingleton<TidyWork>();
+        // the one question Finanzen asks an AI: through the base (the hub, or an AI of the installation's own), under a purpose a model can be chosen for
+        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"));
+        services.AddSingleton<AskTidyAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, TidyAi.Purpose, system, text, ct, TidyAi.MostTokens); });
+        services.AddSingleton<TidyAi>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
         services.AddSingleton<CollectionExists>();
@@ -221,7 +236,8 @@ public static class FinanzenHost
         services.AddSingleton<DepotStore>();
         services.AddSingleton<DepotImportPending>();
         // a broker's PDF statement: its text from the text layer (PdfPig) or by OCR when a page is a picture (OCR-01); the engine is loaded by the first read and released after two idle minutes
-        services.AddBaseOcr(o => o.MaxPdfPages = 5);
+        // a bank prints its advertising as a large picture behind real text, so a page with text is read from its text however large its pictures are
+        services.AddBaseOcr(o => { o.MaxPdfPages = 10; o.DigitalMaxImageShare = 1; });
         services.AddSingleton<DepotService>();
         services.AddSingleton<PriceFeed>();
         services.AddSingleton<PriceService>();
@@ -265,6 +281,8 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.Contracts(sp.GetRequiredService<ContractStore>()));
         services.AddSingleton<Finance.Categories.CategoryFillStore>();
         services.AddSingleton(sp => RunnerJobs.CategoryFill(sp.GetRequiredService<Finance.Categories.CategoryFillStore>(), sp.GetRequiredService<ILogger<Finance.Categories.CategoryFillStore>>()));
+        services.AddSingleton(sp => RunnerJobs.BudgetRests(sp.GetRequiredService<Finance.Budgets.BudgetStore>(), sp.GetRequiredService<ILogger<Finance.Budgets.BudgetStore>>()));
+        services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>()));
         services.AddSingleton(sp => RunnerJobs.PayLater(sp.GetRequiredService<TransferService>()));
         services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
         services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredService<DepotService>()));
@@ -273,6 +291,8 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.NetWorth(sp.GetRequiredService<WealthService>(), sp.GetRequiredService<WealthStore>(), sp.GetRequiredService<ILogger<WealthService>>()));
         services.AddSingleton(sp => RunnerJobs.TaxCandidates(sp.GetRequiredService<TaxService>()));
         services.AddSingleton(sp => RunnerJobs.Hints(sp.GetRequiredService<HintStore>()));
+        services.AddSingleton<Finance.Notices.NoticeService>();
+        services.AddSingleton(sp => RunnerJobs.Notices(sp.GetRequiredService<Finance.Notices.NoticeService>(), sp.GetRequiredService<ILogger<Finance.Notices.NoticeService>>()));
         services.AddSingleton(sp => RunnerJobs.ShareInvites(sp.GetRequiredService<ShareStore>()));
         services.AddSingleton(sp => RunnerJobs.BankPictures(sp.GetRequiredService<BankPictures>()));
         services.AddHostedService<BankRunner>();

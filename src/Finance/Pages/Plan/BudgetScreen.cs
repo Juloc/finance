@@ -23,7 +23,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         h.Open(Tag.Div); h.Class("bo"u8);
         h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-head"u8); Head(ref h); Course(ref h); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-list"u8); Bookings(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-rest"u8); Periods(ref h); Where(ref h); Counts(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("bg-col"u8); h.Class("bo-rest"u8); if (B.Period != "project") Periods(ref h); Rests(ref h); Where(ref h); Counts(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
 
@@ -80,6 +80,8 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
     /// <summary>"Seit Monatsanfang": the spending added up day by day against the same amount spread evenly over the period.</summary>
     private void Course(ref Html h)
     {
+        // one day makes no course: what was spent on it stands beside it
+        if (Look.Days.Count < 2 && PlanText.Num(B.Spent) > 0) return;
         Open(ref h, h.Plain(B.Period == "monthly" ? "budget.since_month" : "budget.since_start"));
         Card(ref h);
         if (Look.Days.Count < 2 || Look.Days.All(d => d.Spent == 0)) new EmptyState(Ic.Clock, "budget.course_none") { Compact = true }.Write(ref h);
@@ -189,6 +191,25 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         EndCard(ref h);
     }
 
+    /// <summary>What the closed periods gave to the savings goal, each with its way back.</summary>
+    private void Rests(ref Html h)
+    {
+        if (detail.Rests.Count == 0) return;
+        Open(ref h, h.Plain("budget.rests"));
+        Card(ref h);
+        h.Open(Tag.Ul); h.Class("bo-rests"u8);
+        foreach (var r in detail.Rests)
+        {
+            h.Open(Tag.Li);
+            h.Open(Tag.Span); h.Text(B.Period == "monthly" ? BudgetPieces.Month(h, r.PeriodStart) + " " + r.PeriodStart.Year.ToString(CultureInfo.InvariantCulture) : h.Plain("budget.valid_from").Replace("{day}", PlanText.Day(r.PeriodStart), StringComparison.Ordinal)); h.Close(Tag.Span);
+            h.Open(Tag.B); h.Text(PlanText.Money(h, r.Amount, B.Currency)); h.Close(Tag.B);
+            if (write) new Form(Here, new HiddenField("rest", r.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), new Button("budget.rest_back", ButtonKind.Quiet) { IconName = Ic.Undo }) { Layout = "" }.Write(ref h);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+        EndCard(ref h);
+    }
+
     /// <summary>"Zählt dazu": what counts, the carry and from when it holds. A row of the scope opens its choice.</summary>
     private void Counts(ref Html h)
     {
@@ -203,7 +224,13 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
             if (kind == "collections" && names.Count == 0) continue;
             Fact(ref h, kind == "categories" && names.Count == 1 ? "budget.fact.category" : "budget.scope." + kind, names.Count == 0 ? all : string.Join(", ", names), write ? Here + "/scope/" + kind : null);
         }
-        Fact(ref h, "budget.carry", h.Plain(B.Carry == "off" ? "budget.carry_none" : "budget.carry." + B.Carry), null);
+        if (B.Period != "project")
+        {
+            Fact(ref h, "budget.rest", B.Carry is "positive" or "full"
+                ? B.CarryCap is { } cap ? h.Plain("budget.rest_is.capped").Replace("{amount}", BudgetPieces.Short(h, PlanText.Num(cap), B.Currency), StringComparison.Ordinal) : h.Plain("budget.rest_is.collect")
+                : detail.GoalName is { } goal ? h.Plain("budget.rest_is.goal").Replace("{name}", goal, StringComparison.Ordinal) : h.Plain("budget.rest_is.none"), detail.GoalName is null || B.RestGoalId is not { } to ? null : "/goals/" + to);
+            Fact(ref h, "budget.over_is", h.Plain(B.Carry is "negative" or "full" ? "budget.over_is.off" : "budget.over_is.none"), null);
+        }
         if (B.Period != "monthly") Fact(ref h, "budget.period", h.Plain("budget.period." + B.Period), null);
         var holds = (B.StartsOn, B.EndsOn) switch
         {

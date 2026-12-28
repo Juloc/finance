@@ -265,8 +265,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 break;
             case State.Applied:
                 var done = (ApplyResult)_job!.Result!;
+                var written = done.Counts.New + done.Counts.Enriched + done.Counts.Kept;
                 if (done.NotApplied.Count > 0) page.Add(NotAppliedNotice(done));
-                page.Add(new Card("import.done_title", new El(Tag.P, new Say("import.done", ("n", (done.Counts.New + done.Counts.Enriched + done.Counts.Kept).ToString(CultureInfo.InvariantCulture)))),
+                page.Add(new Card("import.done_title", new El(Tag.P, written == 0 ? new T("import.done_none") : new Say("import.done", ("n", written.ToString(CultureInfo.InvariantCulture)))),
                     new El(Tag.Div, new LinkButton(_back, "import.go_back", true) { IconName = Ic.Right }, new LinkButton(ImportAddress.To("/settings/import", _back), "import.another", false) { IconName = Ic.Plus }).Class("cluster").Class("end")));
                 break;
             case State.Columns: Columns(page, here); break;
@@ -624,10 +625,14 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }
         page.Add(new Form(here, [.. apply]) { Id = "apply" });
         var back = new LinkButton(_runRows is not null || _list is not null ? overview : BackAddress(), "common.back", false) { IconName = Ic.Left };
-        page.Add(n > 0
+        // a card's statement can hold no new booking and still say something new: what is owed and the instalments
+        var statement = n == 0 && d.Accounts.Any(NewStatement);
+        page.Add(statement ? new FootBar(null, back, new Button("import.card.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check }) : n > 0
             ? new FootBar(null, back, new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] })
             : new FootBar(new T("import.none_coming.title"), back));
     }
+
+    private static bool NewStatement(DryAccountDto a) => a is { Skipped: false, Card.Known: false };
 
     private void Overview(PageBody page, int n, string overview)
     {
@@ -637,6 +642,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var there = ImportWizard.Rows(d.Counts) - fresh - refused;
         page.Add(new Notice(n > 0 ? "ok" : "", new Piece((ref Html h) =>
         {
+            if (n == 0 && d.Accounts.Any(NewStatement)) { h.Open(Tag.B); h.T("import.card.only"); h.Close(Tag.B); h.Text(" "); h.T("import.review_nothing_saved"); return; }
             if (n == 0) { h.Open(Tag.B); h.T("import.none_coming.title"); h.Close(Tag.B); h.Text(" "); h.T("import.none_coming.text"); return; }
             h.Open(Tag.B); h.T("import.review_new", ("n", Fmt.Number(ref h, fresh, 0))); h.Close(Tag.B); h.Text(" ");
             h.T("import.review_there", ("m", Fmt.Number(ref h, there, 0))); h.Text(" ");
@@ -650,6 +656,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             rows.Add(new Piece((ref Html h) => AccountRow(ref h, a, overview)));
         }
         page.Add(new Card("import.per_account", new El(Tag.Ul, [.. rows]).Class("list"), new Muted(new T("import.per_account_hint"))));
+        foreach (var a in d.Accounts) if (a is { Skipped: false, Card: { } card }) page.Add(new CardPreview(card));
         if (refused > 0) page.Add(new Card("import.refused", Refused(d.Refused.Items, d.Refused.Next)) { Flush = true });
     }
 

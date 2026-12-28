@@ -1,0 +1,149 @@
+using Finance.Accounts;
+using Finance.Expected;
+using Finance.Forecast;
+using Finance.Goals;
+
+namespace Finance.Free;
+
+/// <summary>One thing that is taken off or still comes in until the end: a contract, a budget, a goal. <see cref="Amount"/> is signed, in the report currency; <see cref="Times"/>: how often it falls due until then.</summary>
+public sealed record FreeLine(string Id, string Name, DateOnly Day, decimal Amount, bool On, bool Late, int Times);
+
+/// <summary>The lines of one kind and what the counted ones come to.</summary>
+public sealed record FreeGroup(string Kind, bool On, decimal Sum, IReadOnlyList<FreeLine> Lines);
+
+/// <summary>An account the money can lie on, with its bank: what it holds (null: nothing is known), whether it counts and whether it would without a choice of the person.</summary>
+public sealed record FreeAccount(Guid Id, string Name, string Bank, decimal? Amount, bool On, bool Usual);
+
+/// <summary>The day on which the least is left, and how much.</summary>
+public sealed record FreeLow(DateOnly Day, decimal Amount);
+
+/// <summary>A savings goal that wants something every month, with its steps.</summary>
+public sealed record FreeGoal(Guid Id, string Name, string Currency, decimal PerMonth, IReadOnlyList<GoalStep> Steps);
+
+/// <summary>
+/// "Frei bis zum Gehalt" (ARCHITECTURE 16.12): what lies on the everyday accounts, less all that is known to go off until the day before the next salary. Pure: it takes the plan of the forecast (14.4, 16.3), so a figure here is never a second
+/// opinion about a contract or a budget. Every line is rounded to the cent and the lines add up to <see cref="Free"/> exactly.
+/// </summary>
+/// <param name="End">How the end was found: <c>salary</c>, <c>late</c> (the salary is due and has not come), <c>none</c> (no salary is known, so the month's end), <c>month</c> or <c>day</c>.</param>
+/// <param name="Payday">The day the next salary is expected; null while a late one is waited for (the plan has it on today).</param>
+/// <param name="Lowest">The day before the end on which less is left than at the end, when there is one.</param>
+public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, string End, DateOnly? Payday, decimal Free, decimal Held, decimal Keep, IReadOnlyList<FreeGroup> Groups, IReadOnlyList<FreeAccount> Accounts,
+    FreeLow? Lowest, IReadOnlyList<string> Missing)
+{
+    public const string Income = "income", Noted = "noted", Contracts = "contracts", Cards = "cards", Planned = "planned", Budgets = "budgets", Goals = "goals";
+    /// <summary>The kinds in the order the calculation has them.</summary>
+    public static readonly string[] Kinds = [Income, Noted, Contracts, Cards, Planned, Budgets, Goals];
+
+    /// <summary>How far ahead a salary is looked for, and how long a late one is waited for.</summary>
+    public const int SalaryDays = 62, LateDays = 3;
+
+    /// <summary>The days from today to the end, both counted.</summary>
+    public int Days => Until.DayNumber - Today.DayNumber + 1;
+
+    /// <summary>What can be spent a day, rounded down so that it lasts; 0 when nothing is free.</summary>
+    public decimal PerDay => Free <= 0 ? 0 : decimal.Floor(Free / Days * 100) / 100;
+
+    /// <summary>What still comes in until the end.</summary>
+    public decimal In => Groups.Where(g => g.Sum > 0).Sum(g => g.Sum);
+
+    /// <summary>The accounts of everyday life: no savings. A person who has only savings accounts has those.</summary>
+    public static bool Everyday(Account a) => a.Kind is "current" or "cash" or "wallet" && ForecastService.Liquid(a);
+
+    private static string Kind(Move m) => m.Source switch
+    {
+        ExpectedGenerator.PendingSource => Noted,
+        ExpectedGenerator.ContractSource => m.Amount > 0 ? Income : Contracts,
+        ExpectedGenerator.CardSource => Cards,
+        ExpectedGenerator.BudgetSource => Budgets,
+        _ => m.Amount > 0 ? Income : Planned,
+    };
+
+    /// <summary>The figure from a plan over the liquid accounts that reaches at least <see cref="SalaryDays"/> ahead; null when no account that counts has a balance.</summary>
+    internal static FreeMoney? Of(ForecastPlan plan, IReadOnlyList<FreeGoal> goals, FreeChoice choice)
+    {
+        var (today, book, currency) = (plan.Today, plan.Book, plan.Currency);
+        var liquid = plan.All.Where(ForecastService.Liquid).ToList();
+        var usual = liquid.Any(Everyday) ? liquid.Where(Everyday).ToList() : liquid;
+        // a chosen account that is gone or no longer counts is passed over; when none with a balance is left the usual ones are back
+        var counted = (choice.Accounts is { } chosen && liquid.Where(a => chosen.Contains(a.Id)).ToList() is { } own && own.Any(a => plan.Starts.Any(s => s.AccountId == a.Id)) ? own : usual).Select(a => a.Id).ToHashSet();
+
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        decimal? Worth(decimal amount, string from)
+        {
+            var c = book.Convert(amount, from, currency, today);
+            if (c.Value is { } v) return Cent(v.Amount);
+            missing.Add(c.MissingCurrency!);
+            return null;
+        }
+        var held = plan.Starts.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.Select(s => counted.Contains(s.AccountId) ? Worth(s.Amount, s.Currency) : book.Convert(s.Amount, s.Currency, currency, today).Value is { } v ? Cent(v.Amount) : null)
+            .Aggregate((decimal?)null, (sum, x) => x is null ? sum : (sum ?? 0) + x));
+        if (!held.Any(h => counted.Contains(h.Key) && h.Value is not null)) return null;
+
+        var moves = plan.Moves.Where(m => m.AccountId is not { } a || counted.Contains(a)).ToList();
+        var (until, end, payday, salary) = Reach(moves, choice, today, plan.To);
+        // a salary that is due counts only when it is there
+        moves.RemoveAll(m => m.Source == ExpectedGenerator.ContractSource && m.RefId == salary);
+
+        var lines = new Dictionary<string, List<FreeLine>>();
+        void Add(string kind, FreeLine line) { if (!lines.TryGetValue(kind, out var list)) lines[kind] = list = []; list.Add(line); }
+        bool On(string kind, string id) => choice.Takes(kind) && choice.Takes(id);
+        foreach (var g in moves.Where(m => m.InPlan && m.Day >= today && (m.SpreadFrom ?? m.Day) <= until).GroupBy(m => (Kind: Kind(m), m.RefId)))
+        {
+            var id = g.Key.RefId.ToString("D");
+            foreach (var m in g) if (book.Convert(m.Amount, m.Currency, currency, today).Value is null) missing.Add(m.Currency);
+            var amount = Cent(g.Sum(m => ForecastPlay.InSpan(m, today, until, book, currency)));
+            if (amount != 0) Add(g.Key.Kind, new(id, g.First().Label, g.Min(m => m.SpreadFrom is null ? m.Day : until), amount, On(g.Key.Kind, id), g.Any(m => m.Late), g.Count(m => m.SpreadFrom is null)));
+        }
+        var since = until.AddDays(1).AddMonths(-1);
+        foreach (var g in goals)
+            if (Rest(g, since) is > 0 and var rest && Worth(-rest, g.Currency) is { } amount) Add(Goals, new(g.Id.ToString("D"), g.Name, until, amount, On(Goals, g.Id.ToString("D")), false, 1));
+
+        List<FreeGroup> groups = [.. Kinds.Where(lines.ContainsKey).Select(k =>
+        {
+            List<FreeLine> mine = [.. lines[k].OrderBy(l => l.Day).ThenBy(l => l.Amount).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)];
+            return new FreeGroup(k, choice.Takes(k), mine.Where(l => l.On).Sum(l => l.Amount), mine);
+        })];
+        var start = held.Where(h => counted.Contains(h.Key)).Sum(h => h.Value ?? 0);
+        var free = start - choice.Keep + groups.Sum(g => g.Sum);
+
+        // on the way: what counts, day by day, without the shares of the budgets and goals that have no day of their own
+        var running = start - choice.Keep + groups.Where(g => g.Kind is Budgets or Goals).Sum(g => g.Sum);
+        FreeLow? lowest = null;
+        foreach (var day in moves.Where(m => m.InPlan && m.SpreadFrom is null && m.Day >= today && m.Day < until && On(Kind(m), m.RefId.ToString("D"))).GroupBy(m => m.Day).OrderBy(g => g.Key))
+        {
+            running += day.Sum(m => book.Convert(m.Amount, m.Currency, currency, today).Value?.Amount ?? 0);
+            if (running < (lowest?.Amount ?? free)) lowest = new(day.Key, Cent(running));
+        }
+        return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id), usual.Contains(a)))], lowest, [.. missing]);
+    }
+
+    private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>The last day that is looked at. The salary is the largest income expected in the next weeks; one that is due and not there is waited for a few days instead of a whole month.</summary>
+    private static (DateOnly Until, string End, DateOnly? Payday, Guid? Salary) Reach(List<Move> moves, FreeChoice choice, DateOnly today, DateOnly most)
+    {
+        DateOnly Capped(DateOnly d) => d < today ? today : d > most ? most : d;
+        var month = new DateOnly(today.Year, today.Month, 1).AddMonths(1).AddDays(-1);
+        if (choice.Until == FreeChoice.Month) return (month, "month", null, null);
+        if (choice.Until == FreeChoice.OwnDay)
+        {
+            // the day before the next such day; a month without it ends on its last
+            DateOnly On(DateOnly first) => first.AddDays(Math.Min(choice.Day, DateTime.DaysInMonth(first.Year, first.Month)) - 1);
+            var first = new DateOnly(today.Year, today.Month, 1);
+            var next = On(first) > today ? On(first) : On(first.AddMonths(1));
+            return (Capped(next.AddDays(-1)), "day", null, null);
+        }
+        var pay = moves.Where(m => m.Source == ExpectedGenerator.ContractSource && m.Amount > 0 && m.Day <= today.AddDays(SalaryDays)).OrderByDescending(m => m.Amount).ThenBy(m => m.Day).FirstOrDefault();
+        if (pay is null) return (month, "none", null, null);
+        var comes = moves.Where(m => m.Source == pay.Source && m.RefId == pay.RefId).OrderByDescending(m => m.Late).ThenBy(m => m.Day).First();
+        return comes.Late || comes.Day <= today ? (Capped(today.AddDays(LateDays)), "late", null, pay.RefId) : (Capped(comes.Day.AddDays(-1)), "salary", comes.Day, pay.RefId);
+    }
+
+    /// <summary>What a goal still wants of this month's money: its amount a month less what was put aside since <paramref name="since"/>.</summary>
+    internal static decimal Rest(FreeGoal g, DateOnly since)
+    {
+        if (g.Steps.Count == 0) return g.PerMonth;
+        var before = g.Steps.LastOrDefault(s => DateOnly.FromDateTime(s.At.LocalDateTime) < since)?.Saved ?? g.Steps[0].Saved;
+        return g.PerMonth - Math.Max(0, g.Steps[^1].Saved - before);
+    }
+}

@@ -68,7 +68,7 @@ public static class ExportKinds
         new("account_groups", "account_groups", [U("id"), S("name"), I("sort"), B("is_default")], Id, Natural: new("case when is_default then 'default' end", o => o["is_default"]?.GetValue<bool>() == true ? "default" : null)),
         new("accounts", "accounts", [U("id"), U("group_id", "account_groups"), S("kind"), S("name"), S("institution"), S("currency"), S("iban_last4"), S("source"), B("is_active"), B("in_net_worth"),
             U("counts_as_id", "accounts", deferred: true), T("created_at"), T("updated_at"),
-            new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false")], Id, Ignore: ["source"]),
+            new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false"), O(B("ai_hidden"))], Id, Ignore: ["source"]),
         new("balances", "balances", [U("id"), U("account_id", "accounts"), M("amount"), S("currency"), S("type"), S("source"), D("as_of"), S("note"), T("captured_at")], Id),
         new("category_seeds", "category_seeds", [T("seeded_at"), S("language")], ["language"]),
         new("categories", "categories", [U("id"), S("key"), U("parent_id", "categories", deferred: true), S("name"), I("color"), S("icon"), I("sort"), B("is_default"), T("archived_at"), T("created_at"), T("updated_at")], Id,
@@ -98,11 +98,18 @@ public static class ExportKinds
         new("contract_changes_ahead", "contract_changes_ahead", [U("id"), U("contract_id", "contracts"), D("day"), N("amount"), U("account_id", "accounts"), T("created_at"), T("updated_at")], Id),
         new("planned_payments", "planned_payments", [U("id"), S("direction"), M("amount"), S("currency"), B("is_about"), D("planned_on"), D("planned_month"), S("name"), U("account_id", "accounts"), U("category_id", "categories"),
             U("contract_id", "contracts"), S("note"), S("state"), U("booking_id", "bookings"), S("met_source"), T("met_at"), T("created_at"), T("updated_at")], Id),
+        // version 6: what the statements of a credit card say beside their bookings (14.15); the instalment purchases are made from them again
+        new("card_statements", "card_statements", [U("id"), U("account_id", "accounts"), D("starts_on"), D("ends_on"), S("currency"), M("owed_before"), M("owed_after"), D("debit_on"), M("debit_amount"), S("debit_last4"), T("read_at")], Id),
+        new("card_statement_rows", "card_statement_rows", [U("statement_id", "card_statements"), I("sort"), S("kind"), S("merchant"), N("amount"), I("paid"), I("months"), D("day"), N("interest")], ["statement_id", "sort"]),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at"), new("answer", ColType.Text, Missing: "ignored")], ["provider_key", "currency", "amount"]),
         new("hint_answers", "hint_answers", [S("key"), S("answer"), T("answered_at")], ["key"]),
         new("budget_proposal_dismissals", "budget_proposal_dismissals", [U("category_id", "categories"), T("dismissed_at")], ["category_id"]),
+        // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
+        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), S("icon"), T("created_at"), T("updated_at")], Id),
         new("budgets", "budgets", [U("id"), S("name"), M("amount"), S("currency"), S("period"), D("anchor_on"), I("length_days"), D("starts_on"), D("ends_on"), S("carry"), S("carry_start"), D("carry_from"), B("is_active"),
-            T("created_at"), T("updated_at")], Id),
+            T("created_at"), T("updated_at"), O(M("carry_cap")), O(U("rest_goal_id", "savings_goals")), O(D("rest_since"))], Id),
+        // version 7: which closed periods have given their rest to a goal, so a restore gives none twice
+        new("budget_rests", "budget_rests", [U("budget_id", "budgets"), D("period_start"), U("goal_id", "savings_goals"), N("amount"), T("at")], ["budget_id", "period_start"]),
         new("budget_categories", "budget_categories", [U("budget_id", "budgets"), U("category_id", "categories"), B("include_children")], ["budget_id", "category_id"]),
         new("budget_accounts", "budget_accounts", [U("budget_id", "budgets"), U("account_id", "accounts")], ["budget_id", "account_id"]),
         new("budget_merchants", "budget_merchants", [U("budget_id", "budgets"), U("merchant_id", "merchants")], ["budget_id", "merchant_id"]),
@@ -127,8 +134,6 @@ public static class ExportKinds
             T("created_at"), T("updated_at"), T("reviewed_at")], Id),
         new("tax_mappings", "tax_mappings", [U("id"), S("match_kind"), U("merchant_id", "merchants"), S("counterparty_norm"), U("category_id", "categories"), S("action"), S("tax_code"), N("eligible_percent"), T("created_at")], Id),
         new("tax_settings", "tax_settings", [B("enabled"), B("auto_suggest"), T("updated_at")], ["updated_at"]),
-        // version 2 (AI-4): what a person saves for (the AI tool switch is a base setting and travels with the settings)
-        new("savings_goals", "savings_goals", [U("id"), S("name"), M("target"), S("currency"), M("saved"), D("due"), S("icon"), T("created_at"), T("updated_at")], Id),
         // version 3: the course of each goal; it comes back with a goal that is new in the restore
         new("savings_goal_steps", "savings_goal_steps", [U("id"), U("goal_id", "savings_goals"), T("at"), N("saved")], Id, RidesWith: "goal_id"),
         new("net_worth_parts", "net_worth_parts", [D("day"), S("kind"), U("account_id", "accounts"), U("asset_id", "assets"), U("loan_id", "loans"), S("currency"), M("amount"), T("captured_at")],
@@ -152,7 +157,7 @@ public static class ExportKinds
     public static readonly IReadOnlyList<Left> Excluded =
     [
         new("accounts", "iban_token", IbanToken), new("bookings", "raw", Raw), new("bookings", "counter_iban_token", IbanToken), new("bookings", "day", Derived), new("bookings", "made_by", Person),
-        new("category_rules", "iban_token", IbanToken), new("balances", "import_run_id", Runs), new("depot_snapshots", "report_id", Bank),
+        new("category_rules", "iban_token", IbanToken), new("balances", "import_run_id", Runs), new("card_statements", "import_run_id", Runs), new("card_statements", "debit_token", IbanToken), new("depot_snapshots", "report_id", Bank),
         new("import_runs", "file_sha256", Runs), new("import_runs", "plan", Runs), new("import_runs", "plan_digest", Runs), new("import_runs", "upload_id", Runs), new("import_runs", "made_account", Runs),
     ];
 
@@ -163,9 +168,9 @@ public static class ExportKinds
     public static readonly IReadOnlyList<Left> ExcludedTables =
     [
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
-        new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
+        new("import_effects", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("tidy_steps", "*", Undo), new("tidy_step_bookings", "*", Undo), new("tidy_offers", "*", "what the AI proposed; it can be asked again"), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
-        new("contract_merges", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("job_state", "*", Derived), new("legal_texts", "*", Legal),
+        new("contract_merges", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("card_plans", "*", Derived), new("job_state", "*", Derived), new("notices_told", "*", Derived), new("legal_texts", "*", Legal),
     ];
 
     /// <summary>What the manifest's <c>notExported</c> lists: the distinct codes with what they cover, so a person can read what is not in the file.</summary>

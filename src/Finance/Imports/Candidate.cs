@@ -27,6 +27,13 @@ public sealed record Candidate(
     /// <summary>The day of the row as the timeline has it: the booking day, else the value day, else none (O-1: never the day of the import).</summary>
     [JsonIgnore]
     public DateOnly? Day => BookingDay ?? ValueDay;
+
+    /// <summary>The token (hex) and the last four characters of the account the file names as the other side of the row, where it names one (<see cref="Finance.Transfers.TransferDetection"/> finds the other half by it).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CounterToken { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CounterLast4 { get; init; }
 }
 
 /// <summary>A row a reader could not turn into a candidate: where it stood (the record or line of the file, the header is 1), why, and its text as the page shows it.</summary>
@@ -46,6 +53,7 @@ public sealed record RefusedRow(int Line, string Reason, string Text);
 /// <param name="Skipped">The person chose "Nicht übernehmen" for this account: its rows are left out of the plan (they stay in the file's source, so the choice can be undone) and nothing is written or remembered for it.</param>
 /// <param name="FileAccountNames">The names of all accounts of the file (Finanzguru's "Name Referenzkonto"): a row naming one of them is a transfer between own accounts.</param>
 /// <param name="TurnOn">The bank account (not turned on yet) the person chose for this source: the apply turns it on as the account of the run, with the file's currency.</param>
+/// <param name="Card">What a credit card statement says beside its rows: its totals, the instalments and the next debit.</param>
 public sealed record SourceRows(string Key, string Name, string? Currency, string? IbanLast4, IReadOnlyList<Candidate> Candidates, ReportedBalance? Opening, IReadOnlyList<RefusedRow> Refused,
     IReadOnlyList<Finance.Accounts.MatchKey>? Matches = null, string? MatchedBy = null, string? BankCode = null, string? MadeKind = null, string? MadeInstitution = null, Guid? TurnOn = null, string? ReferenceToken = null, bool Skipped = false,
-    IReadOnlyList<string>? FileAccountNames = null);
+    IReadOnlyList<string>? FileAccountNames = null, CardStatement? Card = null);

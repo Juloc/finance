@@ -333,6 +333,7 @@ Milestone 1 has the keys of files and of manual bookings. The bank keys come wit
 |---|---|---|
 | Finanzguru | `finanzguru:<Buchungs-ID>` | |
 | CSV, MT940, CAMT | `file:<sha256(account, day, amount, currency, counterparty, purpose)>#<n>` | `n` counts identical rows **of the same day**, so two real equal payments are two bookings. An overlapping newer file reaches the same `n` when it holds the whole day, and a day cut off at a file's edge is marked as such (rows on a file's first and last day go to "probably same", not "new") |
+| Credit card statement (PDF) | `card:<last day of the statement>:<the hash of a file's row>#<n>` | a statement is whole, so the same row in two statements is two bookings; a row of another file (or by hand) is still paired by its meaning |
 | By hand | `manual:<id>` | only on manual accounts |
 | Enable Banking with `entry_reference` (milestone 2) | `er:<entry_reference>` | the bank's `transaction_id` is never an identity (inv. data 3.3) [unconfirmed] |
 | Enable Banking without (milestone 2) | `fp:<sha256(account, booking day, amount, currency, counterparty)>#<n>` | without status and purpose, which banks change between pending and booked (FullWorth had both inside); `n` counts identical rows of a day in one read; re-keyed to `er:` in place when the reference appears later (6.5.2) |
@@ -389,7 +390,7 @@ Every upload has its own body limit (`.WithMaxBody`, 20 MB; SEC-04). The file is
 | CSV | own; UTF-8, and **cp1252 when the bytes are not valid UTF-8** (German bank files; `CodePagesEncodingProvider` comes with .NET). The column layout of a bank is remembered per person (`import_sources`) | at most 100 000 rows |
 | XLSX (Finanzguru) | own: `System.IO.Compression` + `System.Xml`, no package (CODE-02); first sheet only. Headers by name (`Buchungstag`, `Betrag`, `Währung`, `Buchungs-ID`, `Referenzkonto`, `Analyse-Hauptkategorie`, `Analyse-Umbuchung`, `Split-Typ`, `Referenz-Original-ID`, `Kontostand` …). Splits become `booking_lines` and must add up to the original (inv. data 2.7) | ZIP limits: at most 64 entries, 100 MB unpacked, a ratio of 100:1 per entry; `DtdProcessing.Prohibit`, no resolver; at most 100 000 rows |
 | MT940, CAMT.053 | ported from FullWorth. `1.234` in MT940/CAMT is a decimal number (`ThreeDigitTail.Decimal`) | CAMT: `DtdProcessing.Prohibit`, no resolver |
-| PDF statements | **not in milestone 1.** They are bank-specific readers. When they come, they read words with positions (`pdftotext -bbox-layout`, as FullWorth does, inv. bank 9.2; not `-layout`). The figures are recomputed and not believed, and if they do not reconcile to the cent, nothing is preselected | when built: a 60 s timeout, at most 30 pages, `poppler-utils` in the image |
+| PDF: a credit card statement (Ikano Bank) | `CardStatementReader` on the lines with positions of base's `IOcr`, joined to rows by `PdfText` like a broker's PDF (5.2). Other statements as a PDF are refused | what holds for every file; at most 10 pages; a statement that does not add up to the cent gives nothing |
 
 ### 5.1 What slice 1d decided
 
@@ -407,6 +408,19 @@ Built in `src/Finance/Imports/Readers/` (`ImportFile`, `CsvReader`, `Mt940Reader
 - **Hardening.** The end record of the ZIP is read before `ZipArchive` reads the directory: the count of entries, the size of the directory (a few kilobytes at most) and that it ends where the end record starts (ZIP64 is refused); every part is unpacked through a cap of the size it declares, which is what the 100 MB and 100:1 limits checked. Every XML is streamed by `XmlReader` (a sheet cell by cell, a CAMT entry at a time) with `DtdProcessing.Prohibit` and no resolver; the cells of a row beyond the header's last column are dropped, and the cells per row, the shared strings, their characters together and the characters of one cell are limited. A CSV is counted while it is split and stops past 100 000 rows. A number has at most 28 significant digits and an amount stays below 10^15; a figure of a balance a year or more ahead of today, and an MT940 year more than one year ahead, are refused. The text of a row (counterparty, purpose, a split line's note) is cut to the API's limits (200, 500, 2 000) and loses its control characters. The upload is read in memory (the form would otherwise buffer a large file to a temporary file) and limited to 20 MB plus 64 KB for the form.
 - **A CSV takes two requests**: without roles the answer is the column step (encoding, separator, headers, the roles proposed from the header names or remembered for the layout, the first ten rows, the remembered account); with roles and an account it is the dry run.
 - **The lists of a dry run** (coming, probably the same, refused) come page by page from `GET /api/imports/{upload}/rows`. The cursor is the place of the last row (rank, run, row) and the digest of the plans it was cut from; the next page starts after that place, and a cursor of another digest is refused (`409 import.cursor_stale`). The lists are kept in memory for a minute (three uploads at most, `DryRunLists`), valid for a digest: a page after the first does not open the plans again, and after the minute the lists are made again from the stored plan, piece by piece.
+
+### 5.2 A credit card statement (PDF)
+
+`CardStatementReader` (pure, `CardStatementTests`) reads the monthly PDF of a card of Ikano Bank: it is chosen when the text names the bank and "Abrechnung vom … bis …". The sign stands behind an amount (`-` is debt).
+
+- **Bookings** are the payments under "Gesamtsaldo alt" (money in) and the purchases and refunds under a card in "Umsätze". The day is the "Belegdatum", the value day the "Buchungsdatum". The place and the country at the end of a merchant go into the purpose where they can be told apart; "Klarna*Name" is the counterparty "Name" with "über Klarna" in the purpose; a foreign amount and its rate stand in the purpose too.
+- **No bookings** are "Automatische Saldenkorrektur", "UMBUCHUNG IN RATENKAUF" with its "RATENKAUF, n MONATE" (they cancel each other) and "RATE … (n/N)". The last two are kept as `CardStatement.Starts` and `.Rates` for the instalment purchases (14.15).
+- **All or nothing:** total before + every booking = "Saldo gesamt", to the cent. When it is not, or a row inside the blocks is not understood, the file is refused, and the page says which total or which row (`CardProblem`: shown once, never logged or stored). The shown "Saldo alt / neu" of the blocks are not checked: the bank's corrections move between them.
+- **The account** is found by the token of the contract number (as an IBAN's, 5.1) and is made with the kind `credit_card`. The total before is the opening figure, "Saldo gesamt" the balance of the statement's last day; a statement in which nothing was booked still makes the account and its balance.
+- **The payment on the card** is a transfer (`is_transfer`, source `import`) and carries the token of the account the statement says the bank collects from, so the detection (13.5) links it with the debit there: a purchase counts once, on its day.
+- **A dash in a row** can come out of the text layer as a piece of its own, or two as one piece ("- -"): `PdfText` puts one that stands inside the words back between them, so it is never taken for the sign of the amount.
+- **By name** a statement is only offered an account of the same bank, and that is always asked ("Kreditkarte" is what most cards are called).
+- The whole text goes through the app's own process only; the file is written to a private temporary file for `IOcr` and removed at once.
 
 ## 6. Bank connections (milestone 2)
 
@@ -1296,6 +1310,24 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **NAT64** (`64:ff9b::/96`) is judged by the IPv4 inside; `64:ff9b:1::/48` is refused. The logo fetch gives a person at most one of its slots, and its per-person history is pruned.
 - **Transfers.** A pending booking cannot be linked (`transfer.pending`); marking a booking reads its linked state under the account's lock.
 
+### 13.12 Tidy up (2026-12-28)
+
+- **What waits** is grouped by *payee and direction* (`PayeeKey`: the merchant, else the normalized name, else the single booking): bookings without a category, or, under "Erraten", those the catalogue guessed (`category_source = 'catalog'`). Money in and money out of one payee are two rows, because they never mean the same category. At most 60 payees and 100 bookings of the open one are read.
+- **The offer** (`TidySuggest`) is a count, not a guess of the app: the category most bookings of this payee have, else of payees with the same first word (four letters or more); a tie offers nothing.
+- **One step** (`OrderPayee`) gives the chosen bookings the category (`manual`) and, with "Künftig immer so", teaches the same rule a single booking teaches (13.4) and lets it work on the rest. Ids of another payee, account or person are left out without a word.
+- **"Ist eine Umbuchung"** stands among the keys: the bookings are marked as transfers instead of getting a category, as on one booking (`transfer_source = 'manual'`), and "Künftig immer so" remembers it as a transfer rule without a target. Taken back, a booking that found its other side since stays a transfer.
+- **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
+- **Two versions** of the page stand side by side until the owner has chosen (`tidy.version`, an administrator's setting; everybody else sees the first).
+
+### 13.13 The AI proposes, the person takes (2026-12-28)
+
+- **One question, one purpose** (`TidyAi`, purpose `tidy.categories`): "which of the person's categories fits this payee". It goes through the base (`HubAi`): the hub, an AI at the installation's own address, or an OpenAI-style one from the environment, so it works without JulOS. The person's switch, their calls a day and the model are the base's pages of the AI.
+- **What is sent** (`TidyPrompt`): the paths of the categories, and per payee the direction, the usual amount in whole units, how many bookings, the name and the purpose of the newest one. `Clean` takes out numbers of five digits and more, IBANs and e-mail addresses. Payees and categories are numbered; no id leaves the house. Bookings of an account with `accounts.ai_hidden` (a switch per account, `/settings/tidy-ai`, in the export) are not in the question.
+- **What comes back** is read as pairs of our own numbers and nothing else, so a text of a bank that tries to give orders can at worst bring a wrong proposal. An answer without such a list keeps nothing (`ai_failed`).
+- **A transfer** is the last "category" of the question, so the AI can say "money between the own accounts" (`tidy_offers.transfer`); taking it is the key above.
+- **Few words:** payees the person's own bookings answer (13.12) are never asked about, neither is one that was answered, "not sure" included, for 60 days (`tidy_offers`, `category_id` null). At most 40 payees a call and five calls a run. Taking a proposal teaches the rule, so the payee does not come again.
+- **Nothing changes by itself.** The run is a job of the person (`JobRegistry`); with `tidy.ai_weekly` the runner does it once a week. Proposals stand on `/tidy?what=offers`; the form carries the category that was shown, so what the person saw is what happens. All that one press takes shares a `batch_id` and goes back with one press.
+
 ## 14. Milestone 4: contracts and budgets, and the expected future
 
 Designed in D0 (2026-11-30, under the owner's mandate) from FullWorth #200 and #199 (questions only; answered here and in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md)), #223 for the future's place in the list, inventory data 1.5, 2.8 and 3, and FullWorth's code at 0.90.0. The scripts are `018_contracts.sql` and `019_budgets.sql`. Code lives in `src/Finance/Contracts/`, `Budgets/` and `Expected/`. It builds on section 13: `counted_rows`, the one writer, the category tree and the merchants.
@@ -1355,11 +1387,12 @@ create index bookings_contract_idx on bookings (user_id, contract_id, day desc) 
 create table budgets (
   id uuid primary key, user_id uuid not null references users (id) on delete cascade,
   name text not null, amount numeric not null check (amount >= 0), currency currency_code,
-  period text not null check (period in ('weekly','biweekly','monthly','quarterly','yearly','pay_cycle','custom')),
+  period text not null check (period in ('weekly','biweekly','monthly','quarterly','yearly','pay_cycle','custom','project')),
   anchor_on date,                    -- weekly, biweekly: a day a period starts (none: Monday 2024-01-01); pay_cycle: its day of the month is the pay day; custom: the first day
-  length_days int check (length_days >= 1),             -- custom only
+  length_days int check (length_days >= 1),             -- custom and project
   starts_on date, ends_on date,      -- before and after these days nothing is counted
-  carry text not null default 'off' check (carry in ('off','positive','full')),   -- Disabled, PositiveOnly, Enabled
+  carry text not null default 'off' check (carry in ('off','positive','negative','full')),   -- nothing, what is left, an overspend, both
+  carry_cap numeric, rest_goal_id uuid, rest_since date,   -- 072: the most that is collected; the savings goal that gets the rest, and since when
   carry_start text not null default 'first' check (carry_start in ('first','this_period','from_date')), carry_from date,
   is_active boolean not null default true,
   created_at timestamptz not null, updated_at timestamptz not null,
@@ -1437,8 +1470,11 @@ Nothing is stored for the future: expected payments are computed when read (14.4
 ### 14.4 The expected future
 
 `Expected` (a pure generator and `ExpectedStore`) is what Buchungen shows after today, **in the same list as the real bookings, not as something to fold away** (PAGES), and what milestone 6's forecast reads, so there is one source of "what is coming".
+- **A project** (`period = project`, 2026-12-28) is one span from its first to its last day: it never repeats, carries nothing, gets no suggestion, and shows its span before it begins and after it ends.
+- **What a period leaves** has three ends: it is gone (`off`, `negative`), it is collected by the budget (`positive`, `full`; `carry_cap` is the most that is ever carried in, applied at every period), or it goes to a savings goal (`rest_goal_id`, the same owner and currency, only when the budget does not collect). An overspend is forgotten or taken off the next period (`negative`, `full`) on its own; the cap is no floor.
+- **The rest to a goal** (`BudgetStore.SaveRestsAsync`, job `budget_rests`, daily): three days after a period closed (`RestDays`: card payments of the last day come late) its rest, `max(0, limit + carry - spent)`, is added to `savings_goals.saved` with a step in the course of the goal. `budget_rests` holds one row per closed period, also with 0, so a period is moved once, whatever is corrected later; `rest_since` is the day the goal was chosen, and no period that closed before it is ever moved. "Zurücknehmen" on the page of the budget takes a rest back out of the goal (never below 0) and leaves the row at 0. No money moves.
 
-**A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `planned` (a payment the person planned, 14.13), `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
+**A row of the future** is not stored: `{source, refId, day, amount (signed), currency, accountId?, label}`, with `source` one of `pending` (a real booking, stored), `contract`, `planned` (a payment the person planned, 14.13), `card` (what the bank collects for a credit card, 14.15), `budget`; the usual income is a contract with `direction = income`, and later the AI's expectations are another source.
 
 - **Pending and future-dated bookings** are real rows (`bookings`): those with status `pending`, or with a day after today, and they come first in their day.
 - **Contracts:** every active contract with `counts_as_fixed_cost` produces its occurrences (`anchor + n cycles`) from `today − window` up to the horizon, **minus the met ones** (14.2) and minus those after `ends_on`. A late occurrence (unmet, within its window of the past) stays, dated its own day, marked late. The row says the contract's name and its amount; the category and the account are the contract's.
@@ -1578,6 +1614,29 @@ What a contract costs, or which account pays it, from a day up to ten years ahea
 - **Before its day** it can be edited (`replaces`) and taken out. A second change for a day takes the place of the first; one that changes nothing is not kept; none after the end of the contract; at most 24 per contract. Another currency takes the amounts ahead out.
 - **A payment that has the amount already** is no new price proposal.
 - **Merging** keeps the changes of the contract with the newest payment, like its amount; taking the merge back gives all back. Deleting a contract takes its changes along; a deleted account leaves the rest of the change.
+
+### 14.15 Instalment purchases of a credit card, and its next debit (2026-12-28)
+
+What a card's statement (5.2) says beside its bookings. Migration 068: `card_statements` (days, totals, next debit; of the account it is taken from only the token and the last four characters), `card_statement_rows` (the "RATE … (n/N)" and "RATENKAUF, N MONATE" rows) and `card_plans`, the purchases made from them.
+
+- **The statements are kept, the plans are made anew** (`CardPlans.Of`, pure; `CardStore.RebuildAsync`) after every import, rollback and restore. So the order in which statements are read makes no difference and an older one never moves a plan back. The export holds the statements, not the plans (EXPORT-FORMAT, version 6). A second statement with the same last day is not kept.
+- **Which rate is which plan:** merchant, amount and N, and n grows with the statements; the last rate may differ by cents. A plan is done at N of N, or when the newest statement no longer lists it (paid off early).
+- **The purchase** is the one of the price and the merchant that "RATENKAUF" names. A plan that began before the first statement has none. Then, and with interest, what is left is rate × rates to come and said with "etwa"; else it is the price less what was paid, to the cent.
+- **The balance is the debt.** The plans explain it; their sum is nowhere shown as a second debt.
+- **The next debit** (`CardDebits`, pure) is a row of the future with source `card`: the day and amount of the newest statement, and in the months after it only the rates still due, since new purchases are not known ("mindestens"). It stands on the account of the token, else on the only one with those last digits, else on none. It is a transfer to the card: no budget counts it, and a forecast that holds the card account as well leaves it out. A booking takes its place when it is linked with the card, or has the amount named, or comes from the card's bank with at least that amount, from 6 days before to 14 days after; after that the row is given up.
+- **Missing statement:** when the total before is not the last total of the statement before it, the dry run and the page say between which days one is missing; the rows are taken, the balance stays the one of the newest statement.
+- **Counted twice?** The dry run names a loan or a contract of the same bank with a link; nothing is changed.
+- **A shared card account:** a guest sees bookings and balance, not the purchases or the debit (they name another account of the owner).
+- **Two versions of the part "Ratenkäufe"** (`CardRatesOne` rows with a bar, `CardRatesTwo` cards), chosen by an administrator (`cards.plans` in `user_settings`), until one is given up.
+
+### 14.16 "Raten und später bezahlen" (2026-12-28)
+
+What a person bought and has not paid yet, as one sum with its months (`Owed/OwedMoney`, pure; `/owed`, and a card on Start only while something is owed).
+
+- **From two sources:** the open plans of the cards (14.15) and the purchases of PayPal "pay later" that no debit has paid (`Transfers/OpenPurchases`, the same matching as `PayLater`, read backwards). A loan has its own page and is not in it.
+- **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich".
+- **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
+- **Two versions of the card on Start** (`owed.version`, administrator only) until one is given up. The tool `read_owed` reads the same.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 
@@ -2064,6 +2123,7 @@ It does not re-derive a budget (`Budgets` answers that, 14.2), it does not add c
 | **Mögliche Umbuchungen** | transfer candidates exist | 13 |
 | **Ist das dieselbe Zahlung?** | two booked bookings of one account from different sources look like one payment (below) | 3 |
 | **Ist das die geplante Zahlung? / Kam noch nicht** | a booking may be a planned payment, or one is more than 14 days late | 14.13 |
+| **Konto reicht nicht** (2026-12-28, `Owed/ShortAccounts`, pure) | one current account of a bank falls below 0 within 14 days, by the plan's rows of this very account only: no budget, nothing without an account, no late income, no amount without a rate; a day counts as a whole, an account that is overdrawn already is left out. Ranks right after the bank and leads to the forecast of that account | 16.3 |
 | **Kontostand wird knapp** | the forecast's plan line goes below 0 (or its upper line stays above) within 90 days: "Am 14. Dez. fällt der Kontostand voraussichtlich unter 0" | 16.3 |
 | **Ausgaben auffällig** | a category's spending this period is above **150 % of the median of its last 6 closed periods and at least 50 in the report currency above it, with a median of at least 10** (a usual of 2 says nothing) (new numbers, deterministic; FullWorth's "spending shift") | 16.1 |
 | **Daten unvollständig** | a rate is missing, an account has no balance, a position is unpriced, a depot's purchase cannot be explained, a valuation is older than 12 months | 15 |
@@ -2210,6 +2270,15 @@ A widget kind of another app (Gehalt's expected salary) comes with phase I throu
 **"Keine Umbuchung".** A transfer offer (13, the pairs of `TransferService.OffersAsync`) gets a second action "Keine Umbuchung": the pair goes into `transfer_dismissals (user_id, a_booking_id, b_booking_id, dismissed_at)` (composite keys to the bookings, `on delete cascade`, the smaller id first, at most 5 000 per person counted under the person lock), and is never offered or counted by the hint again; linking by hand still works. Exported and restored with the bookings; a guest's bookings (17.10) are never offered to the owner as a pair with a dismissal of the guest.
 
 **Tests and step F5:** the layout check (each invalid case), default and reset, the isolation of a widget, the order of drawing, every route in the isolation list and the share probe, the export round trip of `start.layout` and `transfer_dismissals`, the two measure targets; the page looked at in the browser at 375 px and wide, light and dark, in view and edit mode.
+
+### 16.12 "Frei bis zum Gehalt" (2026-12-28)
+
+- **One figure, no second opinion** (`Finance.Free.FreeMoney`, pure): it is worked out from one `ForecastPlan` (16.3), so a contract, a budget or a card counts here exactly as in the forecast. On Start it is the plan the page has already read.
+- **What lies there:** the booked balances of the everyday accounts (current, cash, wallet; a person with only savings accounts has those). A move of an account that does not count is passed over, one without an account counts.
+- **Until when:** the day before the next salary, the largest income of a contract in the next 62 days. A salary that is due and not there never counts, and the figure looks three days ahead. Without a salary it is the end of the month. The person can choose the end of the month or a day of the month instead.
+- **What goes off:** noted bookings, contracts, cards and instalments, planned payments, the share of each budget for the days until then, what each savings goal still wants this month (its amount a month less what its steps put aside since the last salary, never less than nothing), and an amount the person always keeps. Income that comes before then is added.
+- **Rounding:** every line is rounded to the cent and the figure is the sum of the lines. "A day" is rounded down. When less is left on a day before the end, that day is named; so is a currency without a rate.
+- **The choice** is the person setting `free.choice` (`FreeChoice`, one rule for the page, the service and a restore): accounts, end, what is kept, and what is left out by kind or by the id of one line. The form decides only about the lines it showed. `free.version` is which of the two versions of the card an administrator sees on Start.
 
 ## 17. Milestone 8: sharing
 
@@ -2691,45 +2760,26 @@ create table category_suggestions (   -- what the model proposed, kept so a "no"
 
 **Audit:** `ai.consented {feature, level, version}`, `ai.withdrawn`, `ai.suggestions_applied {count}` (the booking route's own audit covers the changes); **never the text sent or received**. The log carries the purpose and the code, never a text or a key (AI-CLIENT).
 
-### 19.5 Push and the inbox
+### 19.5 Notices, as built (2026-12-28)
 
-**What exists:** a booking's `hints` (16.4) are the list of things to look at, **computed**; milestone 7 adds **delivery and memory**, not a second set of rules ("a hint is exactly what a notice would say"). The hub's `notify` (`POST /api/apps/notify`, scope `notify`, audience `{person: <hub sub>}`, `dedupe`, title 60 and body 200 characters, 5 per person per hour, quiet hours of the person) **does not exist yet in JulOS or the base** (the JulOS chief: no date). So: **the in-app inbox is built first and complete; push is one more delivery behind an interface** (`INotifier`: `InAppOnly` today, the base's outbox client when it exists, which only adds a call).
+The base has the bell, its list, the push to a phone and the quiet hours (`Notifier`); the plan of an inbox and a `notices` table of our own is dropped. Finanzen only decides **what** to tell and remembers **that** it told it.
 
-```sql
--- 026_notices.sql
-create table notices (
-  id uuid primary key, user_id uuid not null references users (id) on delete cascade,
-  kind text not null check (kind in ('large_debit','budget_near','budget_over','contract_due','contract_missing','cancel_deadline',
-                                     'consent_ending','bank_action','sync_failing','share_invited')),
-  dedupe text not null check (length(dedupe) <= 200),     -- one occurrence: 'budget:<id>:<period start>:over', 'contract:<id>:<due day>', 'consent:<connection id>:<valid_until>' ...
-  subject_id uuid,                                        -- the booking, budget, contract, connection or account it is about (no copy of its words or numbers)
-  created_at timestamptz not null, read_at timestamptz, resolved_at timestamptz, pushed_at timestamptz,
-  unique (user_id, dedupe)
-);
-create index notices_user_idx on notices (user_id, created_at desc);
-```
+- **The job `notices`** (hourly, after the data jobs): `NoticeService` works out the hints of 16.4 and two events that are no hints, compares them with `notices_told` (migration 073: person, key, last seen; no words, no amount) and sends what is new. What is remembered is committed before anything is sent: a failure can lose a notice and never repeats one.
+- **A notice holds no name and no figure**, because a locked phone shows it. It says what kind of thing it is and leads to the place. Several of a sort at once are one notification with their number.
+- **What is told** (`NoticeRules`, pure), each kind with its switch, all on:
 
-- **A notice holds no text and no amount.** It says *what kind of thing* and *which row*; **the words and the figures are made when the inbox is read**, from the live data, in the person's language (I18N-02), so a notice cannot keep a number the person has since changed, cannot leak one into a backup of the table, and **a push never carries a figure, a name or a counterparty** ("nothing private in a message", the hub's PUSH.md): it says "Ein Budget ist überzogen", "Ein Vertrag wird fällig", "Eine Bankverbindung braucht dich", and opens the inbox on its `href`.
-- **What triggers a notice** (a **pure predicate on data that exists**, the same functions as the hints where a hint exists):
+| Kind | When |
+|---|---|
+| `short` | a current account will not hold in the next 14 days (16.4) |
+| `debit` | a booked row that a **bank** brought (not a file, not by hand) in the last 7 days, at least the person's amount in the report currency (500 until changed; no rate, no notice), no transfer, not ignored |
+| `budget` | a budget is near or over (the hint; its key holds the period and the state) |
+| `owed` | the next debit of a card with instalments, or a purchase paid later, within 3 days |
+| `contract` | a notice deadline within 14 days, a payment that is missing or stopped |
+| `price` | a contract became dearer (not cheaper) |
+| `bank` | a connection needs the person |
 
-| Kind | When | Default | Source |
-|---|---|---|---|
-| `large_debit` | a **booked** row that a **bank sync** (not a file, not by hand) made in the last 7 days, an outgoing amount of at least the person's threshold in the report currency (missing rate: no notice, never a guess), not a transfer, not ignored | **off** (it needs a number; the setting `notify.large_debit_min`, 0 = off) | ingest's report of new rows (6.5) |
-| `budget_near`, `budget_over` | `near` at 80 %, `over` at 100 % of a budget that is **not incomplete** (an incomplete budget only when its lower bound is already over); key includes the period | on | 14.2 |
-| `contract_due` | a contract due **in 3 days** (the person's `notify.contract_days`, 0–14) | on | 14.4 |
-| `contract_missing` | **Zahlung fehlt** (14.2) | on | 14.2 |
-| `cancel_deadline` | a notice deadline within **14 days** (`notify.cancel_days`, 0–60) | on | 14.2 |
-| `consent_ending` | a bank consent whose `valid_until` is **within 7 days** (`notify.consent_days`, 1–30), once per consent period | on | 6.8 |
-| `bank_action` | a connection is `tan_needed`, `consent_ended` or needs a person's action | on | 6.8 |
-| `sync_failing` | a connection has been `failing` for **three syncs in a row** (the state of 6.8, not every failed attempt) | on | 6.3 |
-| `share_invited` | an invitation to a shared account arrived (17.3) | on | 17.3 |
-
-  **Not notices:** "new bookings" (FullWorth's `transactions_new` was noise), a forecast going negative (a hint on the page, 16.4, and a forecast is a guess that should not buzz a phone), data-quality hints, the contract price change (a hint), FullWorth's purchase, property and backup types (Belege's, Gehalt's and the base's). **The person can switch each kind off** (`notify.<kind>`, each with a `SettingRule`); `notify.push` (default on **when the base can send**) is the second switch, so a person can keep the inbox and have no push, and a push needs the hub's `notify` scope **and** the person's `sub`.
-- **Dedupe** is the unique `(user_id, dedupe)`: **one notice per occurrence**, inserted with `on conflict do nothing`, so a job that runs every hour and a sync that wakes it send once. A new budget period, a new due day and a new consent are new keys and **re-arm naturally** (FullWorth's `NotificationDedup` idea, kept; its table of markers is the same device).
-- **Resolved:** when the thing stops being true (the budget's period ended, the contract was paid, the consent was renewed, the TAN given) the job sets `resolved_at`, and the inbox shows resolved ones greyed under "Erledigt" and **never as an alarm**; a **read** one is the person's tap.
-- **Who gets it:** only the person whose rows they are. **A guest of a shared account (17) gets none of the owner's notices** (not a budget, not a bank state), and a notice of a person never reaches another through the hub (`audience` is that one person).
-- **The job `notices`** (hourly, and woken after every sync and every import, 6.3): evaluates the table's predicates per person who has any, writes notices, sets `resolved_at`, and **delivers** the new ones: in-app is the row itself; push calls `INotifier.SendAsync(person, kind, href, dedupe)` and writes `pushed_at` when it was accepted (the base's outbox holds a message for 24 h when the hub is away, CONTRACT §2, so the job does not retry). **Retention:** read and resolved notices are deleted after 90 days (the job), an unread one after 180. **A booking replaced or deleted** leaves its notice pointing at nothing, which the inbox shows as "nicht mehr vorhanden" and resolves.
-- **The inbox** is a dialog from the Start page's card "Mitteilungen" (the unread count, the three newest) and from a push's link, `#/inbox` (a route that opens Start with the dialog; PAGES.md); the rows are the live text with a round mark of the kind, a link to where it is handled, "Gelesen" and "Alle gelesen". **A badge on the menu's Start entry** needs the base (listed below); until then the card is the only mark.
+- **Once per occurrence.** The first look at a person only remembers, but for `short`. What was gone for three days and is so again is told again, counted from the last whole look, so a server that was off repeats nothing. After a look in which a family of hints failed, that look does not count. What is over settles its notification in the bell. What the person answered or hid (16.4) is not told.
+- **The choice** (`notices.choice`, one setting) is on Einstellungen › Warnungen. A kind that is switched off is still remembered: switching it on tells what is new from then on.
 
 ### 19.6 The hub's start-page card, and the hub's view of the app
 
@@ -2750,7 +2800,6 @@ All under `/api`, session unless a door, SEC-04, each with an isolation test and
 | `GET /ai/status`, `PUT /ai/consent/{feature} {on, level}`, `GET /ai/preview/{feature}` | the consent card and its example (the preview builds the real payload, sends nothing) |
 | `POST /ai/categorize`, `GET /ai/suggestions?cursor=`, `POST /ai/suggestions/{id} {accept, learn}` | the categoriser |
 | `POST /ai/coach {question, turns[], period, level}` , `GET /ai/coach/context?period=` | the answer and the context it was made from |
-| `GET /notices?cursor=&unread=`, `POST /notices/{id}/read`, `POST /notices/read-all`, `GET /notices/summary`, `GET/PUT /settings/notify` | the inbox, its card's count, the person's switches |
 
 **Also in this milestone.** *Audit:* above. *Runner:* `notices` (hourly and on wake, after `hints`), `share_invites` (G), and a `notices_retention` step inside it. *Erasure:* all four tables hang on `users` with `on delete cascade`. *Export (18):* not exported (`notices`, `ai_consents`, `category_suggestions`, the grants and bindings are what the app *does*, not what the person *has*; `Excluded` says so). *Tax (20):* nothing notifies.
 

@@ -1,5 +1,5 @@
-using System.Text;
 using Base.Ocr;
+using Finance.Imports;
 
 namespace Finance.Depot;
 
@@ -17,29 +17,8 @@ public static class BrokerPdf
         public const string BrokerUnknown = "broker_unknown", NoText = "pdf_no_text";
     }
 
-    /// <summary>
-    /// The text of the lines: page by page, from the top; the pieces that stand on one row (a label and its value are often two lines of the engine) side by side in order of X, separated by two spaces.
-    /// Two pieces are on one row when their tops differ by less than half the smaller piece's height (at least 2 units).
-    /// </summary>
-    public static string Join(IEnumerable<OcrLine> lines)
-    {
-        var text = new StringBuilder();
-        foreach (var page in lines.Where(l => !string.IsNullOrWhiteSpace(l.Text)).GroupBy(l => l.Page).OrderBy(g => g.Key))
-        {
-            var rows = new List<List<OcrLine>>();
-            foreach (var line in page.OrderBy(l => l.Y0).ThenBy(l => l.X0))
-            {
-                var row = rows.Count == 0 ? null : rows[^1];
-                if (row is not null && Math.Abs(line.Y0 - row[0].Y0) < Math.Max(2f, Math.Min(Height(line), Height(row[0])) / 2f)) row.Add(line);
-                else rows.Add([line]);
-            }
-            foreach (var row in rows) text.Append(string.Join("  ", row.OrderBy(l => l.X0).Select(l => l.Text.Trim()))).Append('\n');
-            text.Append('\n');
-        }
-        return text.ToString();
-    }
-
-    private static float Height(OcrLine l) => Math.Max(0f, l.Y1 - l.Y0);
+    /// <summary>The text of the lines, row by row (<see cref="PdfText.Join"/>), with an empty line after a page.</summary>
+    public static string Join(IEnumerable<OcrLine> lines) => PdfText.Join(lines);
 
     /// <summary>The trade of a statement, or the refusal of its one row (row 1).</summary>
     public static FileTrades Read(IEnumerable<OcrLine> lines, string defaultCurrency)

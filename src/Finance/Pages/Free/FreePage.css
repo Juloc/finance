@@ -1,0 +1,36 @@
+/* "Frei bis zum Gehalt" on Start and its page: tokens only; the class names start with fr- */
+.fr-start { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.fr-link { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--r-card); }
+.fr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s3); margin-top: var(--s2); font-size: var(--text-s); color: var(--text-2); }
+.fr-more { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-s); font-weight: 600; color: var(--accent-text, var(--accent)); white-space: nowrap; }
+.fr-more .icon { width: 1.1em; height: 1.1em; }
+.fr-link:hover .fr-more { text-decoration: underline; }
+.fr-note { display: flex; align-items: flex-start; gap: var(--s2); margin-top: var(--s2); font-size: var(--text-s); color: var(--text-2); }
+.fr-note .icon { flex: none; width: 1.2em; height: 1.2em; margin-top: .1em; }
+.fr-note.warn { color: var(--text); }
+.fr-note.warn .icon { color: var(--warn); }
+.fr-figure { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); min-width: 0; }
+.fr-figure > h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }
+.fr-figure > b { font-size: 34px; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fr-figure > b.fr-short { font-size: 28px; color: var(--danger); }
+.fr-figure > span:not([class]) { color: var(--text-2); font-size: var(--text-s); }
+.fr-figure > .fr-more { margin-top: var(--s2); }
+/* the first thing on Start stands out from the white cards under it */
+.fr-one { display: grid; gap: var(--s3) var(--s6); background: var(--ok-soft); }
+.fr-one.fr-under { background: var(--danger-soft); }
+.fr-rest { min-width: 0; }
+.fr-two { display: grid; gap: var(--s5) var(--s6); }
+.fr-calc { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.fr-calc > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) var(--s3); color: var(--text-2); }
+.fr-calc > span > b { color: var(--text); font-variant-numeric: tabular-nums; }
+.fr-page { display: grid; gap: var(--s4); align-items: start; }
+.fr-result .fr-figure { margin-bottom: var(--s4); }
+@media (min-width: 900px) {
+  .fr-two { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+  .fr-one { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+}
+/* two columns only where both have room beside the menu: at 900 a word of the calculation broke in the middle */
+@media (min-width: 1100px) {
+  .fr-page { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .fr-result { position: sticky; top: var(--s4); }
+}

@@ -1,0 +1,9 @@
+# What the AI may see is chosen account by account; without an AI the key "Sort with AI" leads to where it is switched on.
+open /settings/tidy-ai
+expect text The AI may see these accounts
+press Save
+expect url /settings/tidy-ai
+expect text Saved.
+open /tidy?what=offers
+press Sort with AI
+expect url /settings/ai?*

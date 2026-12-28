@@ -13,6 +13,9 @@ public static class PayLater
     /// <summary>A debit comes at most this many days after its purchase (or plus row) ...</summary>
     public const int Days = 45;
 
+    /// <summary>The days PayPal gives; the debit of a purchase is expected this long after it.</summary>
+    public const int UsualDays = 30;
+
     /// <summary>... and at most this many days before it.</summary>
     public const int Before = 1;
 
@@ -36,11 +39,22 @@ public static class PayLater
         return [.. debits.GroupBy(x => (x.Currency.ToUpperInvariant(), x.Amount)).SelectMany(g => Group(Ordered(p[g.Key], x => x.Day, x => x.Id), Ordered(f[g.Key], x => x.Day, x => x.Id), Ordered(g, x => x.Day, x => x.Id), dismissed))];
     }
 
+    /// <summary>The purchases no debit has paid: what is left of the same matching as <see cref="Plan"/>.</summary>
+    public static IReadOnlyList<Purchase> Open(IEnumerable<Purchase> purchases, IEnumerable<Funding> fundings, IEnumerable<Debit> debits)
+    {
+        var f = fundings.ToLookup(x => (x.Currency.ToUpperInvariant(), x.Amount));
+        var d = debits.ToLookup(x => (x.Currency.ToUpperInvariant(), x.Amount));
+        var open = new List<Purchase>();
+        foreach (var g in purchases.GroupBy(x => (x.Currency.ToUpperInvariant(), x.Amount)))
+            Group(Ordered(g, x => x.Day, x => x.Id), Ordered(f[g.Key], x => x.Day, x => x.Id), Ordered(d[g.Key], x => x.Day, x => x.Id), null, open);
+        return open;
+    }
+
     private static List<T> Ordered<T>(IEnumerable<T> rows, Func<T, DateOnly> day, Func<T, Guid> id) => [.. rows.OrderBy(day).ThenBy(id)];
 
     private static int Gap(DateOnly from, DateOnly to) => to.DayNumber - from.DayNumber;
 
-    private static List<Paid> Group(List<Purchase> purchases, List<Funding> fundings, List<Debit> debits, IReadOnlySet<(Guid, Guid)>? dismissed)
+    private static List<Paid> Group(List<Purchase> purchases, List<Funding> fundings, List<Debit> debits, IReadOnlySet<(Guid, Guid)>? dismissed, List<Purchase>? open = null)
     {
         var used = new HashSet<Guid>();
 
@@ -78,6 +92,8 @@ public static class PayLater
             result.Add(new(d.Id, found.Of.Id, found.Row.Id));
         }
         result.AddRange(Match(free, purchases.Where(x => !used.Contains(x.Id)).ToList(), used).Select(m => new Paid(m.Debit, m.Purchase, null)));
+        // not paid: what nothing used, and what a plus row covers that no debit came for (one with a debit near it is paid at once)
+        open?.AddRange(purchases.Where(x => !used.Contains(x.Id)).Concat(plus.Where(x => !near.Contains(x.Row.Id)).Select(x => x.Of)));
         return result;
     }
 

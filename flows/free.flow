@@ -1,0 +1,13 @@
+# What is free until payday: from Start to the calculation, an amount that always stays is taken off, and back.
+open /
+press Free*
+expect url /free
+press Adjust
+expect text These accounts count
+fill Always kept = 10
+press Save
+expect text Always kept
+press Adjust
+fill Always kept =
+press Save
+expect url /free

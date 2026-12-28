@@ -180,8 +180,10 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         foreach (var r in rows.Contracts)
         {
             if (r.AccountId is { } acc && !chosenIds.Contains(acc)) continue;
-            // a payment the person planned themselves counts as they planned it, a late one too (14.13)
-            var planned = r.Source == ExpectedGenerator.PlannedSource;
+            // the debit of a card only moves money from one account to the other: with both looked at, the sum stays (14.15)
+            if (r.Source == ExpectedGenerator.CardSource && chosenIds.Contains(r.RefId)) continue;
+            // a payment the person planned themselves counts as they planned it, a late one too (14.13), and so does the debit of a card
+            var planned = r.Source is ExpectedGenerator.PlannedSource or ExpectedGenerator.CardSource;
             if (!planned && r.AccountId is null && others && !assumptions.Any(a => a.Code == "unassigned_contracts")) assumptions.Add(new("unassigned_contracts", null));
             var lateIncome = !planned && r.Late && r.Amount > 0;      // a salary that did not arrive widens the band instead of being trusted
             if (lateIncome) assumptions.Add(new("late_income_not_trusted", r.RefId.ToString()));
@@ -247,6 +249,17 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
                 ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until)
             .Where(r => InScope(page.Rows.Scopes[r.RefId].Accounts, page.Chosen)).Select(BudgetMove);
 
+    /// <summary>The report currency alone, for a page that has an amount of its own and no forecast, in one trip.</summary>
+    internal static async Task<string> ReportCurrencyAsync(SqlScope sql, Guid userId, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId);
+        var latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
+        var setting = batch.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency);
+        await batch.RunAsync(ct);
+        return ReportOf(setting.Items, accounts.Items, latest.Items);
+    }
+
     /// <summary>The currency the person's figures are reported in: the one they chose, else the one most of their accounts are in (ties by what they hold there), else EUR.</summary>
     private static string ReportOf(IReadOnlyList<string> chosen, IReadOnlyList<Account> all, IReadOnlyList<Balance> latestRows)
     {
@@ -264,6 +277,13 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         return await ForecastAsync(sql, userId, q, ct, shared);
     }
 
+    /// <summary>The plan itself, for a part that asks two things of it (the hints), on a scope of its own.</summary>
+    public async Task<ForecastPlan> PlanAsync(Guid userId, ForecastQuery q, CancellationToken ct)
+    {
+        await using var sql = new SqlScope(sources.Read);
+        return await PlanAsync(sql, userId, q, ct);
+    }
+
     public async Task<ForecastAnswer> ForecastAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null) =>
         Answer(await PlanAsync(sql, userId, q, ct, shared), q.Step);
 
@@ -279,7 +299,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         return new(answer, chosen, moves, [.. plan.All.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, Liquid(a), a.IsActive))], [.. plan.Contracts.Select(c => new ChoiceName(c.Id, c.Name))]);
     }
 
-    private static ForecastAnswer Answer(ForecastPlan plan, string? step)
+    internal static ForecastAnswer Answer(ForecastPlan plan, string? step)
     {
         var granularity = ForecastSeries.StepFor(plan.Today, plan.To, step);
         var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, granularity, plan.Behaviour);

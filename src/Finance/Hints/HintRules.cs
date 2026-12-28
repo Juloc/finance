@@ -2,7 +2,7 @@ namespace Finance.Hints;
 
 /// <summary>
 /// One thing to look at (ARCHITECTURE 16.4): a stable <see cref="Key"/> (what <c>hint_dismissals</c> hides), a <see cref="Code"/> that has a text in both languages, its <see cref="Args"/> for that text and the
-/// <see cref="Link"/> to where it is handled. <see cref="Rank"/> orders the list: a bank that needs the person first, then over, near, deadlines, forecast, data.
+/// <see cref="Link"/> to where it is handled. <see cref="Rank"/> orders the list: a bank that needs the person first, then an account that will not hold, over, near, deadlines, forecast, data.
 /// </summary>
 public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary<string, string> Args, string Link)
 {
@@ -14,7 +14,7 @@ public sealed record Hint(string Key, int Rank, string Code, IReadOnlyDictionary
 /// <summary>The rules that need a number, pure and tested on both sides of it. Everything else in <see cref="HintService"/> only reads a state that already exists.</summary>
 public static class HintRules
 {
-    public const int Bank = 0, Over = 1, Near = 2, Deadline = 3, Transfers = 4, Forecast = 5, Spending = 6, Data = 7;
+    public const int Bank = 0, Short = 1, Over = 2, Near = 3, Deadline = 4, Transfers = 5, Forecast = 6, Spending = 7, Data = 8;
     public const decimal SpendingFactor = 1.5m, SpendingMinimum = 50m, UsualMinimum = 10m;
     public const int MinHistory = 3, DeadlineDays = 60, ValuationMonths = 12, ForecastDays = 90, UsualPeriods = 6;
 

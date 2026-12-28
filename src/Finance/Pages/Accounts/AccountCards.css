@@ -135,8 +135,8 @@
 
 @media (max-width: 999px) { .ak-place:not(.ak-bank) { gap: var(--s5); } }
 @media (max-width: 1699px) {
-  .ak-place.show-bookings > :is(.part-details, .part-fetch), .ak-place.show-details > :is(.part-bookings, .part-fetch), .ak-place.show-fetch > :is(.part-bookings, .part-details) { display: none; }
-  .ak-place > :is(.part-details, .part-fetch) > .ak-title { display: none; }
+  .ak-place.show-bookings > :is(.part-rates, .part-details, .part-fetch), .ak-place.show-rates > :is(.part-bookings, .part-details, .part-fetch), .ak-place.show-details > :is(.part-bookings, .part-rates, .part-fetch), .ak-place.show-fetch > :is(.part-bookings, .part-rates, .part-details) { display: none; }
+  .ak-place > :is(.part-rates, .part-details, .part-fetch) > .ak-title { display: none; }
 }
 /* the three parts, over the whole width of a phone */
 .ak-place .ak-choice .capsule { width: 100%; margin: 0; padding-inline-end: 3px; --fade-r: 0px; }
@@ -164,7 +164,7 @@
 @media (min-width: 1000px) {
   .ak-place { grid-template-columns: clamp(320px, 28%, 520px) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--s5); }
   .ak-side { grid-row: 1 / span 2; }
-  .ak-place > :is(.part-bookings, .part-details, .part-fetch) { grid-column: 2; }
+  .ak-place > :is(.part-bookings, .part-rates, .part-details, .part-fetch) { grid-column: 2; }
   .ak-end { grid-column: 1 / -1; }
 }
 @media (min-width: 1700px) {
@@ -174,6 +174,10 @@
   .ak-place > .part-fetch { grid-area: 2 / 1; }
   .ak-place > .part-bookings { grid-area: 1 / 2 / span 2; }
   .ak-place > .part-details { grid-area: 1 / 3 / span 2; }
+  .ak-place.has-rates { grid-template-rows: auto auto 1fr; }
+  .ak-place.has-rates > .part-rates { grid-area: 1 / 2 / span 3; }
+  .ak-place.has-rates > .part-bookings { grid-area: 1 / 3 / span 3; }
+  .ak-place.has-rates > .part-details { grid-area: 3 / 1; }
 }
 /* the purpose of a booking does not stand in the line of a phone */
 @media (max-width: 599px) { .ak-purpose { display: none; } }

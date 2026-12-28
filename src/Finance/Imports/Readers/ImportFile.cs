@@ -10,7 +10,7 @@ namespace Finance.Imports;
 /// </summary>
 public static class ImportFile
 {
-    public const string Csv = "csv", Mt940 = "mt940", Camt = "camt", Revolut = "revolut";
+    public const string Csv = "csv", Mt940 = "mt940", Camt = "camt", Revolut = "revolut", Pdf = "pdf";
 
     /// <summary>Why a reader refused a row.</summary>
     public const string AmountUnreadable = "amount_unreadable", AmountTooPrecise = "amount_too_precise", CurrencyMissing = "currency_missing",
@@ -50,11 +50,12 @@ public static class ImportFile
 
     /// <summary>
     /// The format of a file from its content, never from its name: banks call MT940 files .txt, .sta or .940, and CAMT comes as .xml or .camt.
-    /// A ZIP is an XLSX: Revolut's statement when its header says so, else Finanzguru's export (the only other XLSX read here); a CSV whose header is Revolut's is that statement too; text that starts with markup is CAMT (its reader checks the namespace);
+    /// A PDF is a credit card statement (its reader checks the bank). A ZIP is an XLSX: Revolut's statement when its header says so, else Finanzguru's export (the only other XLSX read here); a CSV whose header is Revolut's is that statement too; text that starts with markup is CAMT (its reader checks the namespace);
     /// a line that starts with an MT940 tag is MT940; everything else is read as CSV.
     /// </summary>
     public static string Detect(byte[] bytes)
     {
+        if (bytes.AsSpan().StartsWith("%PDF-"u8)) return Pdf;
         if (bytes.AsSpan().StartsWith("PK\u0003\u0004"u8)) return RevolutReader.IsWorkbook(bytes) ? Revolut : Ingest.Finanzguru;
         var head = Decode(bytes.Length > 4096 ? bytes[..4096] : bytes).Text.TrimStart('﻿', ' ', '\t', '\r', '\n');
         if (head.StartsWith('<')) return Camt;

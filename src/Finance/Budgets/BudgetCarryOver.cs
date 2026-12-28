@@ -2,12 +2,13 @@ namespace Finance.Budgets;
 
 /// <summary>
 /// What a budget rolls into the next period (ARCHITECTURE 14.2; <c>BudgetCarryOverCalculator</c> and <c>BudgetCarryOverWindow</c> of FullWorth, ported with their
-/// tests): <c>off</c> starts every period fresh, <c>positive</c> rolls what is left but never an overspend, <c>full</c> rolls the remainder either way. A pure
+/// tests): <c>off</c> starts every period fresh, <c>positive</c> rolls what is left but never an overspend, <c>negative</c> rolls an overspend but never what is left, <c>full</c> rolls the remainder either way. A cap
+/// is the most that is ever collected; an overspend knows none. A pure
 /// calculation over the spends of the earlier periods and <b>never written down</b>: history is not rewritten when a booking is corrected.
 /// </summary>
 public static class BudgetCarryOver
 {
-    public static readonly string[] Modes = ["off", "positive", "full"], Starts = ["first", "this_period", "from_date"];
+    public static readonly string[] Modes = ["off", "positive", "negative", "full"], Starts = ["first", "this_period", "from_date"];
 
     /// <summary>The periods before the current one a carry may reach: the guard against a start date a century back.</summary>
     public const int MaxPeriods = 20000;
@@ -16,17 +17,32 @@ public static class BudgetCarryOver
     /// The balance carried into the current period: what each earlier period had (its base amount plus what rolled in) minus what was spent, oldest first. Positive
     /// means leftover rolls forward; negative means an overspend that is still being paid back. 0 when it is off or there is no earlier period.
     /// </summary>
-    public static decimal CarriedIn(string mode, decimal baseAmount, IReadOnlyList<decimal> priorSpends)
+    public static decimal CarriedIn(string mode, decimal baseAmount, IReadOnlyList<decimal> priorSpends, decimal? cap = null)
     {
         ArgumentNullException.ThrowIfNull(priorSpends);
         if (mode == "off") return 0m;
         var carry = 0m;
+        foreach (var spend in priorSpends) carry = Rolled(mode, baseAmount + carry - spend, cap);
+        return carry;
+    }
+
+    private static decimal Rolled(string mode, decimal left, decimal? cap)
+    {
+        if (mode == "off" || (mode == "positive" && left < 0m) || (mode == "negative" && left > 0m)) return 0m;
+        return cap is { } most && left > most ? most : left;
+    }
+
+    /// <summary>What is left of each closed period and not collected by the budget itself, oldest first: what may go to a savings goal. Never less than 0; nothing for a budget that collects it.</summary>
+    public static List<decimal> Rests(string mode, decimal baseAmount, IReadOnlyList<decimal> priorSpends)
+    {
+        var (carry, rests) = (0m, new List<decimal>(priorSpends.Count));
         foreach (var spend in priorSpends)
         {
-            carry = baseAmount + carry - spend;
-            if (mode == "positive" && carry < 0m) carry = 0m;
+            var left = baseAmount + carry - spend;
+            carry = Rolled(mode, left, null);
+            rests.Add(Math.Max(0m, left - Math.Max(0m, carry)));
         }
-        return carry;
+        return rests;
     }
 
     /// <summary>

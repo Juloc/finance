@@ -139,6 +139,13 @@ public static class SavingsGoals
         return (Row(old, today), Row(new Raw(old.Id, f.Name, f.Target, f.Saved, old.Currency, f.Due, now, old.CreatedAt, icon), today));
     }
 
+    /// <summary>Adds an amount to what a goal holds (or takes it back, never below 0), with its step: the rest of a budget.</summary>
+    internal static async ValueTask PutAsideAsync(IWriteDb db, Guid userId, Guid id, decimal amount, DateTimeOffset now, CancellationToken ct)
+    {
+        var saved = await db.QueryAsync("update savings_goals set saved = greatest(saved + $3, 0), updated_at = $4 where user_id = $1 and id = $2 returning saved", r => r.GetDecimal(0), ct, userId, id, amount, now);
+        if (saved is [var figure]) await StepAsync(db, userId, id, figure, now, ct);
+    }
+
     /// <summary>The course of a goal (<see cref="GoalSteps"/>) grows by one; the steps go with their goal.</summary>
     private static async ValueTask StepAsync(IWriteDb db, Guid userId, Guid goalId, decimal saved, DateTimeOffset at, CancellationToken ct) =>
         await db.ExecAsync("insert into savings_goal_steps (id, user_id, goal_id, at, saved) values ($1, $2, $3, $4, $5)", ct, Ids.New(), userId, goalId, at, saved);

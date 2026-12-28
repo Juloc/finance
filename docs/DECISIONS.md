@@ -149,7 +149,7 @@ The owner decided (2026-12-01) that Finanzen takes base 1.0.2's family look B2 a
 - **AI category suggestions and the coach are in 1.0, each off until the person turns it on.** Reason: the person decides about an AI.
 - **The AI may do everything, but always with a log or archive, restorable, a history, and a notice when it did something** (the base builds a shared "AI changes" part; Finanzen uses it once it is on base dev). Reason: the owner's AI rule.
 - **Taxes are in 1.0, off by default.** Reason: most people do not want the part.
-- **Notices carry amounts and names only in the in-app inbox; push goes without them.** Reason: a lock screen shows push.
+- **Notices carry no amount and no name, in the bell and on the phone.** Reason: a lock screen shows push, and both are the same message of the base.
 - **Delivery is the in-app inbox plus the hub's push, no e-mail.** Reason: no mail server, nothing to leak.
 - **No bank-statement PDF readers in 1.0.** Reason: bank-specific readers break with every layout.
 - **Every row "decided without the owner" in OWNER-QUESTIONS.md stands for 1.0;** the owner changes them when he sees the pages live. Reason: the pages are the better place to decide.

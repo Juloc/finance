@@ -23,6 +23,14 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- Warnings on the bell and on the phone: an account will not hold, a large debit, a budget, a debit for instalments, a contract to cancel in time, a dearer contract, a bank that needs you. Each can be switched off, and no message holds a name or an amount.
+- "Instalments and pay later" on Start: what is still to be paid for purchases, the next debit, and a warning when its account will not hold. A tap shows each purchase and what goes off month by month.
+- Budgets for a month, from payday to payday, for a year or for a project with a first and a last day. What is left at the end is gone, is collected up to a limit, or goes to a savings goal by itself; an overspend can be taken off the next period. The form asks only what the chosen kind needs.
+- "Free until payday" on top of Start: what is on the everyday accounts less everything that still goes off until the next salary, and what that is a day. A tap shows the calculation line by line; until when, which accounts and what counts can be chosen.
+- "Sort with AI": the AI suggests categories for the payees that have none. Nothing changes until the person takes the suggestions, one press takes them all back, and each account can be hidden from the AI. Once a week by itself, if wanted.
+- "Tidy up": one place that asks payee by payee which category fits, for all of its bookings at once or only the chosen ones. One key orders and goes on, the next bookings of the payee follow by themselves, and every step can be taken back.
+- Import takes the monthly credit card statement of Ikano Bank as a PDF: a card account that is right to the cent, every purchase on the day it was made, and nothing is taken when the statement does not add up.
+- The instalment purchases of such a card: how many rates are paid, what is left and when each ends, on the card's page and at the purchase. The next debit is part of what is coming on the account it is taken from.
 - The newest shared base (2.0.1-dev.146): wide windows on a computer, the font no longer swaps after the first picture, and no page goes through the service worker.
 - The pictures of banks and merchants also load when the app is open in a window of JulOS.
 - Connecting a bank: a fault at the bank or the provider is called that, with what the bank said, and no longer "not allowed"; the page has a key to try again and nothing is cut off on a phone.

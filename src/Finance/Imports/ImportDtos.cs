@@ -11,7 +11,7 @@ public sealed record BalanceCheckDto(string Outcome, string? Reason, string Amou
 /// <summary>An account of the file in the dry run (<c>MatchedBy</c>: why it was chosen without the person, see <see cref="SourceRows"/>; <c>From</c> and <c>To</c> the first and last day of its rows): how the file names it, the account it goes to (null: made on apply from the name and currency here, as <c>NewKind</c> at <c>NewInstitution</c>, or by turning on the bank account <c>BankAccountId</c>), its run and counts.</summary>
 public sealed record DryAccountDto(
     Guid RunId, string Digest, string SourceKey, string Name, string? Currency, string? IbanLast4, Guid? AccountId, ImportCounts Counts, BalanceCheckDto? Balance, string? MatchedBy = null,
-    string? NewKind = null, string? NewInstitution = null, Guid? BankAccountId = null, DateOnly? From = null, DateOnly? To = null, bool Skipped = false);
+    string? NewKind = null, string? NewInstitution = null, Guid? BankAccountId = null, DateOnly? From = null, DateOnly? To = null, bool Skipped = false, Finance.Services.DryCardDto? Card = null);
 
 /// <summary>
 /// The dry run of a file (PAGES, Import): the counts, per account the mapping and the balance check, and the first page of each list the page shows

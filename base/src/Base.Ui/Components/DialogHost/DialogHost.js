@@ -3,15 +3,13 @@
 // session's token it carries); on success the page underneath loads again in place (or, when it is gone because the thing it showed was deleted, the person goes where the server's redirect says) and the toast of the redirect
 // shows there; a card that comes back (a mistake in a field, the next step) replaces the content of the dialog, and closing it after that loads the page again. Without this script the address is a page of the shell (PAGE-01). A card that is already a page (the address typed or reloaded)
 // posts the same way and replaces its history entry, so Back never returns to a form that was saved (A32). Focus goes into the dialog and back to what opened it.
+// A card brings no script tags of its own: the answer names the modules of its parts (a date field, a when-row, a fold-row) in X-Base-Scripts, and styled() loads them before the card is shown (decision 1085).
 // Back closes the dialog first (Step.js, decision 1067): it has one entry of the history while it is open, and a link that leaves from inside it takes that entry's place.
 import { dialogUrl } from './DialogUrl.js';
 import { styled, onPage, inert } from './dom.js';
 import { placesFor, sent, before } from './Return.js';   // back means back (decision 1061)
 import { leaveOr, leaves } from './LeaveGuard.js';        // an edit in the dialog asks before it is closed unsaved
 import { opened } from './Step.js';
-import './DatePicker.js';        // the server writes the button of a date finished: without this script it would be dead in a dialog, a card brings none
-import './WhenRow.js';           // and the end of day, from and to follows the start there too
-import './FoldRow.js';           // a row of an entry sheet in a dialog keeps its head in step: a card brings no scripts of its own
 
 const ASK = { 'X-Base': '1', 'X-Base-Dialog': '1' };
 let host = null;
@@ -28,7 +26,7 @@ const send = async (url, init) => {
   const to = r.headers.get('X-Base-Location');
   if (r.status === 204 && to) return { to };
   if (!(r.headers.get('content-type') || '').includes('text/html')) return {};
-  await styled(r);        // the stylesheets of the dialog's parts come first: the card is never shown without its look
+  await styled(r);        // the stylesheets and modules of the card's parts come first: it is never shown without its look or with a dead button
   const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
   const cards = doc.querySelectorAll('dialog.sheet.as-page');
   const card = doc.querySelector('dialog.sheet:has(form#really-form)') || cards[cards.length - 1];

@@ -8,3 +8,4 @@
 .pz-when { width: 13rem; }
 .pz-amount { width: 8rem; }
 .pz-name { flex: 1 1 16rem; }
+.pz-says { display: grid; gap: var(--s5); }

@@ -19,6 +19,7 @@ public static class ImportWizard
         if (a.AccountId is null && a.BankAccountId is null) return false;
         var (file, target) = (Currency(a.Currency), Currency(targetCurrency));
         if (file is not null && target is not null && file != target) return false;
+        if (a.Card is not null && a.MatchedBy == AccountMatching.ByName) return false;     // the statement's figures would replace those of that account
         return a.MatchedBy != AccountMatching.ByName || file is not null && target is not null;
     }
 

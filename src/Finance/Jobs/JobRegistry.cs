@@ -57,7 +57,7 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
             try
             {
                 var end = await work(job, lifetime?.ApplicationStopping ?? CancellationToken.None);
-                if (end.Failure is { } failure) job.Fail(failure); else job.Complete(end.Outcome, end.Result);
+                if (end.Failure is { } failure) job.Fail(failure, end.Result); else job.Complete(end.Outcome, end.Result);
             }
             catch (OperationCanceledException) { job.Fail(new Error(ErrorKind.Conflict, "cancelled", "The job was cancelled.")); }
             catch (Exception e)
@@ -146,10 +146,11 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
         told?.Invoke();
     }
 
-    public void Fail(Error why)
+    /// <summary>What went wrong, and what the page can say about it beyond the code (the row of a statement that is not understood).</summary>
+    public void Fail(Error why, object? about = null)
     {
         if (time is null) return;
-        lock (gate) { (ended, outcome, error, touched, failure) = (true, "failed", why.Code, time.GetUtcNow(), why); }
+        lock (gate) { (ended, outcome, error, touched, failure, made) = (true, "failed", why.Code, time.GetUtcNow(), why, about); }
         told?.Invoke();
     }
 

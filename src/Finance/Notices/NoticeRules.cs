@@ -1,0 +1,75 @@
+using System.Globalization;
+using Finance.Hints;
+using Finance.Owed;
+using Finance.Rates;
+
+namespace Finance.Notices;
+
+/// <summary>One thing to tell: <see cref="Kind"/> has the switch, <see cref="Group"/> the words (<c>notice.&lt;group&gt;</c>), <see cref="Key"/> names the occurrence, <see cref="Link"/> where it is.</summary>
+public sealed record Notice(string Kind, string Group, string Key, string Link);
+
+/// <summary>A booked debit that a bank brought in the last days.</summary>
+public sealed record BankDebit(Guid Id, decimal Amount, string Currency);
+
+/// <summary>What was told before: when it was last still so.</summary>
+public sealed record Told(string Key, DateTimeOffset SeenAt);
+
+/// <summary>What to do after a look: what is new, and what is no longer so.</summary>
+public sealed record NoticeTurn(IReadOnlyList<Notice> New, IReadOnlyList<string> Over);
+
+/// <summary>
+/// The rules of the notices (ARCHITECTURE 19.5), pure. What there is to tell comes from the hints (16.4), which are already worked out without what the person answered; two kinds are added that are events and no hints: a large debit
+/// and a debit of instalments that is near.
+/// </summary>
+public static class NoticeRules
+{
+    /// <summary>The row that says when the person was last looked at as a whole.</summary>
+    public const string Run = "run";
+
+    /// <summary>How many days back a booking of a bank is new.</summary>
+    public const int DebitDays = 7;
+
+    /// <summary>What was gone for this long and is so again is told again; a balance that goes up and down within a day is not.</summary>
+    public static readonly TimeSpan Again = TimeSpan.FromDays(3);
+
+    public static List<Notice> Of(IEnumerable<Hint> hints, OwedMoney? owed, IEnumerable<BankDebit> debits, RateBook book, string currency, DateOnly today, NoticeChoice choice)
+    {
+        var list = new List<Notice>();
+        foreach (var h in hints)
+        {
+            var (kind, group) = h.Code switch
+            {
+                "hint.short" => (NoticeChoice.Short, "short"),
+                "hint.budget.near" => (NoticeChoice.Budget, "near"),
+                "hint.budget.over" => (NoticeChoice.Budget, "over"),
+                "hint.contract.deadline" when DateOnly.TryParseExact(h.Args.GetValueOrDefault("day"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= today.AddDays(choice.CancelDays) => (NoticeChoice.Contract, "deadline"),
+                "hint.contract.missing" or "hint.contract.stopped" => (NoticeChoice.Contract, "missing"),
+                "hint.contract.price" => (NoticeChoice.Price, "price"),
+                _ when h.Code.StartsWith("hint.bank.", StringComparison.Ordinal) => (NoticeChoice.Bank, "bank"),
+                _ => ("", ""),
+            };
+            if (kind.Length > 0) list.Add(new(kind, group, h.Key, h.Link));
+        }
+        var until = today.AddDays(choice.OwedDays);
+        if (owed?.NextDebit is { } next && next.Day >= today && next.Day <= until) list.Add(new(NoticeChoice.Owed, "owed", $"owed:{next.RefId:N}:{next.Day:yyyy-MM-dd}", "/owed"));
+        // the day of a purchase that is paid later is only the usual one, so once its day is near it is told once and not again
+        foreach (var i in owed?.Items ?? []) if (i.Plan is null && i.Next <= until) list.Add(new(NoticeChoice.Owed, "owed", $"owed:{i.RefId:N}", "/owed"));
+        foreach (var d in debits)
+            if (d.Amount < 0 && book.Convert(-d.Amount, d.Currency, currency, today).Value is { } worth && worth.Amount >= choice.Large) list.Add(new(NoticeChoice.Debit, "debit", DebitKey(d.Id), $"/bookings/{d.Id}"));
+        return list;
+    }
+
+    public static string DebitKey(Guid booking) => $"debit:{booking:N}";
+
+    /// <summary>
+    /// What is new since the last look. The first look at a person only remembers (what has been so for weeks is no news), but for an account that will not hold. A thing that is over is given back once, so its notification can be settled.
+    /// </summary>
+    public static NoticeTurn Turn(IReadOnlyList<Notice> now, IReadOnlyList<Told> told)
+    {
+        var before = told.ToDictionary(t => t.Key, t => t.SeenAt, StringComparer.Ordinal);
+        var keys = now.Select(n => n.Key).ToHashSet(StringComparer.Ordinal);
+        if (!before.TryGetValue(Run, out var last)) return new([.. now.Where(n => n.Kind == NoticeChoice.Short)], []);
+        return new([.. now.DistinctBy(n => n.Key).Where(n => !before.TryGetValue(n.Key, out var seen) || seen < last - Again)],
+            [.. told.Where(t => t.Key != Run && t.SeenAt >= last && !keys.Contains(t.Key)).Select(t => t.Key)]);
+    }
+}

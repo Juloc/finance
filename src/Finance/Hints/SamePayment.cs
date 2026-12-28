@@ -45,7 +45,7 @@ public static class SamePayment
     public static PaymentOrigin OriginOf(string key) =>
         key.StartsWith("manual:", StringComparison.Ordinal) ? PaymentOrigin.Manual
         : key.StartsWith("er:", StringComparison.Ordinal) || key.StartsWith("fp:", StringComparison.Ordinal) || key.StartsWith("fints:", StringComparison.Ordinal) ? PaymentOrigin.Bank
-        : key.StartsWith("file:", StringComparison.Ordinal) || key.StartsWith("finanzguru:", StringComparison.Ordinal) ? PaymentOrigin.File
+        : key.StartsWith("file:", StringComparison.Ordinal) || key.StartsWith(Imports.Ingest.CardPrefix, StringComparison.Ordinal) || key.StartsWith("finanzguru:", StringComparison.Ordinal) ? PaymentOrigin.File
         : PaymentOrigin.Unknown;
 
     /// <summary>

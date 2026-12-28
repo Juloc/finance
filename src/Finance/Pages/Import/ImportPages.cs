@@ -152,7 +152,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         }
         page.Add(new Card("import.new_file",
             new Muted(new T("import.new_file_text")),
-            new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip", TitleKey = "import.drop" }));
+            new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip,.pdf", TitleKey = "import.drop" }));
         // "Frühere Dateien": only what was applied at least once (an applied or taken back run; a kept file that was applied). An upload that was never applied is not listed: the newest is "Weitermachen" above, the others are of no use
         string? c0 = _afterCursor;
         _runsOf.Clear();

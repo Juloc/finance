@@ -447,3 +447,28 @@ from (select id from users order by created_at limit 1) u;
 insert into contract_changes_ahead (id, user_id, contract_id, day, amount, account_id, created_at, updated_at)
 select ('00000000-0000-7000-8000-000000000b8' || x.n)::uuid, c.user_id, c.id, (date_trunc('month', current_date) + make_interval(months => x.months))::date, x.amount, x.account::uuid, now(), now()
 from (values (1, 2, 1010.00, null), (2, 5, null, '00000000-0000-7000-8000-000000000203')) x(n, months, amount, account), contracts c where c.id = '00000000-0000-7000-8000-000000000e02';
+
+-- Two statements of the credit card with six instalment purchases (ARCHITECTURE 14.15), the debit of the newest one taken from the Girokonto. One purchase stands on the card, one name is long, one plan is done.
+insert into bookings (id, user_id, account_id, key, status, booking_day, value_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select '00000000-0000-7000-8000-00000000ca01', u.id, '00000000-0000-7000-8000-000000000203', 'walkcard1', 'booked', current_date - 12, current_date - 10, -240, 'EUR', 'Möbelhaus Beispiel', 'MOEBELHAUS BEISPIEL', 'MOEBELHAUS BEISPIEL', now(), now()
+from (select id from users order by created_at limit 1) u;
+
+insert into card_statements (id, user_id, account_id, starts_on, ends_on, currency, owed_before, owed_after, debit_on, debit_amount, debit_last4, read_at)
+select ('00000000-0000-7000-8000-00000000ca1' || n)::uuid, u.id, '00000000-0000-7000-8000-000000000203', current_date - 67 + n * 31, current_date - 37 + n * 31, 'EUR', (array[-3400, -3150])[n + 1], (array[-3150, -2987.40])[n + 1], current_date - 27 + n * 31, 262.50, (select iban_last4 from accounts where id = '00000000-0000-7000-8000-000000000201'), now()
+from generate_series(0, 1) n, (select id from users order by created_at limit 1) u;
+
+insert into card_statement_rows (user_id, statement_id, sort, kind, merchant, amount, paid, months, day, interest)
+select u.id, ('00000000-0000-7000-8000-00000000ca1' || n)::uuid, r.sort, 'rate', r.merchant, r.rate, r.paid + n, r.months, null, r.interest
+from generate_series(0, 1) n, (select id from users order by created_at limit 1) u,
+  (values (0, 'KUECHENSTUDIO BEISPIEL', 50.00, 14, 48, 0), (1, 'ELEKTROFACHMARKT AM ALTEN GUETERBAHNHOF MUSTERSTADT', 24.90, 3, 24, 0), (2, 'FAHRRADLADEN BEISPIEL', 41.60, 10, 12, 0), (3, 'TECHNIK BEISPIEL', 35.00, 5, 36, 9.9), (4, 'REISEBUERO BEISPIEL', 31.00, 2, 3, 0)) r(sort, merchant, rate, paid, months, interest);
+insert into card_statement_rows (user_id, statement_id, sort, kind, merchant, amount, paid, months, day, interest)
+select u.id, '00000000-0000-7000-8000-00000000ca11', r.sort, r.kind, 'MOEBELHAUS BEISPIEL M', r.amount, r.paid, 3, r.day, 0
+from (select id from users order by created_at limit 1) u, (values (5, 'rate', 80.00, 1, null::date), (6, 'start', 240.00, null, current_date - 8)) r(sort, kind, amount, paid, day);
+
+-- what the import makes from them (CardPlans): the rate, how many are paid, and the purchase where it is known
+insert into card_plans (id, user_id, account_id, merchant, currency, rate, paid, months, interest, total, first_seen, last_statement, is_open, booking_id, sort)
+select ('00000000-0000-7000-8000-00000000ca2' || r.sort)::uuid, u.id, '00000000-0000-7000-8000-000000000203', r.merchant, 'EUR', r.rate, r.paid, r.months, r.interest, r.total, current_date - r.seen, current_date - 6, r.paid < r.months, r.booking, r.sort
+from (select id from users order by created_at limit 1) u,
+  (values (0, 'MOEBELHAUS BEISPIEL M', 80.00, 1, 3, 0, 240.00, 6, '00000000-0000-7000-8000-00000000ca01'::uuid), (1, 'KUECHENSTUDIO BEISPIEL', 50.00, 15, 48, 0, null, 37, null),
+          (2, 'ELEKTROFACHMARKT AM ALTEN GUETERBAHNHOF MUSTERSTADT', 24.90, 4, 24, 0, null, 37, null), (3, 'FAHRRADLADEN BEISPIEL', 41.60, 11, 12, 0, null, 37, null),
+          (4, 'TECHNIK BEISPIEL', 35.00, 6, 36, 9.9, null, 37, null), (5, 'REISEBUERO BEISPIEL', 31.00, 3, 3, 0, null, 37, null)) r(sort, merchant, rate, paid, months, interest, total, seen, booking);

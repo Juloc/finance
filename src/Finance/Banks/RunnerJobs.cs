@@ -109,8 +109,38 @@ public static class RunnerJobs
         if (failed > 0) log.LogWarning("Filling categories failed for {Count} people", failed);
     });
 
+    /// <summary>Daily, after the bookings of the same tick (ARCHITECTURE 14.2): what is left of the closed periods of a budget goes to its savings goal. A person who fails does not stop the next.</summary>
+    public static RunnerJob BudgetRests(Finance.Budgets.BudgetStore budgets, ILogger<Finance.Budgets.BudgetStore> log) => new("budget_rests", TimeSpan.FromDays(1), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await budgets.RestPeopleAsync(ct))
+        {
+            try { await budgets.SaveRestsAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("Saving the rests of budgets failed for a person: {Failure}", FailureLog.Describe(e)); }
+        }
+        if (failed > 0) throw new InvalidOperationException($"{failed} rest(s) failed");
+    });
+
+    /// <summary>Weekly: the AI proposes categories for the people who asked for it (ARCHITECTURE 13.13). It changes no booking; an AI that is off or away is no failure of the job, the person can ask by hand.</summary>
+    public static RunnerJob TidyOffers(Finance.Categories.TidyAi ai) => new("tidy_offers", TimeSpan.FromDays(7), async ct =>
+    {
+        foreach (var person in await ai.WeeklyPeopleAsync(ct)) await ai.RunAsync(person, Finance.Jobs.JobProgress.None, ct);
+    });
+
     /// <summary>Daily, last in the order (ARCHITECTURE 16.5): the dismissals of hints whose day has passed, and nothing else. The hints themselves are computed when asked.</summary>
     public static RunnerJob Hints(HintStore hints) => new("hints", TimeSpan.FromDays(1), async ct => await hints.PurgeAsync(ct));
+
+    /// <summary>Hourly, after everything it speaks of (ARCHITECTURE 19.5): tells each person what is new and needs them. A person who fails does not stop the next.</summary>
+    public static RunnerJob Notices(Finance.Notices.NoticeService notices, ILogger<Finance.Notices.NoticeService> log) => new("notices", TimeSpan.FromHours(1), async ct =>
+    {
+        var failed = 0;
+        foreach (var person in await notices.PeopleAsync(ct))
+        {
+            try { await notices.RunAsync(person, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("Looking for notices failed for a person: {Failure}", FailureLog.Describe(e)); }
+        }
+        if (failed > 0) throw new InvalidOperationException($"{failed} look(s) failed");
+    });
 
     /// <summary>Daily: an invitation to a shared account that nobody answered in its days (14 by default) ends (ARCHITECTURE 17.2).</summary>
     public static RunnerJob ShareInvites(ShareStore shares) => new("share_invites", TimeSpan.FromDays(1), shares.ExpireInvitesAsync);

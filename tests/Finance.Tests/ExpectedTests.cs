@@ -191,6 +191,6 @@ public class ExpectedTests
     [Fact]
     public void A_day_is_ordered_pending_then_contracts_then_planned_payments_then_budgets()
     {
-        Assert.Equal([0, 1, 2, 3], new[] { ExpectedGenerator.PendingSource, ExpectedGenerator.ContractSource, ExpectedGenerator.PlannedSource, ExpectedGenerator.BudgetSource }.Select(ExpectedGenerator.Rank));
+        Assert.Equal([0, 1, 2, 3, 4], new[] { ExpectedGenerator.PendingSource, ExpectedGenerator.ContractSource, ExpectedGenerator.PlannedSource, ExpectedGenerator.CardSource, ExpectedGenerator.BudgetSource }.Select(ExpectedGenerator.Rank));
     }
 }
