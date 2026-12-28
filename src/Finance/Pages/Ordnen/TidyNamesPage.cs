@@ -73,7 +73,7 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
     internal static async ValueTask<PageResult> Apart(PageContext c, KeepTidyNamesApart apart, string key)
     {
         var kept = await c.Run(apart, new TidyNamesApart(key));
-        return kept.Ok ? PageResult.Redirect(Address, "tidyup.names_apart", action: new HintAction(Address + "?again=" + key, "contracts.back", Post: true))
+        return kept.Ok ? PageResult.Redirect(Address, "tidyup.names_apart", action: new HintAction(Address + "?again=" + key, "common.undo", Post: true))
             : kept.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.names_gone") : PageResult.Fail(kept.Error);
     }
 
@@ -184,7 +184,7 @@ public sealed class TidyNamePage(ReadTidyNames read, TakeTidyNames take, KeepTid
         if (form.Get("do") == "apart") return await TidyNamesPage.Apart(c, apart, key);
         var taken = await c.Run(take, new TidyNamesTake([new TidyNameItem(key, form.Get("stamp"), form.Get("name") is { Length: > 0 } name ? name : null, form.GetAll("names"))]));
         // from the dialog the page below stays as it is, so the way back is in the message
-        return taken.Ok ? PageResult.Redirect(TidyNamesPage.Address, "tidyup.names_done", action: new HintAction(TidyNamesPage.Address + "?undo=" + taken.Value.Step.ToString("D"), "contracts.back", Post: true)) : taken.Error!.Code == "merchant.holds" ? PageResult.Again(taken.Error) : TidyNamesPage.Refused(taken.Error);
+        return taken.Ok ? PageResult.Redirect(TidyNamesPage.Address, "tidyup.names_done", action: new HintAction(TidyNamesPage.Address + "?undo=" + taken.Value.Step.ToString("D"), "common.undo", Post: true)) : taken.Error!.Code == "merchant.holds" ? PageResult.Again(taken.Error) : TidyNamesPage.Refused(taken.Error);
     }
 
     public override void Define(PageBody page)

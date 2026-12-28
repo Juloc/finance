@@ -1335,7 +1335,7 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **Never more than was shown:** a group whose spelling would win a text from another merchant is not proposed; a text a spelling takes along stands in the group. The form carries a stamp of what was shown, a group that changed since is passed over. A text left out that holds a chosen one is refused (`merchant.holds`), because the spelling would find it anyway.
 - **Taking** (`MerchantStore.GatherAsync`) makes the merchant or adds to the one there is, gives it only the spellings that are needed (the name itself when all it finds is in the group, so further branches follow by themselves) and decides the bookings again once. Categories by hand stay.
 - **The way back** (`tidy_name_steps`, 90 days): what one press took goes back with one press. A made merchant that was used, changed or merged since stays (`merchant.used_since`). "Not the same" is an answer in `hint_answers` (`names:<key>`), which goes with the export.
-- **Duplicates** (`ReadTidyDoubles`) is the question of 16.4 as a list; rule and answers are the same, no AI is asked.
+- **Duplicates** (`ReadTidyDoubles`) is the question of 16.4 as a list, all pairs (at most 300) where Start asks about 20; rule and answers are the same, no AI is asked.
 
 ## 14. Milestone 4: contracts and budgets, and the expected future
 

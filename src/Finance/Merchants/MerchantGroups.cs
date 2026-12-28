@@ -127,6 +127,9 @@ public static class MerchantGroups
         }
 
         var groups = new List<MerchantGroup>();
+        var texts = new Texts(names);
+        var unowned = open.Select(n => n.Norm).ToHashSet(StringComparer.Ordinal);
+        var index = new Lazy<MerchantIndex>(() => new(known.Select(k => (k.Spelling, k.Merchant, k.Created))));
         var mine = known.Select(k => (k.Merchant, k.Spelling)).ToLookup(k => k.Merchant, k => k.Spelling);
         foreach (var (reason, name, merchant, ai, members) in found.OrderByDescending(f => f.Names.Sum(n => n.Count)).ThenBy(f => f.Reason, StringComparer.Ordinal))
         {
@@ -134,23 +137,47 @@ public static class MerchantGroups
             if (apart.Contains(ApartPrefix + key)) continue;
             var spellings = Enough(members.Select(n => n.Norm));
             // what the spellings would take along although nobody named it, as long as no other group has it
-            foreach (var other in free.Values.Where(n => spellings.Any(s => Holds(n.Norm, s))).ToList()) { members.Add(other); free.Remove(other.Norm); }
-            if (Takes(spellings, merchant?.Id, names, known, mine)) continue;
+            foreach (var other in spellings.SelectMany(texts.Holding)) if (free.Remove(other.Norm)) members.Add(other);
+            if (Takes(spellings, merchant?.Id, texts, index, mine)) continue;
             var own = MerchantIndex.Spelling(name);
-            var whole = merchant is null && Says(Stem(name)) && open.Where(n => Holds(n.Norm, own)).All(members.Contains) && !Takes([own], null, names, known, mine);
+            var whole = merchant is null && Says(Stem(name)) && texts.Holding(own).Where(n => unowned.Contains(n.Norm)).All(members.Contains) && !Takes([own], null, texts, index, mine);
             groups.Add(new(key, name, merchant?.Id, ai, whole, [.. members.OrderByDescending(n => n.Count).ThenBy(n => n.Norm, StringComparer.Ordinal).Take(MostNames)]));
         }
         return groups;
     }
 
     /// <summary>Whether a spelling would win a text that another merchant has: it is longer than what that merchant is found by.</summary>
-    private static bool Takes(IReadOnlyList<string> spellings, Guid? merchant, IReadOnlyList<BankName> names, IReadOnlyList<KnownSpelling> known, ILookup<Guid, string> mine)
+    private static bool Takes(IReadOnlyList<string> spellings, Guid? merchant, Texts texts, Lazy<MerchantIndex> index, ILookup<Guid, string> mine)
     {
-        if (known.Count == 0) return false;
-        var index = new Lazy<MerchantIndex>(() => new(known.Select(k => (k.Spelling, k.Merchant, k.Created))));
-        foreach (var n in names)
+        if (mine.Count == 0) return false;
+        foreach (var n in spellings.SelectMany(texts.Holding).DistinctBy(n => n.Norm))
             if (spellings.Where(s => Holds(n.Norm, s)).MaxBy(s => s.Length) is { } s && index.Value.Find(n.Norm) is { } has && has != merchant && !mine[has].Any(x => x.Length >= s.Length && Holds(n.Norm, x))) return true;
         return false;
+    }
+
+    /// <summary>The bank's texts by their words, so that the ones holding a spelling are found without looking at all of them for every group.</summary>
+    private sealed class Texts
+    {
+        private readonly Dictionary<string, List<BankName>> _byWord = new(StringComparer.Ordinal);
+
+        public Texts(IReadOnlyList<BankName> names)
+        {
+            foreach (var n in names)
+                foreach (var word in n.Norm.Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
+                    if (_byWord.TryGetValue(word, out var with)) with.Add(n); else _byWord[word] = [n];
+        }
+
+        /// <summary>The texts that hold the spelling as whole words: looked for among those with its rarest word.</summary>
+        public IEnumerable<BankName> Holding(string spelling)
+        {
+            List<BankName>? rarest = null;
+            foreach (var word in spelling.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!_byWord.TryGetValue(word, out var with)) return [];
+                if (rarest is null || with.Count < rarest.Count) rarest = with;
+            }
+            return rarest?.Where(n => Holds(n.Norm, spelling)) ?? [];
+        }
     }
 
     /// <summary>The name to offer: the shortest text as a page shows it, without numbers and the legal form.</summary>

@@ -25,7 +25,7 @@ public enum OwnData { None = 0, Category = 1, Note = 2, Split = 4 }
 /// </summary>
 public static class SamePayment
 {
-    public const int MaxDays = 4, MaxMonths = 13, MaxPairs = 20;
+    public const int MaxDays = 4, MaxMonths = 13, MaxPairs = 20, MostListed = 300;
     public const string Prefix = "double:";
 
     /// <summary>The mark beside the answer "the same payment": which of the two was hidden, so that taking the answer back shows that one and no other.</summary>
@@ -94,8 +94,8 @@ public static class SamePayment
 
     private static PaymentPair Ordered(PaymentRow a, PaymentRow b) => a.FirstSeen < b.FirstSeen || a.FirstSeen == b.FirstSeen && a.Id.CompareTo(b.Id) < 0 ? new(a, b) : new(b, a);
 
-    /// <summary>The open questions: a booking is in one pair at most (the nearest in days first), a pair the person answered (<paramref name="answered"/>, by key) is left out, at most <see cref="MaxPairs"/>, the newest.</summary>
-    public static IReadOnlyList<PaymentPair> Pairs(IEnumerable<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today)
+    /// <summary>The open questions: a booking is in one pair at most (the nearest in days first), a pair the person answered (<paramref name="answered"/>, by key) is left out, at most <paramref name="most"/>, the newest.</summary>
+    public static IReadOnlyList<PaymentPair> Pairs(IEnumerable<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today, int most = MaxPairs)
     {
         var found = new List<(PaymentPair Pair, int Distance, int Rank)>();
         foreach (var group in rows.GroupBy(r => (r.AccountId, r.Amount, r.Currency)))
@@ -119,7 +119,7 @@ public static class SamePayment
             used.Add(f.Pair.Younger.Id);
             pairs.Add(f.Pair);
         }
-        return [.. pairs.OrderByDescending(p => p.Older.Day > p.Younger.Day ? p.Older.Day : p.Younger.Day).ThenBy(p => p.Older.Id).Take(MaxPairs)];
+        return [.. pairs.OrderByDescending(p => p.Older.Day > p.Younger.Day ? p.Older.Day : p.Younger.Day).ThenBy(p => p.Older.Id).Take(most)];
     }
 
     /// <summary>The pair of the two bookings as the question names it (the older first), or null when they are not one that is asked about today.</summary>

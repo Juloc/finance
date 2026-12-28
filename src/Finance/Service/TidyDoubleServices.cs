@@ -28,7 +28,7 @@ public sealed class ReadTidyDoubles(TimeProvider time) : Service<None, TidyDoubl
         await batch.RunAsync(c.Ct);
 
         var byId = rows.Items.ToDictionary(r => r.Id);
-        var open = SamePayment.Pairs(rows.Items, answers.Items.Select(a => a.Key).ToHashSet(StringComparer.Ordinal), today);
+        var open = SamePayment.Pairs(rows.Items, answers.Items.Select(a => a.Key).ToHashSet(StringComparer.Ordinal), today, SamePayment.MostListed);
         var answered = answers.Items.Select(a => SamePayment.TryKey(a.Key, out var x, out var y) && byId.TryGetValue(x, out var older) && byId.TryGetValue(y, out var younger) ? (Pair: new PaymentPair(older, younger), a.Answer) : default)
             .Where(a => a.Pair is not null).Take(MostAnswered).ToList();
         var ids = open.Concat(answered.Select(a => a.Pair)).SelectMany(p => new[] { p.Older.Id, p.Younger.Id }).Distinct().ToArray();
