@@ -10,7 +10,7 @@ namespace Finance.Imports;
 /// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
-public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, Banks.BankStore banks, Finance.Sources.SourceStore keptFiles, ILogger<ImportFlow> log)
+public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, Banks.BankStore banks, Finance.Sources.SourceStore keptFiles, Base.Ocr.IOcr ocr, ILogger<ImportFlow> log)
 {
     /// <summary>The largest file (ARCHITECTURE 5, SEC-04); the form around it is small.</summary>
     public const int MaxFile = 20 * 1024 * 1024;
@@ -83,6 +83,16 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             if (await accounts.FindAsync(userId, accountId!.Value, ct) is not { } account) return JobEnd.Failed(Error.NotFound());
             read = new[] { CsvReader.Rows(csv, roles, account.Currency) };
         }
+        else if (format == ImportFile.Pdf)
+        {
+            var card = await ReadPdfAsync(bytes, ct);
+            if (card.Source is not { } statement)
+            {
+                log.LogWarning("Import: a {Format} file was refused: {Code}", format, card.Error!.Code);
+                return new JobEnd("failed", card.Problem, card.Error);
+            }
+            read = new[] { statement };
+        }
         else read = format switch
         {
             ImportFile.Mt940 => Mt940Reader.Read(ImportFile.Decode(bytes).Text, today, tokens),
@@ -144,11 +154,11 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             var (target, by) = targets[fromFile.Key];
             var made = fromFile with
             {
-                Matches = null, MatchedBy = by, FileAccountNames = format == Ingest.Finanzguru ? [.. sources.Select(s => s.Name)] : null, MadeKind = AccountMatching.KindOf(fromFile.Name, IsEmail(fromFile)),
+                Matches = null, MatchedBy = by, FileAccountNames = format == Ingest.Finanzguru ? [.. sources.Select(s => s.Name)] : null, MadeKind = fromFile.MadeKind ?? AccountMatching.KindOf(fromFile.Name, IsEmail(fromFile)),
                 ReferenceToken = fromFile.Matches?.FirstOrDefault(m => m.Via == AccountIds.Iban)?.Token,
                 TurnOn = turnOn.TryGetValue(fromFile.Key, out var offer) ? offer.BankAccountId : null,
             };
-            var source = made with { MadeInstitution = offer?.Institution ?? AccountMatching.InstitutionOf(made, others) };
+            var source = made with { MadeInstitution = offer?.Institution ?? made.MadeInstitution ?? AccountMatching.InstitutionOf(made, others) };
             var planned = await imports.PlanAsync(userId, upload, source, target, ct, today);
             if (!planned.Ok) { log.LogWarning("Import: a {Format} file could not be planned: {Code}", format, planned.Error!.Code); return JobEnd.Failed(planned.Error!); }
             runs.Add(planned.Value);
@@ -157,6 +167,21 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         var view = lists.Keep(userId, uploadId, DryRunView.Of(runs));
         lists.KeepSummary(userId, uploadId, view.Digest, DryRun(uploadId, new UploadView(format, [.. runs.Select(RunSummary.Of)], view)));
         return new JobEnd("dry");
+    }
+
+    /// <summary>
+    /// The PDF is handed to <see cref="Base.Ocr.IOcr"/> by path (it reads a file, not bytes): a private temp file, gone in every case. A digital PDF is read from its text layer in a moment.
+    /// </summary>
+    private async Task<CardRead> ReadPdfAsync(byte[] bytes, CancellationToken ct)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "finance-" + Guid.NewGuid().ToString("N") + ".pdf");
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes, ct);
+            var lines = await ocr.ReadAsync(path, "application/pdf", ct);
+            return lines.Ok ? CardStatementReader.Read(lines.Value.Lines, tokens) : new(null, lines.Error);
+        }
+        finally { try { File.Delete(path); } catch (IOException) { } }
     }
 
     private static bool IsEmail(SourceRows s) => s.Matches?.Any(m => m.Via == AccountIds.Email) == true;

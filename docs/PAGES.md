@@ -194,6 +194,8 @@ The three drafts:
 
 ## Import in the chosen look (drafted 2026-11-28)
 
+It also takes a credit card statement of Ikano Bank as a PDF. When such a file is refused, the page says under the sentence which total does not come out or which row it did not understand.
+
 - **Three named steps** as a row of pills at the top (the current one dark, done ones with a green tick): Datei · Konten und Stände (Finanzguru) or Spalten und Konto (CSV) · Probelauf.
 - **Datei:** a white card with a drop field (dashed), the formats as quiet marks, "Datei wählen". Below it the card **"Bisher"**: every import with a round mark of its format, what it did, and in its ⋯ "Buchungen ansehen" and "Zurücknehmen".
 - **Konten und Stände (Finanzguru):** two cards.

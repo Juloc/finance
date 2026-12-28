@@ -126,7 +126,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         await ExpireAsync(userId, ct);
         var target = accountId ?? Ids.New();
         await using var conn = await db.OpenConnectionAsync(ct);
-        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source.Candidates, ct), today ?? Today);
+        var plan = Ingest.Plan(target, upload.Format, source, await SnapshotAsync(conn, null, userId, target, upload.Format, source, ct), today ?? Today);
         var run = new PlannedRun(Ids.New(), accountId, plan, source, Convert.ToHexStringLower(Ingest.Digest(plan)));
         try
         {
@@ -195,11 +195,11 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     // "Nicht übernehmen" is the person's choice of this mapping; an account the mapping does not name keeps what it had
                     if (skips is not null && targets.ContainsKey(stored.Source.Key)) stored = stored with { Source = stored.Source with { Skipped = skips.Contains(stored.Source.Key) } };
                     // what an account made from the source is at (the bank of the file's other accounts with the same bank code), or the bank of the bank account turned on
-                    stored = stored with { Source = stored.Source with { TurnOn = offer?.BankAccountId, MadeInstitution = offer?.Institution ?? AccountMatching.InstitutionOf(stored.Source, siblings) } };
+                    stored = stored with { Source = stored.Source with { TurnOn = offer?.BankAccountId, MadeInstitution = offer?.Institution ?? (stored.Source.Card is null ? AccountMatching.InstitutionOf(stored.Source, siblings) : stored.Source.MadeInstitution) } };
                     // an account still to be made keeps the id its plan was made for; one chosen to be made just now gets its id here
                     var planAccount = target ?? (accountId is null && stored.NewAccount ? stored.Plan.AccountId : Ids.New());
                     // an account the person chose (even the same one) is no longer "found" or "suggested"
-                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, Seen(stored.Source).Candidates, ct), today ?? Today);
+                    var plan = Ingest.Plan(planAccount, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, planAccount, stored.Plan.Format, Seen(stored.Source), ct), today ?? Today);
                     var digest = Ingest.Digest(plan);
                     await conn.ExecAsync(tx, "update import_runs set account_id = $3, plan = $4, plan_digest = $5, counts = $6::jsonb where user_id = $1 and id = $2", ct,
                         userId, id, target, Seal(id, stored with { Plan = plan, NewAccount = target is null }), digest, JsonSerializer.Serialize(plan.Counts(), CountsJson));
@@ -251,7 +251,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // the person's lock first (a file may add categories, which the cap counts), then the account's: the order every writer keeps
             await PersonLock.TakeAsync(conn, tx, userId, ct);
             await conn.ExecAsync(tx, AccountLock.Sql, ct, account);
-            var plan = Ingest.Plan(account, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, Seen(stored.Source).Candidates, ct), today ?? Today);
+            var plan = Ingest.Plan(account, stored.Plan.Format, Seen(stored.Source), await SnapshotAsync(conn, tx, userId, account, stored.Plan.Format, Seen(stored.Source), ct), today ?? Today);
             var current = Ingest.Digest(plan);
             if (!current.AsSpan().SequenceEqual(digest))
             {
@@ -277,12 +277,14 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             var stamp = new Finance.Sources.OriginStamp("file", runId, null, await conn.Cmd(tx, "select source_id from import_runs where user_id = $1 and id = $2", userId, runId).ExecuteScalarAsync(ct) as Guid?);
             var inDb = new Finance.Logic.ConnDb(conn, tx);
             // an account for a file whose every row was refused would be an empty account nobody asked for
-            var makeAccount = accountId is null && (plan.Rows.Any(r => r.Outcome == Ingest.New) || plan.Balance is { Outcome: Ingest.New });
+            // (a card's statement without a booking still says what is owed, so its account is one worth having)
+            var card = stored.Source is { Skipped: false, Card: { } said } ? said : null;
+            var makeAccount = accountId is null && (plan.Rows.Any(r => r.Outcome == Ingest.New) || plan.Balance is { Outcome: Ingest.New } || card is not null);
             if (makeAccount)
             {
                 var source = stored.Source;
                 var group = (await groups.DefaultAsync(userId, ct)).Id;
-                var currency = source.Currency ?? source.Candidates[0].Money.Currency;
+                var currency = source.Currency ?? source.Card?.Currency ?? source.Candidates[0].Money.Currency;
                 var kind = source.MadeKind ?? "current";
                 // a bank account the person chose that was not turned on: it is turned on as this account, the first thing written, so a refusal leaves nothing
                 if (source.TurnOn is { } bankAccount)
@@ -378,7 +380,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     [.. batch.Select(f =>
                     {
                         var c = stored.Source.Candidates[f.Row];
-                        return new NewBooking(f.Id, f.Key, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty, c.Purpose, null, null, null,
+                        return new NewBooking(f.Id, f.Key, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty, c.Purpose, null, c.CounterToken is { } other ? Convert.FromHexString(other) : null, c.CounterLast4,
                             box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(RawOf(f.Row, c))), Category(c.MainCategory, c.SubCategory), c.IsTransfer);
                     })], context, ct, stamp);
                 await conn.ExecAsync(tx, "insert into import_effects (run_id, user_id, booking_id, effect) select $1, $2, id, 'created' from unnest($3::uuid[]) as id", ct,
@@ -391,6 +393,14 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at, import_run_id)
                     values ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9)
                     """, ct, Ids.New(), userId, account, balance.Money.Amount, balance.Money.Currency, Ingest.FileBalanceType, balance.AsOf, now, runId);
+            // a statement in which nothing was booked: no row carries the figure of its last day, the statement itself does
+            else if (card is not null && plan.Rows.Count == 0 && card.To <= (today ?? Today))
+                await conn.ExecAsync(tx,
+                    """
+                    insert into balances (id, user_id, account_id, amount, currency, type, source, as_of, captured_at, import_run_id)
+                    select $1, $2, $3, $4, $5, $6, 'file', $7, $8, $9
+                    where not exists (select 1 from balances where user_id = $2 and account_id = $3 and currency = $5 and source = 'file' and as_of = $7 and amount = $4)
+                    """, ct, Ids.New(), userId, account, card.After, card.Currency, Ingest.FileBalanceType, card.To, now, runId);
 
             var counts = plan.Counts(keep.Count);
             var ended = makeAccount ? account : accountId;
@@ -527,9 +537,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// What the plan needs to know of the account: the bookings that carry one of the candidates' keys or lie on one of their days (only those can be
     /// the same or of the same meaning), and the balances from files on the day of a reported balance.
     /// </summary>
-    private static async Task<IngestSnapshot> SnapshotAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid accountId, string format, IReadOnlyList<Candidate> candidates, CancellationToken ct)
+    private static async Task<IngestSnapshot> SnapshotAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid accountId, string format, SourceRows source, CancellationToken ct)
     {
-        var keys = Ingest.Keys(accountId, format, candidates).OfType<string>().ToArray();
+        var candidates = source.Candidates;
+        var keys = Ingest.Keys(accountId, format, candidates, source.Card?.To).OfType<string>().ToArray();
         var days = candidates.SelectMany(c => new[] { c.BookingDay, c.ValueDay }).OfType<DateOnly>().Distinct().ToArray();
         // every file meets the account's bookings of the days around its own (Ingest.WindowBefore/After): one pairing rule for every format
         var (from, to) = days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);

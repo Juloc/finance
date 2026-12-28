@@ -50,6 +50,7 @@ public sealed class JobPanel(JobView? job, string then, string retry) : ICompone
                 h.Open(Tag.P); h.Class("job-error"u8); Icon.Write(ref h, Ic.Alert);
                 h.Open(Tag.Span); if (!h.TryT("err." + job!.Error)) h.T("err.failed"); h.Close(Tag.Span);
                 h.Close(Tag.P);
+                if (job.Result is Finance.Imports.CardProblem problem) Problem(ref h, problem);
                 new LinkButton(retry, "job.retry", true) { IconName = Ic.Refresh }.Write(ref h);
                 break;
             default:
@@ -58,6 +59,15 @@ public sealed class JobPanel(JobView? job, string then, string retry) : ICompone
                 break;
         }
         h.Close(Tag.Section);
+    }
+
+    /// <summary>What of a card's statement stood in the way: the row, or the total that does not come out.</summary>
+    private static void Problem(ref Html h, Finance.Imports.CardProblem p)
+    {
+        h.Open(Tag.P); h.Class("hint"u8);
+        if (p.Row is { } row) h.T("import.card.problem_row", ("row", row));
+        else h.T("import.card.problem_sum", ("computed", MoneyText.Shown(ref h, p.Computed ?? 0, p.Currency)), ("stated", MoneyText.Shown(ref h, p.Stated ?? 0, p.Currency)));
+        h.Close(Tag.P);
     }
 
     private static void Running(ref Html h, JobView job)

@@ -72,9 +72,19 @@ public static class Ingest
     /// <c>n</c> counts identical rows of that day in this file: two real equal payments stay two bookings, and a newer file holding the whole day
     /// reaches the same numbers.
     /// </summary>
-    public static string?[] Keys(Guid accountId, string format, IReadOnlyList<Candidate> candidates)
+    public static string?[] Keys(Guid accountId, string format, IReadOnlyList<Candidate> candidates, DateOnly? statement = null)
     {
         if (format == Finanzguru) return [.. candidates.Select(c => string.IsNullOrWhiteSpace(c.SourceId) ? null : "finanzguru:" + c.SourceId.Trim())];
+        // two statements of a card never hold the same purchase: each has its own keys, so a second equal purchase in the next month's statement is a second purchase
+        if (format == ImportFile.Pdf) return [.. FileKeys(accountId, format, candidates).Select(k => CardPrefix + (statement is { } day ? day.ToString("yyyyMMdd", CultureInfo.InvariantCulture) : "") + ":" + k["file:".Length..])];
+        return FileKeys(accountId, format, candidates);
+    }
+
+    /// <summary>What the key of a booking of a card's statement begins with; the last day of the statement follows.</summary>
+    public const string CardPrefix = "card:";
+
+    private static string[] FileKeys(Guid accountId, string format, IReadOnlyList<Candidate> candidates)
+    {
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         return [.. candidates.Select(c =>
         {
@@ -134,7 +144,7 @@ public static class Ingest
     public static Plan Plan(Guid accountId, string format, SourceRows source, IngestSnapshot stored, DateOnly today)
     {
         var candidates = source.Candidates;
-        var keys = Keys(accountId, format, candidates);
+        var keys = Keys(accountId, format, candidates, source.Card?.To);
         var byKey = stored.Bookings.ToDictionary(b => b.Key, StringComparer.Ordinal);
         var rows = new PlanRow?[candidates.Count];
         var inFile = new HashSet<string>(StringComparer.Ordinal);
@@ -154,7 +164,8 @@ public static class Ingest
             }
         }
 
-        var unclaimed = stored.Bookings.Where(b => !claimed.Contains(b.Id)).ToArray();
+        // a row of a card's statement is never one of another statement of the card, however alike they are
+        var unclaimed = stored.Bookings.Where(b => !claimed.Contains(b.Id) && !(format == ImportFile.Pdf && b.Key.StartsWith(CardPrefix, StringComparison.Ordinal))).ToArray();
         var open = Enumerable.Range(0, candidates.Count).Where(i => rows[i] is null).ToArray();
         if (format == Finanzguru && unclaimed.Length == 0)
         {
