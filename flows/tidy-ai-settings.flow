@@ -6,5 +6,6 @@ press Save
 expect url /settings/tidy-ai
 expect text Saved.
 open /tidy?what=offers
+press if there Menu
 press Categorise with AI
 expect url /settings/ai?*

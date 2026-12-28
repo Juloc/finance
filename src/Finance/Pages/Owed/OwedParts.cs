@@ -20,7 +20,7 @@ internal static class OwedWords
 
     /// <summary>"Nächste Abbuchung 3. Januar: 85,00 €".</summary>
     public static string? NextLine(in Html h, OwedMoney o, Amounts amounts) => Next(o) is not { } n ? null
-        : h.Plain("owed.next").Replace("{day}", ContractWords.Near(h, n.Day, o.Today), StringComparison.Ordinal).Replace("{amount}", amounts.Money(h, n.Amount, n.Currency), StringComparison.Ordinal);
+        : h.Plain("owed.next").Replace("{day}", ContractWords.Near(h, n.Day, o.Today), StringComparison.Ordinal).Replace("{amount}", amounts.Money(h, n.Amount, n.Currency).Replace(' ', '\u00a0'), StringComparison.Ordinal);
 
     public static string Short(in Html h, OwedMoney o, ShortAccount s, Amounts amounts) => h.Plain("owed.short").Replace("{day}", ContractWords.Near(h, s.Day, o.Today), StringComparison.Ordinal)
         .Replace("{amount}", amounts.Money(h, s.Missing, s.Currency), StringComparison.Ordinal).Replace("{name}", s.Name, StringComparison.Ordinal);

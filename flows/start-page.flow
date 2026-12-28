@@ -2,9 +2,12 @@
 open /
 expect text Important
 expect text Net worth, 12 months
+press if there Menu
 press Hide amounts
 expect text ••••
+press if there Menu
 press Show amounts
 expect no text ••••
+press if there Menu
 press Customize
 expect text Drag to move
