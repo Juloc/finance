@@ -143,9 +143,9 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.DoesNotContain("class=\"look\"", edit);                          // the switch of the looks is an administrator's
         Assert.Contains("name=\"do\" value=\"remove\"", edit);
         Assert.Contains("name=\"kind\" value=\"balance\"", edit);
-        // a card that is on no board shows the same figures in the store: 1234 less the 12 that are noted
+        // a card that is on no board shows the same figures in the store: 1234 and 100, less the 12 that are noted
         var offer = edit[edit.IndexOf("data-kind=\"balance\"", StringComparison.Ordinal)..];
-        Assert.Contains("1.222", offer[..offer.IndexOf("\"ge-offer\"", StringComparison.Ordinal)]);
+        Assert.Contains("1.322", offer[..offer.IndexOf("\"ge-offer\"", StringComparison.Ordinal)]);
         // every card opens in the one window
         Assert.Contains("href=\"/?edit=1&device=pc&own=budgets\"", edit);
         Assert.Contains("href=\"/?edit=1&device=pc&own=important\"", edit);

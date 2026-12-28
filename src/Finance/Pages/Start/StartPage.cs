@@ -18,7 +18,7 @@ namespace Finance.Pages;
 [Page("/", FinanzenHost.Perm.Read)]
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
-[Budget(Calls = 3, Trips = 10, Kb = 100, Ms = 150)]
+[Budget(Calls = 4, Trips = 10, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
