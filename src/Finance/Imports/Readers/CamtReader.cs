@@ -88,7 +88,7 @@ public static class CamtReader
             var first = account.First();
             var last4 = ImportFile.Last4(account.Key);
             return new SourceRows(first.Key, last4 is null ? "CAMT" : "…" + last4, account.Select(s => s.Currency).FirstOrDefault(c => c is not null), last4,
-                candidates, first.Opening, [.. account.SelectMany(s => s.Refused)]);
+                candidates, first.Opening, [.. account.SelectMany(s => s.Refused)], Iban: Finance.Accounts.AccountIds.IbanOf(account.Key));
         }).ToArray();
     }
 

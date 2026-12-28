@@ -93,8 +93,9 @@ public static class AccountsRead
         var batch = sql.Batch();
         var groups = batch.Add($"select {AccountGroupStore.Columns} from account_groups where user_id = $1 order by sort, id limit {MaxRows}", AccountGroupStore.Read, userId);
         var account = id is { } one ? batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 and id = $2", AccountStore.Read, userId, one) : null;
+        var number = id is { } same ? batch.Add("select keep_iban, bic from accounts where user_id = $1 and id = $2", r => (Keeps: r.GetBoolean(0), Bic: r.TextOrNull(1)), userId, same) : null;
         await batch.RunAsync(ct);
         if (account is null) return new AccountFormView(null, groups.Items);
-        return account.Items.Count == 0 ? Error.NotFound() : new AccountFormView(AccountDto.Of(account.Items[0], new(null, [])), groups.Items);
+        return account.Items.Count == 0 ? Error.NotFound() : new AccountFormView(AccountDto.Of(account.Items[0], new(null, [])), groups.Items, number!.Items[0].Keeps, number.Items[0].Bic);
     }
 }

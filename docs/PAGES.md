@@ -51,7 +51,8 @@ The list of its bookings stays at `/accounts/{id}`, where every link to an accou
 - **"Zählt in der Summe mit"** is the check mark of Konten and saves at once.
 - **At the end, apart:** "Konto löschen", red, where the app can delete (made by hand, no bookings); any other account has "Konto ausblenden" there, red too.
 - **No bar:** "Buchung von Hand", "Konto bearbeiten", "Stand eintragen" and "Teilen" are in the dots (of the head on a phone, beside the way back on a computer).
-- **Not shown, because it is not kept:** the full IBAN, the BIC, the holder, a note.
+- **The whole IBAN and the BIC** (2026-12-28): the switch "Ganze IBAN speichern" keeps them (ARCHITECTURE 1.3), off deletes them. Kept, they can be copied one by one or together with the bank's name, in three looks (`account-number`): A rows of the details, B printed on the card with one key that copies all, C a window behind the key "IBAN kopieren" (`/accounts/{id}/number`). A bank's account gets them with the next fetch; the form of the account takes them typed and checks the digits. The same switch stands where the accounts of a bank are chosen and on the last step of an import whose file names an IBAN.
+- **Not shown, because it is not kept:** the holder, a note.
 
 ## One bank (`/accounts/banks/{id}`, decided 2026-12-23)
 

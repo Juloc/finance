@@ -13,7 +13,7 @@ public sealed record ImportUploadIn(byte[]? File, string? FileName, Guid? Accoun
 public sealed record ImportMapIn(Guid Upload, SourceMapping[]? Accounts);
 
 /// <summary>The runs of an upload to apply, each with the digest the person saw and the rows taken in anyway.</summary>
-public sealed record ImportApplyIn(Guid Upload, ApplyRun[]? Runs);
+public sealed record ImportApplyIn(Guid Upload, ApplyRun[]? Runs, bool KeepIban = false);
 
 /// <summary>A page of the runs of the person, newest first.</summary>
 public sealed record ImportRunsQuery(string? Cursor = null, int? Limit = null);
@@ -119,7 +119,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
         var (userId, input) = (c.UserId, c.In);
         var today = PersonDay.Of(zones, time, c.Caller);
         var id = Ids.New();
-        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, today, job, ct), input.Upload) ? id : StartImportUpload.JobBusy);
+        return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, today, job, ct, input.KeepIban), input.Upload) ? id : StartImportUpload.JobBusy);
     }
 }
 

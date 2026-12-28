@@ -98,7 +98,7 @@ public static partial class Mt940Reader
             }
             var currency = account.Select(s => s.Currency).FirstOrDefault(c => c is not null);
             var last4 = ImportFile.Last4(account.Key);
-            return new SourceRows(key, last4 is null ? "MT940" : "…" + last4, currency, last4, candidates, Balance(account.First().Opening, today), refused);
+            return new SourceRows(key, last4 is null ? "MT940" : "…" + last4, currency, last4, candidates, Balance(account.First().Opening, today), refused, Iban: Finance.Accounts.AccountIds.IbanOf(account.Key));
         }).ToArray();
     }
 

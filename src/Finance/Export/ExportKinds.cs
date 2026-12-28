@@ -69,7 +69,7 @@ public static class ExportKinds
         new("accounts", "accounts", [U("id"), U("group_id", "account_groups"), S("kind"), S("name"), S("institution"), S("currency"), S("iban_last4"), S("source"), B("is_active"), B("in_net_worth"),
             U("counts_as_id", "accounts", deferred: true), T("created_at"), T("updated_at"),
             new("in_sum", ColType.Bool, MissingOf: line => Finance.Accounts.AccountStore.StartsInSum(line.TryGetProperty("kind", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.String ? k.GetString() : null) ? "true" : "false"), O(B("ai_hidden")),
-            O(B("in_free")), new("in_forecast", ColType.Bool, Missing: "true"), new("in_spending", ColType.Bool, Missing: "true"), O(B("kind_set"))], Id, Ignore: ["source"]),
+            O(B("in_free")), new("in_forecast", ColType.Bool, Missing: "true"), new("in_spending", ColType.Bool, Missing: "true"), O(B("kind_set")), new("keep_iban", ColType.Bool, Missing: "false"), O(S("bic"))], Id, Ignore: ["source"]),
         new("balances", "balances", [U("id"), U("account_id", "accounts"), M("amount"), S("currency"), S("type"), S("source"), D("as_of"), S("note"), T("captured_at")], Id),
         new("category_seeds", "category_seeds", [T("seeded_at"), S("language")], ["language"]),
         new("categories", "categories", [U("id"), S("key"), U("parent_id", "categories", deferred: true), S("name"), I("color"), S("icon"), I("sort"), B("is_default"), T("archived_at"), T("created_at"), T("updated_at")], Id,
@@ -157,7 +157,7 @@ public static class ExportKinds
     /// <summary>Columns of a table that is exported, left out with a reason. <c>ExportCoverageTests</c> fails for any column that is neither written nor named here.</summary>
     public static readonly IReadOnlyList<Left> Excluded =
     [
-        new("accounts", "iban_token", IbanToken), new("bookings", "raw", Raw), new("bookings", "counter_iban_token", IbanToken), new("bookings", "day", Derived), new("bookings", "made_by", Person),
+        new("accounts", "iban_token", IbanToken), new("accounts", "iban_sealed", IbanToken), new("bookings", "raw", Raw), new("bookings", "counter_iban_token", IbanToken), new("bookings", "day", Derived), new("bookings", "made_by", Person),
         new("category_rules", "iban_token", IbanToken), new("balances", "import_run_id", Runs), new("card_statements", "import_run_id", Runs), new("card_statements", "debit_token", IbanToken), new("depot_snapshots", "report_id", Bank),
         new("import_runs", "file_sha256", Runs), new("import_runs", "plan", Runs), new("import_runs", "plan_digest", Runs), new("import_runs", "upload_id", Runs), new("import_runs", "made_account", Runs),
     ];

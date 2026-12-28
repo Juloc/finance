@@ -1,4 +1,6 @@
+using Base.Accounts;
 using Base.Data;
+using Finance.Logic;
 using Npgsql;
 
 namespace Finance.Accounts;
@@ -13,14 +15,14 @@ public sealed record NamedAccount(Guid Id, string Name, string Institution, Guid
 /// The identifications of the person's accounts (<c>account_ids</c>, migration 041): written by the bank sync, read by the import. Every statement names the owner (DATA-03).
 /// A write is idempotent: the same id again changes nothing.
 /// </summary>
-public sealed class AccountIdStore(NpgsqlDataSource db, TimeProvider time)
+public sealed class AccountIdStore(NpgsqlDataSource db, SecretBox box, TimeProvider time)
 {
     /// <summary>Whether the ids of this bank account were never read from the bank (a refresh then asks for the details once).</summary>
     public async Task<bool> NeverReadAsync(Guid userId, Guid bankAccountId, CancellationToken ct = default) =>
         await db.ScalarAsync<bool>("select ids_read_at is null from bank_accounts where user_id = $1 and id = $2", ct, userId, bankAccountId);
 
-    /// <summary>Keeps the ids of an account (the ones it has already stay), and, with a bank account, notes that they were read. Returns how many are new.</summary>
-    public async Task<int> AddAsync(Guid userId, Guid accountId, Guid? bankAccountId, IReadOnlyList<AccountIdValue> ids, CancellationToken ct = default) =>
+    /// <summary>Keeps the ids of an account (the ones it has already stay), the whole number when the account keeps it (<see cref="AccountNumbers"/>), and, with a bank account, notes that they were read. Returns how many are new.</summary>
+    public async Task<int> AddAsync(Guid userId, Guid accountId, Guid? bankAccountId, IReadOnlyList<AccountIdValue> ids, (string? Iban, string? Bic) whole = default, CancellationToken ct = default) =>
         await db.InTransactionAsync(async (conn, tx) =>
         {
             var (added, now) = (0, time.GetUtcNow());
@@ -28,6 +30,7 @@ public sealed class AccountIdStore(NpgsqlDataSource db, TimeProvider time)
                 added += await conn.ExecAsync(tx,
                     "insert into account_ids (user_id, account_id, kind, token, last4, created_at) values ($1, $2, $3, $4, $5, $6) on conflict (account_id, token) do nothing",
                     ct, userId, accountId, id.Kind, id.Token, id.Last4, now);
+            await AccountNumbers.WriteAsync(new ConnDb(conn, tx), box, userId, accountId, whole.Iban, whole.Bic, ct);
             if (bankAccountId is { } bank) await conn.ExecAsync(tx, "update bank_accounts set ids_read_at = $3 where user_id = $1 and id = $2", ct, userId, bank, now);
             return added;
         }, ct);

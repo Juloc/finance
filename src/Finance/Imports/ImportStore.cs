@@ -225,7 +225,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// split lines, a recomputing balance becomes an anchor, and every effect is recorded for the rollback. An account the file named and nobody had
     /// is made first, unless nothing would be written on it; the account a source ended on is remembered for the next file of that source.
     /// </summary>
-    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null, IReadOnlyList<SamePick>? same = null, ApplyProgress? applying = null)
+    public async Task<Result<ApplyOutcome>> ApplyAsync(Guid userId, Guid runId, byte[] digest, IReadOnlySet<int> keep, CancellationToken ct = default, JobProgress? progress = null, DateOnly? today = null, IReadOnlyList<SamePick>? same = null, ApplyProgress? applying = null, bool keepIban = false)
     {
         await ExpireAsync(userId, ct);
         Guid? written = null;
@@ -299,6 +299,8 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             Guid? Category(string? main, string? sub) => named.TryGetValue((Clamp(main), Clamp(sub)), out var id) ? id : null;
             // a file that names its account's reference gives the account the token it is found by as the other leg of a transfer
             if (!makeAccount && !stored.Source.Skipped && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
+            // the whole number, when the person wants it kept: only on the account the file's IBAN is of
+            if (stored.Source is { Skipped: false, Iban: { } whole } && Reference(stored.Source) is { } token) await AccountNumbers.FromFileAsync(inDb, box, userId, account, whole, token, keepIban, now, ct);
             var fresh = new List<(Guid Id, int Row, string Key)>();
             var confirmed = new List<Guid>();
             var sameNamed = new List<(Guid Id, int Row)>();

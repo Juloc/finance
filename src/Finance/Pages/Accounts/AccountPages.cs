@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// <summary>The form of an account (new or changed), shared by both pages: name, kind, bank, currency (only when new), group, whether it counts toward the net worth, and the reference for finding transfers.</summary>
 internal static class AccountForm
 {
-    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref, string leave = "/accounts", string? kind = null)
+    public static DialogCard Dialog(string titleKey, string action, FormState state, AccountDto? existing, IReadOnlyList<AccountGroup> all, string? deleteHref, string leave = "/accounts", string? kind = null, bool keepsIban = false, string? bic = null)
     {
         const string id = "dialog-form";
         var kinds = AccountStore.Kinds.Select(k => new Choice(k, "kind." + k)).ToArray();
@@ -27,13 +27,18 @@ internal static class AccountForm
         if (existing is null) fields.Add(AmountField.Currency("currency", "account.currency", state, [], "EUR"));
         if (all.Count > 1) fields.Add(new FormSelect("groupId", "account.group", state, [.. all.Select(g => new Choice(g.Id.ToString(), "", Text: g.Name.Length > 0 ? g.Name : null))], existing?.GroupId?.ToString() ?? all.FirstOrDefault(g => g.IsDefault)?.Id.ToString() ?? ""));
         fields.Add(new FormControl("iban", "account.iban", state, maxLength: 40, start: "").Hints("off").Raw("characters") is var iban && existing?.IbanLast4 is { } last ? iban.Hint("account.iban_kept", ("last4", last)) : iban.Hint("account.iban_hint"));
+        if (existing is null || AccountNumberPart.Fits(existing.Kind))
+        {
+            fields.Add(new FormControl("bic", "account.bic", state, maxLength: 20, start: bic ?? "").Hints("off").Raw("characters"));
+            fields.Add(new FormWide(new FormSwitch("keepIban", "account.keep_iban", state, keepsIban, "account.keep_iban_hint")));
+        }
         return new DialogCard(titleKey, leave, [new Form(action, new FormGrid([.. fields])) { Id = id }],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton(leave, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l');
     }
 
     public static AccountRequest Read(FormData f) => new(f.Get("name"), f.Get("kind") is { Length: > 0 } k ? k : "current", f.Get("institution"), f.Get("currency").ToUpperInvariant(),
-        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, null, null, f.Get("iban") is { Length: > 0 } iban ? iban : null, f.Get("ownKind") is { Length: > 0 } own ? own : null);
+        Guid.TryParse(f.Get("groupId"), out var g) ? g : null, null, null, f.Get("iban") is { Length: > 0 } iban ? iban : null, f.Get("ownKind") is { Length: > 0 } own ? own : null, f.Get("keepIban") == "1", f.Get("bic"));
 }
 
 /// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankzugang), by FinTS where the installation has it, or an account by hand.</summary>
@@ -112,7 +117,7 @@ public sealed class AccountEditPage(ReadAccountForm read, UpdateAccount update, 
     }
 
     public override void Define(PageBody page) =>
-        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit{_back}", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null, _leave));
+        page.Title("account.edit").AddDialog(AccountForm.Dialog("account.edit", $"/accounts/{_account!.Id}/edit{_back}", Form, _account, _view.Groups, _account.Source == "manual" ? $"/accounts/{_account.Id}/delete" : null, _leave, keepsIban: _view.KeepsIban, bic: _view.Bic));
 }
 
 /// <summary>The question before a manual account is deleted (an account with bookings, or in a budget's scope, is refused by the service and the page says so).</summary>

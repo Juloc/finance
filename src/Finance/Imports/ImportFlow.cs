@@ -223,7 +223,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     /// Applies the runs of an upload one after the other (the rows of each report their own progress). A plan that changed since the person looked ends the job as "changed": the new dry run of the file is kept and shown, and the
     /// person applies again with its digest. Nothing is written for a run after the one that changed.
     /// </summary>
-    public async Task<JobEnd> ApplyAsync(Guid userId, Guid uploadId, IReadOnlyList<ApplyRun> runs, DateOnly today, JobProgress job, CancellationToken ct)
+    public async Task<JobEnd> ApplyAsync(Guid userId, Guid uploadId, IReadOnlyList<ApplyRun> runs, DateOnly today, JobProgress job, CancellationToken ct, bool keepIban = false)
     {
         // the kept view of the file is stale after an apply, and it holds every row of it while the apply needs the room: let go of it first
         lists.Forget(userId, uploadId);
@@ -235,7 +235,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             progress.StartAccount(i);
             var run = runs[i];
-            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today, run.Same, progress);
+            var outcome = await imports.ApplyAsync(userId, run.RunId, Convert.FromHexString(run.Digest), run.Keep.ToHashSet(), ct, job, today, run.Same, progress, keepIban);
             // each account is its own transaction: what the runs before this one wrote stays, so the end names what was applied and what was not
             if (!outcome.Ok) log.LogWarning("Import: applying run {Number} of {Runs} failed: {Code} ({Applied} applied before)", i + 1, runs.Count, outcome.Error!.Code, applied);
             if (!outcome.Ok) return applied == 0 ? JobEnd.Failed(outcome.Error!) : new JobEnd("partial", new ApplyResult(total, applied, Rest(i), outcome.Error));
@@ -336,7 +336,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
         {
             var balance = r.Balance is { } b && r.Figure is { } figure ? new BalanceCheckDto(b.Outcome, b.Reason, MoneyJson.Text(figure.Money.Amount), figure.Money.Currency, figure.AsOf) : null;
             return new DryAccountDto(r.Id, r.Digest, r.Source.Key, r.Source.Name, r.Source.Currency, r.Source.IbanLast4, r.AccountId, r.Counts, balance, r.Source.MatchedBy,
-                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To, r.Source.Skipped, r.Source.Card is { } card ? Finance.Services.DryCardDto.Of(card) : null);
+                r.AccountId is null ? r.Source.MadeKind : null, r.AccountId is null && r.Source.MadeInstitution is { Length: > 0 } inst ? inst : null, r.Source.TurnOn, r.From, r.To, r.Source.Skipped, r.Source.Card is { } card ? Finance.Services.DryCardDto.Of(card) : null, r.Source is { Skipped: false, Iban: not null });
         })], view.Page(DryRunView.Coming, first).Value, view.Page(DryRunView.ProbablySame, first).Value, view.Page(DryRunView.Refused, first).Value);
     }
 }

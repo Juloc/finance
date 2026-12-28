@@ -1,3 +1,5 @@
+using Base.Data;
+using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Web.Settings;
@@ -40,11 +42,11 @@ public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
 
 /// <summary>What the page of an account shows: where it stands, its latest bookings, its bank and the last file. One trip.</summary>
 [NoTool("only feeds a page; read_accounts and read_bookings have the same figures")]
-public sealed class ReadAccountPlace(SettingRules rules, TimeProvider time) : Service<ById, AccountPlace>
+public sealed class ReadAccountPlace(SettingRules rules, TimeProvider time, SecretBox box) : Service<ById, AccountPlace>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, c.UserId, c.In.Id, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, box, c.UserId, c.In.Id, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
 }
 
 [Tool]
@@ -89,7 +91,7 @@ public sealed class DeleteGroup : Service<ById, None>
 }
 
 [Tool]
-public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanToken tokens) : Service<AccountRequest, AccountDto>
+public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanToken tokens, SecretBox box) : Service<AccountRequest, AccountDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -107,13 +109,22 @@ public sealed class CreateAccount(AppAuditStore audit, TimeProvider time, IbanTo
         var currency = MoneyJson.Currency(v, c.In.Currency);
         var fields = c.In.Fields(v, (await AccountsWrite.DefaultGroupAsync(c.Tx, c.UserId, c.Ct)).Id)!;
         var made = await AccountsWrite.CreateManualAsync(c.Tx, audit, time, tokens, c.UserId, fields, currency, c.Ct);
-        return made.Ok ? AccountDto.Of(made.Value, new(null, [])) : made.Error!;
+        if (!made.Ok) return made.Error!;
+        return await NumberAsync(c.Tx, box, time, tokens, c.UserId, made.Value, fields, c.Ct) ?? (Result<AccountDto>)AccountDto.Of(made.Value, new(null, []));
+    }
+
+    /// <summary>The whole number and the BIC of the account, as the fields say it.</summary>
+    internal static async ValueTask<Error?> NumberAsync(SqlTx tx, SecretBox box, TimeProvider time, IbanToken tokens, Guid userId, Account account, AccountFields f, CancellationToken ct)
+    {
+        var db = new Finance.Logic.TxDb(tx);
+        if (f.KeepIban is { } keep) await AccountNumbers.KeepAsync(db, userId, account.Id, keep, time.GetUtcNow(), ct);
+        return await AccountNumbers.TypedAsync(db, box, tokens, userId, account, f.Iban, f.Bic, ct);
     }
 }
 
 /// <summary>Changes an account. Whoever gave it a reference runs <see cref="LookForAccountTransfers"/> afterwards: the pairs it makes possible are looked for after the commit.</summary>
 [Tool]
-public sealed class UpdateAccount(TimeProvider time, IbanToken tokens) : Service<AccountChange, AccountDto>
+public sealed class UpdateAccount(TimeProvider time, IbanToken tokens, SecretBox box) : Service<AccountChange, AccountDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
@@ -129,7 +140,9 @@ public sealed class UpdateAccount(TimeProvider time, IbanToken tokens) : Service
     {
         var fields = c.In.Fields.Fields(new Validator(), (await AccountsWrite.DefaultGroupAsync(c.Tx, c.UserId, c.Ct)).Id)!;
         var updated = await AccountsWrite.UpdateAsync(c.Tx, time, tokens, c.UserId, c.In.Id, fields, c.Ct);
-        return updated.Ok ? AccountDto.Of(updated.Value.Account, CurrentBalance.Choose(updated.Value.Latest, updated.Value.Account.Currency)) : updated.Error!;
+        if (!updated.Ok) return updated.Error!;
+        if (await CreateAccount.NumberAsync(c.Tx, box, time, tokens, c.UserId, updated.Value.Account, fields, c.Ct) is { } refused) return refused;
+        return AccountDto.Of(updated.Value.Account, CurrentBalance.Choose(updated.Value.Latest, updated.Value.Account.Currency));
     }
 }
 
@@ -166,6 +179,18 @@ public sealed class SetAccountInSum(TimeProvider time) : Service<AccountInSum, A
 
     protected override async ValueTask<Result<AccountDto>> Run(Call<AccountInSum> c) =>
         await AccountsWrite.SetInSumAsync(c.Tx, time, c.UserId, c.In.Id, c.In.InSum, c.Ct) is { } account ? AccountDto.Of(account, new(null, [])) : Error.NotFound();
+}
+
+public sealed record AccountKeepsIban(Guid Id, bool Keep);
+
+/// <summary>Whether the whole IBAN of an account is kept, sealed, to be copied (<see cref="AccountNumbers"/>). Off deletes it.</summary>
+[NoTool("the owner alone decides on the page what is kept of an account number")]
+public sealed class SetAccountKeepsIban(TimeProvider time) : Service<AccountKeepsIban, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<AccountKeepsIban> c) =>
+        await AccountNumbers.KeepAsync(new Finance.Logic.TxDb(c.Tx), c.UserId, c.In.Id, c.In.Keep, time.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
 }
 
 /// <summary>Every account of the person that is not hidden, for "Was zählt wo".</summary>

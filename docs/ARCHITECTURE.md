@@ -38,7 +38,7 @@ create table accounts (
   name          text not null,                 -- the person's name for it; a sync never changes it
   institution   text not null default '',
   currency      currency_code,                 -- declared currency; balances carry their own (P0-2)
-  iban_token    bytea,                         -- HMAC-SHA256 of the normalised IBAN (section 1.3), never the IBAN
+  iban_token    bytea,                         -- HMAC-SHA256 of the normalised IBAN (section 1.3), never the IBAN (kept whole only on request: 078)
   iban_last4    text,
   source        text not null check (source in ('manual','file','enable_banking','fints')),
   is_active     boolean not null default true, -- owner field
@@ -289,6 +289,7 @@ create table bank_raw_reports (     -- a FinTS depot report (MT535), kept as the
   - `import_runs.plan`.
 - **Each ciphertext is bound to its row**: the associated data names the table, the column and the row's id (the connection id, the booking id), not only the owner. So a ciphertext copied into another row does not open there. The base's `SecretBox` takes one id as associated data, so `RowSecret` (slice 1c) gives it the first 16 bytes of SHA-256 over `table.column:<row id>`.
 - **The IBAN token** is an HMAC-SHA256 with a key derived from the server key by HKDF (`info = "finance/iban"`). Both are primitives of .NET (CODE-03).
+- **The whole IBAN, only when its owner asks for it** (migration 078, `AccountNumbers`): `accounts.keep_iban` (off for every account until its owner turns it on), `iban_sealed` (`RowSecret`, bound to table, column and row; a check keeps it null without `keep_iban`) and `bic` (the public name of a bank, in the clear). It is opened only for the page of the account and its window; no list, tool, share, capability, export or log has it. Turning it on asks the bank once more for the account's details (`bank_accounts.ids_read_at` back to null); a file's IBAN travels in the run's sealed plan and is kept by the apply only when asked for, and only on the account that has this token. An IBAN typed to be kept must have the right check digits, and for a bank's account it must be the one the bank named. Off deletes both.
 - **`secret.key` lies in the volume `data`, the database in the volume `db`** (base 0.4.3). A backup of both together is a secret: whoever has both can read the encrypted columns.
 - **Changing the private key or the FinTS PIN needs the current password**, as a password change does (AUTH-10).
 - **No secret is ever in an answer, a log or the audit.** A test checks the answers of the bank endpoints for it (section 9).

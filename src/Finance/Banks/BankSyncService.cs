@@ -187,7 +187,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             if (!await ids.NeverReadAsync(userId, account.Id, ct)) return;
             var reply = await client.GetAccountDetailsAsync(userId, app, account.Uid, psu, ct);
             if (!reply.Ok) return;
-            await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromEnableBanking(reply.Body, tokens), ct);
+            await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromEnableBanking(reply.Body, tokens), AccountIds.NumberOf(reply.Body), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning("Bank: the account ids could not be read ({Type})", e.GetType().Name); }
     }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Base.Accounts;
 using Base.Core;
 using Base.Data;
 using Base.Web.Settings;
@@ -21,6 +22,13 @@ public sealed record AccountPlace(AccountDto Account, string? Group, LatestBooki
 {
     /// <summary>The instalment purchases of a card of which a statement was read (14.15).</summary>
     public CardPlace? Card { get; init; }
+
+    /// <summary>The whole IBAN and the BIC, when the owner has them kept; only for the page.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AccountNumber Number { get; init; } = AccountNumber.None;
+
+    /// <summary>The look the number is shown in.</summary>
+    public char NumberLook { get; init; } = Looks.First;
 }
 
 /// <summary>A read of a bank with what it brought to each account.</summary>
@@ -70,11 +78,12 @@ public static class PlacesRead
 
     internal static string NotedOf(string accounts) => Standing.NotedSql.Replace("where user_id = $1", $"where user_id = $1 and account_id in ({accounts})");
 
-    public static async Task<Result<AccountPlace>> AccountAsync(SqlScope sql, SettingRules rules, Guid userId, Guid id, DateOnly today, CancellationToken ct)
+    public static async Task<Result<AccountPlace>> AccountAsync(SqlScope sql, SettingRules rules, SecretBox box, Guid userId, Guid id, DateOnly today, CancellationToken ct)
     {
         const string one = "$2::uuid";
         var batch = sql.Batch();
         var account = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 and id = $2", AccountStore.Read, userId, id);
+        var number = batch.Add($"select {AccountNumbers.Columns} from accounts where user_id = $1 and id = $2", r => AccountNumbers.Read(r, box, id), userId, id);
         var group = batch.Add("select g.name from accounts a join account_groups g on g.user_id = $1 and g.id = a.group_id where a.user_id = $1 and a.id = $2 and not g.is_default", r => r.GetString(0), userId, id);
         var balances = batch.Add(LatestBalances(one), BalanceStore.Read, userId, id);
         var noted = batch.Add(NotedOf(one), Standing.ReadNoted, userId, id);
@@ -94,7 +103,10 @@ public static class PlacesRead
         if (account.Items.Count == 0) return Error.NotFound();
         var a = account.Items[0];
         return new AccountPlace(AccountDto.Of(a, CurrentBalance.Choose(balances.Items, a.Currency)) with { Bank = bank.Items.FirstOrDefault(), Standings = Standing.Of(balances.Items, a.Currency, noted.Items) },
-            group.Items.FirstOrDefault(), latest.Value, Auto(person, rules), file.Items.FirstOrDefault()) { Card = totals.Items.Count == 0 ? null : Card() };
+            group.Items.FirstOrDefault(), latest.Value, Auto(person, rules), file.Items.FirstOrDefault()) 
+        {
+            Card = totals.Items.Count == 0 ? null : Card(), Number = number.Items[0], NumberLook = Looks.Of(SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(Looks.Key), Looks.AccountNumber),
+        };
 
         CardPlace Card()
         {

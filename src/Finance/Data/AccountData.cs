@@ -19,7 +19,7 @@ public sealed record GroupRequest(string? Name)
 }
 
 /// <summary>What a person types for an account; every field is checked by <see cref="Check"/> before anything is read or written.</summary>
-public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban, string? OwnKind = null)
+public sealed record AccountRequest(string? Name, string? Kind, string? Institution, string? Currency, Guid? GroupId, bool? InNetWorth, Guid? CountsAsId, string? Iban, string? OwnKind = null, bool? KeepIban = null, string? Bic = null)
 {
     public const int MaxName = 100, MaxInstitution = 100;
 
@@ -33,7 +33,11 @@ public sealed record AccountRequest(string? Name, string? Kind, string? Institut
         // a reference is an IBAN or an account number: letters and digits, spaces ignored; it is turned into a token at once and never stored
         var iban = Iban is null ? null : IbanToken.Normalise(Iban);
         if (iban is { Length: > 0 } && (iban.Length is < 8 or > 34 || !iban.All(char.IsAsciiLetterOrDigit))) v.Fail("iban", Validator.NotValid);
-        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth, CountsAsId, iban, OwnKind) : null;
+        // the whole number is kept to be copied into a payment, so a slip of the pen is said at once
+        else if (KeepIban == true && iban is { Length: > 0 } && !AccountIds.IsIban(iban)) v.Fail("iban", AccountNumbers.WrongIban);
+        var bic = string.IsNullOrWhiteSpace(Bic) ? Bic is null ? null : "" : AccountNumbers.Bic(Bic);
+        if (bic is null && !string.IsNullOrWhiteSpace(Bic)) v.Fail("bic", AccountNumbers.WrongBic);
+        return v.Ok ? new AccountFields(name, kind, institution, GroupId ?? defaultGroup, InNetWorth, CountsAsId, iban, OwnKind, KeepIban, bic) : null;
     }
 }
 
@@ -96,7 +100,8 @@ public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyL
 }
 
 /// <summary>An account for its form (edit, balance, delete) with the groups to choose from; for a new account only the groups.</summary>
-public sealed record AccountFormView(AccountDto? Account, IReadOnlyList<AccountGroup> Groups);
+/// <param name="KeepsIban">Whether the whole IBAN of the account is kept; <paramref name="Bic"/> its BIC.</param>
+public sealed record AccountFormView(AccountDto? Account, IReadOnlyList<AccountGroup> Groups, bool KeepsIban = false, string? Bic = null);
 
 /// <summary>Which account a form is about: none for a new one.</summary>
 public sealed record AccountLookup(Guid? Id);

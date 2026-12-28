@@ -13,7 +13,8 @@ public sealed record ConnectRequest(string? Institution, string? Country, string
 }
 public sealed record FinishRequest(string? State, string? Code, string? Error, string? Description = null);
 public sealed record ChoiceItem(Guid? BankAccountId, string? Choice, Guid? AccountId, string? Currency = null);
-public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts);
+/// <param name="KeepIban">The whole IBAN and the BIC of the accounts taken over are kept, to be copied (<see cref="Finance.Accounts.AccountNumbers"/>).</param>
+public sealed record ChoiceRequest(IReadOnlyList<ChoiceItem>? Accounts, bool KeepIban = false);
 
 /// <summary>The profile as a page sees it: the address to register at the provider (always), and the application when there is one. Never the key.</summary>
 public sealed record ProfileView(string RedirectUrl, string? AppId, string? Environment, bool? Active, DateTimeOffset? VerifiedAt);
@@ -308,7 +309,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         if (choices.Select(c => c.BankAccountId).Distinct().Count() != choices.Count) v.Fail("accounts", Validator.NotValid);
         if (v.Error is { } invalid) return invalid;
 
-        var done = await store.ChooseAsync(userId, connectionId, choices, ct);
+        var done = await store.ChooseAsync(userId, connectionId, choices, r.KeepIban, ct);
         if (!done.Ok) return done.Error!;
         wake.Wake();      // the first read does not wait for the next grain
         return (await store.FindAsync(userId, connectionId, ct))!;

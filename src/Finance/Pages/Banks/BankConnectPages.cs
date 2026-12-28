@@ -312,7 +312,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
             var (choice, account) = pick.StartsWith("existing:", StringComparison.Ordinal) ? ("existing", Guid.TryParse(pick["existing:".Length..], out var own) ? own : (Guid?)null) : (pick, null);
             picks.Add(new ChoiceItem(a.Id, choice, account, a.Currency is null && form.Get("c." + a.Id.ToString("N")) is { Length: 3 } cur ? cur : null));
         }
-        var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
+        var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks, form.Get("keepIban") == "1")));
         if (!done.Ok) return PageResult.From(done.Error!);
         var key = await StepAsync(c);
         return PageResult.Redirect(key is null ? BankLinks.Page(id) : SetupFrame.AfterStep(key), "banks.choose.done");
@@ -338,7 +338,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
                 new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 },
                 .. a.Currency is null ? new IComponent[] { new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") } : []] });
         }
-        IComponent[] fields = [new RowList(rows)];
+        IComponent[] fields = [new RowList(rows), new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")];
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", BankLinks.Page(_view.Connection.Id),
             [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],

@@ -46,6 +46,34 @@ public static partial class AccountIds
         return "DE" + (98 - rest).ToString("00", System.Globalization.CultureInfo.InvariantCulture) + bban;
     }
 
+    /// <summary>Whether a reference without spaces is an IBAN: its shape and its two check digits (the number with its first four characters moved to the end, letters as 10 to 35, leaves 1 mod 97).</summary>
+    public static bool IsIban(string normal)
+    {
+        if (!IbanShape().IsMatch(normal)) return false;
+        var rest = 0;
+        foreach (var c in normal[4..] + normal[..4]) rest = char.IsAsciiDigit(c) ? (rest * 10 + (c - '0')) % 97 : (rest * 100 + (c - 'A' + 10)) % 97;
+        return rest == 1;
+    }
+
+    /// <summary>The IBAN a reference is, or stands for (18 digits: a German bank code and a ten-digit number), else null.</summary>
+    public static string? IbanOf(string? reference)
+    {
+        if (reference is null) return null;
+        var normal = IbanToken.Normalise(reference);
+        if (IsIban(normal)) return normal;
+        return normal.Length == 18 && normal.All(char.IsAsciiDigit) ? GermanIban(normal[..8], normal[8..]) : null;
+    }
+
+    /// <summary>The IBAN and the BIC of an Enable Banking account object (<c>account_id.iban</c>, else an IBAN among <c>all_account_ids</c>; <c>account_servicer.bic_fi</c>).</summary>
+    public static (string? Iban, string? Bic) NumberOf(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return (null, null);
+        var iban = item.TryGetProperty("account_id", out var one) && one.ValueKind == JsonValueKind.Object ? IbanOf(Text(one, "iban")) : null;
+        if (iban is null && item.TryGetProperty("all_account_ids", out var all) && all.ValueKind == JsonValueKind.Array)
+            iban = all.EnumerateArray().Take(20).Where(x => x.ValueKind == JsonValueKind.Object).Select(x => IbanOf(Text(x, "identification"))).FirstOrDefault(x => x is not null);
+        return (iban, item.TryGetProperty("account_servicer", out var bank) && bank.ValueKind == JsonValueKind.Object ? AccountNumbers.Bic(Text(bank, "bic_fi")) : null);
+    }
+
     /// <summary>The bank code (8 digits) a German reference holds: of a German IBAN, or of 18 digits (bank code and a ten-digit account number); null for anything else. A bank code is public.</summary>
     public static string? BankCodeOf(string reference)
     {

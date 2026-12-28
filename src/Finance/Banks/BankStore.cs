@@ -263,7 +263,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
     /// have other keys, so a bank read into an account with history would double it silently), <c>skip</c> keeps the row and reads nothing of it. Then
     /// the connection is due at once (the caller wakes the runner).
     /// </summary>
-    public async Task<Result> ChooseAsync(Guid userId, Guid connectionId, IReadOnlyList<AccountChoice> choices, CancellationToken ct)
+    public async Task<Result> ChooseAsync(Guid userId, Guid connectionId, IReadOnlyList<AccountChoice> choices, bool keepIban, CancellationToken ct)
     {
         var group = (await groups.DefaultAsync(userId, ct)).Id;
         await using var conn = await db.OpenConnectionAsync(ct);
@@ -277,6 +277,12 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         foreach (var choice in choices)
             // a refusal leaves without a commit: nothing of the earlier choices stays
             if (await ApplyChoiceAsync(conn, tx, userId, connectionId, institution, provider, group, choice, ct) is { } refused) return refused;
+        if (keepIban)
+        {
+            var taken = new Finance.Logic.ConnDb(conn, tx);
+            foreach (var id in await taken.QueryAsync("select account_id from bank_accounts where user_id = $1 and connection_id = $2 and id = any($3) and account_id is not null", r => r.GetGuid(0), ct, userId, connectionId, choices.Select(c => c.BankAccountId).ToArray()))
+                await AccountNumbers.KeepAsync(taken, userId, id, true, time.GetUtcNow(), ct);
+        }
         await conn.ExecAsync(tx,
             """
             update bank_connections set next_run_at = $3, updated_at = $3 where user_id = $1 and id = $2 and state = 'active'

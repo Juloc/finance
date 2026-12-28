@@ -15,12 +15,13 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, ChooseCardPlans choose, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ChooseCardPlans choose, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
     private string _part = "bookings";
     private bool _write, _admin;
+    private char _look = Looks.First;
     private DateOnly _today;
 
     private AccountDto Account => _view.Account;
@@ -35,6 +36,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
+        _look = _view.NumberLook;
         if (_view.Card is null && _part == "rates") _part = "bookings";
         if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _view = _view with { Account = DepotValues.On(Account, d.Value) };
     }
@@ -47,6 +49,11 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         {
             var chosen = await c.Run(choose, new CardPlansChoice(version == "2" ? 2 : 1));
             return chosen.Ok ? PageResult.Redirect(CardWords.Href(id)) : PageResult.Fail(chosen.Error!);
+        }
+        if (form.Get("what") == "iban")
+        {
+            var kept = await c.Run(setKeeps, new AccountKeepsIban(id, form.Get("keepIban") == "1"));
+            return kept.Ok ? PageResult.Redirect(AccountLinks.Page(id) + "?part=details") : PageResult.Fail(kept.Error!);
         }
         var done = await c.Run(setInSum, new AccountInSum(id, form.Get("inSum") == "1"));
         return done.Ok ? PageResult.Redirect(AccountLinks.Page(id) + "?part=details") : PageResult.Fail(done.Error!);
@@ -83,6 +90,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
             if (p._write) p.Keys(ref h);
+            p.Number(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-choice"u8);
             new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
@@ -124,9 +132,11 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         else if (stand is not null) h.T("place.nothing_noted");
         foreach (var more in a.Standings.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Free, more.Currency)); }
         h.Close(Tag.Span);
+        var printed = _look == 'b' && _view.Number.Iban is not null;
+        if (printed) { h.Open(Tag.Span); h.Class("ak-number"u8); h.Text(AccountNumber.Grouped(_view.Number.Iban!)); if (_view.Number.Bic is { } bic) { h.Open(Tag.Span); h.Text("BIC " + bic); h.Close(Tag.Span); } h.Close(Tag.Span); }
         h.Open(Tag.Div); h.Class("ak-foot"u8);
         h.Open(Tag.Span); Read(ref h, a.Bank); h.Close(Tag.Span);
-        if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
+        if (!printed && a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         h.Close(Tag.Section);
     }
@@ -161,16 +171,30 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         h.Close(Tag.Div);
     }
 
+    /// <summary>The number of the account beside its card: look B copies all of it, look C opens the window. An administrator switches between the looks here.</summary>
+    private void Number(ref Html h)
+    {
+        if (!AccountNumberPart.Known(_view)) return;
+        if (_look == 'b' && _view.Number.Iban is not null) AccountNumberPart.Whole(_view, PartForm.B).Write(ref h);
+        if (_look == 'c') { h.Open(Tag.Div); h.Class("ak-tools"u8); new LinkButton(AccountNumberPart.Address(Account.Id), "place.number", ButtonKind.Neutral) { IconName = Ic.Copy, Dialog = true }.Write(ref h); h.Close(Tag.Div); }
+        if (_admin) new LookSwitch(Looks.AccountNumber, _look, Here + "?part=details").Write(ref h);
+    }
+
     private PlacePart Details()
     {
         var a = Account;
         IComponent? Change(string key) => _write ? new LinkButton(EditHref, key, ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true } : null;
-        List<PlaceFact> facts =
+        var (number, known) = (_view.Number, AccountNumberPart.Known(_view));
+        List<PlaceFact> facts = [new PlaceFact("account.name", new Text(a.Name), Change("place.rename"))];
+        if (!known || number.Iban is null || _look != 'a')
+            facts.Add(new PlaceFact("place.iban", number is { Keep: true, Iban: null } && a.Bank is not null ? new T("place.iban_next") : number.Iban is { } whole ? new Text(AccountNumber.Grouped(whole)) : a.IbanLast4 is { } last ? new Text("… " + last) : new T("place.missing"), Change("place.iban_change")));
+        if (known && _look == 'a') facts.AddRange(AccountNumberPart.Rows(_view));
+        if (_write && AccountNumberPart.Fits(a.Kind))
+            facts.Add(new PlaceFact(new Form(Here, new HiddenField("what", "iban"), new FormSwitch("keepIban", "account.keep_iban", Form, number.Keep, "account.keep_iban_hint")) { Id = "keep-iban", Autosave = true }));
+        facts.AddRange(
         [
-            new PlaceFact("account.name", new Text(a.Name), Change("place.rename")),
-            new PlaceFact("place.iban", a.IbanLast4 is { } last ? new Text("… " + last) : new T("place.missing"), Change("place.iban_change")),
             new PlaceFact("place.kind_bank", new Piece((ref Html h) => { h.T("kind." + a.Kind); if (a.Institution.Length > 0) { h.Text(" · "); h.Text(a.Institution); } })),
-        ];
+        ]);
         if (_view.Group is { } group) facts.Add(new PlaceFact("account.group", new Text(group), Change("place.group_change")));
         if (_write) facts.Add(new PlaceFact(new Form(Here, new FormSwitch("inSum", "place.in_sum", Form, a.InSum, "place.in_sum_hint")) { Id = "in-sum", Autosave = true }));
         return new PlacePart("place.part.details", null, new Card(null, new FactRows(facts)) { Flush = true }) { Name = "details" };

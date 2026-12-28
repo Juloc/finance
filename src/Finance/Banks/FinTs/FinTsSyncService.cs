@@ -88,7 +88,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
                 }
                 await store.AdoptBankKindAsync(userId, account.Id, known.CashAccountType, ct);
                 // the account's other identifications (number with bank code, depot number), kept at every read: the list is in hand, the write is idempotent
-                await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromFinTs(known, tokens), ct);
+                await ids.AddAsync(userId, account.AccountId, account.Id, AccountIds.FromFinTs(known, tokens), known.IsDepot ? default : (AccountIds.IbanOf(known.Iban), AccountNumbers.Bic(known.Bic)), ct);
                 var read = known.IsDepot ? await ReadDepotAsync(userId, client, bank, credentials, session, known, account, counts, ct) : await ReadCashAsync(userId, client, bank, credentials, session, known, account, counts, target.Id, runId, ct);
                 session = read.Session;
                 complete &= read.Complete;

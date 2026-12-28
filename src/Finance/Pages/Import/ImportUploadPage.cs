@@ -209,7 +209,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
                 var sames = form.GetAll("same").Select(k => k.Split(':')).Where(p => p.Length == 3 && Guid.TryParse(p[0], out _) && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _) && System.Text.RegularExpressions.Regex.IsMatch(p[2], "^[01][01][01][012]$")).Select(p => (Run: Guid.Parse(p[0]), Row: int.Parse(p[1], CultureInfo.InvariantCulture), Code: p[2])).ToArray();
                 var runs = new List<ApplyRun>();
                 for (var i = 0; Guid.TryParse(form.Get("run." + i), out var run); i++) runs.Add(new ApplyRun(run, form.Get("digest." + i), [.. keeps.Where(k => k.Run == run).Select(k => k.Row)], [.. sames.Where(k => k.Run == run).Select(k => new SamePick(k.Row, k.Code[0] == '1', k.Code[1] == '1', k.Code[2] == '1', (PurposePick)(k.Code[3] - '0')))]));
-                var started = await c.Run(apply, new ImportApplyIn(id, [.. runs]));
+                var started = await c.Run(apply, new ImportApplyIn(id, [.. runs], form.Get("keepIban") == "1"));
                 return started.Ok ? PageResult.Redirect(ImportAddress.To("/settings/import/" + id.ToString("D"), back, ("step", "dry"), ("job", started.Value.ToString("D")))) : PageResult.Again(Visible(started.Error!));
             }
             default:
@@ -621,6 +621,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
             apply.Add(new HiddenField("run." + i, d.Accounts[i].RunId.ToString("D")));
             apply.Add(new HiddenField("digest." + i, d.Accounts[i].Digest));
         }
+        if (n > 0 && d.Accounts.Any(a => a.HasIban)) apply.Add(new Card(null, new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")));
         page.Add(new Form(here, [.. apply]) { Id = "apply" });
         var back = new LinkButton(_runRows is not null || _list is not null ? overview : BackAddress(), "common.back", false) { IconName = Ic.Left };
         // a card's statement can hold no new booking and still say something new: what is owed and the instalments

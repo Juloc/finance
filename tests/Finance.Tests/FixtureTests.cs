@@ -11,7 +11,7 @@ namespace Finance.Tests;
 public class FixtureTests
 {
     /// <summary>The public sample IBANs; any other IBAN-shaped text in the test data may be somebody's account.</summary>
-    private static readonly HashSet<string> SampleIbans = [FinanzguruWorkbook.SampleIban];
+    private static readonly HashSet<string> SampleIbans = [FinanzguruWorkbook.SampleIban, "GB82WEST12345698765432"];
 
     [Fact]
     public void The_test_data_names_only_public_sample_IBANs()
