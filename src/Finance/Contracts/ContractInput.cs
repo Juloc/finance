@@ -10,7 +10,8 @@ public sealed record ProposalRequest(string? ProviderKey, string? Currency, stri
 /// <summary>A proposal answered as "ended" (on a day, or on the day of its last payment), as "the same as" an existing contract, and a change of a contract from a day.</summary>
 public sealed record ProposalEnded(ProposalRequest Proposal, DateOnly? EndsOn);
 public sealed record ProposalAttach(ProposalRequest Proposal, Guid? ContractId);
-public sealed record ContractChangeFrom(Guid Id, decimal? Amount, Guid? AccountId, DateOnly? From);
+/// <param name="Replaces">The change ahead that is edited (14.14): this one takes its place.</param>
+public sealed record ContractChangeFrom(Guid Id, decimal? Amount, Guid? AccountId, DateOnly? From, Guid? Replaces = null);
 /// <summary>The contracts (and proposals that were found) that become one with the survivor, and the name and category of the result; without them the survivor's.</summary>
 public sealed record MergeRequest(Guid? SurvivorId, Guid[]? AbsorbedIds, bool? Preview, ProposalRequest[]? Proposals = null, string? Name = null, Guid? CategoryId = null);
 public sealed record BookingContractRequest(Guid? ContractId, bool? None);
@@ -18,6 +19,8 @@ public sealed record BookingContractRequest(Guid? ContractId, bool? None);
 /// <summary>What a person may send about contracts, and the check of it: every wrong field is named (FORM-02), the day of a contract lies inside the dates the plan knows (<see cref="PlanDates"/>).</summary>
 public static class ContractInput
 {
+    public const int MaxNote = 2000;
+
     /// <summary>The filters and the grouping as the store reads them; what is no id, no rhythm or no grouping is named as wrong.</summary>
     public static ContractFilter Filter(Finance.Services.ContractsQuery q, Validator v)
     {
@@ -79,7 +82,7 @@ public static class ContractInput
         if (b.RenewMonths is not null) v.Int("renewMonths", b.RenewMonths, 1, 120);
         var customer = v.OptionalText("customerNumber", b.CustomerNumber, 100);
         var contact = v.OptionalText("contact", b.Contact, 300);
-        var note = v.OptionalText("note", b.Note, 2000, multiline: true);
+        var note = v.OptionalText("note", b.Note, MaxNote, multiline: true);
         var matchText = v.OptionalText("matchText", b.MatchText, 100);
         error = v.Error;
         return v.Ok

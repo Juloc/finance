@@ -145,6 +145,9 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
         if (hint.Code == "hint.double")
             return new("repeat", 0, hint.Link, (ref Html w) => w.T("start.imp.double"),
                 (ref Html w) => w.T("start.imp.double_sub", ("name", hint.Args["name"]), ("amount", amounts.Money(w, PlanText.Num(hint.Args["amount"]), hint.Args["currency"])), ("days", Days2(w, hint))), null);
+        if (hint.Code is "hint.planned" or "hint.planned_late")
+            return new(Ic.Calendar, 5, hint.Link, (ref Html w) => w.T(hint.Code == "hint.planned" ? "planned.is_it" : "start.imp.planned_late"),
+                (ref Html w) => w.T("start.imp.planned_sub", ("name", hint.Args["name"]), ("amount", amounts.Money(w, PlanText.Num(hint.Args["amount"]), hint.Args["currency"]))), null);
         if (parts is ["budget", var budgetId, ..] && Guid.TryParseExact(budgetId, "N", out var bid) && board.AllBudgets.FirstOrDefault(x => x.Id == bid) is { } budget)
         {
             var sign = board.Budgets.FirstOrDefault(x => x.Row.Id == bid);
@@ -229,7 +232,7 @@ internal static class StartWindows
 {
     public static void Use(ref Html h, StartHints hints)
     {
-        if (!hints.Items.Any(x => x.Code == "hint.double")) return;
+        if (!hints.Items.Any(x => x.Code is "hint.double" or "hint.planned" or "hint.planned_late")) return;
         h.Use("c/DialogHost.js");
         h.Use("p/StartPage.js");
     }

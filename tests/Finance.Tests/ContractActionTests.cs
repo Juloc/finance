@@ -136,7 +136,7 @@ public class ContractActionTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(60m, decimal.Parse(detail.Contract.Amount, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal((50m, 60m, Today.AddDays(-3), 20m), (decimal.Parse(detail.History[0].OldAmount, System.Globalization.CultureInfo.InvariantCulture), decimal.Parse(detail.History[0].NewAmount, System.Globalization.CultureInfo.InvariantCulture), detail.History[0].DetectedOn, detail.History[0].Percent));
         Assert.False((await RunAsync<ChangeContractFrom, ContractChangeFrom, None>(p, new ContractChangeFrom(made.Value, null, null, null))).Ok);   // nothing to change
-        Assert.False((await RunAsync<ChangeContractFrom, ContractChangeFrom, None>(p, new ContractChangeFrom(made.Value, 70m, null, Today.AddDays(5)))).Ok);   // a day to come
+        Assert.False((await RunAsync<ChangeContractFrom, ContractChangeFrom, None>(p, new ContractChangeFrom(made.Value, 70m, null, Today.AddYears(10).AddDays(1)))).Ok);   // too far ahead
     }
 
     [Theory]

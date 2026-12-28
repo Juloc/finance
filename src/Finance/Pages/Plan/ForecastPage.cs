@@ -45,10 +45,11 @@ internal static class ForecastText
 // the plan is read in two trips (what the person has, then the rows the budgets count, the past days and the rates) and a third for a currency other than EUR: 5 with the shell; 150 ms and 150 kB for a person with years of data (decision 7)
 [Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
-public sealed class ForecastPage(ReadForecastSheet read) : Page
+public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Page
 {
     private const string Shown = "shown", Switch = "on-";
     private ForecastSheet _sheet = null!;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -57,15 +58,25 @@ public sealed class ForecastPage(ReadForecastSheet read) : Page
         var r = await c.Run(read, new ForecastQuestion(c.Query("q")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _sheet = r.Value;
+        _write = c.Allows(FinanzenHost.Perm.Write);
     }
 
-    /// <summary>A switch, a choice of the picture or "Alles zurück": it leads to the forecast whose address says so. Nothing is stored.</summary>
-    public override ValueTask<PageResult> Post(PageContext c, FormData form)
+    /// <summary>A switch, a choice of the picture or "Alles zurück": it leads to the forecast whose address says so. Nothing is stored, but for "Merken": the payment played through becomes a planned one and leaves the address.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var a = ForecastAddress.Read(form.Get("q"));
         var shown = form.GetAll(Shown).Where(ForecastPlay.IsId).ToHashSet(StringComparer.Ordinal);
         a = ForecastPlay.Switched(a, shown, [.. shown.Where(id => form.Get(Switch + id) == "1")]) with { Open = "" };
         var set = (form.Get("set") ?? "").Split(':', 2);
+        if (set[0] is "keep" && int.TryParse(set[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var at) && a.Extra is { } all && at < all.Count)
+        {
+            var (day, figure) = (all[at].Day, PlanText.TryNum(all[at].Amount, out var amount) ? amount : 0m);
+            var name = all[at].Name.Length > 0 ? all[at].Name : form.Get("once-name");
+            var made = await c.Run(plan, new Finance.Planned.PlannedRequest(figure > 0 ? "income" : "expense", name, Math.Abs(figure), form.Get("once-currency"), Day: day));
+            if (!made.Ok) return PageResult.From(made.Error!);
+            var rest = all.Where((_, i) => i != at).ToList();
+            return PageResult.Redirect((a with { Extra = rest.Count > 0 ? rest : null, Open = ForecastPlay.Once }).Href(), "planned.added", action: new HintAction(PlannedWords.Href(made.Value), "planned.show"));
+        }
         a = set[0] switch
         {
             "signs" => a with { Signs = set[^1] is "largest" or "none" ? set[^1] : "" },
@@ -74,7 +85,7 @@ public sealed class ForecastPage(ReadForecastSheet read) : Page
             "back" => a.Back(),
             _ => a,
         };
-        return ValueTask.FromResult(PageResult.Redirect(a.Href()));
+        return PageResult.Redirect(a.Href());
     }
 
     public override void Define(PageBody page)
@@ -86,7 +97,7 @@ public sealed class ForecastPage(ReadForecastSheet read) : Page
             page.Add(new Card(null, new EmptyState(Ic.Clock, "forecast.empty.title", "forecast.empty.text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
-        page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
+        page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet, _write)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
         page.Add(new ActionBar(null, null,
             new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
             new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }));
@@ -178,7 +189,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
 }
 
 /// <summary>"Eingerechnet": from today's figure to the one at the end, one row for each kind of money; a row opens in place (a fold of the browser, no script).</summary>
-internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
+internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -224,7 +235,12 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
         h.Open(Tag.Summary); h.Class("fc-row"u8); Head(ref h, g, name); Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary);
         h.Open(Tag.Ul);
         for (var i = 0; i < g.Items.Count; i++) Item(ref h, g, g.Items[i]);
-        if (g.Kind == ForecastPlay.Once) { h.Open(Tag.Li); new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Neutral) { IconName = Ic.Plus, Dialog = true }.Write(ref h); h.Close(Tag.Li); }
+        if (g.Kind == ForecastPlay.Once)
+        {
+            // what "Merken" stores of a payment that has no name of its own, and its currency: the address knows neither
+            new HiddenField("once-name", h.Plain("forecast.once_payment")).Write(ref h); new HiddenField("once-currency", s.Currency).Write(ref h);
+            h.Open(Tag.Li); new LinkButton(ForecastPage.Choose("once", a), "forecast.once_payment", ButtonKind.Neutral) { IconName = Ic.Plus, Dialog = true }.Write(ref h); h.Close(Tag.Li);
+        }
         h.Close(Tag.Ul);
         h.Close(Tag.Details);
         ForecastPage.WriteSwitch(ref h, g.Kind, name, g.On);
@@ -271,9 +287,9 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
     {
         var name = x.Name.Length > 0 ? x.Name : ForecastText.Text(h, x.Id is ForecastPlay.Spend or ForecastPlay.Income ? "forecast.item." + x.Id : "forecast.once_payment");
         var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
-        h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8);
+        h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8); if (g.Kind == ForecastPlay.Once && !x.Planned && write) h.Class("fc-extra"u8);
         h.Open(Tag.Span); h.Class("fc-name"u8);
-        h.Open(Tag.B); h.Text(name); h.Close(Tag.B);
+        h.Open(Tag.B); if (x.Planned) { h.Open(Tag.A); h.Set(Attr.Href, "/planned/" + x.Id); h.Text(name); h.Close(Tag.A); } else h.Text(name); h.Close(Tag.B);
         h.Open(Tag.Small); Says(ref h, g, x); h.Close(Tag.Small);
         h.Close(Tag.Span);
         if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
@@ -285,8 +301,12 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
             h.Text(figure); Icon.WriteSmall(ref h, Ic.Edit); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("forecast.other_figure"); h.Close(Tag.Span);
             h.Close(Tag.A);
         }
-        if (g.Kind == ForecastPlay.Once)
-            new Button("forecast.drop", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true, Name = "set", Value = "drop:" + Enumerable.Range(0, ForecastService.MaxExtra).First(n => ForecastPlay.OnceId(n).ToString("D") == x.Id), Words = [("name", name)] }.Write(ref h);
+        if (g.Kind == ForecastPlay.Once && !x.Planned)
+        {
+            var n = Enumerable.Range(0, ForecastService.MaxExtra).First(n => ForecastPlay.OnceId(n).ToString("D") == x.Id).ToString(CultureInfo.InvariantCulture);
+            if (write) { h.Open(Tag.Span); h.Class("fc-keep"u8); new Button("forecast.keep", ButtonKind.Neutral) { IconName = Ic.Bookmark, Size = ButtonSize.Small, Name = "set", Value = "keep:" + n }.Write(ref h); h.Close(Tag.Span); }
+            new Button("forecast.drop", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true, Name = "set", Value = "drop:" + n, Words = [("name", name)] }.Write(ref h);
+        }
         ForecastPage.WriteSwitch(ref h, x.Id, name, x.On);
         h.Close(Tag.Li);
     }
@@ -294,6 +314,7 @@ internal sealed class ForecastPlayPart(ForecastSheet s) : IComponent
     /// <summary>The one line under a name: when it comes, or what is different now.</summary>
     private void Says(ref Html h, PlayGroup g, PlayItem x)
     {
+        if (x.Planned) { h.T("booking.planned_mark"); h.Text(" · "); }
         if (!x.On) h.T("forecast.not_counted");
         else if (x.Changed) h.T("forecast.else", "sum", ForecastText.Figure(h, x.Was, x.Currency));
         else if (x.Late) h.T("forecast.late");

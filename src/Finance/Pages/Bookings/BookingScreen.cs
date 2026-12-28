@@ -107,6 +107,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         if (!Guest)
         {
             Fact(ref h, "booking.contract_short", item.Contract?.Name ?? h.Plain("booking.none_m"), "clock", 6, item.Contract is { } linked ? "/contracts/" + linked.Id : editor ? Here + "/contract" : null);
+            if (item.Planned is { } planned) Fact(ref h, "planned.title", planned.Name, Ic.Calendar, 5, PlannedWords.Href(planned.Id));
             Fact(ref h, "booking.collection_short", collections.Length > 0 ? collections : h.Plain("booking.none_f"), Ic.Folder, 1, editor ? Here + "/collections" : null);
         }
         // the balance of the account after this one: the end of its day, and said as such when the day has more rows
@@ -115,7 +116,8 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Close(Tag.Div);
     }
 
-    private static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null)
+    /// <summary>One fact as a tile: the sign, the word over it and the value. The page of a planned payment shows its facts the same way.</summary>
+    internal static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null)
     {
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);

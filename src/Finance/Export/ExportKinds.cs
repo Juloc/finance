@@ -94,6 +94,10 @@ public static class ExportKinds
         new("contract_price_changes", "contract_price_changes", [U("id"), U("contract_id", "contracts"), N("old_amount"), N("new_amount"), N("percent"), D("detected_on"), U("evidence_id", "bookings"), S("status"), T("created_at")], Id),
         new("contract_aliases", "contract_aliases", [U("contract_id", "contracts"), S("provider_key"), T("created_at")], ["contract_id", "provider_key"]),
         new("contract_changes", "contract_changes", [U("id"), U("contract_id", "contracts"), S("kind"), D("day"), N("old_amount"), N("new_amount"), U("old_account_id"), U("new_account_id"), D("old_ends_on"), S("alias_key"), J("booking_ids"), T("created_at"), T("undone_at")], Id),
+        // version 5: what a person knows of tomorrow (14.13, 14.14)
+        new("contract_changes_ahead", "contract_changes_ahead", [U("id"), U("contract_id", "contracts"), D("day"), N("amount"), U("account_id", "accounts"), T("created_at"), T("updated_at")], Id),
+        new("planned_payments", "planned_payments", [U("id"), S("direction"), M("amount"), S("currency"), B("is_about"), D("planned_on"), D("planned_month"), S("name"), U("account_id", "accounts"), U("category_id", "categories"),
+            U("contract_id", "contracts"), S("note"), S("state"), U("booking_id", "bookings"), S("met_source"), T("met_at"), T("created_at"), T("updated_at")], Id),
         new("contract_dismissals", "contract_dismissals", [S("provider_key"), S("currency"), new("amount", ColType.Num, Missing: "0"), T("dismissed_at"), new("answer", ColType.Text, Missing: "ignored")], ["provider_key", "currency", "amount"]),
         new("hint_answers", "hint_answers", [S("key"), S("answer"), T("answered_at")], ["key"]),
         new("budget_proposal_dismissals", "budget_proposal_dismissals", [U("category_id", "categories"), T("dismissed_at")], ["category_id"]),

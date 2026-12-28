@@ -130,10 +130,10 @@ public partial class ContractPlanTests
         Assert.Empty((await ViewAsync(p)).Hints);
         Assert.True((await UndoAsync(p, hint.Key)).Ok);
 
-        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, "/contracts", ("do", "stop"), ("id", contract.ToString()))).Status);
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{contract}/cancel", ("endsOn", MonthsAgo(4, 1).ToString("yyyy-MM-dd")))).Status);
         var ended = Assert.Single((await ViewAsync(p)).Items);
         Assert.Equal((true, MonthsAgo(4, 1)), (ended.Ended, ended.EndsOn!.Value));
-        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts?undo=end&r=1&id={contract}&e=")).Status);
+        Assert.Equal(System.Net.HttpStatusCode.SeeOther, (await PostAsync(p, $"/contracts/{contract}/cancel?undo=cancel&id={contract}&s=none&e=&cs=&cc=")).Status);
         var back = Assert.Single((await ViewAsync(p)).Items);
         Assert.Equal((false, (DateOnly?)null), (back.Ended, back.EndsOn));
 
@@ -265,8 +265,8 @@ public partial class ContractPlanTests
         // the day to cancel by is said once, in the card "Kündigung" with its key
         var due = await PageAsync(p, $"/contracts/{deadline}");
         Assert.DoesNotContain("Fitness Beispiel kündigen?", due);
-        Assert.Contains("Kündigung vermerken", due);
-        var cancelled = await PostAsync(p, $"/contracts/{deadline}", ("do", "cancel"), ("id", deadline.ToString()));
+        Assert.Contains($"/contracts/{deadline}/cancel", due);
+        var cancelled = await PostAsync(p, $"/contracts/{deadline}/cancel", ("endsOn", ""));
         Assert.StartsWith($"/contracts/{deadline}", cancelled.Location);
         Assert.DoesNotContain("Fitness Beispiel kündigen?", await PageAsync(p, $"/contracts/{deadline}"));
     }

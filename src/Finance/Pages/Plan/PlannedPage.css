@@ -1,0 +1,11 @@
+/* The page of one planned payment: a large amount, and set-in trays that tell the question and the facts apart. Tokens only; the tiles are those of the page of a booking. */
+.pv { display: grid; padding-top: var(--s2); grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
+.pv-top { display: flex; align-items: center; gap: var(--s4); min-width: 0; }
+.pv-sum { display: grid; min-width: 0; }
+.pv-sum .bp-amount { text-align: start; }
+.pv-tray { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); margin: 0; padding: var(--s4); border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+.pv-tray > * { margin: 0; }
+/* the booking that is asked about is a raised row in its tray; a fact that stands alone has the whole line */
+.pv-tray > .list { padding: 4px var(--s3); border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
+.pv-tray .bp-fact:only-child { grid-column: 1 / -1; }
+@media (max-width: 599px) { .pv-tray { padding: var(--s3); } .pv-tray > .list { padding: 4px var(--s2); } }

@@ -8,6 +8,9 @@ namespace Finance.Forecast;
 /// <summary>One line of a kind: a contract, a budget, a goal, a noted booking, a habit or a one-off payment. <see cref="Figure"/> is what it counts with (without a sign, in its own currency), <see cref="Was"/> what it is without the change.</summary>
 public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, decimal Was, string Currency, bool Income, DateOnly Day, string? Cycle = null, int Interval = 1, bool Late = false, decimal? Left = null, decimal? Usual = null, DateOnly? Until = null, decimal? PerMonth = null)
 {
+    /// <summary>A payment the person planned and that is stored (14.13), not one played through in the address.</summary>
+    public bool Planned { get; init; }
+
     public bool Changed => Figure != Was;
 }
 
@@ -66,7 +69,7 @@ public static class ForecastPlay
     {
         var kind = Kind(m);
         if (kind == Saving ? !a.Saving : a.IsOff(kind)) return false;
-        if (kind == Once) return a.Extra is not { } extra || Enumerable.Range(0, extra.Count).All(n => OnceId(n) != m.RefId || !extra[n].Off);
+        if (m.Source == ExtraSource) return a.Extra is not { } extra || Enumerable.Range(0, extra.Count).All(n => OnceId(n) != m.RefId || !extra[n].Off);
         return !a.IsOff(Id(m));
     }
 

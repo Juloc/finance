@@ -50,6 +50,9 @@ public sealed record ContractRow(Guid Id, string Direction, string Name, string 
     /// <summary>A running contract no payment was ever linked to ("Noch keine Zahlung gefunden"): there is nothing it could miss, so nothing is reported month after month.</summary>
     public bool NoPaymentYet { get; init; }
 
+    /// <summary>The changes that are still to come before the contract ends (14.14), in the order of their days: <see cref="Amount"/> and the sums are those of today.</summary>
+    public IReadOnlyList<ChangeAheadRow> Ahead { get; init; } = [];
+
     /// <summary>A confirmed cancellation of a contract that still runs: it is paid and counted until its last day.</summary>
     public bool Cancelled => !Ended && CancelState == "confirmed";
 }
@@ -140,8 +143,11 @@ public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, str
 /// <summary>One contract with what its page shows besides it: its latest payments (at most <see cref="ContractStore.PaymentsShown"/>), the price change waiting for an answer, and the contracts it could be merged with.</summary>
 public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<ContractPayment> Payments, PriceChangeRow? PriceChange, IReadOnlyList<ContractName> MergeWith, IReadOnlyList<PriceChangeRow> History, IReadOnlyList<ContractChangeRow> Changes)
 {
-    /// <summary>The last day "Ist gekündigt" proposes: the one the contract has already, else the end of the term that can still be left, else the day before the next payment. Null for a contract that has ended or is cancelled.</summary>
+    /// <summary>The last day "Gekündigt" proposes: the one the contract has already, else the end of the term that can still be left, else the day before the next payment. Null for a contract that has ended or is cancelled.</summary>
     public DateOnly? SuggestedEnd { get; init; }
+
+    /// <summary>The open planned payments that belong to the contract (14.13).</summary>
+    public IReadOnlyList<Finance.Services.PlannedView> Planned { get; init; } = [];
 
     /// <summary>The payments of this year, newest first, and the first day anything was paid; for the page, not part of the answer of the tool.</summary>
     [JsonIgnore] public IReadOnlyList<ContractPayment> ThisYear { get; init; } = [];
@@ -174,10 +180,12 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
 
     /// <summary>
     /// SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts
-    /// nowhere; a debit that came back (one booked refund of it, <c>refund_of_id</c>, of at least its amount) was not paid.
+    /// nowhere; a debit that came back (one booked refund of it, <c>refund_of_id</c>, of at least its amount) was not paid. A booking that is a planned payment (14.13) is a single one: it meets no regular payment, is no
+    /// price change and says nothing about the rhythm.
     /// </summary>
     public static string Paid(string b) => $"{b}.ended_at is null and not exists (select 1 from bookings back where back.user_id = {b}.user_id and back.refund_of_id = {b}.id "
-        + $"and back.status = 'booked' and not back.is_ignored and back.ended_at is null and back.amount >= -{b}.amount)";
+        + $"and back.status = 'booked' and not back.is_ignored and back.ended_at is null and back.amount >= -{b}.amount) "
+        + $"and not exists (select 1 from planned_payments one where one.user_id = {b}.user_id and one.booking_id = {b}.id)";
 
     private static readonly string Columns =
         $"""
@@ -278,6 +286,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         private readonly SqlBatch.Rows<(Guid Contract, Payment Payment)> _payments;
         private readonly SqlBatch.Rows<(Guid Account, DateOnly? Day)> _read;
         private readonly SqlBatch.Rows<string> _answered;
+        private readonly SqlBatch.Rows<ChangeAhead> _ahead;
         private readonly DateOnly _today;
         private List<ContractRow>? _rows;
 
@@ -288,6 +297,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             _payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
             _read = batch.Add(ReadToSql, r => ReadToRow(r, zone), userId, today);
             _answered = batch.Add("select key from hint_answers where user_id = $1 and key like 'rename:%'", r => r.GetString(0), userId);
+            _ahead = ChangesAhead.AddAll(batch, userId);
         }
 
         internal IReadOnlyList<Raw> Raws => _raws.Items;
@@ -299,7 +309,8 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         {
             if (_rows is not null) return _rows;
             var (payments, readTo) = (Payments(), ReadTo());
-            var rows = _raws.Items.Select(r => Derive(r, _today, payments.GetValueOrDefault(r.Id) ?? [], readTo)).ToList();
+            var ahead = _ahead.Items.ToLookup(a => a.ContractId);
+            var rows = _raws.Items.Select(r => Derive(r, _today, payments.GetValueOrDefault(r.Id) ?? [], readTo) with { Ahead = [.. ahead[r.Id].Where(a => !(a.Day > r.Fields.EndsOn)).Select(a => new ChangeAheadRow(a.Id, a.Day, a.Amount is { } to ? MoneyJson.Text(to) : null, a.AccountId))] }).ToList();
             return _rows = ContractRenames.Open(rows, _answered.Items.ToHashSet(StringComparer.Ordinal));
         }
 
@@ -308,9 +319,10 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         /// <summary>The contracts the future expects something of: active, counting as fixed costs, not over before <paramref name="endedSince"/>, and their payments not stopped.</summary>
         public List<ExpectedContract> Expected(DateOnly endedSince)
         {
+            var ahead = _ahead.Items.ToLookup(a => a.ContractId);
             var (payments, stopped) = (Payments(), Rows().Where(r => r.StoppedSince is not null).Select(r => r.Id).ToHashSet());
             return [.. _raws.Items.Where(r => Counted(r.Fields, endedSince) && !stopped.Contains(r.Id)).Select(r => new ExpectedContract(r.Id, r.Fields.Name, r.Fields.Direction, r.Fields.Amount, r.Fields.Currency,
-                r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, DateOnly.FromDateTime(r.CreatedAt.UtcDateTime), payments.GetValueOrDefault(r.Id) ?? []))];
+                r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, DateOnly.FromDateTime(r.CreatedAt.UtcDateTime), payments.GetValueOrDefault(r.Id) ?? []) { Ahead = [.. ahead[r.Id]] })];
         }
 
         /// <summary>The contracts whose payments are no everyday spending: the expected ones and those that stopped.</summary>
@@ -480,6 +492,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var digits = batch.Add("select a.iban_last4 from contracts c join accounts a on a.user_id = c.user_id and a.id = c.account_id where c.user_id = $1 and c.id = $2 and a.iban_last4 is not null",
             r => r.GetString(0), userId, id);
+        var planned = Finance.Planned.PlannedStore.AddList(batch, userId, id, open: true);
         await batch.RunAsync(ct);
         var newest = log.Items.FirstOrDefault(l => !l.Item9).Item1;
         var raw = standing.Raws.FirstOrDefault(r => r.Id == id);
@@ -489,7 +502,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var hints = answers.Apply(ContractHints.Of(rows, changes.Items, today))
             .Where(h => h.Answer is null && (asked.Contains(h.Key) || (h.Key.StartsWith("contract:", StringComparison.Ordinal) || h.Key.StartsWith("rename:", StringComparison.Ordinal)) && h.Key.Contains(own, StringComparison.Ordinal))).ToList();
         return new(rows.First(r => r.Id == id), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Planned = [.. planned.Items.Select(p => Finance.Services.PlannedView.Of(p, today))], Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
     }
 
     private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)
@@ -561,6 +574,8 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             if (changed == 0) return Error.NotFound();
             // an amount set in the form holds from today, like "Geändert ab" (an amount in another currency is not a change of the price)
             if (before is [var old] && old.Currency == f.Currency && old.Amount != f.Amount) await SetPriceAsync(db, userId, id, old.Amount, f.Amount, Today, ct);
+            // an amount ahead in the old currency says nothing about the new one
+            if (before is [var was] && was.Currency != f.Currency) await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and contract_id = $2 and amount is not null", ct, userId, id);
             // a person's manual and none are never touched; the rest is judged again against the contract as it is now
             await RelinkAsync(db, userId, ct);
             return Result.Success;
@@ -569,10 +584,10 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     }
 
     /// <summary>
-    /// "Ist gekündigt": the contract gets its last day and the state "confirmed". It runs until that day and counts as a fixed cost until then, and nothing is expected after it; the deadline to cancel by is gone. Without
+    /// "Gekündigt": the contract gets its last day and the state "confirmed". It runs until that day and counts as a fixed cost until then, and nothing is expected after it; the deadline to cancel by is gone. Without
     /// <paramref name="endsOn"/> it ends on the proposed day (<see cref="ContractDetail.SuggestedEnd"/>). A contract that is cancelled already takes the new day; one that has ended has nothing to cancel. The last day.
     /// </summary>
-    public async Task<Result<DateOnly>> CancelAsync(IWriteDb db, Guid userId, Guid id, DateOnly? endsOn, CancellationToken ct = default)
+    public async Task<Result<DateOnly>> CancelAsync(IWriteDb db, Guid userId, Guid id, DateOnly? endsOn, DateOnly? cancelledOn = null, string? note = null, CancellationToken ct = default)
     {
         await LockAllAsync(db, userId, ct);
         var found = await db.QueryAsync($"select {Columns} from contracts c where c.user_id = $1 and c.id = $2 for update", ReadRaw, ct, userId, id);
@@ -580,7 +595,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var (raw, today) = (found[0], Today);
         if (Derive(raw, today, []).Ended) return Error.Conflict("contract.already_ended", "This contract has ended already.");
         var end = endsOn ?? SuggestedEnd(raw, today, today) ?? raw.Fields.EndsOn ?? today;
-        await db.ExecAsync("update contracts set ends_on = $3, cancel_state = 'confirmed', cancel_confirmed_on = coalesce(cancel_confirmed_on, $4), updated_at = $5 where user_id = $1 and id = $2", ct, userId, id, end, today, time.GetUtcNow());
+        await db.ExecAsync("update contracts set ends_on = $3, cancel_state = 'confirmed', cancel_confirmed_on = coalesce($4, cancel_confirmed_on), updated_at = $5, note = coalesce($6, note) where user_id = $1 and id = $2", ct, userId, id, end, cancelledOn, time.GetUtcNow(), note);
         await RelinkAsync(db, userId, ct);
         await audit.AddAsync(db, userId, "contract.cancelled", id, null, ct);
         return end;
@@ -902,6 +917,68 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         return done.Ok ? Result.Success : done.Error!;
     }
 
+    /// <summary>
+    /// "Geändert ab" for a day to come: kept apart from the contract's amount of today (<see cref="ChangesAhead"/>), one per day; a second one for the same day takes its place. What is the same as just before that day is no change.
+    /// <paramref name="replaces"/> is the change ahead that is edited: it goes, whatever its day was; when the new day has come, the change is made at once.
+    /// </summary>
+    public async Task<Result> ChangeFromAsync(IWriteDb db, Guid userId, Guid id, decimal? amount, Guid? accountId, DateOnly from, Guid? replaces, CancellationToken ct = default)
+    {
+        await LockAllAsync(db, userId, ct);
+        if (replaces is { } old && await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and id = $2 and contract_id = $3", ct, userId, old, id) == 0) return Error.NotFound();
+        if (from <= Today) return await ChangeAsync(db, userId, id, amount, accountId, from, ct);
+        var found = await db.QueryAsync("select amount, account_id, currency, ends_on from contracts where user_id = $1 and id = $2 for update", r => (Amount: r.GetDecimal(0), Account: Id(r, 1), Currency: r.GetString(2), Ends: Day(r, 3)), ct, userId, id);
+        if (found.Count == 0) return Error.NotFound();
+        var now = found[0];
+        if (now.Ends < from) return Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["from"] = "contract.change_after_end" } };
+        var ahead = (await ChangesAhead.OfAsync(db, userId, id, ct)).Where(a => a.Day != from).ToList();
+        var before = ChangesAhead.On(now.Amount, now.Account, ahead, from);
+        var newAmount = amount is { } a ? Math.Round(a, Money.Digits(now.Currency), MidpointRounding.AwayFromZero) : before.Amount;
+        decimal? price = newAmount == before.Amount ? null : newAmount;
+        var account = accountId == before.AccountId ? null : accountId;
+        if (price is null && account is null)
+        {
+            await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and contract_id = $2 and day = $3", ct, userId, id, from);
+            return Result.Success;
+        }
+        if (ahead.Count >= ChangesAhead.MaxPerContract) return Error.Conflict("contract.too_many_changes", "There are too many changes ahead.");
+        try
+        {
+            await db.ExecAsync(
+                """
+                insert into contract_changes_ahead (id, user_id, contract_id, day, amount, account_id, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7)
+                on conflict (contract_id, day) do update set amount = excluded.amount, account_id = excluded.account_id, updated_at = excluded.updated_at
+                """, ct, replaces ?? Ids.New(), userId, id, from, price, account, time.GetUtcNow());      // an edited one keeps its address
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }      // an account of somebody else
+        await audit.AddAsync(db, userId, "contract.change_planned", id, new Dictionary<string, string> { ["price"] = (price is not null).ToString(), ["account"] = (account is not null).ToString() }, ct);
+        return Result.Success;
+    }
+
+    /// <summary>A change ahead is taken out before its day: the contract stays as it is.</summary>
+    public async Task<Result<Guid>> RemoveChangeAheadAsync(IWriteDb db, Guid userId, Guid changeId, CancellationToken ct = default)
+    {
+        await PersonLock.TakeAsync(db, userId, ct);
+        var gone = await db.QueryAsync("delete from contract_changes_ahead where user_id = $1 and id = $2 returning contract_id", r => r.GetGuid(0), ct, userId, changeId);
+        return gone.Count == 0 ? Error.NotFound() : gone[0];
+    }
+
+    /// <summary>
+    /// The changes whose day has come become the contract's amount and account, exactly like "Geändert ab" with that day (history, way back); the row ahead goes with it, so a second run finds nothing. A contract that is over keeps its changes: when it
+    /// runs on after all they are due at once.
+    /// </summary>
+    private async Task ApplyChangesAsync(Guid userId, DateOnly today, CancellationToken ct) => await sources.Write.InTransactionAsync(async (conn, tx) =>
+    {
+        var db = new ConnDb(conn, tx);
+        const string due = "from contract_changes_ahead a join contracts c on c.user_id = a.user_id and c.id = a.contract_id where a.user_id = $1 and a.day <= $2 and c.is_active and (c.ends_on is null or c.ends_on >= $2)";
+        if ((await db.QueryAsync("select count(*) " + due, r => r.GetInt64(0), ct, userId, today))[0] == 0) return;
+        await LockAllAsync(db, userId, ct);
+        foreach (var change in await db.QueryAsync("select a.id, a.contract_id, a.day, a.amount, a.account_id " + due + " order by a.contract_id, a.day", ChangesAhead.Read, ct, userId, today))
+        {
+            await ChangeCoreAsync(db, userId, change.ContractId, change.Amount, change.AccountId, change.Day, true, ct);
+            await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and id = $2", ct, userId, change.Id);
+        }
+    }, ct);
+
     /// <summary><see cref="ChangeAsync"/>; with <paramref name="log"/> a change is kept in the contract's changes so that it can be taken back (the attach of a proposal keeps its own line).</summary>
     private async Task<Result<bool>> ChangeCoreAsync(IWriteDb db, Guid userId, Guid id, decimal? amount, Guid? accountId, DateOnly from, bool log, CancellationToken ct)
     {
@@ -1020,7 +1097,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     }
 
     /// <summary>
-    /// The job <c>contracts</c> (ARCHITECTURE 14.5): for every person with an active contract, the price changes of their contracts. A proposal is refreshed while it
+    /// The job <c>contracts</c> (ARCHITECTURE 14.5): for every person with an active contract, the changes ahead whose day has come (14.14) and then the price changes of their contracts. A proposal is refreshed while it
     /// stays pending; it goes when the payments agree with the contract again; an ignored amount is not proposed again, a confirmed one that comes back is.
     /// </summary>
     public async Task DetectPriceChangesAsync(CancellationToken ct = default)
@@ -1029,14 +1106,18 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         foreach (var userId in await sources.Write.QueryAsync("select distinct user_id from contracts where is_active", r => r.GetGuid(0), ct))
         {
             // one person that fails (a database error, a row that cannot be read) is logged and skipped: the others are still done today
-            try { await DetectForAsync(userId, today, ct); }
+            try
+            {
+                await ApplyChangesAsync(userId, today, ct);
+                await DetectForAsync(userId, today, ct);
+            }
             catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "The price changes of one person could not be looked for."); }
         }
     }
 
     private async Task DetectForAsync(Guid userId, DateOnly today, CancellationToken ct)
     {
-        var contracts = await sources.Write.QueryAsync("select id from contracts where user_id = $1 and is_active", r => r.GetGuid(0), ct, userId);
+        var contracts = await sources.Write.QueryAsync("select id from contracts where user_id = $1 and is_active and (ends_on is null or ends_on >= $2)", r => r.GetGuid(0), ct, userId, today);
         // the newest payments of each contract, however old: the ones before the newest tell how much the amount usually varies
         var linked = (await sources.Write.QueryAsync(
             $"""
@@ -1064,6 +1145,8 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
                     (amount, since) = (row.GetDecimal(0), Day(row, 1));
                 }
                 var change = PriceChanges.Find(amount, [.. linked[id]], today, since);
+                // a payment that has the amount of a change ahead already says nothing new
+                if (change is not null && (await new ConnDb(conn, tx).QueryAsync("select 1 from contract_changes_ahead where user_id = $1 and contract_id = $2 and amount = $3 limit 1", r => r.GetInt32(0), ct, userId, id, change.NewAmount)).Count > 0) change = null;
                 await conn.ExecAsync(tx, "delete from contract_price_changes where user_id = $1 and contract_id = $2 and status = 'pending' and new_amount is distinct from $3", ct, userId, id, change?.NewAmount);
                 if (change is null) return;
                 // a pending proposal for the same amount is refreshed (the payments since may have moved its evidence); a confirmed one that comes back is pending again; an ignored one stays ignored

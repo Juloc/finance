@@ -14,8 +14,8 @@ public static class ContractHints
     public static IEnumerable<Hint> Of(IEnumerable<ContractRow> contracts, IEnumerable<PriceChangeRow> changes, DateOnly today)
     {
         var all = contracts as IReadOnlyList<ContractRow> ?? [.. contracts];
-        // of a contract that gets nothing any more only that is said
-        var quiet = all.Where(c => c.StoppedSince is not null && !c.InQuestion).Select(c => c.Id).ToHashSet();
+        // of a contract that gets nothing any more only that is said, of one that is over nothing at all
+        var quiet = all.Where(c => c.Ended || c.StoppedSince is not null && !c.InQuestion).Select(c => c.Id).ToHashSet();
         foreach (var pair in ContractRenames.Pairs(all))
             yield return new(pair.Key, HintRules.Deadline, "hint.contract.renamed", HintRules.Args(("old", pair.Old.Name), ("new", pair.New.Name)), $"/contracts/{pair.New.Id}");
         foreach (var c in all)

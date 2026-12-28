@@ -121,12 +121,14 @@ public class CategoryApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await p.OkAsync(p.Put($"/api/bookings/{booking}/category", new { categoryId = bakery }));
         var rule = (await p.OkAsync(p.Post("/api/rules", new { matchField = "counterparty", pattern = "Laden", categoryId = bakery }))).GetProperty("id").GetGuid();
         await app.Db.ExecAsync("insert into booking_lines (id, user_id, booking_id, amount, category_id) values (gen_random_uuid(), $1, $2, -1, $3), (gen_random_uuid(), $1, $2, -2, $3)", None, p.Id, booking, bakery);
+        await app.Db.ExecAsync("insert into planned_payments (id, user_id, direction, amount, currency, planned_on, name, category_id, created_at, updated_at) values (gen_random_uuid(), $1, 'expense', 3, 'EUR', current_date, 'Backkurs Beispiel', $2, now(), now())", None, p.Id, bakery);
 
         Assert.Equal(HttpStatusCode.NoContent, (await p.Post($"/api/categories/{bakery}/merge", new { targetId = groceries })).Status);
 
         await AssertAsync(booking, groceries, "manual");                                      // neither merge nor delete changes who decided
         Assert.Equal(groceries, await app.Db.ScalarAsync<Guid>("select category_id from category_rules where id = $1", None, rule));
         Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from booking_lines where category_id = $1", None, groceries));
+        Assert.Equal(groceries, await app.Db.ScalarAsync<Guid>("select category_id from planned_payments where user_id = $1", None, p.Id));
         Assert.Equal(groceries, await app.Db.ScalarAsync<Guid>("select parent_id from categories where id = $1", None, child));
         Assert.DoesNotContain(await TreeAsync(p), c => c.GetProperty("id").GetGuid() == bakery);
         Assert.True(await app.Db.ScalarAsync<bool>("select true from app_audit where user_id = $1 and action = 'category.merged' and subject = $2", None, p.Id, bakery));

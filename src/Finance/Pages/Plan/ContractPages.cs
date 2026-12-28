@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// (<see cref="ContractsAddress"/>). One call, one trip; the proposals are computed from the last 450 days of bookings in the same trip, never stored. A hint's answers post here; each that can be taken back offers "Zurück".
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, CancelContract cancel, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time) : Page
+public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private ContractsQuery _query = new();
@@ -61,29 +61,6 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
                 return PageResult.Redirect(here, Finance.Contracts.ContractHints.Proposal(key) is not null ? "contract.proposal_dismissed" : "contracts.answered",
                     action: ContractUndo.Action(here, "undo=answer&h=" + ContractsScreen.Token(key)));
             }
-            case "cancel" when id != Guid.Empty:
-            {
-                var before = await c.Run(one, new ById(id));
-                if (!before.Ok) return PageResult.Fail(before.Error!);
-                var done = await c.Run(cancel, new ContractCancel(id));
-                return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here, ContractUndo.Cancel(before.Value.Contract))) : PageResult.Fail(done.Error!);
-            }
-            // payments that stopped: the contract ends on the day of the last one, not today
-            case "stop" when id != Guid.Empty:
-            {
-                var before = await c.Run(one, new ById(id));
-                if (!before.Ok) return PageResult.Fail(before.Error!);
-                var row = before.Value.Contract;
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(row, false) with { EndsOn = row.LastPaid ?? row.EndsOn }));
-                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, ContractUndo.Stop(row))) : PageResult.From(done.Error!);
-            }
-            case "end" when id != Guid.Empty:
-            {
-                var before = await c.Run(one, new ById(id));
-                if (!before.Ok) return PageResult.Fail(before.Error!);
-                var done = await c.Run(update, new ContractChange(id, ContractForm.Of(before.Value.Contract, false)));
-                return done.Ok ? PageResult.Redirect(here, "contract.ended_hint", action: ContractUndo.Action(here, "undo=end&id=" + id.ToString("D"))) : PageResult.From(done.Error!);
-            }
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
         }
@@ -97,6 +74,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
         page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today));
         if (_write)
             page.Add(new ActionBar(null, null, [new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton("/planned/new", "planned.plan", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
                 .. _view.Page.All.Count > 1 || _view.Page.All.Count > 0 && _view.Proposals.Count > 0 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Quiet) { IconName = Ic.Link } } : []]));
     }
 }
@@ -108,11 +86,8 @@ internal static class ContractUndo
 
     private static string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 
-    /// <summary>What a contract was before it was noted as cancelled.</summary>
-    public static string Cancel(ContractRow before) => "undo=cancel&id=" + before.Id.ToString("D") + "&s=" + before.CancelState + "&e=" + Day(before.EndsOn) + "&cc=" + Day(before.CancelConfirmedOn);
-
-    /// <summary>What a contract was before "Beendet" ended it on its last payment.</summary>
-    public static string Stop(ContractRow before) => "undo=end&r=1&id=" + before.Id.ToString("D") + "&e=" + Day(before.EndsOn);
+    /// <summary>What a contract was before it was noted as cancelled, or before it was to run on after all.</summary>
+    public static string Cancel(ContractRow before) => "undo=cancel&id=" + before.Id.ToString("D") + "&s=" + before.CancelState + "&e=" + Day(before.EndsOn) + "&cs=" + Day(before.CancelSentOn) + "&cc=" + Day(before.CancelConfirmedOn);
 
     public static async ValueTask<PageResult> Run(PageContext c, string what, string back, ReadContracts read, ReadContract one, UndoHint unanswer, UpdateContract update, UndoPriceAnswer? unprice = null, UndoContractChange? unmerge = null)
     {
@@ -138,53 +113,80 @@ internal static class ContractUndo
             var done = await c.Run(unanswer, new HintDismiss(hint.Key));
             return done.Ok ? PageResult.Redirect(back, "contracts.undone") : PageResult.Fail(done.Error!);
         }
-        if (!Guid.TryParse(c.Query("id"), out var id) || what is not ("cancel" or "end")) return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
+        if (!Guid.TryParse(c.Query("id"), out var id) || what != "cancel") return PageResult.Fail(Error.Invalid("invalid", "The request is not valid."));
         var current = await c.Run(one, new ById(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
-        var request = ContractForm.Of(current.Value.Contract, what == "end" || current.Value.Contract.IsActive);
-        if (what == "end" && c.Query("r") == "1") request = request with { EndsOn = PlanText.ReadDay(c.Query("e")) };
-        if (what == "cancel")
-            request = request with { CancelState = c.Query("s") ?? "none", EndsOn = PlanText.ReadDay(c.Query("e")), CancelConfirmedOn = PlanText.ReadDay(c.Query("cc")) };
+        var request = ContractForm.Of(current.Value.Contract, true) with
+        {
+            CancelState = c.Query("s") ?? "none", EndsOn = PlanText.ReadDay(c.Query("e")), CancelSentOn = PlanText.ReadDay(c.Query("cs")), CancelConfirmedOn = PlanText.ReadDay(c.Query("cc")),
+        };
         var saved = await c.Run(update, new ContractChange(id, request));
         return saved.Ok ? PageResult.Redirect(back, "contracts.undone") : PageResult.From(saved.Error!);
     }
 }
 
-/// <summary>"Kündigung vermerken": the last day is proposed and can be changed; then the contract runs until it. A dialog over the contract.</summary>
+/// <summary>
+/// "Gekündigt": the one window that ends a contract, now, later or in the past. The last day is filled in (by the notice period, else the day before the next payment; with <c>?last=1</c> the day of the last payment) and free; then the day it was
+/// cancelled and a note. Until its last day the contract runs and counts. <c>?to=</c> is the page of Verträge the window was opened from.
+/// </summary>
 [Page("/contracts/{id:guid}/cancel", FinanzenHost.Perm.Write)]
-public sealed class ContractCancelPage(ReadContract read, ReadContracts all, UndoHint unanswer, CancelContract cancel, UpdateContract update) : Page
+public sealed class ContractCancelPage(ReadContract read, ReadContracts all, UndoHint unanswer, CancelContract cancel, UpdateContract update, TimeProvider time) : Page
 {
     private ContractDetail _detail = null!;
+    private bool _last;
+    private string _to = "";
+
+    public static string Href(Guid contract, string? to = null, bool last = false)
+    {
+        var own = "/contracts/" + contract.ToString("D");
+        List<string> more = [];
+        if (last) more.Add("last=1");
+        if (to is not null && to != own) more.Add("to=" + Uri.EscapeDataString(to));
+        return own + "/cancel" + (more.Count == 0 ? "" : "?" + string.Join('&', more));
+    }
+
+    /// <summary>Where the window leads back to: the list of the contracts, narrowed as it was, or the contract.</summary>
+    private static string Back(PageContext c, Guid id) =>
+        c.Query("to") is { } to && (to == "/contracts" || to.StartsWith("/contracts?", StringComparison.Ordinal)) ? to : "/contracts/" + id.ToString("D");
 
     public override async ValueTask Load(PageContext c)
     {
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _detail = r.Value;
+        _last = c.Query("last") == "1";
+        _to = Back(c, _detail.Contract.Id);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var here = "/contracts/" + id;
-        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, here, all, read, unanswer, update);
-        var text = form.Get("endsOn");
-        var day = text.Length > 0 ? PlanText.ReadDay(text) : null;
-        if (text.Length > 0 && day is null) return PageResult.From(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["endsOn"] = Validator.NotValid } });
+        var back = Back(c, id);
+        if (c.Query("undo") is { } what) return await ContractUndo.Run(c, what, back, all, read, unanswer, update);
+        DateOnly? Day(string name) => form.Get(name) is { Length: > 0 } text ? PlanText.ReadDay(text) : null;
+        var (ends, on) = (Day("endsOn"), Day("cancelledOn"));
+        var wrong = new[] { ("endsOn", ends), ("cancelledOn", on) }.Where(f => f.Item2 is null && form.Get(f.Item1).Length > 0).ToDictionary(f => f.Item1, _ => Validator.NotValid);
+        if (wrong.Count > 0) return PageResult.From(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = wrong });
         var before = await c.Run(read, new ById(id));
         if (!before.Ok) return PageResult.Fail(before.Error!);
-        var done = await c.Run(cancel, new ContractCancel(id, day));
-        return done.Ok ? PageResult.Redirect(here, "contracts.cancel_noted", action: ContractUndo.Action(here + "/cancel", ContractUndo.Cancel(before.Value.Contract))) : PageResult.From(done.Error!);
+        var done = await c.Run(cancel, new ContractCancel(id, ends, on, form.Get("note")));
+        return done.Ok ? PageResult.Redirect(back, "contracts.cancel_noted", action: ContractUndo.Action(Href(id, back), ContractUndo.Cancel(before.Value.Contract))) : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
         var row = _detail.Contract;
-        var back = "/contracts/" + row.Id;
-        page.Title("contracts.cancel.note").AddDialog(new DialogCard("contracts.cancel.note", back,
-            [new Notice("", new T("contracts.cancel.text")), new Form(back + "/cancel", new FormControl("endsOn", "contract.ends_on", Form, ControlKind.Date, start: _detail.SuggestedEnd?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "")) { Id = id }], [],
-            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        static string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+        var end = (_last ? row.LastPaid : null) ?? _detail.SuggestedEnd ?? row.EndsOn;
+        page.Title("contracts.cancel.note").AddDialog(new DialogCard("contracts.cancel.note", _to,
+            [new El(Tag.Div, new Muted(new Piece((ref Html h) => { h.Use(ContractWords.Css); h.T(_last ? "contracts.cancel.text_last" : "contracts.cancel.text", "name", _detail.Contract.Name); })),
+             new Form(Href(row.Id, _to, _last),
+                new El(Tag.Div, new FormControl("endsOn", "contracts.ends_head", Form, ControlKind.Date, start: Day(end)).Required(),
+                    new FormControl("cancelledOn", "contract.confirmed_on", Form, ControlKind.Date, start: Day(row.CancelConfirmedOn ?? today))).Class("vtf"),
+                new FormControl("note", "contract.note", Form, ControlKind.Multiline, ContractInput.MaxNote, row.Note)) { Id = id }).Class("stack")], [],
+            [new LinkButton(_to, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
 

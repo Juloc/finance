@@ -31,8 +31,8 @@ public sealed record BudgetChange(Guid Id, BudgetRequest Fields);
 /// <c>monthly:3</c>. <see cref="Group"/>: due, category, account, cycle, amount or year.
 /// </summary>
 public sealed record ContractsQuery(string? State = null, string? Q = null, string? AccountIds = null, string? CategoryIds = null, string? Cycles = null, string? Group = null);
-/// <summary>"Ist gekündigt": the last day of the contract; none is the day the contract's page proposes.</summary>
-public sealed record ContractCancel(Guid Id, DateOnly? EndsOn = null);
+/// <summary>"Gekündigt": the last day of the contract, in the past too (none is the day the contract's page proposes), the day it was cancelled when it is known, and the contract's note (none leaves it as it is).</summary>
+public sealed record ContractCancel(Guid Id, DateOnly? EndsOn = null, DateOnly? CancelledOn = null, string? Note = null);
 public sealed record ContractChange(Guid Id, ContractRequest Fields);
 public sealed record PriceChangeAnswer(Guid Id, bool Confirm);
 public sealed record BookingContractChange(Guid Id, BookingContractRequest Fields);
@@ -266,7 +266,7 @@ public sealed class UpdateContract(ContractStore contracts, TimeProvider time) :
     }
 }
 
-/// <summary>"Ist gekündigt": the contract gets its last day and the state "confirmed"; it runs and counts as a fixed cost until then. The last day.</summary>
+/// <summary>"Gekündigt": the contract gets its last day and the state "confirmed"; it runs and counts as a fixed cost until then, and stands under "Beendet" after it. The last day.</summary>
 [Tool]
 public sealed class CancelContract(ContractStore contracts, TimeProvider time) : Service<ContractCancel, DateOnly>
 {
@@ -275,11 +275,15 @@ public sealed class CancelContract(ContractStore contracts, TimeProvider time) :
     protected override Error? Validate(ContractCancel input)
     {
         var v = new Validator();
-        PlanDates.Check(v, "endsOn", input.EndsOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        PlanDates.Check(v, "endsOn", input.EndsOn, today);
+        if (input.CancelledOn > today) v.Fail("cancelledOn", "contract.cancelled_ahead");
+        else PlanDates.Check(v, "cancelledOn", input.CancelledOn, today);
+        v.OptionalText("note", input.Note, ContractInput.MaxNote, multiline: true);
         return v.Error;
     }
 
-    protected override async ValueTask<Result<DateOnly>> Run(Call<ContractCancel> c) => await contracts.CancelAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.EndsOn, c.Ct);
+    protected override async ValueTask<Result<DateOnly>> Run(Call<ContractCancel> c) => await contracts.CancelAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.EndsOn, c.In.CancelledOn, c.In.Note?.Trim(), c.Ct);
 }
 
 [Tool]
@@ -365,7 +369,7 @@ public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAt
         await contracts.AttachProposalAsync(new TxDb(c.Tx), c.UserId, c.In.Proposal.ProviderKey!, c.In.Proposal.Currency!, c.In.Proposal.Direction!, c.In.Proposal.Cycle!, c.In.Proposal.Interval!.Value, c.In.Proposal.Amount!.Value, c.In.ContractId!.Value, c.Ct);
 }
 
-/// <summary>"Geändert ab": a contract takes a new amount and/or another account from a day (default today); a new amount is kept as a price change in its history.</summary>
+/// <summary>"Geändert ab": a contract takes a new amount and/or another account from a day (default today); a new amount is kept as a price change in its history. For a day to come it is kept apart until then (14.14).</summary>
 [Tool]
 public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider time) : Service<ContractChangeFrom, None>
 {
@@ -376,13 +380,26 @@ public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider tim
         var v = new Validator();
         if (input.Amount is null && input.AccountId is null) v.Fail("amount", Validator.Required);
         if (input.Amount is <= 0) v.Fail("amount", "contract.amount");
-        PlanDates.CheckPast(v, "from", input.From, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        PlanDates.Check(v, "from", input.From, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
         return v.Error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<ContractChangeFrom> c)
     {
-        var done = await contracts.ChangeAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.Amount, c.In.AccountId, c.In.From ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        var done = await contracts.ChangeFromAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.Amount, c.In.AccountId, c.In.From ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.In.Replaces, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>Takes a change of a contract that is still to come out again, before its day (14.14).</summary>
+[Tool]
+public sealed class RemoveContractChange(ContractStore contracts) : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await contracts.RemoveChangeAheadAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }

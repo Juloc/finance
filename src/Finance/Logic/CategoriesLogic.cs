@@ -192,6 +192,7 @@ public static class CategoriesLogic
             ["children"] = (await tx.ExecAsync("update categories set parent_id = $3 where user_id = $1 and parent_id = $2", ct, userId, source, target)).ToString(),
             ["budgets"] = (await tx.ExecAsync("insert into budget_categories (user_id, budget_id, category_id, include_children) select user_id, budget_id, $3, include_children from budget_categories where user_id = $1 and category_id = $2 on conflict (budget_id, category_id) do update set include_children = budget_categories.include_children or excluded.include_children", ct, userId, source, target)).ToString(),
             ["contracts"] = (await tx.ExecAsync("update contracts set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
+            ["planned"] = (await tx.ExecAsync("update planned_payments set category_id = $3 where user_id = $1 and category_id = $2", ct, userId, source, target)).ToString(),
         };
         // what an import run recorded as a booking's category before it enriched it follows, so a rollback puts back the category the person still has
         await tx.ExecAsync("update import_effects set before = jsonb_set(before, '{category_id}', to_jsonb($3::text)) where user_id = $1 and before ->> 'category_id' = $2::text", ct, userId, source, target);
