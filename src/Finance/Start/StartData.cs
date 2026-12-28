@@ -58,6 +58,8 @@ internal sealed class StartData
     /// <summary>Read only for a board that has the card: none else has rows.</summary>
     public SqlBatch.Rows<NotedSum> Noted { get; private set; } = null!;
     public SqlBatch.Rows<SavingsGoals.Raw> Goals { get; private set; } = null!;
+    /// <summary>What "Frei" takes off for the savings goals.</summary>
+    public Finance.Free.FreeGoals FreeGoals { get; private set; } = null!;
 
     // the cards the person has are in the settings the same batch reads, so the statement asks them itself; a kind that no default and no old layout has can only be in a stored board
     private static string OnBoard(string kind) => $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{kind}\")')";
@@ -163,6 +165,7 @@ internal sealed class StartData
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance") + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
+        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId)),
         ("goals", "goals", batch =>
         {
             Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals") + " or" + Own(OwnCard.Goals, asked) + ")");

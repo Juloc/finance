@@ -281,7 +281,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         return new(answer, chosen, moves, [.. plan.All.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, Liquid(a), a.IsActive))], [.. plan.Contracts.Select(c => new ChoiceName(c.Id, c.Name))]);
     }
 
-    private static ForecastAnswer Answer(ForecastPlan plan, string? step)
+    internal static ForecastAnswer Answer(ForecastPlan plan, string? step)
     {
         var granularity = ForecastSeries.StepFor(plan.Today, plan.To, step);
         var result = ForecastSeries.Run(plan.Today, plan.To, plan.Starts, plan.Moves, plan.Book, plan.Currency, granularity, plan.Behaviour);

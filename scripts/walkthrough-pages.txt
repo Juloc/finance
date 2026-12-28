@@ -171,3 +171,5 @@
 /tidy?what=guessed
 /tidy?what=offers
 /settings/tidy-ai
+/free
+/free/edit

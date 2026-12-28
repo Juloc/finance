@@ -514,6 +514,12 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 - **A tile with something left out says so in words, and a tile with nothing to show is absent** (no "0" tiles): a new person with one account sees Vermögen, Verfügbar and Als Nächstes only as far as they have data. Before any account exists the page is `emptyState` "Verbinde ein Konto oder lies eine Datei ein" with the two buttons (Konten, Import). Floating bar: none; the page reads.
 - **The start page is `#/`:** the entry "Start" appears in the menu when milestone 6 is built (a menu of what exists, never of promises, above).
 
+### Frei bis zum Gehalt (`/free`, on top of Start), as built (2026-12-28)
+
+- **On Start**, above the board and not a card of it: one card, the whole of it the link to the calculation. Version 1 is the figure with the day and what is left a day, and a meter; version 2 has the divided bar with every part beside the figure. Only an administrator sees the switch; everybody else has version 1. "Beträge verbergen" hides the figures and the bars. Without an account with a balance there is no card.
+- **`/free`**: at the left the figure, the divided bar with its parts, and what one has to know (the salary is late, a day on the way with less); at the right the accounts and each kind as a group that folds, up to five lines open. A line leads to its contract, booking, budget, goal, account or planned payment. What is left out stays in the list and says "zählt nicht mit".
+- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count, which kinds count, and folded away the single lines.
+
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 
 The three pages are built as above with these differences. Every one is also in [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).

@@ -15,6 +15,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- "Free until payday" on top of Start: what is on the everyday accounts less everything that still goes off until the next salary, and what that is a day. A tap shows the calculation line by line; until when, which accounts and what counts can be chosen.
 - "Sort with AI": the AI suggests categories for the payees that have none. Nothing changes until the person takes the suggestions, one press takes them all back, and each account can be hidden from the AI. Once a week by itself, if wanted.
 - "Tidy up": one place that asks payee by payee which category fits, for all of its bookings at once or only the chosen ones. One key orders and goes on, the next bookings of the payee follow by themselves, and every step can be taken back.
 - Import takes the monthly credit card statement of Ikano Bank as a PDF: a card account that is right to the cent, every purchase on the day it was made, and nothing is taken when the statement does not add up.

@@ -80,6 +80,9 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
     /// <summary>The person's cards on both devices.</summary>
     public BoardLayout Cards { get; init; } = BoardLayout.Default();
     public FillNotice? Fill { get; init; }
+    /// <summary>"Frei bis zum Gehalt"; null when no account that counts has a balance or it could not be worked out. <see cref="FreeVersion"/>: which version of it the person sees.</summary>
+    public Finance.Free.FreeMoney? Free { get; init; }
+    public int FreeVersion { get; init; } = 1;
 }
 
 /// <summary>
@@ -260,8 +263,12 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         // one forecast serves the hint (the next 90 days) and the card (to the end of the month, which lies inside them)
         var expectedRows = rows;
-        var f = snapshot is null || expectedRows is null ? null
-            : await Part("forecast", async () => await forecast.ForecastAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
+        var plan = snapshot is null || expectedRows is null ? null
+            : await Part("forecast", async () => await forecast.PlanAsync(sql, userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct, new(all, currency, snapshot, coming, expectedRows)));
+        var f = plan is null ? null : await Part("forecast", () => Task.FromResult(ForecastService.Answer(plan, "day")));
+        // the same plan says what is free until the next salary
+        var free = plan is null || preview || d.Broken.Contains("free") ? null
+            : await Part("free", () => Task.FromResult(Finance.Free.FreeMoney.Of(plan, d.FreeGoals.Items(today), Finance.Free.FreeChoice.Read(settings.GetValueOrDefault(Finance.Free.FreeChoice.Key)))));
         var monthEnd = thisMonth.AddMonths(1).AddDays(-1);
         var available = f is null || f.Start.Count == 0 ? null : new AvailableTile(f.Currency, f.StartTotal, f.Points.FirstOrDefault(p => p.Day == monthEnd)?.Plan, monthEnd, f.Missing, f.Assumptions, f.Missing.Count > 0);
 
@@ -361,7 +368,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
         {
-            Cards = cards, Fill = fill,
+            Cards = cards, Fill = fill, Free = free, FreeVersion = Finance.Services.FreeVersion.Of(settings.GetValueOrDefault(Finance.Services.FreeVersion.Key)),
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
             { WorthComputed = line?.Computed.Count > 0, PriceOf = now?.PriceOf,
                 Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,

@@ -93,13 +93,15 @@ public static class FinanzenHost
             new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
             new(TidyVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(FreeVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =
         [
-            new("/", "nav.start", "home", Perm.Read),
+            new("/", "nav.start", "home", Perm.Read, Also: ["/free"]),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),

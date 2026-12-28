@@ -2257,6 +2257,15 @@ A widget kind of another app (Gehalt's expected salary) comes with phase I throu
 
 **Tests and step F5:** the layout check (each invalid case), default and reset, the isolation of a widget, the order of drawing, every route in the isolation list and the share probe, the export round trip of `start.layout` and `transfer_dismissals`, the two measure targets; the page looked at in the browser at 375 px and wide, light and dark, in view and edit mode.
 
+### 16.12 "Frei bis zum Gehalt" (2026-12-28)
+
+- **One figure, no second opinion** (`Finance.Free.FreeMoney`, pure): it is worked out from one `ForecastPlan` (16.3), so a contract, a budget or a card counts here exactly as in the forecast. On Start it is the plan the page has already read.
+- **What lies there:** the booked balances of the everyday accounts (current, cash, wallet; a person with only savings accounts has those). A move of an account that does not count is passed over, one without an account counts.
+- **Until when:** the day before the next salary, the largest income of a contract in the next 62 days. A salary that is due and not there never counts, and the figure looks three days ahead. Without a salary it is the end of the month. The person can choose the end of the month or a day of the month instead.
+- **What goes off:** noted bookings, contracts, cards and instalments, planned payments, the share of each budget for the days until then, what each savings goal still wants this month (its amount a month less what its steps put aside since the last salary, never less than nothing), and an amount the person always keeps. Income that comes before then is added.
+- **Rounding:** every line is rounded to the cent and the figure is the sum of the lines. "A day" is rounded down. When less is left on a day before the end, that day is named; so is a currency without a rate.
+- **The choice** is the person setting `free.choice` (`FreeChoice`, one rule for the page, the service and a restore): accounts, end, what is kept, and what is left out by kind or by the id of one line. The form decides only about the lines it showed. `free.version` is which of the two versions of the card an administrator sees on Start.
+
 ## 17. Milestone 8: sharing
 
 Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.
