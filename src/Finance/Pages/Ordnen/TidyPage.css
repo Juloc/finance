@@ -67,7 +67,7 @@
   .tu-key .avatar .icon { width: 17px; height: 17px; }
 }
 /* fewer keys on a phone, so that what was just done stands above the bar at the foot */
-@media (max-width: 599px) { .tu-keys:not(.few) > .tu-key:nth-child(n + 7) { display: none; } }
+@media (max-width: 599px) { .tu-keys:not(.few) > .tu-key:nth-child(n + 6):not(.move) { display: none; } }
 /* a proposal on a phone: who, and what it would become under it */
 @media (max-width: 599px) {
   .tu-offers label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); padding: var(--s2) 0; }

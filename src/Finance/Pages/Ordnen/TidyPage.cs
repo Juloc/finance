@@ -80,10 +80,11 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         var here = Href(what, payee.Length > 0 ? payee : null);
         // a key of a category, else the one chosen in the field
         var category = Guid.TryParse(form.Get("category"), out var key) ? key : Guid.TryParse(form.Get("other"), out var other) ? other : (Guid?)null;
-        if (category is null) return PageResult.Redirect(here, "tidyup.no_category");
+        var transfer = form.Get("do") == "transfer";
+        if (category is null && !transfer) return PageResult.Redirect(here, "tidyup.no_category");
         Guid[]? ids = form.Get("all") == "1" ? null : [.. form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty)];
         if (ids is { Length: 0 }) return PageResult.Redirect(here, "bulk.none");
-        var done = await c.Run(order, new TidyOrder(payee, ids, category, form.Get("always").Length > 0, what));
+        var done = await c.Run(order, new TidyOrder(payee, ids, category, form.Get("always").Length > 0, what) { Transfer = transfer });
         if (!done.Ok) return done.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Href(what), "tidyup.gone") : PageResult.Fail(done.Error);
         var next = form.Get("next");
         // what was just done stands on the page, not in a message over it: that would cover the name of the next payee
@@ -123,6 +124,22 @@ internal sealed class TidyWords(TidyPageView view, bool done)
     {
         var icon = c?.Icon ?? Of(c?.ParentId)?.Icon ?? Sym.Tag;
         return new Avatar(c?.Name ?? "?") { IconName = IconSprite.Has(icon) ? icon : Sym.Tag, Cat = c?.Color ?? Of(c?.ParentId)?.Color ?? 0, Square = true };
+    }
+
+    /// <summary>The mark of what is proposed or was done: the category's, or the arrows of a transfer.</summary>
+    public Avatar Mark(Guid? category, bool moves) => moves ? new Avatar("") { IconName = Sym.Arrows, Square = true } : Mark(Of(category));
+
+    /// <summary>The name of what is proposed; null for nothing.</summary>
+    public string? Named(in Html h, TidyGroup g) => g.Moves ? h.Plain("booking.transfer") : Of(g.Suggested)?.Name;
+
+    /// <summary>The key "Ist eine Umbuchung": no category at all, money between the person's own accounts.</summary>
+    public void Move(ref Html h, bool likely)
+    {
+        h.Open(Tag.Button); h.Class("tu-key"u8); h.Class("move"u8); if (likely) h.Class("likely"u8);
+        h.Set(Attr.Type, "submit"); h.Set(Attr.NameOf, "do"); h.Set(Attr.Value, "transfer");
+        Mark(null, true).Write(ref h);
+        h.Open(Tag.Span); h.Open(Tag.B); h.T("tidyup.is_transfer"); h.Close(Tag.B); if (likely) { h.Open(Tag.Small); h.T("tidyup.likely"); h.Close(Tag.Small); } h.Close(Tag.Span);
+        h.Close(Tag.Button);
     }
 
     /// <summary>The categories offered as keys: the likely one first, then what the person uses most.</summary>
@@ -167,13 +184,16 @@ internal sealed class TidyWords(TidyPageView view, bool done)
     /// <summary>Whom a step was about: the payee, or how many there were when they were taken together.</summary>
     public static string Name(in Html h, TidyStep s) => s.Payees == 1 ? s.Name : h.Plain("tidyup.payees_n").Replace("{n}", Number(s.Payees), StringComparison.Ordinal);
 
+    /// <summary>What a step said: its category, or that these are transfers; null when it was several.</summary>
+    private string? Said(in Html h, TidyStep s) => s.Transfer ? h.Plain("booking.transfer") : Of(s.CategoryId)?.Name;
+
     /// <summary>Under the list: the last steps with their way back, and what else can be tidied.</summary>
     public IComponent Foot(bool write) => new Piece((ref Html h) =>
     {
         h.Open(Tag.Div); h.Class("tu-foot"u8);
         if (write && view.Steps.Count > 0)
-            new Card("tidyup.last", new RowList(view.Steps.Select(s => new ListRow(Mark(Of(s.CategoryId)), new Piece((ref Html w) => w.Text(Name(w, s))),
-                new Piece((ref Html w) => w.Text((Of(s.CategoryId)?.Name is { } name ? name + " · " : "") + Count(w, s.Count))),
+            new Card("tidyup.last", new RowList(view.Steps.Select(s => new ListRow(Mark(s.CategoryId, s.Transfer), new Piece((ref Html w) => w.Text(Name(w, s))),
+                new Piece((ref Html w) => w.Text((Said(w, s) is { } said ? said + " · " : "") + Count(w, s.Count))),
                 new PostButton(TidyPage.Href(view.What, undo: s.Id), "contracts.back") { IconName = Ic.Refresh, Mini = true })))).Write(ref h);
         new Card("tidyup.more", new RowList(
         [
@@ -191,7 +211,7 @@ internal sealed class TidyWords(TidyPageView view, bool done)
         h.Open(Tag.Div); h.Class("tu-last"u8); h.Set(Attr.Role, "status");
         h.Open(Tag.Span); h.Class("tu-ok"u8); Icon.Write(ref h, Ic.Check); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("tu-said"u8);
-        h.Open(Tag.B); h.Text(Name(h, step) + (Of(step.CategoryId)?.Name is { } name ? ": " + name : "")); h.Close(Tag.B);
+        h.Open(Tag.B); h.Text(Name(h, step) + (Said(h, step) is { } said ? ": " + said : "")); h.Close(Tag.B);
         h.Open(Tag.Small); h.Text(Count(h, step.Count)); if (step.Learned) { h.Text(" · "); h.T("tidyup.always"); } h.Close(Tag.Small);
         h.Close(Tag.Span);
         new PostButton(TidyPage.Href(view.What, undo: step.Id), "contracts.back") { IconName = Ic.Refresh, Mini = true }.Write(ref h);
@@ -237,8 +257,8 @@ internal sealed class TidyPayees(TidyWords words, string current, bool write) : 
         foreach (var g in view.Groups)
             rows.Add(new SplitRow(TidyWords.Anchor(g.Key), TidyPage.Href(view.What, g.Key), g.Name, TidyWords.Sum(h, g))
             {
-                Lead = words.Mark(words.Of(g.Suggested)), Line = TidyWords.Count(h, g.Count) + (g.Last is { } last ? " · " + AnalysisWords.Day(h, last) : ""),
-                Third = words.Of(g.Suggested) is { } likely ? h.Plain("tidyup.likely_is").Replace("{name}", likely.Name, StringComparison.Ordinal) : null, Current = g.Key == current,
+                Lead = words.Mark(g.Suggested, g.Moves), Line = TidyWords.Count(h, g.Count) + (g.Last is { } last ? " · " + AnalysisWords.Day(h, last) : ""),
+                Third = words.Named(h, g) is { } likely ? h.Plain("tidyup.likely_is").Replace("{name}", likely, StringComparison.Ordinal) : null, Current = g.Key == current,
             });
         new SplitList(TidyPage.Href(view.What), "tidyup.payees", rows).Write(ref h);
         if (view.GroupsInAll > view.Groups.Count) new Muted(new Say("tidyup.shown", ("n", TidyWords.Number(view.Groups.Count)), ("of", TidyWords.Number(view.GroupsInAll)))).Write(ref h);
@@ -267,7 +287,9 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
         h.Open(Tag.Section); h.Class("tu-part"u8);
         h.Open(Tag.H2); h.T(view.What == TidyWhat.Guessed ? "tidyup.ask_guessed" : "tidyup.ask"); h.Close(Tag.H2);
         h.Open(Tag.Div); h.Class("tu-keys"u8);
+        if (g.Moves) words.Move(ref h, true);
         foreach (var c in words.Offer(g, TidyWords.Keys)) words.Key(ref h, c, c.Id == g.Suggested);
+        if (!g.Moves) words.Move(ref h, false);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("tu-other"u8);
         new FormSelect("other", "tidyup.other", FormState.Empty, words.All()) { Search = true }.Write(ref h);
@@ -331,6 +353,7 @@ internal sealed class TidyCards(TidyWords words, bool write, bool admin) : IComp
                 new Form(TidyPage.Href(view.What), new HiddenField("payee", g.Key), new HiddenField("all", "1"), new HiddenField("always", "on"), new Piece((ref Html w) =>
                 {
                     w.Open(Tag.Div); w.Class("tu-keys"u8); w.Class("few"u8);
+                    if (g.Moves) words.Move(ref w, true);
                     foreach (var c in offer) words.Key(ref w, c, c.Id == g.Suggested);
                     w.Close(Tag.Div);
                 })) { Layout = "tu-ask" }.Write(ref h);
@@ -364,7 +387,7 @@ internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job,
         if (view.Version == 2)
         {
             h.Open(Tag.Div); h.Class("tu-by"u8);
-            foreach (var part in view.Groups.GroupBy(g => g.Suggested!.Value).OrderByDescending(p => p.Count())) ByCategory(ref h, words.Of(part.Key), [.. part]);
+            foreach (var part in view.Groups.GroupBy(g => g.Suggested!.Value).OrderByDescending(p => p.Count())) ByCategory(ref h, [.. part]);
             h.Close(Tag.Div);
         }
         else
@@ -384,12 +407,12 @@ internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job,
         new Button("tidyup.take") { IconName = Ic.Check }.Write(ref h);
     }
 
-    private void ByCategory(ref Html h, ChoiceCategory? category, IReadOnlyList<TidyGroup> groups)
+    private void ByCategory(ref Html h, IReadOnlyList<TidyGroup> groups)
     {
         h.Open(Tag.Section); h.Class("tu-part"u8);
         h.Open(Tag.Div); h.Class("tu-of"u8);
-        words.Mark(category).Write(ref h);
-        h.Open(Tag.H2); h.Text(category?.Name ?? "?"); h.Close(Tag.H2);
+        words.Mark(groups[0].Suggested, groups[0].Moves).Write(ref h);
+        h.Open(Tag.H2); h.Text(words.Named(h, groups[0]) ?? "?"); h.Close(Tag.H2);
         h.Open(Tag.Small); h.Text(groups.Count == 1 ? h.Plain("tidyup.payee_one") : h.Plain("tidyup.payees_n").Replace("{n}", TidyWords.Number(groups.Count), StringComparison.Ordinal)); h.Close(Tag.Small);
         h.Close(Tag.Div);
         Rows(ref h, groups, false);
@@ -401,7 +424,6 @@ internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job,
         h.Open(Tag.Ul); h.Class("tu-rows"u8); h.Class("tu-offers"u8);
         foreach (var g in groups)
         {
-            var category = words.Of(g.Suggested);
             h.Open(Tag.Li);
             h.Open(Tag.Label);
             if (write) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "take"); h.Set(Attr.FormId, FormId); h.Set(Attr.Value, g.Suggested!.Value.ToString("D") + "|" + g.Key); h.Flag(Attr.Checked); }
@@ -412,8 +434,8 @@ internal sealed class TidyOffers(TidyWords words, (Guid Id, JobView? View)? job,
             if (named)
             {
                 h.Open(Tag.Span); h.Class("tu-to"u8);
-                words.Mark(category).Write(ref h);
-                h.Open(Tag.Span); h.Open(Tag.B); h.Text(category?.Name ?? "?"); h.Close(Tag.B); h.Open(Tag.Small); h.T(g.ByAi ? "tidyup.by_ai" : "tidyup.by_you"); h.Close(Tag.Small); h.Close(Tag.Span);
+                words.Mark(g.Suggested, g.Moves).Write(ref h);
+                h.Open(Tag.Span); h.Open(Tag.B); h.Text(words.Named(h, g) ?? "?"); h.Close(Tag.B); h.Open(Tag.Small); h.T(g.ByAi ? "tidyup.by_ai" : "tidyup.by_you"); h.Close(Tag.Small); h.Close(Tag.Span);
                 h.Close(Tag.Span);
             }
             h.Close(Tag.Label);

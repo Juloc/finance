@@ -7,6 +7,7 @@ using Finance.Accounts;
 using Finance.Categories;
 using Finance.Jobs;
 using Finance.Logic;
+using Finance.Transfers;
 using System.Text.Json;
 
 namespace Finance.Services;
@@ -38,6 +39,9 @@ public sealed record TidyQuery(TidyWhat What = TidyWhat.Open, string? Payee = nu
 /// <summary>The bookings of one payee that wait for a category. <see cref="Sum"/> is null when they are in several currencies (never added up).</summary>
 public sealed record TidyGroup(string Key, string Name, bool In, int Count, decimal? Sum, string Currency, DateOnly? Last, Guid? Suggested)
 {
+    /// <summary>What is proposed is no category: money between the person's own accounts.</summary>
+    public bool Moves => Suggested == TidyTarget.Transfer;
+
     /// <summary>Whether the proposal is the AI's.</summary>
     public bool ByAi { get; init; }
 }
@@ -48,7 +52,11 @@ public sealed record TidyBooking(Guid Id, DateOnly? Day, decimal Amount, string 
 public sealed record TidyOpen(TidyGroup Group, IReadOnlyList<TidyBooking> Bookings);
 
 /// <summary>What one press did and what can be taken back: a step, or all steps of <see cref="Payees"/> payees that were taken together (then without a category when there were several).</summary>
-public sealed record TidyStep(Guid Id, string Name, Guid? CategoryId, int Count, bool Learned, int Payees);
+public sealed record TidyStep(Guid Id, string Name, Guid? CategoryId, int Count, bool Learned, int Payees)
+{
+    /// <summary>The step said "these are transfers"; it gave no category.</summary>
+    public bool Transfer { get; init; }
+}
 
 public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups, long GroupsInAll, long BookingsInAll, TidyOpen? Open, IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<(Guid Id, bool In)> Often, long Others, int Version)
 {
@@ -88,10 +96,10 @@ public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPa
         var others = batch.Add($"select count(*) from bookings b where {TidyWaits.Sql(what == TidyWhat.Guessed ? TidyWhat.Open : TidyWhat.Guessed)}", r => r.GetInt64(0), c.UserId);
         var steps = batch.Add(
             """
-            select x.id, x.name, x.category, (select count(*) from tidy_step_bookings t join tidy_steps s on s.user_id = $1 and s.id = t.step_id where t.user_id = $1 and coalesce(s.batch_id, s.id) = x.id), x.learned, x.payees
-            from (select coalesce(s.batch_id, s.id) as id, min(s.name) as name, case when count(distinct s.category_id) = 1 then (array_agg(s.category_id))[1] end as category, bool_or(s.rule_id is not null) as learned, count(*) as payees, max(s.created_at) as at
+            select x.id, x.name, x.category, (select count(*) from tidy_step_bookings t join tidy_steps s on s.user_id = $1 and s.id = t.step_id where t.user_id = $1 and coalesce(s.batch_id, s.id) = x.id), x.learned, x.payees, x.transfer
+            from (select coalesce(s.batch_id, s.id) as id, min(s.name) as name, case when count(distinct s.category_id) = 1 and bool_and(s.transfer is null) then (array_agg(s.category_id))[1] end as category, bool_or(s.rule_id is not null or s.transfer = 'always') as learned, bool_and(s.transfer is not null) as transfer, count(*) as payees, max(s.created_at) as at
                   from tidy_steps s where s.user_id = $1 and s.undone_at is null group by 1 order by at desc, id desc limit 5) x order by x.at desc, x.id desc
-            """, r => new TidyStep(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), (int)r.GetInt64(3), r.GetBoolean(4), (int)r.GetInt64(5)), c.UserId);
+            """, r => new TidyStep(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), (int)r.GetInt64(3), r.GetBoolean(4), (int)r.GetInt64(5)) { Transfer = r.GetBoolean(6) }, c.UserId);
         await batch.RunAsync(c.Ct);
 
         // the open one was read first so that it is there however many come before it; it stands in the list where it belongs
@@ -101,7 +109,7 @@ public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPa
         var next = c.Sql.Batch();
         var words = rows.Select(g => TidySuggest.Word(g.Norm)).Where(w => w.Length > 0).Distinct().ToArray();
         var seen = next.Add(TidyWaits.SeenSql, TidyWaits.Seen, c.UserId, rows.Select(g => g.Key).ToArray(), words);
-        var offers = next.Add("select payee, category_id from tidy_offers where user_id = $1 and payee = any($2) and category_id is not null", r => (Payee: r.GetString(0), Category: r.GetGuid(1)), c.UserId, rows.Select(g => g.Key).ToArray());
+        var offers = next.Add("select payee, coalesce(category_id, $3) from tidy_offers where user_id = $1 and payee = any($2) and (category_id is not null or transfer)", r => (Payee: r.GetString(0), Category: r.GetGuid(1)), c.UserId, rows.Select(g => g.Key).ToArray(), TidyTarget.Transfer);
         var often = next.Add(
             """
             select category_id, income from (
@@ -117,7 +125,7 @@ public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPa
         await next.RunAsync(c.Ct);
 
         var known = seen.Items.Where(s => active.Contains(s.Category)).ToList();
-        var byAi = offers.Items.Where(o => active.Contains(o.Category)).ToDictionary(o => o.Payee, o => o.Category, StringComparer.Ordinal);
+        var byAi = offers.Items.Where(o => o.Category == TidyTarget.Transfer || active.Contains(o.Category)).ToDictionary(o => o.Payee, o => o.Category, StringComparer.Ordinal);
         // the person's own bookings know best, then the AI, then what the app guessed
         List<TidyGroup> list = [.. rows.Select(g =>
         {
@@ -140,7 +148,11 @@ public sealed class ReadTidyPage(SettingRules rules) : Service<TidyQuery, TidyPa
 }
 
 /// <summary>One step: the chosen bookings of a payee get a category (<see cref="Ids"/> null: all that wait under <see cref="What"/>). <see cref="Always"/>: a rule is learned from it, which also orders this payee's other bookings that nobody decided.</summary>
-public sealed record TidyOrder(string? Payee, Guid[]? Ids, Guid? CategoryId, bool Always, TidyWhat What = TidyWhat.Open);
+public sealed record TidyOrder(string? Payee, Guid[]? Ids, Guid? CategoryId, bool Always, TidyWhat What = TidyWhat.Open)
+{
+    /// <summary>"Ist eine Umbuchung": the bookings are transfers between the person's own accounts and need no category.</summary>
+    public bool Transfer { get; init; }
+}
 
 public sealed record TidyDone(Guid Step, int Count, bool Learned);
 
@@ -161,10 +173,7 @@ public sealed class TidyWork(Assigner assigner, RuleStore rules, TimeProvider ti
         if (!await CategoryStore.AllActiveAsync(db, userId, [category], ct)) return Error.NotFound();
         // the whole payee, not only what was chosen: a rule that is learned changes the others too, and the way back needs them all
         var before = await StateAsync(db, userId, payee, ct);
-        // only what still waits: a second press, or a page left open, does nothing over what was decided since
-        var waiting = await db.QueryAsync($"select b.id from bookings b where {TidyWaits.Sql(what)} and {PayeeKey.Sql} = $2 and ($3::uuid[] is null or b.id = any($3)) order by b.day desc nulls last, b.id desc limit $4", r => r.GetGuid(0), ct,
-            userId, payee.ToString(), only, BookingCategories.MaxBulk);
-        var ids = waiting.Where(before.ContainsKey).ToArray();
+        var ids = (await WaitingAsync(db, userId, payee, only, what, ct)).Where(before.ContainsKey).ToArray();
         if (ids.Length == 0) return Error.NotFound();
         var now = time.GetUtcNow();
         await BookingOrder.BulkAsync(tx, time, userId, ids, "category", category, ct);
@@ -194,6 +203,46 @@ public sealed class TidyWork(Assigner assigner, RuleStore rules, TimeProvider ti
         return new TidyDone(step, changed.Length, rule is not null);
     }
 
+    /// <summary>Only what still waits: a second press, or a page left open, does nothing over what was decided since.</summary>
+    private static async Task<List<Guid>> WaitingAsync(TxDb db, Guid userId, PayeeKey payee, Guid[]? only, TidyWhat what, CancellationToken ct) => await db.QueryAsync(
+        $"select b.id from bookings b where {TidyWaits.Sql(what)} and {PayeeKey.Sql} = $2 and ($3::uuid[] is null or b.id = any($3)) order by b.day desc nulls last, b.id desc limit $4", r => r.GetGuid(0), ct,
+        userId, payee.ToString(), only, BookingCategories.MaxBulk);
+
+    /// <summary>
+    /// Says that the chosen bookings are transfers, as "Ist eine Umbuchung" on one booking does (<see cref="TransfersLogic.MarkAsync"/>); <paramref name="always"/>: it is remembered for this payee. Takes the locks itself (the one of
+    /// the payments made later comes first), since a mark changes which purchase is paid.
+    /// </summary>
+    public async Task<Result<TidyDone>> TransferAsync(SqlTx tx, Guid userId, PayeeKey payee, Guid[]? only, bool always, TidyWhat what, Guid? batch, CancellationToken ct)
+    {
+        var db = new TxDb(tx);
+        await PayLaterStore.LockAsync(db, userId, ct);
+        await AccountLock.TakeAllAsync(db, userId, ct);
+        var ids = (await WaitingAsync(db, userId, payee, only, what, ct)).ToArray();
+        if (ids.Length == 0) return Error.NotFound();
+        var (now, step) = (time.GetUtcNow(), Ids.New());
+        await tx.ExecAsync("delete from tidy_steps where user_id = $1 and created_at < $2", ct, userId, now.AddDays(-KeepDays));
+        await tx.ExecAsync(
+            """
+            insert into tidy_steps (id, user_id, created_at, name, transfer, batch_id)
+            select $1, $2, $3, coalesce((select m.name from merchants m where m.user_id = $2 and m.id = $4), (select coalesce(nullif(b.counterparty, ''), b.purpose) from bookings b where b.user_id = $2 and b.id = $5), ''), $6, $7
+            """, ct, step, userId, now, payee.Merchant, ids[0], always ? "always" : "once", batch);
+        await tx.ExecAsync(
+            """
+            insert into tidy_step_bookings (step_id, user_id, booking_id, before_id, before_source, after_id, after_source)
+            select $1, $2, b.id, b.category_id, b.category_source, b.category_id, b.category_source from bookings b where b.user_id = $2 and b.id = any($3)
+            """, ct, step, userId, ids);
+        await tx.ExecAsync("update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $3 where user_id = $1 and id = any($2)", ct, userId, ids, now);
+        if (always)
+            await tx.ExecAsync(
+                """
+                insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, target_account_id, updated_at)
+                select gen_random_uuid(), $1, x.account_id, x.counterparty_norm, $3, null, $4 from (select distinct account_id, counterparty_norm from bookings where user_id = $1 and id = any($2) and counterparty_norm <> '') x
+                on conflict (user_id, account_id, counterparty_norm, direction) do nothing
+                """, ct, userId, ids, payee.In ? "in" : "out", now);
+        await PayLaterStore.ApplyAsync(tx, time, userId, ct);
+        return new TidyDone(step, ids.Length, always);
+    }
+
     private const string RuleSql =
         """
         select category_id from category_rules where user_id = $1 and origin = 'learned' and direction = $4 and category_id is not null
@@ -220,18 +269,19 @@ public sealed class OrderPayee(TidyWork work) : Service<TidyOrder, TidyDone>
         var v = new Validator();
         if (PayeeKey.Parse(input.Payee) is null) v.Fail("payee", Validator.Required);
         if (input.Ids is { Length: 0 or > BookingCategories.MaxBulk }) v.Fail("ids", input.Ids.Length == 0 ? Validator.Required : Validator.OutOfRange);
-        if (input.CategoryId is null) v.Fail("category", Validator.Required);
+        if (input.CategoryId is null && !input.Transfer) v.Fail("category", Validator.Required);
         return v.Error;
     }
 
     protected override async ValueTask<Result<TidyDone>> Run(Call<TidyOrder> c)
     {
+        if (c.In.Transfer) return await work.TransferAsync(c.Tx, c.UserId, PayeeKey.Parse(c.In.Payee)!.Value, c.In.Ids, c.In.Always, c.In.What, null, c.Ct);
         await AccountLock.TakeAllAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         return await work.OrderAsync(c.Tx, c.UserId, PayeeKey.Parse(c.In.Payee)!.Value, c.In.Ids, c.In.CategoryId!.Value, c.In.Always, c.In.What, null, c.Ct);
     }
 }
 
-/// <summary>The proposals the person takes: each payee with the category that stood beside it on the page.</summary>
+/// <summary>The proposals the person takes: each payee with the category that stood beside it on the page (<see cref="TidyTarget.Transfer"/>: a transfer).</summary>
 public sealed record TidyTake(IReadOnlyList<(string Payee, Guid Category)> Items);
 
 public sealed record TidyTaken(int Payees, int Bookings);
@@ -247,11 +297,13 @@ public sealed class TakeTidyOffers(TidyWork work) : Service<TidyTake, TidyTaken>
 
     protected override async ValueTask<Result<TidyTaken>> Run(Call<TidyTake> c)
     {
+        if (c.In.Items.Any(i => i.Category == TidyTarget.Transfer)) await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         await AccountLock.TakeAllAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         var (batch, payees, bookings) = (Ids.New(), 0, 0);
         foreach (var (payee, category) in c.In.Items.DistinctBy(i => i.Payee))
         {
-            var done = await work.OrderAsync(c.Tx, c.UserId, PayeeKey.Parse(payee)!.Value, null, category, true, TidyWhat.Open, batch, c.Ct);
+            var who = PayeeKey.Parse(payee)!.Value;
+            var done = category == TidyTarget.Transfer ? await work.TransferAsync(c.Tx, c.UserId, who, null, true, TidyWhat.Open, batch, c.Ct) : await work.OrderAsync(c.Tx, c.UserId, who, null, category, true, TidyWhat.Open, batch, c.Ct);
             if (!done.Ok) { if (done.Error!.Kind == ErrorKind.NotFound) continue; return done.Error; }
             payees++;
             bookings += done.Value.Count;
@@ -292,9 +344,10 @@ public sealed class UndoTidyStep(TimeProvider time) : Service<TidyUndo, TidyUndo
     {
         var db = new TxDb(c.Tx);
         var id = c.In.Id!.Value;
+        await PayLaterStore.LockAsync(db, c.UserId, c.Ct);
         await AccountLock.TakeAllAsync(db, c.UserId, c.Ct);
-        var steps = await db.QueryAsync("update tidy_steps set undone_at = $3 where user_id = $1 and coalesce(batch_id, id) = $2 and undone_at is null returning category_id, rule_id, rule_before, id",
-            r => (Category: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Rule: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), Before: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Id: r.GetGuid(3)), c.Ct, c.UserId, id, time.GetUtcNow());
+        var steps = await db.QueryAsync("update tidy_steps set undone_at = $3 where user_id = $1 and coalesce(batch_id, id) = $2 and undone_at is null returning category_id, rule_id, rule_before, id, transfer",
+            r => (Category: r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), Rule: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), Before: r.IsDBNull(2) ? (Guid?)null : r.GetGuid(2), Id: r.GetGuid(3), Transfer: r.IsDBNull(4) ? null : r.GetString(4)), c.Ct, c.UserId, id, time.GetUtcNow());
         if (steps.Count == 0) return Error.NotFound();
         // a category that is gone since cannot come back: that booking is left without one
         var changed = await c.Tx.ExecAsync(
@@ -302,7 +355,7 @@ public sealed class UndoTidyStep(TimeProvider time) : Service<TidyUndo, TidyUndo
             update bookings b set category_id = k.id, category_source = case when k.id is null then null else t.before_source end, updated_at = $3
             from tidy_step_bookings t left join categories k on k.user_id = $1 and k.id = t.before_id
             where t.user_id = $1 and t.step_id = any($2) and b.user_id = $1 and b.id = t.booking_id and b.category_id is not distinct from t.after_id and b.category_source is not distinct from t.after_source
-            """, c.Ct, c.UserId, steps.Select(x => x.Id).ToArray(), time.GetUtcNow());
+            """, c.Ct, c.UserId, steps.Where(x => x.Transfer is null).Select(x => x.Id).ToArray(), time.GetUtcNow());
         foreach (var step in steps.Where(x => x.Rule is not null))
         {
             var rule = step.Rule!.Value;
@@ -310,6 +363,21 @@ public sealed class UndoTidyStep(TimeProvider time) : Service<TidyUndo, TidyUndo
             if (again is null) await c.Tx.ExecAsync("delete from category_rules where user_id = $1 and id = $2 and origin = 'learned' and category_id = $3", c.Ct, c.UserId, rule, step.Category);
             else await c.Tx.ExecAsync("update category_rules set category_id = $4, updated_at = $5 where user_id = $1 and id = $2 and origin = 'learned' and category_id = $3", c.Ct, c.UserId, rule, step.Category, again, time.GetUtcNow());
         }
+        // a transfer that found its other side since stays one; the rest is what it was, and what was remembered for the payee goes
+        foreach (var step in steps.Where(x => x.Transfer is not null))
+        {
+            if (step.Transfer == "always")
+                await c.Tx.ExecAsync(
+                    """
+                    delete from transfer_rules r using tidy_step_bookings t, bookings b, tidy_steps s
+                    where s.user_id = $1 and s.id = $2 and t.user_id = $1 and t.step_id = $2 and b.user_id = $1 and b.id = t.booking_id and r.user_id = $1 and r.target_account_id is null and r.updated_at = s.created_at
+                      and r.account_id = b.account_id and r.counterparty_norm = b.counterparty_norm and r.direction = case when b.amount > 0 then 'in' else 'out' end
+                    """, c.Ct, c.UserId, step.Id);
+            changed += await c.Tx.ExecAsync(
+                "update bookings b set is_transfer = false, transfer_source = null, updated_at = $3 from tidy_step_bookings t where t.user_id = $1 and t.step_id = $2 and b.user_id = $1 and b.id = t.booking_id and b.is_transfer and b.transfer_id is null and b.transfer_source = 'manual'",
+                c.Ct, c.UserId, step.Id, time.GetUtcNow());
+        }
+        if (steps.Any(x => x.Transfer is not null)) await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
         return new TidyUndone(changed);
     }
 }

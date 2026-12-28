@@ -125,6 +125,27 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Transfers_need_no_category_are_remembered_and_go_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var one = await p.BookingAsync(account, "2026-11-01", -5m, "Pflanzenhof Zwei");
+        var two = await p.BookingAsync(account, "2026-11-02", -6m, "Pflanzenhof Zwei");
+        Task<string?> Mark(Guid id) => app.Db.ScalarAsync<string?>("select transfer_source from bookings where id = $1 and is_transfer and category_id is null", None, id);
+        Task<long> Rules() => app.Db.ScalarAsync<long>("select count(*) from transfer_rules where user_id = $1", None, p.Id);
+
+        await PostAsync(p, "/tidy", ("payee", Payee), ("ids", one.ToString()), ("do", "transfer"));
+        Assert.Equal(("manual", null, 0L), (await Mark(one), await Mark(two), await Rules()));
+        await PostAsync(p, "/tidy", ("payee", Payee), ("ids", two.ToString()), ("do", "transfer"), ("always", "1"));
+        Assert.Equal(("manual", 1L), (await Mark(two), await Rules()));
+        Assert.Contains("Pflanzenhof Zwei: Umbuchung", await HtmlAsync(p, "/tidy?done=1"));
+
+        await PostAsync(p, "/tidy?undo=" + await StepAsync(p));
+        Assert.Equal(("manual", null, 0L), (await Mark(one), await Mark(two), await Rules()));
+    }
+
+    [Fact]
     public async Task Nothing_is_done_with_what_is_not_the_persons_own()
     {
         FinanceApp.SkipIfMissing();

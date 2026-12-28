@@ -97,7 +97,17 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from category_rules where user_id = $1", None, p.Id));
         Assert.Contains("2 Empfänger: Wohnen", await HtmlAsync(p, "/tidy?what=offers&done=1"));
 
-        var batch = await app.Db.ScalarAsync<Guid>("select batch_id from tidy_steps where user_id = $1 limit 1", None, p.Id);
+        // money between the person's own accounts can be proposed too, and goes back with the rest
+        var own = await p.BookingAsync(open, "2026-11-04", -50m, "Mein Sparkonto Beispiel");
+        await Answering([], TidyTarget.Move.Path).RunAsync(p.Id, JobProgress.None, None);
+        Assert.Contains("Umbuchung", await HtmlAsync(p, "/tidy?what=offers"));
+        await PostAsync(p, "/tidy?what=offers", ("do", "take"), ("take", Guid.Empty + "|o.n.MEIN SPARKONTO BEISPIEL"));
+        Task<bool> Moved() => app.Db.ScalarAsync<bool>("select is_transfer from bookings where id = $1 and category_id is null", None, own);
+        Assert.True(await Moved());
+        await PostAsync(p, "/tidy?what=offers&undo=" + await app.Db.ScalarAsync<Guid>("select batch_id from tidy_steps where user_id = $1 and transfer = 'always'", None, p.Id));
+        Assert.False(await Moved());
+
+        var batch = await app.Db.ScalarAsync<Guid>("select batch_id from tidy_steps where user_id = $1 and transfer is null limit 1", None, p.Id);
         await PostAsync(p, "/tidy?what=offers&undo=" + batch);
         Assert.Equal((null, null), (await CategoryAsync(one), await CategoryAsync(two)));
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from category_rules where user_id = $1", None, p.Id));
