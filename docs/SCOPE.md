@@ -88,7 +88,7 @@ These are the money rules FullWorth learned, each the result of a real defect (F
 
 ## Out of scope for 1.0
 
-- Real-estate, depot (benchmark, watchlist, broker import) and analysis (Sankey, saved views, chart builder) extras of FullWorth: after 1.0 ([IDEAS.md](IDEAS.md), owner 2026-12-04).
+- Real-estate, depot (benchmark, watchlist, broker import) and analysis (saved views, chart builder; the Sankey is built as "Geldfluss") extras of FullWorth: after 1.0 ([IDEAS.md](IDEAS.md), owner 2026-12-04).
 - Bank-statement PDF readers: not in 1.0 (owner 2026-12-04).
 - Pension and the pension statements: the Gehalt app.
 - Receipts, purchases, prices, Paperless, Amazon: the Belege app.

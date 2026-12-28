@@ -10,11 +10,11 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>Analyse is one place with three pages: Auswertung, Sammlungen and Steuern. The capsule on top of each says which one this is (the draft, M6 of docs/MOVE-1.0.md). Steuern is always in it; the page itself says when the assistant is off.</summary>
+/// <summary>Analyse is one place with four pages: Auswertung, Geldfluss, Sammlungen and Steuern. The capsule on top of each says which one this is (the draft, M6 of docs/MOVE-1.0.md). Steuern is always in it; the page itself says when the assistant is off.</summary>
 public sealed class AnalysisCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>
-        new Capsule("analysis.title", new NavLink("/analysis", "analysis.tab", current == "analysis"), new NavLink("/collections", "collections.title", current == "collections"), new NavLink("/tax", "tax.title", current == "tax")).Write(ref h);
+        new Capsule("analysis.title", new NavLink("/analysis", "analysis.tab", current == "analysis"), new NavLink(AnalysisAddress.FlowPage, "flow.title", current == "flow"), new NavLink("/collections", "collections.title", current == "collections"), new NavLink("/tax", "tax.title", current == "tax")).Write(ref h);
 }
 
 /// <summary>
@@ -48,7 +48,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
         var choose = "?q=" + Uri.EscapeDataString(_address.Segment());
         var keys = new List<IComponent>();
         if (_write) keys.Add(new LinkButton("/analysis/choose/export" + choose, "analysis.export", ButtonKind.Primary) { IconName = "download", Dialog = true });
-        keys.Add(new LinkButton("/analysis/choose/period" + choose, "analysis.period_label", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true });
+        keys.Add(new LinkButton(_address.Choose(), "analysis.period_label", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true });
         page.Add(new ActionBar(null, null, [.. keys]));
         if (_view.Look is not { } look)
         {
@@ -164,25 +164,14 @@ internal static class AnalysisTray
     }
 }
 
-/// <summary>The first card: the period with its arrows, what is left over, the sentence against the time before, three figures and the twelve months.</summary>
-internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view, AnalysisAddress a, DateOnly today, AnalysisWords words) : IComponent
+/// <summary>‹ December 2026 ›: the arrows lead to the period before and after; the one after is off while the period is not over. A rolling or own period has none.</summary>
+internal sealed class AnalysisPeriodHead(PeriodDto p, AnalysisView view, AnalysisAddress a, DateOnly today) : IComponent
 {
+    public const string Css = "p/AnalysisHead.css";
+
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("an-held"u8);
-        Head(ref h);
-        Big(ref h);
-        Sentence(ref h);
-        Figures(ref h);
-        new AnalysisMonths(look, a, today).Write(ref h);
-        Notes(ref h);
-        h.Close(Tag.Section);
-    }
-
-    /// <summary>‹ December 2026 ›: the arrows lead to the period before and after; the one after is off while the period is not over. A rolling or own period has none.</summary>
-    private void Head(ref Html h)
-    {
-        var p = look.Period;
+        h.Use(Css);
         var stepping = a.Period is "month" or "quarter" or "year" or "pay_cycle";
         h.Open(Tag.Div); h.Class("an-step"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "analysis.period_label");
         if (stepping) AnalysisControls.Arrow(ref h, (a with { At = p.From.AddDays(-1) }).Href(), "analysis.previous", Ic.Left);
@@ -200,10 +189,26 @@ internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view
         if (a.Collection is not null || a.Accounts is { Length: > 0 })
         {
             var chips = new List<Chip>();
-            if (a.Accounts is { Length: var n and > 0 }) chips.Add(new Chip("/analysis/choose/period?q=" + Uri.EscapeDataString(a.Segment()), null, true, h.Plain(n == 1 ? "analysis.accounts.one" : "analysis.accounts.other").Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), Ic.Sliders));
+            if (a.Accounts is { Length: var n and > 0 }) chips.Add(new Chip(a.Choose(), null, true, h.Plain(n == 1 ? "analysis.accounts.one" : "analysis.accounts.other").Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal), Ic.Sliders));
             if (a.Collection is not null) chips.Add(new Chip((a with { Collection = null }).Href(), null, true, view.CollectionName ?? "?", Ic.X));
             new Chips("analysis.period_label", [.. chips]).Write(ref h);
         }
+    }
+}
+
+/// <summary>The first card: the period with its arrows, what is left over, the sentence against the time before, three figures and the twelve months.</summary>
+internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view, AnalysisAddress a, DateOnly today, AnalysisWords words) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("an-held"u8);
+        new AnalysisPeriodHead(look.Period, view, a, today).Write(ref h);
+        Big(ref h);
+        Sentence(ref h);
+        Figures(ref h);
+        new AnalysisMonths(look, a, today).Write(ref h);
+        Notes(ref h);
+        h.Close(Tag.Section);
     }
 
     private void Big(ref Html h)
@@ -265,7 +270,7 @@ internal sealed class AnalysisMonthCard(AnalysisLookData look, AnalysisView view
         h.Close(Tag.Div);
     }
 
-    private static void Figure(ref Html h, string labelKey, string amount, string? href)
+    internal static void Figure(ref Html h, string labelKey, string amount, string? href)
     {
         if (href is null) h.Open(Tag.Div); else { h.Open(Tag.A); h.Set(Attr.Href, href); }
         h.Open(Tag.Span); h.T(labelKey); h.Close(Tag.Span);
@@ -498,7 +503,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
 
     public override async ValueTask Load(PageContext c)
     {
-        _address = AnalysisAddress.Read(c.Query("q"));
+        _address = AnalysisAddress.For(c.Query("q"), c.Query("page"), c.Query("in"));
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _accounts = r.Value;
@@ -508,7 +513,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
     {
         var all = await c.Run(read, new None());
         if (!all.Ok) return PageResult.Fail(all.Error!);
-        var state = AnalysisAddress.Read(form.Get("q"));
+        var state = AnalysisAddress.For(form.Get("q"), form.Get("page"), form.Get("in"));
         var kind = AnalysisAddress.Kinds.Contains(form.Get("period")) ? form.Get("period")! : "month";
         var (from, to) = (PlanText.ReadDay(form.Get("from")), PlanText.ReadDay(form.Get("to")));
         if (kind == "custom" && (from is null || to is null || to < from))
@@ -530,7 +535,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
             new FormControl("from", "analysis.from", Form, ControlKind.Date, start: _address.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""),
             new FormControl("to", "analysis.to", Form, ControlKind.Date, start: _address.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
         page.Title("analysis.period_label").AddDialog(new DialogCard("analysis.period_label", back,
-            [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new FormGrid(
+            [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""), new FormGrid(
                 new El(Tag.Div, new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k))], _address.Period), own).Class("stack"),
                 new El(Tag.Div, new CheckList("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => new CheckRow(a.Id.ToString(), null, on.Contains(a.Id), a.Name))]),
                     new Muted("analysis.accounts_hint")).Class("stack"))) { Id = id, Layout = "" }],

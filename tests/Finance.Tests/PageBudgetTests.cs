@@ -75,7 +75,7 @@ public partial class PageBudgetTests
         var taxBooking = await db.ScalarAsync<Guid>("select booking_id from tax_candidates where user_id = $1 and status = 'rejected' limit 1", CancellationToken.None, admin.Id);
         string[] withIds =
         [
-            "/analysis", "/analysis/p%3Dquarter", "/analysis/p%3Dyear", "/analysis/p%3Dlast12", "/analysis/p%3Dcustom%26from%3D2026-01-01%26to%3D2026-06-30", "/analysis/p%3Dmonth%26col%3D" + collection.ToString("N"),
+            "/analysis", "/analysis/flow", "/analysis/flow/p%3Dyear", "/analysis/flow/p%3Dyear?in=rest", "/analysis/flow/p%3Dyear?in=none", "/analysis/p%3Dquarter", "/analysis/p%3Dyear", "/analysis/p%3Dlast12", "/analysis/p%3Dcustom%26from%3D2026-01-01%26to%3D2026-06-30", "/analysis/p%3Dmonth%26col%3D" + collection.ToString("N"),
             "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=suggested", $"/tax/{taxYear}/print", $"/tax/{taxYear}/bulk", $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
             $"/tax/case/{taxCase}", $"/tax/{taxYear}/check/{Guid.NewGuid()}", $"/tax/{taxYear}/export/{Guid.NewGuid()}",
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/details", $"/accounts/{account}/details?part=fetch", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts?after={cursor}",

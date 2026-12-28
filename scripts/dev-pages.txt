@@ -18,6 +18,7 @@
 /goals
 /wealth
 /analysis
+/analysis/flow
 /settings
 /settings/banks
 /settings/tidy-ai

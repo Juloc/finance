@@ -41,6 +41,7 @@
 /collections
 /tax
 /analysis
+/analysis/flow
 /settings/sharing
 /settings/banks
 /settings/tax

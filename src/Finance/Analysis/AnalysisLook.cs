@@ -39,7 +39,8 @@ public sealed record LookReason(Guid Merchant, string Kind, decimal Now, decimal
 
 /// <summary>The page Auswertung: the figures of the period and of the time before (the same sums as <see cref="AnalysisAnswer"/>), twelve months, the categories, what differs and the largest bookings.</summary>
 public sealed record AnalysisLookData(PeriodDto Period, PeriodDto? Previous, string Currency, Figures Figures, Figures? Before, IReadOnlyList<LookMonth> Months, DateOnly FirstMonth,
-    IReadOnlyList<LookCategory> Categories, IReadOnlyList<MerchantNode> Merchants, IReadOnlyList<LookChange> Changes, IReadOnlyList<LargeRow> Largest, long Pending, IReadOnlyList<string> Missing);
+    IReadOnlyList<LookCategory> Categories, IReadOnlyList<MerchantNode> Merchants, IReadOnlyList<LookChange> Changes, IReadOnlyList<LargeRow> Largest, long Pending, IReadOnlyList<string> Missing,
+    IReadOnlyList<LookIncome> Income);
 
 public sealed partial class AnalysisService
 {
@@ -141,8 +142,17 @@ public sealed partial class AnalysisService
         var missing = figures.Income.Missing.Keys.Concat(figures.Spending.Missing.Keys).Concat(figures.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
         return new(new(range.Kind, range.From, range.To, range.Through, range.Partial),
             before is null ? null : new(range.Kind, range.PreviousFrom!.Value, range.PreviousThrough!.Value, range.PreviousThrough!.Value, false), currency, figures, previous, months, firstMonth,
-            categories, AnalysisMath.Merchants([.. nowRows.Select(r => r.Cell(r.Merchant))], book, currency, range.Through), [.. changes.OrderByDescending(c => Math.Abs(c.Now - c.Before)).Take(3)], largest, pending, missing);
+            categories, AnalysisMath.Merchants([.. nowRows.Select(r => r.Cell(r.Merchant))], book, currency, range.Through), [.. changes.OrderByDescending(c => Math.Abs(c.Now - c.Before)).Take(3)], largest, pending, missing, Sources(nowRows, book, currency, range.Through));
     }
+
+    /// <summary>What came in by the category of the booking, by its merchant when it has none; what has no rate is left out as in the figure.</summary>
+    private static List<LookIncome> Sources(List<DetailRow> rows, RateBook book, string currency, DateOnly through) =>
+        [.. rows.Where(r => r.Incoming != 0).GroupBy(r => r.Category is not null ? (r.Category, null) : ((string?)null, r.Merchant)).Select(g =>
+        {
+            var sum = new Sum(currency);
+            foreach (var r in g) sum.Add(book.Convert(r.Incoming, r.Currency, currency, r.RateDay ?? through));
+            return new LookIncome(g.Key.Item1 is { } c ? Guid.Parse(c) : null, g.Key.Item2 is { } m ? Guid.Parse(m) : null, sum.Total().Amount);
+        }).OrderByDescending(i => i.Total)];
 
     /// <summary>
     /// What each category took this month, up to today, for the page Kategorien: spending (else what came in) of the category and everything under it, in the report currency. One read of the cells for all categories.

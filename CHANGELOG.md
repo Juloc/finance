@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Money flow" under Analysis draws where the money of a period came from and where it went; a category opens to what it was spent on; in three looks an administrator can switch
 - The whole IBAN and the BIC of an account can be kept, encrypted, and copied with one press; asked for when a bank is connected, a file is read or an account is made, and off until then
 - "Free until payday" shows income that is due and not there yet, and the page comes in three looks an administrator can switch
 - "What is owed" draws every plan until it is paid off, with the amount of each month, in three looks an administrator can switch

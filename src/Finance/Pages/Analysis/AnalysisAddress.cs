@@ -9,6 +9,14 @@ namespace Finance.Pages;
 /// </summary>
 public sealed record AnalysisAddress(string Period = "month", DateOnly? At = null, DateOnly? From = null, DateOnly? To = null, Guid[]? Accounts = null, Guid? Collection = null)
 {
+    public const string FlowPage = "/analysis/flow";
+
+    /// <summary>The page the address is for: Auswertung, or "Geldfluss" (<see cref="FlowPage"/>), which shows the same period and accounts.</summary>
+    public string Page { get; init; } = "/analysis";
+
+    /// <summary>On "Geldfluss" the category that is looked into (<see cref="Into"/>).</summary>
+    public string? In { get; init; }
+
     /// <summary>The kinds the page offers, in the order of its chips: month first (the owner's first option of the draft).</summary>
     public static readonly string[] Kinds = ["month", "quarter", "year", "last12", "pay_cycle", "custom"];
 
@@ -50,7 +58,18 @@ public sealed record AnalysisAddress(string Period = "month", DateOnly? At = nul
         return string.Join('&', parts);
     }
 
-    public string Href() => Segment() is { Length: > 0 } s ? "/analysis/" + Uri.EscapeDataString(s) : "/analysis";
+    public string Href() => (Segment() is { Length: > 0 } s ? Page + "/" + Uri.EscapeDataString(s) : Page) + (In is null ? "" : "?in=" + In);
+
+    /// <summary>The window "Zeitraum" for this page.</summary>
+    public string Choose() => "/analysis/choose/period?q=" + Uri.EscapeDataString(Segment()) + (Page == FlowPage ? "&page=flow" : "") + (In is null ? "" : "&in=" + In);
+
+    /// <summary>The address a window was opened for: its own field says the page.</summary>
+    public static AnalysisAddress For(string? segment, string? page, string? into) => Read(segment) with { Page = page == "flow" ? FlowPage : "/analysis", In = page == "flow" ? Into(into) : null };
+
+    public const string None = "none", Rest = "rest";
+
+    /// <summary>What "Geldfluss" can look into: a category by its id, spending without one (<see cref="None"/>) or the small ones together (<see cref="Rest"/>); null for anything else.</summary>
+    public static string? Into(string? value) => value is None or Rest || Guid.TryParseExact(value, "D", out _) ? value : null;
 
     public AnalysisAsk Ask() => new(Period, Period is "month" or "quarter" or "year" or "pay_cycle" ? At : null, Period == "custom" ? From : null, Period == "custom" ? To : null, Accounts, Collection, true, null);
 }

@@ -8,17 +8,11 @@
 .an-held { gap: var(--s4); }
 .an-good { color: var(--ok); }
 .an-bad { color: var(--danger); }
-.an-step { display: flex; align-items: center; gap: var(--s2); margin-inline-start: -8px; }
-.an-step > b { min-width: 9.5em; text-align: center; font-size: var(--text-s); }
 .an-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
 .an-big > b { font-size: clamp(36px, 3.4vw, 48px); line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .an-big > span { color: var(--text); font-size: 18px; font-weight: 600; }
 .an-sentence { margin: 0; color: var(--text-2); }
 .an-sentence b { white-space: nowrap; }
-.an-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
-.an-three > * { display: grid; align-content: start; gap: 2px; color: inherit; text-decoration: none; }
-.an-three span { font-size: var(--text-xs); color: var(--text-2); }
-.an-three b { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .an-notes { display: flex; flex-wrap: wrap; gap: 2px var(--s4); font-size: var(--text-xs); color: var(--text-2); }
 .an-notes p { margin: 0; }
 
