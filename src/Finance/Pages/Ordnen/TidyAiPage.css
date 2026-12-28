@@ -21,7 +21,7 @@
 .ai-data .yes .icon { color: var(--ok); }
 .ai-data .no .icon { color: var(--danger); }
 /* the list of accounts takes the height of the window: what it stands beside is seen whole */
-.ai-columns .ck-list { max-height: 60dvh; }
+.ai-columns .ck-list { max-height: 60dvh; overflow-y: auto; scrollbar-width: thin; }
 @media (min-width: 1100px) {
   .ai-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ai-columns .ck-list { max-height: max(20rem, calc(100dvh - 430px)); }

@@ -9,6 +9,11 @@
   .bf-three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--s4); }
   .bf-three > .bf-ground { align-content: start; }
 }
-/* the tiles of the time stand in the set-in area, as every group of keys; the shadow of the last card has room before the keys of the window */
-.bf-kinds { padding: var(--s3) var(--s3) var(--s2); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+/* the time: the family's tabs, each sign in its own colour */
+.bf-kinds label:nth-of-type(1) .icon { color: var(--cat-5); }
+.bf-kinds label:nth-of-type(2) .icon { color: var(--cat-2); }
+.bf-kinds label:nth-of-type(3) .icon { color: var(--cat-6); }
+.bf-kinds label:nth-of-type(4) .icon { color: var(--cat-1); }
+.bf-kinds label:nth-of-type(5) .icon { color: var(--cat-4); }
+/* the shadow of the last card has room before the keys of the window */
 form:has(> .bf) { padding-bottom: var(--s4); }

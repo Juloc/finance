@@ -18,15 +18,13 @@ internal sealed record TickGroup(string? Value, string Text, bool On, IComponent
 }
 
 /// <summary>
-/// Check boxes as raised rows in a tray, in groups that fold open (PAGES.md): the box stands first and close to its sign and name, the head turns all of its rows, a head with some of them shows a dash (<c>CheckTree.js</c>). A group that
-/// is open scrolls by itself, so what follows it stays in reach however many rows there are. Real check boxes in a form: without script each box says what it says and every group is open.
+/// Check boxes as raised rows in a tray, in groups that fold open (PAGES.md): the box stands first and close to its sign and name, the head's box turns all of its rows, a head with some of them shows a dash (<c>CheckTree.js</c>). The
+/// whole head opens the group, the browser's own <c>details</c>. Nothing in the list scrolls by itself: that is for the place it stands in.
 /// </summary>
 internal sealed class CheckTree(string groupName, string rowName, string labelKey, FormState state, IReadOnlyList<TickGroup> groups) : IComponent
 {
     /// <summary>The heading over the list; false: the card it stands in has the same one.</summary>
     public bool Titled { get; init; } = true;
-
-    private static readonly Attr Expanded = Attr.Of("aria-expanded"), DataFold = Attr.Data("ck-fold");
 
     public void Write(ref Html h)
     {
@@ -39,29 +37,34 @@ internal sealed class CheckTree(string groupName, string rowName, string labelKe
         foreach (var g in groups)
         {
             h.Open(Tag.Div); h.Class("ck-group"u8);
-            h.Open(Tag.Div); h.Class("ck-head"u8);
-            if (g.Mark is null) { foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false); h.Close(Tag.Div); h.Close(Tag.Div); continue; }
+            if (g.Mark is null) { foreach (var r in g.Rows) Row(ref h, rowName, r); h.Close(Tag.Div); continue; }
+            var name = g.Value is null ? "" : groupName;
+            if (g.Rows.Count == 0) { Row(ref h, name, new Tick(g.Value ?? "", g.Text, g.On, g.Mark)); h.Close(Tag.Div); continue; }
             var on = g.Rows.Count(r => r.On);
-            var partly = g.On && on < g.Rows.Count && on > 0;
-            Row(ref h, g.Value is null ? "" : groupName, new Tick(g.Value ?? "", g.Text, g.On, g.Mark), g.On && (on > 0 || g.Rows.Count == 0), partly);
-            if (g.Rows.Count > 0)
-            {
-                h.Open(Tag.Button); h.Class("ck-fold"u8); h.Set(Attr.Type, "button"); h.Flag(DataFold); h.AttrT(Attr.AriaLabel, "choose.fold", ("name", g.Text)); h.Set(Expanded, "false");
-                h.Open(Tag.Span); h.Text(g.Rows.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span); Icon.WriteSmall(ref h, Ic.Down);
-                h.Close(Tag.Button);
-            }
-            h.Close(Tag.Div);
-            if (g.Rows.Count > 0) { h.Open(Tag.Div); h.Class("ck-rows"u8); h.Set(Attr.Tabindex, "0"); h.Set(Attr.Role, "group"); h.Set(Attr.AriaLabel, g.Text); foreach (var r in g.Rows) Row(ref h, rowName, r, r.On, false); h.Close(Tag.Div); }
+            h.Open(Tag.Label); h.Class("check"u8); h.Class("ck-all"u8); Box(ref h, name, g.Value ?? "", g.On && on > 0, g.On && on > 0 && on < g.Rows.Count, g.Text); h.Close(Tag.Label);
+            h.Open(Tag.Details); h.Class("ck-fold"u8);
+            h.Open(Tag.Summary); h.Class("ck-row"u8);
+            g.Mark.Write(ref h);
+            h.Open(Tag.Span); h.Class("ck-name"u8); h.Text(g.Text); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("ck-end"u8); h.Text(g.Rows.Count.ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span); Icon.WriteSmall(ref h, Ic.Down);
+            h.Close(Tag.Summary);
+            h.Open(Tag.Div); h.Class("ck-rows"u8); foreach (var r in g.Rows) Row(ref h, rowName, r); h.Close(Tag.Div);
+            h.Close(Tag.Details);
             h.Close(Tag.Div);
         }
         h.Close(Tag.Div);
         h.Close(Tag.Section);
     }
 
-    private static void Row(ref Html h, string name, Tick r, bool on, bool partly)
+    private static void Box(ref Html h, string name, string value, bool on, bool partly = false, string? label = null)
+    {
+        h.Open(Tag.Input); if (partly) h.Class("ck-part"u8); h.Set(Attr.Type, "checkbox"); if (name.Length > 0) { h.Set(Attr.NameOf, name); h.Set(Attr.Value, value); } if (label is not null) h.Set(Attr.AriaLabel, label); if (on) h.Flag(Attr.Checked);
+    }
+
+    private static void Row(ref Html h, string name, Tick r)
     {
         h.Open(Tag.Label); h.Class("check"u8); h.Class("ck-row"u8);
-        h.Open(Tag.Input); if (partly) h.Class("ck-part"u8); h.Set(Attr.Type, "checkbox"); if (name.Length > 0) { h.Set(Attr.NameOf, name); h.Set(Attr.Value, r.Value); } if (on) h.Flag(Attr.Checked);
+        Box(ref h, name, r.Value, r.On);
         r.Mark.Write(ref h);
         h.Open(Tag.Span); h.Class("ck-name"u8);
         h.Open(Tag.Span); h.Text(r.Text); h.Close(Tag.Span);

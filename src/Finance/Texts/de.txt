@@ -3596,6 +3596,7 @@ choose.search = Suchen
 choose.recent = Zuletzt verwendet
 choose.nothing = Nichts gefunden
 choose.new = Neu
+choose.new_in = Neu in {name}
 choose.fold = {name} auf- oder zuklappen
 notices.none = Nichts geplant
 notices.none_text = In den nächsten drei Monaten steht keine Zahlung und keine Frist an.

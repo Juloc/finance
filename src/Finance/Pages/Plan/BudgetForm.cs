@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// The form of a budget (PAGES.md): the time over the whole width, because it decides what the form asks for; under it at the left what the budget is, at the right what happens at its end. What a budget counts is chosen on pages of its own;
 /// only a new one asks for its first category here.
 /// </summary>
-internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, bool looks, string action) : IComponent
+internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, string action) : IComponent
 {
     public const string FormId = "dialog-form";
 
@@ -65,12 +65,11 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     private AmountField Amount() => new("amount", "budget.amount_most", state, Currency, row is null ? "" : FormAmount.Easy(PlanText.Num(row.Amount), Currency)) { Required = true, Currencies = AmountField.Offer(choices.Currencies, Currency) };
 
-    private PickField Category() => Picks.Category("category", "budget.category", state, choices.Categories, null, "budget.category_all", looks: looks);
+    private PickField Category() => Picks.Category("category", "budget.category", state, choices.Categories, null, "budget.category_all");
 
-    private ChoiceTiles Kinds() => new("kind", "budget.kind", state,
+    private FormSegmented Kinds() => new("kind", "budget.kind", state,
     [
-        new("monthly", "budget.kind.monthly") { Icon = Ic.Calendar, Cat = 5 }, new("pay_cycle", "budget.kind.pay_cycle") { Icon = Ic.Coin, Cat = 2 }, new("yearly", "budget.kind.yearly") { Icon = Ic.Repeat, Cat = 6 },
-        new("project", "budget.kind.project") { Icon = Ic.Flag, Cat = 1 }, new(Other, "budget.kind.other") { Icon = Ic.Sliders, Cat = 9 },
+        new("monthly", "budget.kind.monthly", Ic.Calendar), new("pay_cycle", "budget.kind.pay_cycle", Ic.Coin), new("yearly", "budget.kind.yearly", Ic.Repeat), new("project", "budget.kind.project", Ic.Flag), new(Other, "budget.kind.other", Ic.Sliders),
     ], KindNow);
 
     public IComponent PayDay()
@@ -198,18 +197,16 @@ internal sealed class BudgetGround(string? key, params IComponent[] parts) : ICo
 public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time) : Page
 {
     private BudgetFormChoices _choices = new([], [], null, []);
-    private bool _admin;
 
     protected async ValueTask Begin(PageContext c)
     {
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(offer, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, BudgetRow? row) => new(titleKey, back,
-        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _admin, action)], [],
+        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = BudgetForm.FormId }], 'l');
 }
 

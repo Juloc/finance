@@ -15,70 +15,48 @@
 .pf-key .pf-name > span:first-child { font-weight: 600; }
 .pf-name.empty { color: var(--text-3); }
 .pf-sub { color: var(--text-2); font-size: var(--text-s); }
-.pf-looks { display: flex; gap: 4px; margin-inline-start: auto; }
-.pf-looks > .btn { min-width: 36px; }
 .pf-win > .sheet-head > .icon-only { flex: none; }
 /* the list scrolls by itself, the search and the keys of the window stay where they are */
 .pf-body, .sheet-body:has(> .pf-form), .pf-form { display: flex; flex-direction: column; gap: var(--s4); overflow: hidden; }
 .pf-form { flex: 0 1 auto; min-height: 0; padding: 0; }
 :is(.pf-body, .pf-form) > * { flex: none; }
 .sheet-body > .pf-form { flex: 0 1 auto; }
-:is(.pf-body, .pf-form) > .pf-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+:is(.pf-body, .pf-form) > .pf-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+/* a long list takes the height there is from the start: the window stays as it is while one searches */
+:is(.pf-body, .pf-form) > .pf-list.long { flex-basis: 100dvh; }
 .pf-recent { display: grid; gap: var(--s2); }
 .pf-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .pf-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 4px 14px 4px 5px; border: 0; border-radius: 999px; background: var(--set-in-fill); box-shadow: var(--set-in); color: var(--text); font: inherit; cursor: pointer; }
 .pf-chip .avatar { width: 30px; height: 30px; border-radius: 50%; }
 .pf-list { display: grid; align-content: start; gap: var(--s2); padding: var(--s2); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
-.pf-group { min-width: 0; border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); }
-.pf-head { display: flex; align-items: center; min-width: 0; }
-.pf-row { position: relative; flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 6px 12px 6px 8px; border-radius: var(--r-row); cursor: pointer; }
+.pf-item { position: relative; min-width: 0; border-radius: var(--r-row); }
+.pf-list > .pf-item { background: var(--surface); box-shadow: var(--raised); }
+.pf-head { display: flex; align-items: center; min-width: 0; border-radius: var(--r-row); }
+.pf-group > .pf-head { padding-inline-end: 68px; }
+.pf-row { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 6px 12px 6px 8px; border-radius: var(--r-row); cursor: pointer; }
 .pf-title { cursor: default; }
-.pf-head > .pf-row > .pf-name > span:first-child { font-weight: 600; }
-.pf-row:has(> input:checked) { background: var(--accent-soft); color: var(--on-accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }
-.pf-none > .pf-row > .pf-name { font-weight: 600; }
-.pf-row:has(> input:checked) .pf-sub { color: inherit; }
-.pf-row:has(> input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-@media (hover: hover) { .pf-row:not(.pf-title):not(:has(> input:checked)):hover, .look-a .pf-head:has(> .pf-row:not(.pf-title):hover):not(:has(> .pf-row > input:checked)) { background: var(--set-in-fill); } }
-.btn[data-pf-change].on { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-ink); }
-.pf-fold { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex: none; min-width: 64px; min-height: 48px; padding: 0 12px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--text-s); cursor: pointer; }
-.pf-fold .icon { transition: rotate 0.2s var(--ease); }
-.pf-kids { display: grid; gap: 2px; padding: 0 var(--s2) var(--s2); }
-.pf-kids > .pf-row { min-height: 44px; }
-.pf-group [data-pf-card] { display: none; flex: none; align-self: center; }
-.pf-list.change .pf-group [data-pf-card] { display: inline-flex; }
-.pf-list.change .pf-kids { grid-template-columns: minmax(0, 1fr) auto; }
+.pf-list > .pf-item > .pf-head > .pf-row > .pf-name > span:first-child { font-weight: 600; }
+.pf-head > .btn { flex: none; }
+.pf-head:has(> .pf-row > input:checked) { background: var(--accent-soft); color: var(--on-accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }
+.pf-head:has(> .pf-row > input:checked) .pf-sub { color: inherit; }
+.pf-head:has(> .pf-row > input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+@media (hover: hover) { .pf-head:has(> .pf-row:not(.pf-title):hover):not(:has(> .pf-row > input:checked)) { background: var(--set-in-fill); } }
+/* what an entry holds folds open under it; the key for it stands at the end of the entry's own row */
+.pf-fold > summary { position: absolute; top: 0; inset-inline-end: 0; display: flex; align-items: center; justify-content: center; gap: 6px; width: 64px; min-height: 48px; border-radius: var(--r-row); color: var(--text-2); font-size: var(--text-s); list-style: none; cursor: pointer; }
+.pf-fold > summary::-webkit-details-marker { display: none; }
+.pf-fold > summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.pf-fold[open] > summary .icon { rotate: 180deg; }
+@media (hover: hover) { .pf-fold > summary:hover { background: var(--set-in-fill); color: var(--text); } }
+.pf-kids { display: grid; gap: 2px; padding: 0 var(--s1) var(--s2) 26px; }
+.pf-kids > .btn { justify-self: start; max-width: 100%; }
+.pf-kids > .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-nothing { margin: 0; padding: var(--s5); color: var(--text-2); text-align: center; }
-.pf-search[hidden], .pf-recent[hidden], .pf-group[hidden], .pf-row[hidden], .pf-nothing[hidden] { display: none !important; }
+.pf-search[hidden], .pf-recent[hidden], .pf-item[hidden], .pf-nothing[hidden] { display: none !important; }
 .pf-always { align-self: start; padding: 6px 16px 6px 10px; border-radius: 999px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.pf-form > .pf-looks { align-self: end; margin: 0; }
-
-/* A: one list, a group folds open under its head */
-.look-a .pf-kids { padding-inline-start: 26px; }
-.look-a .pf-group:not(.open) > .pf-kids { display: none; }
-.look-a .pf-group.open > .pf-head > .pf-fold .icon { rotate: 180deg; }
-
-/* B: a card for each group, everything open, as many beside each other as there is room for */
-.look-b { display: block; columns: 270px; column-gap: var(--s2); }
-.look-b > .pf-group { break-inside: avoid; margin-bottom: var(--s2); }
-.look-b .pf-fold { display: none; }
-
-/* C: a tile for each group; the one that is pressed shows what is under it over the whole width */
-.look-c { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
-.look-c > .pf-group { display: contents; }
-.look-c .pf-head { position: relative; display: grid; align-content: start; border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); }
-.look-c .pf-head > .pf-row, .look-c > .pf-none > .pf-row { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 104px; padding: 14px 8px 12px; text-align: center; background: var(--surface); }
-.look-c > .pf-none > .pf-row:not(:has(> input:checked)) { box-shadow: var(--raised); }
-.look-c .pf-head > .pf-row:has(> input:checked), .look-c > .pf-none > .pf-row:has(> input:checked) { background: var(--accent-soft); }
-.look-c .pf-head .avatar, .look-c > .pf-none .avatar { width: 40px; height: 40px; border-radius: 12px; }
-.look-c .pf-fold { width: 100%; min-height: 36px; justify-content: center; border-top: 1px solid var(--hair); }
-.look-c .pf-group.open > .pf-head { box-shadow: 0 0 0 2px var(--accent-ink); }
-.look-c .pf-group.open > .pf-head > .pf-fold .icon { rotate: 180deg; }
-.look-c .pf-group:not(.open) > .pf-kids { display: none; }
-.look-c .pf-kids { grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); padding: var(--s2); border-radius: var(--r-row); background: var(--surface); box-shadow: var(--raised); }
-.look-c .pf-group > .pf-head > [data-pf-card] { position: absolute; top: 2px; inset-inline-end: 2px; }
 
 /* what is typed shows its hits wherever they stand */
-.pf-list.finding .pf-group > .pf-kids { display: grid; }
+.pf-list.finding details::details-content { content-visibility: visible; block-size: auto; }
+.pf-list.finding .pf-kids > .btn { display: none; }
 /* without script the choices stand under the field, open */
 @media (scripting: none) { .pf-key, .pf-win > :is(.sheet-head, .sheet-foot), .pf-search, .pf-recent { display: none; } .pf-win:not([open]) { display: block; position: static; width: auto; max-height: 20rem; overflow: auto; } }
 

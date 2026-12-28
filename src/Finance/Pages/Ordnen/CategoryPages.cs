@@ -22,7 +22,7 @@ internal static class CategoryLook
 
     /// <summary>The categories to choose a parent among: "Hauptkategorie" first, then the tree with a child named under its parent.</summary>
     public static List<PickEntry> Parents(IReadOnlyList<ChoiceCategory> categories, Guid? except) =>
-        [.. Picks.Categories([.. categories.Where(x => !x.Archived && x.Id != except && (x.ParentId is null || x.ParentId != except))]).Select(x => x with { EditHref = null })];
+        [.. Picks.Categories([.. categories.Where(x => !x.Archived && x.Id != except && (x.ParentId is null || x.ParentId != except))]).Select(x => x with { EditHref = null, AddHref = null })];
 }
 
 /// <summary>The three places that keep the data in order: the capsule on top of each says which one this is (the draft).</summary>

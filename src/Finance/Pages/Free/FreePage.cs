@@ -53,7 +53,6 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
     private FreeView _view = null!;
     private FormData? _posted;
     private IReadOnlyDictionary<Guid, Sign> _signs = new Dictionary<Guid, Sign>();
-    private bool _admin;
 
     // after a refused post the ticks are the person's, not the stored ones
     private bool Ticked(string field, string value, bool stored) => _posted is null ? stored : _posted.GetAll(field).Contains(value);
@@ -63,7 +62,6 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         if (_view.Money is not { } f) return;
         var seen = await c.Run(signs, [.. f.Groups.SelectMany(g => g.Lines).Select(l => Guid.TryParseExact(l.Id, "D", out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct()]);
         if (seen.Ok) _signs = seen.Value;
@@ -109,7 +107,6 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
         page.Add(new Piece((ref Html h) => h.Use(FreeWords.Css)));
         IComponent[] parts =
         [
-            .. _admin ? new IComponent[] { new PickLooks("ck-look") } : [],
             new El(Tag.Div,
                 new FormSegmented(UntilField, "free.reach", Form, [new(FreeChoice.Salary, "free.reach_salary"), new(FreeChoice.Month, "free.reach_month"), new(FreeChoice.OwnDay, "free.reach_day")], choice.Until),
                 new ShownWhen(Form, UntilField, [FreeChoice.OwnDay], new FormControl(DayField, "free.day_of_month", Form, ControlKind.Number, 2, choice.Day.ToString(CultureInfo.InvariantCulture)).Hint("free.day_hint")),
@@ -121,7 +118,7 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
                     new Piece((ref Html h) => new CheckTree(KindField, LineField, "free.goes", Form, Goes(h, f, choice)).Write(ref h))).Class("fe-kinds")).Class("fe-areas"),
             .. f.Groups.SelectMany(g => g.Lines).Select(l => new HiddenField(ShownField, l.Id)),
         ];
-        page.AddDialog(new DialogCard("free.edit_title", FreeWords.Href, [new Form(FreeWords.Edit, parts) { Id = FormId, Layout = "fe look-a" }], [],
+        page.AddDialog(new DialogCard("free.edit_title", FreeWords.Href, [new Form(FreeWords.Edit, parts) { Id = FormId, Layout = "fe" }], [],
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 

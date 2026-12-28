@@ -194,13 +194,11 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
 public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider time) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
-    private bool _admin;
 
     protected BookingChoices Choices => _choices;
 
     protected async ValueTask<bool> Begin(PageContext c)
     {
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(choices, new ChoiceQuery());
         if (!r.Ok) { c.Fail(r.Error!); return false; }
         _choices = r.Value;
@@ -208,7 +206,7 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider t
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, PlannedStart start) => new(titleKey, back,
-        [new PlannedForm(Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _admin, action)], [],
+        [new PlannedForm(Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = PlannedForm.FormId }], 'l');
 }
 

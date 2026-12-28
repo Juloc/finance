@@ -401,20 +401,27 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("id=\"today\"", (await GetAsync(p, "/bookings?after=" + Uri.EscapeDataString(Finance.Bookings.BookingCursor.Of(Today.AddDays(-1), yesterday)))).Html);
     }
 
-    [Theory]
-    [InlineData("/planned/new")]
-    [InlineData("/budgets/new")]
-    public async Task Only_an_administrator_compares_the_looks_of_a_choice(string path)
+    [Fact]
+    public async Task A_category_is_changed_and_one_under_it_is_made_where_it_is_chosen()
     {
         FinanceApp.SkipIfMissing();
-        const string Switch = "class=\"pf-looks\"";
-        var member = await app.NewPersonAsync("v" + Guid.NewGuid().ToString("N")[..8]);
-        Assert.Contains(Switch, (await GetAsync(app.Anna, path)).Html);
-        var (status, html) = await GetAsync(member, path);
+        var p = await app.NewPersonAsync("v" + Guid.NewGuid().ToString("N")[..8]);
+        async Task<string> New(string name, string parent) => (await PostAsync(p, "/categories/new", ("name", name), ("parentId", parent))).Location!.Split("made=")[1].Split('&')[0];
+        var top = await New("Beispielgarten", "");
+        var under = await New("Beispielbeet", top);
+        var (status, html) = await GetAsync(p, "/budgets/new");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.DoesNotContain(Switch, html);
-        Assert.Contains("class=\"pf-list look-a\"", html);
-        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(member, "/look", ("what", "free-card"), ("look", "b"))).Status);
+        foreach (var id in new[] { top, under })
+        {
+            Assert.Contains($"data-pf-card=\"/categories/{id}\"", html);
+            Assert.Contains($"data-pf-card=\"/categories/new?parent={id}\"", html);
+        }
+        var fold = html[html.IndexOf($"value=\"{top}\"", StringComparison.Ordinal)..];
+        Assert.True(fold.IndexOf($"value=\"{under}\"", StringComparison.Ordinal) < fold.IndexOf($"/categories/new?parent={top}\"", StringComparison.Ordinal));   // the last row of what it holds
+        // the deepest level takes none under it
+        var deep = await New("Beispielreihe", await New("Beispielreihen", under));
+        Assert.DoesNotContain($"/categories/new?parent={deep}\"", (await GetAsync(p, "/budgets/new")).Html);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(p, "/look", ("what", "free-card"), ("look", "b"))).Status);
     }
 
     [Fact]

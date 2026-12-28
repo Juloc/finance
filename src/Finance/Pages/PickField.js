@@ -1,4 +1,4 @@
-// The field that chooses one of many things (PickField): opens its window, narrows it while one types, folds its groups, and shows what was chosen. The rows are radio buttons of the form, so the choice is sent with it.
+// The field that chooses one of many things (PickField): opens its window, narrows it while one types, and shows what was chosen. The rows are radio buttons of the form, so the choice is sent with it.
 // A new entry, or a change of one, is made in the page of its own that the key names, shown as a window over this one; when it is saved the rows are read again (data-pf-source) and the new one is chosen.
 // Everything listens on the document: a form that is put into a window later works too.
 import { fold, inert, styled } from '../c/dom.js';
@@ -8,17 +8,8 @@ const winOf = (el) => { const win = el.closest('dialog.sheet'); return win?.quer
 const fieldOf = (win) => (win.matches('.pf-win') ? win.closest('.pf') : null);       // null: a window whose only question is the choice
 const listOf = (win) => win.querySelector('.pf-list');
 const wide = () => matchMedia('(pointer: fine)').matches;
-let look = 'a';
-
-const dress = (win) => {
-  listOf(win).classList.remove('look-a', 'look-b', 'look-c');
-  listOf(win).classList.add('look-' + look);
-  for (const b of win.querySelectorAll('[data-pf-look]')) { b.classList.toggle('tonal', b.dataset.pfLook === look); b.classList.toggle('ghost', b.dataset.pfLook !== look); }
-};
-
 function open(field) {
   const win = field.querySelector('.pf-win');
-  dress(win);
   win.showModal();
   const on = win.querySelector('input:checked');
   on?.closest('.pf-row').scrollIntoView({ block: 'center' });
@@ -32,8 +23,8 @@ function show(field) {
   if (!row) return;
   const now = field.querySelector('.pf-now');
   now.replaceChildren(...[...row.children].filter((c) => c.tagName !== 'INPUT').map((c) => c.cloneNode(true)));
-  const group = row.closest('.pf-group'), head = group?.querySelector('.pf-head > .pf-row:not(.pf-title)');
-  if (row.closest('.pf-kids') && head && !now.querySelector('.pf-sub')) {
+  const head = row.closest('.pf-kids')?.closest('.pf-item').querySelector('.pf-head > .pf-row:not(.pf-title)');
+  if (head && !now.querySelector('.pf-sub')) {
     const sub = document.createElement('span');
     sub.className = 'pf-sub';
     sub.textContent = head.querySelector('.pf-name > span').textContent;
@@ -46,15 +37,13 @@ function narrow(win, text) {
   list.classList.toggle('finding', q !== '');
   const recent = win.querySelector('.pf-recent');
   if (recent) recent.hidden = q !== '';
-  const has = (row) => fold(row.querySelector('.pf-name').textContent).includes(q);
+  const has = (el) => [...el.querySelectorAll('.pf-name > span:first-child')].some((n) => fold(n.textContent).includes(q));
+  const whole = new Set();                                                  // the name of one that holds others shows all of them
   let any = false;
-  for (const group of list.querySelectorAll('.pf-group')) {
-    const head = group.querySelector('.pf-head > .pf-row'), kids = [...group.querySelectorAll('.pf-kids > .pf-row')];
-    const whole = !q || (head ? has(head) : false);
-    let some = whole;
-    for (const kid of kids) { kid.hidden = !whole && !has(kid); some ||= !kid.hidden; }
-    group.hidden = !some;
-    any ||= some;
+  for (const item of list.querySelectorAll('.pf-item')) {
+    if (whole.has(item.parentElement.closest('.pf-item')) || has(item.querySelector('.pf-row'))) whole.add(item);
+    item.hidden = !whole.has(item) && !has(item);
+    any ||= !item.hidden;
   }
   win.querySelector('.pf-nothing').hidden = any;
 }
@@ -129,7 +118,9 @@ async function again(win, made) {
   const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.pf-list');
   if (!fresh) return;
   for (const input of fresh.querySelectorAll('input')) { input.name = name; input.checked = false; }
-  for (const old of list.querySelectorAll('.pf-group:not(.pf-none)')) old.remove();
+  const open = new Set([...list.querySelectorAll('details[open]')].map((d) => d.closest('.pf-item').querySelector('.pf-row').dataset.id));
+  for (const d of fresh.querySelectorAll('details')) d.open = open.has(d.closest('.pf-item').querySelector('.pf-row').dataset.id);
+  for (const old of list.querySelectorAll(':scope > .pf-item:not(.pf-none)')) old.remove();
   list.append(...[...fresh.children].map((n) => document.adoptNode(n)));
   const find = win.querySelector('[data-pf-find]');
   if (find) find.value = '';
@@ -138,7 +129,7 @@ async function again(win, made) {
   const now = inputs.find((i) => i.value === (made ?? chosen)) || (field ? inputs[0] : null);
   if (!now) return;
   now.checked = field !== null;
-  now.closest('.pf-group').classList.add('open');
+  for (let d = now.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
   now.closest('.pf-row').scrollIntoView({ block: 'center' });
   if (field) show(field); else now.focus();
 }
@@ -150,14 +141,7 @@ document.addEventListener('click', (e) => {
   if (!win) return;
   if ((at === win && fieldOf(win)) || at.closest('[data-pf-close]')) { win.close(); return; }
   const key = at.closest('button');
-  if (key?.hasAttribute('data-pf-fold')) {
-    const group = key.closest('.pf-group'), on = !group.classList.contains('open');
-    if (listOf(win).classList.contains('look-c')) for (const g of listOf(win).querySelectorAll('.pf-group.open')) g.classList.remove('open');
-    group.classList.toggle('open', on);
-    key.setAttribute('aria-expanded', String(on));
-  } else if (key?.hasAttribute('data-pf-take')) choose(win, [...win.querySelectorAll('.pf-list input')].find((i) => i.value === key.dataset.pfTake));
-  else if (key?.hasAttribute('data-pf-look')) { look = key.dataset.pfLook; dress(win); }
-  else if (key?.hasAttribute('data-pf-change')) { const on = listOf(win).classList.toggle('change'); key.classList.toggle('on', on); key.setAttribute('aria-pressed', on); }
+  if (key?.hasAttribute('data-pf-take')) choose(win, [...win.querySelectorAll('.pf-list input')].find((i) => i.value === key.dataset.pfTake));
   else if (key?.hasAttribute('data-pf-card')) lay(win, key.dataset.pfCard);
   else if (at.closest('.pf-row input:checked, .pf-row:has(input:checked)') && !at.matches('input')) taken(win);
 });

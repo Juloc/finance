@@ -297,9 +297,9 @@ Since 1.0.5 the settings are laid out by the base (`SettingsBeside`): the areas 
 
 One part for all three (`PickField`): the field shows the chosen one with its sign, and a press opens a window with everything one can choose.
 - **The window:** a search on top (from eight entries on), "Zuletzt verwendet" as chips where it is known, then the list in a tray. Categories fold under their parent, accounts under their bank with its plate, contracts carry the sign of their category. The list scrolls by itself; the search and the keys stay. Enter in the search takes the first match. "Keine" is the first row where nothing is a possible answer.
-- **Categories can be changed from there:** "Neue Kategorie" is always in reach at the foot and opens as a window over it; once saved, the choice is back with the new one chosen. "Bearbeiten" shows a pen at every row, with rename, move, put together, archive and delete behind it.
+- **Categories can be changed from there:** "Neue Kategorie" is always in reach at the foot and opens as a window over it; once saved, the choice is back with the new one chosen. Every row has a pen, with rename, move, put together, archive and delete behind it. The last row of what a category holds makes a new one with the same parent; a row that holds nothing has a plus for the first one under it.
 - **Where the choice is the only question** (the category of a booking, of several, of a payee in "Aufräumen", and where a category is merged into) the list stands in the window itself (`PickWindow`): a press on a row sends it. "Immer so zuordnen" stands above the list, so it is set before the choice.
-- **Three looks** are still compared, by an administrator in a budget and a planned payment: A one list that folds, B the groups as cards beside each other, C tiles.
+- **What folds** is the browser's own `details`, however deep; a long list has its full height from the start, so the window stays as it is while one searches.
 - **An amount** (`AmountField`) takes figures only and has its currency beside it: to choose where the thing may be in another one, else as its sign.
 
 ### Buchung von Hand (`/bookings/new`), as built (2026-12-28)
@@ -534,7 +534,7 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 
 - **On Start** a card of the board. One quarter wide it is one figure like "Vermögen" and "Einnahmen"; wider it shows more, in three looks an administrator chooses from: A the figure, one bar and "Bereits verplant" to fold open; B a ring with what is planned beside it; C three tiles.
 - **`/free`**: the figure with its bar, under it the accounts and each kind as a card; on a wide window all cards are open in two columns, on a phone they fold (chosen 2026-12-28). What one has to know (the salary is late, it does not last) stands on top.
-- **"Anpassen"** (`/free/edit`): a window with until when, what always stays, the accounts under the plate of their bank, what comes in and what goes out. A bank or a kind folds open to its single lines, each with its own sign (`Service/ReadSigns`), and scrolls by itself so the window keeps its size; its box has a dash when only some of them count (`CheckTree`). In three looks an administrator switches in the window: A folds in the list, B shows the lines beside it, C has a tile for each.
+- **"Anpassen"** (`/free/edit`): a window with until when, what always stays, the accounts under the plate of their bank, what comes in and what goes out. A bank or a kind folds open to its single lines, each with its own sign (`Service/ReadSigns`): the whole head opens it, its box ticks all of it and has a dash when only some of them count (`CheckTree`). On a computer the accounts and what is counted are two sides that scroll by themselves, so the window keeps its size; on a phone only the window scrolls. No list scrolls inside a list.
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
