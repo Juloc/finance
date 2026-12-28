@@ -1,0 +1,23 @@
+# A planned payment (made-up data): the question about a booking is answered and taken back; then a new one is planned, opened, and dropped.
+# The form is walked as a page of its own: over another page the runner looks again only after the message is gone.
+open /planned/00000000-0000-7000-8000-000000000b73
+expect text Is this the planned payment?
+expect text Radladen Beispiel
+press Yes, this is it
+expect text Linked. The payment is here.
+press Undo
+expect text Taken back.
+expect text Is this the planned payment?
+open /planned/new
+fill Name = Flow repair ${run}
+fill Amount = 48.20
+press Save
+expect text Payment planned.
+press View
+expect text −48.20
+expect text Goes out
+press Will not come
+expect text The payment no longer counts.
+press Undo
+expect text Taken back.
+expect text Will not come

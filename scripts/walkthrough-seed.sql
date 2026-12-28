@@ -429,3 +429,16 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-000000000e5' || n)::uuid, u.id, (array['00000000-0000-7000-8000-000000000e50', '00000000-0000-7000-8000-000000000201'])[n]::uuid, 'er:walk-later' || n, 'booked',
        current_date - (array[33, 3])[n], -37.40, 'EUR', (array['Gartenladen Beispiel', 'PayPal Europe'])[n], (array['GARTENLADEN BEISPIEL', 'PAYPAL EUROPE'])[n], '', n = 2, (array[null, 'auto'])[n], now(), now()
 from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- planned payments (flows/planned-payment.flow): one with a long name and a large amount that belongs to a contract, one of which only the month is known, one that may be a booking of the account, one that has not come (invented)
+insert into planned_payments (id, user_id, direction, amount, currency, is_about, planned_on, planned_month, name, account_id, category_id, contract_id, note, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000b7' || x.n)::uuid, u.id, x.direction, x.amount, 'EUR', x.about, x.day::date, x.month::date, x.name, x.account::uuid, x.category::uuid, x.contract::uuid, x.note, now() - interval '40 days', now()
+from (values
+  (1, 'expense', 12480.00, true, current_date + 25, null, 'Neue Heizung mit Einbau, Restzahlung nach der Abnahme durch den Betrieb', '00000000-0000-7000-8000-000000000201', '00000000-0000-7000-8000-000000000413', '00000000-0000-7000-8000-000000000601', 'Angebot vom Herbst'),
+  (2, 'income', 300.00, true, null, date_trunc('month', current_date) + interval '2 months', 'Rückzahlung Nebenkosten', null, null, null, ''),
+  (3, 'expense', 64.90, false, current_date - 2, null, 'Reparatur Fahrrad', '00000000-0000-7000-8000-000000000201', null, null, ''),
+  (4, 'income', 85.00, false, current_date - 30, null, 'Verkauf Kinderwagen', null, null, null, '')) x(n, direction, amount, about, day, month, name, account, category, contract, note),
+  (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select '00000000-0000-7000-8000-000000000b7a', u.id, '00000000-0000-7000-8000-000000000201', 'er:walk-planned', 'booked', current_date - 1, -64.90, 'EUR', 'Radladen Beispiel', 'RADLADEN BEISPIEL', 'Rechnung 0000', now(), now()
+from (select id from users order by created_at limit 1) u;

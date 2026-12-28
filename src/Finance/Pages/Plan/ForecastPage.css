@@ -103,6 +103,10 @@ details[open] > .fc-row > .icon { rotate: 180deg; }
 .fc-play details > ul { padding: 0 11px 8px 14px; }
 .fc-play details li { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); }
 .fc-play details li .fc-name b { font-size: 14px; }
+/* the list is narrow on every screen: "Merken" has a line of its own under the payment that is only played through */
+.fc-play details li.fc-extra { flex-wrap: wrap; padding-bottom: 8px; }
+.fc-extra .fc-name { flex-basis: 30%; }
+.fc-keep { order: 1; flex-basis: 100%; }
 .fc-play details li .fc-name small { font-size: 12px; }
 .fc-play details .switch { flex: none; padding: 0; margin: 0; min-height: 0; }
 .fc-out > :is(.fc-name, .fc-sum, .fc-figure), .fc-out > details > summary { opacity: .5; }

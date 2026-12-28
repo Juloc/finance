@@ -37,7 +37,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         Price(ref h);
         Changes(ref h);
         h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("vc-col"u8); Payments(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("vc-col"u8); Planned(ref h); Payments(ref h); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("vc-col"u8); Facts(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
@@ -117,7 +117,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         h.Close(Tag.Section);
     }
 
-    private static string InDays(in Html h, int days) =>
+    internal static string InDays(in Html h, int days) =>
         days == 0 ? h.Plain("contracts.today") : days == 1 ? h.Plain("contracts.tomorrow") : h.Plain("contracts.in_days").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     private static string Days(in Html h, int days) => h.Plain(days == 1 ? "contracts.days_one" : "contracts.days_many").Replace("{n}", days.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
@@ -231,6 +231,34 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         var german = h.Texts.Language == "de";
         new Chart("contract-course", [ChartSeries.Keyed("contract.spark_label") with { Cat = ContractWords.Colour(_row, Categories) }], points)
         { Kind = ChartKind.Bars, Form = PartForm.B, Height = 150, Format = v => PlanText.Number(german, (decimal)v, "#,##0.##") }.Write(ref h);
+    }
+
+    /// <summary>The planned payments that belong to the contract and have not come yet; nothing when there is none.</summary>
+    private void Planned(ref Html h)
+    {
+        if (detail.Planned.Count == 0) return;
+        h.Open(Tag.Div); h.Class("vc-part"u8);
+        Title(ref h, h.Plain("planned.many"));
+        h.Open(Tag.Ul); h.Class("vt-tray"u8); h.Class("vc-payments"u8);
+        foreach (var p in detail.Planned)
+        {
+            h.Use("c/DialogHost.js");
+            h.Open(Tag.Li);
+            h.Open(Tag.A); h.Class("vt-row"u8); h.Class("vc-pay"u8); h.Set(Attr.Href, PlannedWords.Href(p.Id)); h.Flag(Attr.DataDialog);
+            new Avatar(p.Name) { IconName = Ic.Calendar, Cat = ContractWords.Colour(_row, Categories), Square = true }.Write(ref h);
+            h.Open(Tag.Span); h.Class("vt-g"u8);
+            h.Open(Tag.Span); h.Class("vt-rn"u8); h.Text(p.Name); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("vt-rm"u8); h.Text(PlannedWords.When(h, p));
+            if (p.About) { h.Text(" · "); h.T("planned.about"); }
+            if (p.Status is "late" or "missing") { h.Text(" · "); h.T("planned.not_yet"); }
+            h.Close(Tag.Span);
+            h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Class("vt-num"u8); h.Open(Tag.B); h.Text(PlannedWords.Sum(h, p)); h.Close(Tag.B); h.Close(Tag.Span);
+            h.Close(Tag.A);
+            h.Close(Tag.Li);
+        }
+        h.Close(Tag.Ul);
+        h.Close(Tag.Div);
     }
 
     private void Payments(ref Html h)

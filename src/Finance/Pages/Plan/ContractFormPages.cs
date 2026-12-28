@@ -234,6 +234,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/change", "contracts.change_short", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
             new Button(row.IsActive ? "contract.end" : "contract.reactivate", ButtonKind.Quiet) { IconName = row.IsActive ? Ic.XCircle : Ic.Repeat, Name = "do", Value = row.IsActive ? "end" : "reactivate", FormId = "contract-state", NoValidate = true }];
+        if (row.IsActive) actions.Insert(2, new LinkButton(PlannedWords.ForContract(row.Id), "planned.plan", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true });
         // also what was newly found can be the same: the dialog says so when there is nothing
         actions.Add(new LinkButton("/contracts/merge?survivor=" + row.Id, "contract.merge", ButtonKind.Quiet) { IconName = Ic.List, InMenu = true });
         if (_loan is null && row.Direction == "expense") actions.Add(new LinkButton("/wealth/loans/new?contract=" + row.Id.ToString("D"), "contract.is_loan", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true });

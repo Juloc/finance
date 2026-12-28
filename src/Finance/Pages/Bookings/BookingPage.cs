@@ -212,6 +212,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             if (_view.Refunds.Count > 0) after.Add(new LinkRow("booking.refunded_by", string.Join(", ", _view.Refunds.Select(x => x.Counterparty + " " + x.Amount + " " + MoneyText.Sign(x.Currency))), null));
             if (b.Status != "pending" || _view.Contract is not null || b.ContractSource is not null)
                 after.Add(new LinkRow("booking.contract_label", _view.Contract?.Name, _write ? $"/bookings/{b.Id}/contract" : _view.Contract is { } linked ? $"/contracts/{linked.Id}" : null, b.ContractSource == "none" ? "booking.contract_none" : "booking.contract_auto_none"));
+            if (_view.Planned is { } planned) after.Add(new LinkRow("planned.title", planned.Name, PlannedWords.Href(planned.Id)));
             foreach (var hit in _budgets) after.Add(new LinkRow("booking.counts_toward", hit.Name + ", " + PlanText.Period(hit.PeriodStart, hit.PeriodEnd), $"/budgets/{hit.Id}"));
         }
         if (b.Status == "pending" && b.EndedAt is not null) after.Add(new Notice("warn", new T("booking.gone_hint")));

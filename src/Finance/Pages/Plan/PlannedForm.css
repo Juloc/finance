@@ -1,0 +1,10 @@
+/* The form of a planned payment: only where the fields stand, never how they look */
+.pz-switch { display: flex; justify-content: flex-end; margin-bottom: var(--s3); }
+.pz-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.pz-grid > * { min-width: 0; margin: 0; }
+@media (min-width: 700px) { .pz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pz-wide { grid-column: 1 / -1; } }
+.pz-say { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); font-size: 1.05rem; }
+.pz-say > * { margin: 0; min-width: 0; }
+.pz-when { width: 13rem; }
+.pz-amount { width: 8rem; }
+.pz-name { flex: 1 1 16rem; }
