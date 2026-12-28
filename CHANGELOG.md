@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.74 (pre-release)
+
+- Planned payments: enter a single payment that is coming in or going out, and every figure about the future counts it once; a contract's amount can change from a day to come; "Gekündigt" takes the last day
+
 ## 1.0.5-dev.73 (pre-release)
 
 - The newest shared base: the page stands ready with the first picture and nothing moves while it loads
