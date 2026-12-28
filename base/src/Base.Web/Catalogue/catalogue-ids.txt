@@ -58,6 +58,7 @@ choice-tiles-in-error
 choice-tiles-of-kinds
 choices
 choosing-rows
+clock-and-open-calendar
 code-field
 code-view
 colour-choice

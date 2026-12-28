@@ -592,7 +592,7 @@ Outside = new OutsideOptions([OutsideProviders.Google(
 ## Finished parts with their own page in the catalogue
 
 - `MarkChoice` (colour and symbol in a form; every symbol must be in the sprite), `ItemBar` (bar over the pages of one item), `JobPanel` / `JobKey` (a long job), `PickBoard`, `WorkRow`, `TriPane`, `RuleCards` (sorting many things).
-- `UpdateHero`, `UpdateList`, `StepTimeline` (updates), `NeedsList`, `DocGrid`, `GroupColumns` with `TaskRow`, `Agenda.Runs`, `DayMarks`, `WhenPick`, `SwitchTable`, `WidgetBoard` (start page cards).
+- `UpdateHero`, `UpdateList`, `StepTimeline` (updates), `NeedsList`, `DocGrid`, `GroupColumns` with `TaskRow`, `Agenda.Runs`, `DayMarks`, `WhenPick`, `ClockPick` (a time on a clock face; `FormControl.Dial()`), `CalendarPick` (the date picker open in a card), `SwitchTable`, `WidgetBoard` (start page cards).
 
 ## Sign-in through the hub without a page
 

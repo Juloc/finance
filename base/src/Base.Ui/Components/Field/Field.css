@@ -229,3 +229,8 @@ b-marked.marked-field { display: block; min-width: 0; }
   .entry-grid :is(.input, .dd-button, .select) { padding-inline: 10px; }
   .pulled > .input { padding-inline: var(--s2); text-align: center; }
 }
+/* the big search field of a phone (FilterBar, opened by the top bar's magnifier): at least 52 px high, 17 px text, set in */
+@media (max-width: 899px) {
+  .fbar:is(.strip, .on-ask) .fb-form .fb-row .fb-search .list-bar-search .input { height: 52px; min-height: 52px; font-size: 17px; border-radius: var(--r-full); background: var(--field); box-shadow: var(--set-in); padding-right: calc(var(--touch) + var(--s2)); }
+  .fbar:is(.strip, .on-ask) .fb-form .list-bar-search .input::placeholder { font-size: 17px; }
+}
