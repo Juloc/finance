@@ -15,7 +15,9 @@ internal static class OwedWords
     {
         var later = o.Items.FirstOrDefault(i => i.Plan is null);
         if (o.NextDebit is { } d && (later is null || d.Day <= later.Next)) return (d.Day, -d.Amount, d.Currency);
-        return later is null ? null : (later.Next, later.Amount, later.Currency);
+        if (later is not null) return (later.Next, later.Amount, later.Currency);
+        // instalments of a card whose debit is not known by itself: what they take on the first day
+        return o.Items is [var first, ..] ? (first.Next, o.Items.Where(i => i.Next == first.Next && i.Currency == first.Currency).Sum(i => i.Amount), first.Currency) : null;
     }
 
     /// <summary>"Nächste Abbuchung 3. Januar: 85,00 €".</summary>
@@ -54,7 +56,7 @@ internal static class OwedWords
         return new FigureTiles(
             new FigureTile(Icon, Cat, h.Plain("owed.open"), amounts.Whole(h, o.Total, o.Currency), FreeWords.Count(h, "owed.items", o.Items.Count), href),
             new FigureTile(Ic.Calendar, 5, h.Plain("owed.next_debit"), next is { } n ? amounts.Money(h, n.Amount, n.Currency) : "–", next is { } d ? ContractWords.Near(h, d.Day, o.Today) : null, href),
-            new FigureTile("flag", 2, h.Plain("owed.done"), ContractWords.MonthYear(h, Done(o)), Paid(o) is { } paid ? h.Plain("owed.paid_share").Replace("{n}", paid.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : null, href));
+            new FigureTile("flag", 2, h.Plain("owed.done"), ContractWords.MonthYear(h, Done(o)), Paid(o) is { } paid ? h.Plain("owed.paid_share").Replace("{n}", paid.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : ContractWords.Near(h, Done(o), o.Today), href));
     }
 }
 

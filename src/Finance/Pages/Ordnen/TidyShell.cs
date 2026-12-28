@@ -47,8 +47,6 @@ internal static class TidyShell
         if (main is not null) keys.Add(main);
         if (ask is not null) keys.Add(new Button(ask, ButtonKind.Quiet) { IconName = Ic.Spark, FormId = AskForm });
         keys.Add(new LinkButton(HistoryPage.Address, "steps.title", ButtonKind.Quiet) { IconName = Ic.Clock });
-        LinkButton More(string href, string key, string icon) => new(href, key, ButtonKind.Quiet) { IconName = icon, InMenu = true };
-        keys.AddRange([More("/bookings/transfers", "offers.title", Sym.Arrows), More("/categories/tidy", "tidy.title", Ic.Link), More("/rules", "rules.title", Ic.Check)]);
         return new ActionBar(null, null, [.. keys]) { Pill = true, SelectionForm = chosen?.Form, SelectionActions = chosen?.Keys };
     }
 

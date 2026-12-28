@@ -85,13 +85,12 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
         const string form = "tidy-names", all = "tidy-names-all";
         page.Title("tidyup.title").Layout("stack");
         page.Add(TidyShell.Head(Address));
-        if (_write) page.Add(TidyShell.Asking(Address));
         if (_job is { View: not { State: "done" } } running) page.Add(JobAddress.Region(running.Id, running.View, Address, Address));
         else if (_job is { View.Result: TidyOffered { Count: 0 } }) page.Add(Notice.Info("tidyup.names_ai_none"));
         if (_view.Groups.Count == 0)
         {
             if (_job is not { View.State: "running" }) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.names_title", "tidyup.none.names")));
-            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai"));
+            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai")).Add(TidyShell.Asking(Address));
             return;
         }
         var items = _view.Groups.Select(Item).ToList();
@@ -100,6 +99,7 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
         if (!_write) return;
         page.Add(new Form(Address, new HiddenField("do", "take")) { Layout = "", Id = form });
         page.Add(new Form(Address, [new HiddenField("do", "take"), .. items.Select(i => new HiddenField("take", i.Box!))]) { Layout = "", Id = all });
+        page.Add(TidyShell.Asking(Address));
         page.Add(TidyShell.Bar(new Button("tidyup.names_take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.names_ai",
             (form, [new Button("tidyup.names_take", ButtonKind.Primary) { IconName = Ic.Check, FormId = form }])));
     }

@@ -25,3 +25,6 @@ details[open] > .prw-head > .icon { rotate: 180deg; }
   .prw-bars .prw-end { grid-column: 4; }
   .prw-bars .prw-head > .icon { grid-column: 5; }
 }
+/* rows side by side are equally high, also where only one of them has a second line */
+@media (width >= 900px) { .prw-two > .prw > .prw-head { min-height: 76px; } }
+.prw > .prw-tray { margin: 0 var(--s2) var(--s2); border-radius: 20px; }

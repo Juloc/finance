@@ -1,10 +1,9 @@
 /* A figure as a tile, everywhere the same (FigureTile): tokens only; the class names start with fg-. Every tile is laid out by its own width */
 .fg { display: grid; min-width: 0; container: fg / inline-size; }
 .fg > div { grid-template-columns: minmax(0, 1fr); }
-.fg > .trio.raised { align-content: start; align-items: start; }
 .fg > div > .has-icon { grid-column: 1; }
 /* the name above the figure */
-.fg > div > .has-icon > b { grid-row: 2; align-self: center; min-width: 0; font-size: clamp(16px, 9cqi, 22px); font-weight: 700; overflow-wrap: normal; white-space: nowrap; }
+.fg > div > .has-icon > b { grid-row: 2; align-self: center; min-width: 0; font-size: clamp(16px, 12.5cqi, 22px); font-weight: 700; overflow-wrap: normal; white-space: nowrap; }
 .fg > div > .has-icon > .number-name { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 .fg > div > .has-icon > .number-sub { grid-column: 2 / 4; grid-row: 3; margin-top: 0; min-width: 0; overflow-wrap: anywhere; }
 .fg > div > .has-icon > .number-top > .dot { grid-row: 1 / 4; }

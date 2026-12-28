@@ -132,6 +132,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         List<IComponent> rare = [];
         if (_guest) return rare;
         if (!_write) rare.Add(new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload, InMenu = true });
+        if (!_account && _write) rare.Add(new LinkButton("/bookings/transfers", "offers.title", ButtonKind.Quiet) { IconName = Sym.Arrows, InMenu = true });
         if (!_account || _query.AccountId is not { } id) return rare;
         var here = "/accounts/" + id;
         var active = _view.Account?.Active ?? true;

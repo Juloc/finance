@@ -132,10 +132,15 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         var here = Href(_view.What);
         // one payee opened from its tile has the way back to them
         if (_asked) page.Back(here);
-        page.Add(new El(Tag.Div, TidyShell.Head(here, offers ? null : TidyShell.Waiting(_view.BookingsInAll, Said(_view.What == TidyWhat.Guessed ? "tidyup.head_guessed" : "tidyup.head_open", (int)Math.Min(int.MaxValue, _view.BookingsInAll)), _view.GroupsInAll))).Class(_asked ? "tu-top tu-asked" : "tu-top"));
+        page.Add(new El(Tag.Div, TidyShell.Head(here)).Class(_asked ? "tu-top tu-asked" : "tu-top"));
+        if (offers) Offers(page, words); else Payees(page, words, here);
+        // no visible part: at the end, where it makes no gap
         if (_write) page.Add(TidyShell.Asking(Href(TidyWhat.Offers)));
-        if (offers) { Offers(page, words); return; }
+    }
 
+    /// <summary>"Ohne Kategorie" and "Zu prüfen": the payees and the open one.</summary>
+    private void Payees(PageBody page, TidyWords words, string here)
+    {
         if (_view.Open is not { } open)
         {
             page.Add(words.Nothing());
@@ -284,8 +289,7 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("tu-ask"u8);
-        h.Open(Tag.Section); h.Class("tu-part"u8); Who(ref h); h.Close(Tag.Section);
-        if (write) Keys(ref h);
+        if (write) Keys(ref h); else { h.Open(Tag.Section); h.Class("tu-part"u8); Who(ref h); h.Close(Tag.Section); }
         Bookings(ref h);
         h.Close(Tag.Div);
     }
@@ -304,10 +308,12 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
         new Form(TidyPage.Href(words.View.What), new HiddenField("payee", g.Key), new HiddenField("next", next?.Key ?? ""), new Piece((ref Html w) =>
         {
             w.Open(Tag.Section); w.Class("tu-part"u8);
-            w.Open(Tag.H2); w.T(words.View.What == TidyWhat.Guessed ? "tidyup.ask_guessed" : "tidyup.ask"); w.Close(Tag.H2);
+            Who(ref w);
+            w.Open(Tag.Div); w.Class("tu-other"u8);
+            w.Open(Tag.H3); w.T(words.View.What == TidyWhat.Guessed ? "tidyup.ask_guessed" : "tidyup.ask"); w.Close(Tag.H3); TidyWords.More(ref w, "tidyup.other");
+            if (PayeeKey.Parse(g.Key) is { Booking: null }) new FormSwitch("always", "tidyup.always", FormState.Empty, true).Write(ref w);
+            w.Close(Tag.Div);
             w.Open(Tag.Div); w.Class("tu-keys"u8); words.Offer(ref w, g, TidyWords.Keys, true); w.Close(Tag.Div);
-            w.Open(Tag.Div); w.Class("tu-other"u8); TidyWords.More(ref w, "tidyup.other"); w.Close(Tag.Div);
-            if (PayeeKey.Parse(g.Key) is { Booking: null }) new FormSwitch("always", "tidyup.always", FormState.Empty, true, "tidyup.always_hint").Write(ref w);
             w.Close(Tag.Section);
         })) { Layout = "tu-ask", Id = "tidy-form" }.Write(ref h);
     }
@@ -315,9 +321,8 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
     public void Bookings(ref Html h)
     {
         var g = open.Group;
-        h.Open(Tag.Section); h.Class("tu-part"u8);
-        h.Open(Tag.H2); h.T("nav.bookings"); h.Close(Tag.H2);
-        if (write && open.Bookings.Count > 1) TidyList.AllBox(ref h, true, "tidyup.all_bookings");
+        h.Open(Tag.Section); h.Class("tu-part"u8); h.Class("tu-list-part"u8);
+        if (write && open.Bookings.Count > 1) TidyList.AllBox(ref h, true, "tidyup.all_bookings"); else { h.Open(Tag.H3); h.T("nav.bookings"); h.Close(Tag.H3); }
         h.Open(Tag.Ul); h.Class("tu-rows"u8); h.Set(Attr.Tabindex, "0"); h.AttrT(Attr.AriaLabel, "nav.bookings");
         foreach (var b in open.Bookings)
         {

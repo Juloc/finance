@@ -96,26 +96,40 @@ internal sealed class CountingTable(IReadOnlyList<Account> all) : IComponent
         var named = AccountStore.Named(all);
         CountingWords.Legend(ref h);
         h.Open(Tag.Div); h.Class("cn-banks"u8);
-        // the bank with the most accounts first, so tables of one height stand beside each other
-        foreach (var (bank, rows) in AccountGroups.ByBank(all, a => a.Institution).OrderByDescending(b => b.Item2.Count()))
+        // each table keeps its own height: the largest first, each into the column that is shorter so far, so that both end at about the same place
+        var (sides, high) = (new[] { new List<(string Bank, List<Account> Rows)>(), [] }, new int[2]);
+        foreach (var (bank, rows) in AccountGroups.ByBank(all, a => a.Institution).Select(b => (b.Item1, Rows: b.Item2.ToList())).OrderByDescending(b => b.Rows.Count))
         {
-            h.Open(Tag.Section); h.Class("card"u8); h.Class("cn-bank"u8);
-            h.Open(Tag.Div); h.Class("cn-line"u8); h.Class("cn-head"u8);
-            h.Open(Tag.Div); h.Class("cn-name"u8); CountingWords.Bank(ref h, bank); h.Close(Tag.Div);
-            foreach (var f in AccountCounting.Figures) { h.Open(Tag.Span); h.Class("cat-" + CountingWords.Look(f).Cat); h.Set(Attr.AriaHidden, "true"); Icon.WriteSmall(ref h, CountingWords.Look(f).Icon); h.Open(Tag.Small); h.T("counting." + f); h.Close(Tag.Small); h.Close(Tag.Span); }
+            var side = high[1] < high[0] ? 1 : 0;
+            sides[side].Add((bank, rows));
+            high[side] += rows.Count + 2;     // the head of a table and the room under it are as high as two rows
+        }
+        foreach (var side in sides)
+        {
+            h.Open(Tag.Div);
+            foreach (var (bank, rows) in side) Bank(ref h, bank, rows, named);
             h.Close(Tag.Div);
-            foreach (var a in rows)
-                CountingWords.AccountForm(ref h, a, named, new Piece((ref Html w) =>
-                {
-                    w.Open(Tag.Div); w.Class("cn-line"u8);
-                    w.Open(Tag.Div); w.Class("cn-name"u8); w.Open(Tag.Span); w.Open(Tag.B); w.Text(named(a)); w.Close(Tag.B); w.Open(Tag.Small); w.T("kind." + a.Kind); w.Close(Tag.Small); w.Close(Tag.Span); w.Close(Tag.Div);
-                    foreach (var f in AccountCounting.Figures)
-                        if (AccountCounting.Fits(a, f)) { w.Open(Tag.Label); w.Class("check"u8); w.Class("cn-" + f); CountingWords.Box(ref w, a, f, named(a)); w.Close(Tag.Label); }
-                        else { w.Open(Tag.Span); w.Class("cn-no"u8); w.Text("–"); w.Close(Tag.Span); }
-                    w.Close(Tag.Div);
-                }));
-            h.Close(Tag.Section);
         }
         h.Close(Tag.Div);
+    }
+
+    private static void Bank(ref Html h, string bank, List<Account> rows, Func<Account, string> named)
+    {
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("cn-bank"u8);
+        h.Open(Tag.Div); h.Class("cn-line"u8); h.Class("cn-head"u8);
+        h.Open(Tag.Div); h.Class("cn-name"u8); CountingWords.Bank(ref h, bank); h.Close(Tag.Div);
+        foreach (var f in AccountCounting.Figures) { h.Open(Tag.Span); h.Class("cat-" + CountingWords.Look(f).Cat); h.Set(Attr.AriaHidden, "true"); Icon.WriteSmall(ref h, CountingWords.Look(f).Icon); h.Open(Tag.Small); h.T("counting." + f); h.Close(Tag.Small); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        foreach (var a in rows)
+            CountingWords.AccountForm(ref h, a, named, new Piece((ref Html w) =>
+            {
+                w.Open(Tag.Div); w.Class("cn-line"u8);
+                w.Open(Tag.Div); w.Class("cn-name"u8); w.Open(Tag.Span); w.Open(Tag.B); w.Text(named(a)); w.Close(Tag.B); w.Open(Tag.Small); w.T("kind." + a.Kind); w.Close(Tag.Small); w.Close(Tag.Span); w.Close(Tag.Div);
+                foreach (var f in AccountCounting.Figures)
+                    if (AccountCounting.Fits(a, f)) { w.Open(Tag.Label); w.Class("check"u8); w.Class("cn-" + f); CountingWords.Box(ref w, a, f, named(a)); w.Close(Tag.Label); }
+                    else { w.Open(Tag.Span); w.Class("cn-no"u8); w.Text("–"); w.Close(Tag.Span); }
+                w.Close(Tag.Div);
+            }));
+        h.Close(Tag.Section);
     }
 }
