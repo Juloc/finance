@@ -3149,6 +3149,7 @@ wealth.until = bis {month}
 wealth.paid = {n} % getilgt
 wealth.change_title = Veränderung
 wealth.short = Unterdeckung
+wealth.group.depots = Depots
 wealth.rest = Weitere
 wealth.notes_title = Hinweise zum Verlauf
 wealth.n.accounts.one = {n} Konto

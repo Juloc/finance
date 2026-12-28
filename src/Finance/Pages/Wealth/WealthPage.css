@@ -35,5 +35,5 @@
 .we-up { color: var(--ok); }
 .we-down { color: var(--danger); }
 .we-gain { display: block; font-size: var(--text-s); font-weight: 600; }
-.we-facts { padding: 0 var(--s4) var(--s4); }
+.we-facts { padding: var(--s3) var(--s4) var(--s4); }
 .we-answers { display: flex; flex-wrap: wrap; gap: var(--s2); padding: 0 var(--s4) var(--s3); }

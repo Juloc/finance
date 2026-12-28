@@ -3149,6 +3149,7 @@ wealth.until = until {month}
 wealth.paid = {n}% paid off
 wealth.change_title = Change
 wealth.short = Shortfall
+wealth.group.depots = Depots
 wealth.rest = Others
 wealth.notes_title = Notes on the chart
 wealth.n.accounts.one = {n} account

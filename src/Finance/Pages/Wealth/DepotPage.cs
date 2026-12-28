@@ -66,11 +66,11 @@ public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, Acce
     {
         var (s, view) = (_depot.Summary, _depot.View);
         page.TitleOf(s.Name).Back("/wealth").HeadUnseen();
-        List<IComponent> side = [new ResultPart("depot.performance", new SwapPart(DepotReturn.Part, new DepotReturn(_depot, _cards)))];
-        if (_depot.Proposals.Count > 0) side.Add(new ResultPart("depot.proposals", new ProposalsCard(s.AccountId, _depot.Proposals, _write)) { Bare = true });
-        if (view is { Unassigned.Count: > 0 }) side.Add(new ResultPart("depot.unassigned", new UnassignedHoldings(view.Unassigned)) { Bare = true });
+        List<IComponent> main = [new ResultPart("depot.positions.title", new Positions(view?.Positions ?? [])) { Bare = true }];
+        if (_depot.Proposals.Count > 0) main.Add(new ResultPart("depot.proposals", new ProposalsCard(s.AccountId, _depot.Proposals, _write)) { Bare = true });
+        if (view is { Unassigned.Count: > 0 }) main.Add(new ResultPart("depot.unassigned", new UnassignedHoldings(view.Unassigned)) { Bare = true });
         page.Add(new Piece((ref Html h) => h.Use("p/WealthPage.css")));
-        page.Add(new ResultScreen(Head(), [.. side], [new ResultPart("depot.positions.title", new Positions(view?.Positions ?? [])) { Bare = true },
+        page.Add(new ResultScreen(Head(), [.. main], [new ResultPart("depot.performance", new SwapPart(DepotReturn.Part, new DepotReturn(_depot, _cards))),
             new ResultPart("depot.trades", new Trades(s.AccountId, _depot.Trades, _rows, _cards.Names, _write)) { Bare = true }]));
         var here = Address(s.AccountId);
         List<IComponent> actions = [];
