@@ -66,6 +66,7 @@ public class NoticeTests(FinanceApp app) : IClassFixture<FinanceApp>
     [Fact]
     public async Task What_a_bank_took_is_told_once_without_a_name_or_a_figure_and_only_while_it_is_switched_on()
     {
+        FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("no" + Guid.NewGuid().ToString("N")[..8]);
         var account = await p.AccountAsync("Alltag Beispiel");
         var notices = app.Services.GetRequiredService<NoticeService>();

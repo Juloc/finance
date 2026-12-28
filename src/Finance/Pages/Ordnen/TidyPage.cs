@@ -194,7 +194,7 @@ internal sealed class TidyWords(TidyPageView view, bool done)
         if (write && view.Steps.Count > 0)
             new Card("tidyup.last", new RowList(view.Steps.Select(s => new ListRow(Mark(s.CategoryId, s.Transfer), new Piece((ref Html w) => w.Text(Name(w, s))),
                 new Piece((ref Html w) => w.Text((Said(w, s) is { } said ? said + " · " : "") + Count(w, s.Count))),
-                new PostButton(TidyPage.Href(view.What, undo: s.Id), "contracts.back") { IconName = Ic.Refresh, Mini = true })))).Write(ref h);
+                new PostButton(TidyPage.Href(view.What, undo: s.Id), "common.undo") { IconName = Ic.Refresh, Mini = true })))).Write(ref h);
         new Card("tidyup.more", new RowList(
         [
             new ListRow(new Lead(Sym.Arrows), new T("offers.title"), null) { Href = "/bookings/transfers" },
@@ -214,7 +214,7 @@ internal sealed class TidyWords(TidyPageView view, bool done)
         h.Open(Tag.B); h.Text(Name(h, step) + (Said(h, step) is { } said ? ": " + said : "")); h.Close(Tag.B);
         h.Open(Tag.Small); h.Text(Count(h, step.Count)); if (step.Learned) { h.Text(" · "); h.T("tidyup.always"); } h.Close(Tag.Small);
         h.Close(Tag.Span);
-        new PostButton(TidyPage.Href(view.What, undo: step.Id), "contracts.back") { IconName = Ic.Refresh, Mini = true }.Write(ref h);
+        new PostButton(TidyPage.Href(view.What, undo: step.Id), "common.undo") { IconName = Ic.Refresh, Mini = true }.Write(ref h);
         h.Close(Tag.Div);
     }
 

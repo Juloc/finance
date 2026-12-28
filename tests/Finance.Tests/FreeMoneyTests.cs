@@ -123,6 +123,7 @@ public class FreeMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
     [Fact]
     public async Task The_page_and_Start_say_the_same_figure_the_choice_holds_and_another_persons_account_is_refused()
     {
+        FinanceApp.SkipIfMissing();
         var (mine, other) = (await app.NewPersonAsync("fr" + Guid.NewGuid().ToString("N")[..8]), await app.NewPersonAsync("fr" + Guid.NewGuid().ToString("N")[..8]));
         Assert.Contains("/accounts", await HtmlAsync(mine, "/free"));                                       // nothing to work out yet, and no error
         var (account, foreign) = (await mine.AccountAsync("Alltag"), await other.AccountAsync("Fremd"));

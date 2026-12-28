@@ -97,6 +97,7 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
     [Fact]
     public async Task The_page_and_Start_show_an_open_purchase_only_to_a_person_who_has_paid_later_before()
     {
+        FinanceApp.SkipIfMissing();
         static string Day(int ago) => DateTime.Today.AddDays(-ago).ToString("yyyy-MM-dd");
         async Task<string> HtmlAsync(Person p, string url) => WebUtility.HtmlDecode(await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(CancellationToken.None));
         async Task<Person> NewAsync(bool before)

@@ -28,6 +28,9 @@
 @media (min-width: 900px) {
   .fr-two { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
   .fr-one { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+}
+/* two columns only where both have room beside the menu: at 900 a word of the calculation broke in the middle */
+@media (min-width: 1100px) {
   .fr-page { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .fr-result { position: sticky; top: var(--s4); }
 }
