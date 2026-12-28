@@ -39,7 +39,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
         if (c.QueryGuid("p") is { } waiting)
         {
             var done = await c.Run(apply, new DepotImportRef(account, waiting));
-            return done.Ok ? PageResult.Redirect("/wealth", done.Value.Written == 0 ? "depot.import_nothing" : "depot.import_done") : PageResult.Fail(done.Error!);
+            return done.Ok ? PageResult.Redirect(DepotPage.Address(account), done.Value.Written == 0 ? "depot.import_nothing" : "depot.import_done") : PageResult.Fail(done.Error!);
         }
         if (c.Request.Form.Files.GetFile("file") is not { Length: > 0 } file) return PageResult.Again(Error.Invalid("import.no_file", "Choose a file."));
         if (file.Length > ImportFlow.MaxFile) return PageResult.Again(Error.Invalid("import.file_too_large", "The file is too large."));
@@ -52,7 +52,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
 
     public override void Define(PageBody page)
     {
-        page.Title("depot.import.title").Back("/wealth").Layout("narrow stack");
+        page.Title("depot.import.title").Back(DepotPage.Address(_account)).Layout("narrow stack");
         if (Form.Problem is { } p) page.Add(new Notice("danger", new ProblemText(p)));
         var here = $"/wealth/depots/{_account:D}/import";
         if (_view is not { } view)
@@ -85,7 +85,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
             page.Add(new Card("depot.import.refused", new RowList(refused)));
         }
         var apply = plan.New > 0 && plan.OversellName is null;
-        var cancel = new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X };
+        var cancel = new LinkButton(DepotPage.Address(_account), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X };
         page.Add(apply
             ? new ActionBar(null, null, cancel, new PostButton($"{here}?p={view.Id:D}", "depot.import.apply") { Kind = ButtonKind.Primary, IconName = Ic.Check, Mini = false })
             : new ActionBar(null, null, cancel));

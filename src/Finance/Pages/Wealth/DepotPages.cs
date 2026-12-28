@@ -78,15 +78,15 @@ public sealed class TradeNewPage(ReadDepot depot, ReadSecurities securities, Add
     {
         var request = TradeForm.Read(form, out var wrongField);
         var made = await c.Run(add, new TradeAdd(c.RouteGuid("id") ?? Guid.Empty, request));
-        if (made.Ok) return PageResult.Redirect("/wealth", "trade.added");
+        if (made.Ok) return PageResult.Redirect(DepotPage.Address(c.RouteGuid("id")), "trade.added");
         return PageResult.From(wrongField is { } field ? FormAmount.Wrong(made.Error!, field) : made.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        page.Title("trade.new").AddDialog(new DialogCard("trade.new", "/wealth", [new Form($"/wealth/depots/{_depot.AccountId:D}/trades/new", new FormGrid(TradeForm.Fields(Form, _securities, _depot.Currency, null))) { Id = id }], [],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
+        page.Title("trade.new").AddDialog(new DialogCard("trade.new", DepotPage.Address(_depot.AccountId), [new Form($"/wealth/depots/{_depot.AccountId:D}/trades/new", new FormGrid(TradeForm.Fields(Form, _securities, _depot.Currency, null))) { Id = id }], [],
+            [new LinkButton(DepotPage.Address(_depot.AccountId), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -110,7 +110,7 @@ public sealed class TradeEditPage(ReadTrade read, ReadSecurities securities, Upd
     {
         var request = TradeForm.Read(form, out var wrongField);
         var done = await c.Run(update, new TradeUpdate(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty, request));
-        if (done.Ok) return PageResult.Redirect("/wealth", "trade.saved");
+        if (done.Ok) return PageResult.Redirect(DepotPage.Address(c.RouteGuid("id")), "trade.saved");
         return PageResult.From(wrongField is { } field ? FormAmount.Wrong(done.Error!, field) : done.Error!);
     }
 
@@ -118,9 +118,9 @@ public sealed class TradeEditPage(ReadTrade read, ReadSecurities securities, Upd
     {
         const string id = "dialog-form";
         var address = $"/wealth/depots/{_trade.AccountId:D}/trades/{_trade.Id:D}";
-        page.Title("trade.edit").AddDialog(new DialogCard("trade.edit", "/wealth", [new Form(address, new FormGrid(TradeForm.Fields(Form, _securities, _trade.Currency, _trade))) { Id = id }],
+        page.Title("trade.edit").AddDialog(new DialogCard("trade.edit", DepotPage.Address(_trade.AccountId), [new Form(address, new FormGrid(TradeForm.Fields(Form, _securities, _trade.Currency, _trade))) { Id = id }],
             [new LinkButton(address + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
+            [new LinkButton(DepotPage.Address(_trade.AccountId), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
 
@@ -141,7 +141,7 @@ public sealed class TradeDeletePage(ReadTrade read, DeleteTrade delete) : Page
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(delete, new TradeRef(c.RouteGuid("id") ?? Guid.Empty, c.RouteGuid("tid") ?? Guid.Empty));
-        return done.Ok ? PageResult.Redirect("/wealth", "trade.deleted") : PageResult.Fail(done.Error!);
+        return done.Ok ? PageResult.Redirect(DepotPage.Address(c.RouteGuid("id")), "trade.deleted") : PageResult.Fail(done.Error!);
     }
 
     public override void Define(PageBody page) =>
@@ -170,17 +170,17 @@ public sealed class ProposalQuantityPage(ReadProposals read, AcceptProposals acc
     {
         var quantity = FormAmount.Read(form.Get("quantity"), "XXX", out var wrong);
         var done = await c.Run(accept, new ProposalsAccept(c.RouteGuid("id") ?? Guid.Empty, [new AcceptItem(c.RouteGuid("booking"), quantity)]));
-        if (done.Ok) return PageResult.Redirect("/wealth", "depot.accepted");
+        if (done.Ok) return PageResult.Redirect(DepotPage.Address(c.RouteGuid("id")), "depot.accepted");
         return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "quantity") : done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        page.Title("depot.accept").AddDialog(new DialogCard("depot.accept", "/wealth", [
+        page.Title("depot.accept").AddDialog(new DialogCard("depot.accept", DepotPage.Address(_account), [
                 new Notice("", new Text(SecurityName.Readable(_proposal.SecurityName) + " · " + PlanText.Day(_proposal.Day) + " · " + _proposal.Text)),
                 new Form($"/wealth/depots/{_account:D}/proposals/{_proposal.BookingId:D}", [new FormControl("quantity", "trade.quantity", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal")]) { Id = id }], [],
-            [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("depot.accept", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+            [new LinkButton(DepotPage.Address(_account), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("depot.accept", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 
 }

@@ -38,9 +38,9 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
         var latest = latestRows.ToLookup(b => b.AccountId);
         foreach (var a in counted)
         {
-            if (valued.TryGetValue(a.Id, out var fromPositions)) { sources.AddRange(fromPositions); continue; }
+            if (valued.TryGetValue(a.Id, out var fromPositions)) { sources.AddRange(fromPositions.Select(s => s with { Bank = a.Institution })); continue; }
             foreach (var b in CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency)
-                sources.Add(new(a.Kind == "depot" ? "depot" : "account", GroupOf(a.Kind), a.Id, null, null, a.Name, b.Currency, a.Kind == "loan" ? -Math.Abs(b.Amount) : b.Amount));
+                sources.Add(new(a.Kind == "depot" ? "depot" : "account", GroupOf(a.Kind), a.Id, null, null, a.Name, b.Currency, a.Kind == "loan" ? -Math.Abs(b.Amount) : b.Amount) { Bank = a.Institution });
         }
         foreach (var a in assetRows)
             if (a.Fields.InNetWorth && a.Current is { } v) sources.Add(new("asset", "assets", null, a.Id, null, a.Fields.Name, a.Fields.Currency, v.Amount * a.Fields.SharePercent / 100m));

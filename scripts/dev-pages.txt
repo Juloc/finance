@@ -17,6 +17,7 @@
 /forecast
 /goals
 /wealth
+/first/depot
 /analysis
 /analysis/flow
 /settings

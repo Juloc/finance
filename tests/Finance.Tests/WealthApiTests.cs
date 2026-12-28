@@ -212,6 +212,21 @@ public class WealthApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task An_account_known_only_from_a_later_day_is_no_gain_on_the_page()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var (giro, later) = (await p.AccountAsync("Giro"), await p.AccountAsync("Spaeter"));
+        await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 1000m, currency = "EUR", asOf = Ago(80) }));
+        await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 1300m, currency = "EUR", asOf = Ago(40) }));
+        await p.OkAsync(p.Post($"/api/accounts/{later}/balances", new { amount = 7000m, currency = "EUR", asOf = Ago(20) }));
+        await p.OkAsync(p.Post($"/api/accounts/{later}/balances", new { amount = 7050m, currency = "EUR", asOf = Ago(5) }));
+        var page = System.Net.WebUtility.HtmlDecode(await (await p.RawGetAsync("/wealth?range=3m", withCookie: true)).Content.ReadAsStringAsync(None));
+        Assert.Contains("↑ 350", page);                 // 300 on the first account and 50 on the second, not the 7000 it came with
+        Assert.DoesNotContain("↑ 7", page);
+    }
+
+    [Fact]
     public async Task The_history_is_a_back_cast_per_source_and_its_last_point_is_the_headline()
     {
         FinanceApp.SkipIfMissing();

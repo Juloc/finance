@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Wealth is new, in three looks for an administrator: every account, depot, item and loan is a row that leads to its page, and a range changes only the line
+- A depot has a page of its own: value, return, positions with their share, proposed purchases and trades
+- The change of the net worth leaves out what an account that is known only from a later day brought with it: that is no gain
 - Budget offers in three looks for an administrator: three tiles that stay on top, no lines across the columns, subcategories fold open from the end of the row
 - The history marks what was taken back with a badge and a tab of its own, and groups what is older than yesterday by month
 - Warnings also for payments that are not monthly, told with the salary and again shortly before; the calendar says why each day is in it, in the colour of its warning

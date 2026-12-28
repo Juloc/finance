@@ -68,7 +68,7 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
         // a depot has no bookings: an empty list would read as an empty depot, so its address leads to its positions
-        if (_view.Account is { Depot: true }) { c.Redirect("/wealth"); return; }
+        if (_view.Account is { Depot: true }) { c.Redirect(DepotPage.Address(Account(c))); return; }
         _guest = _view.SharedMode is not null;
     }
 

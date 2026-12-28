@@ -1,3 +1,4 @@
+using System.Globalization;
 using Finance.Rates;
 
 namespace Finance.Wealth;
@@ -9,7 +10,13 @@ public sealed record SourceValue(string Kind, string Group, Guid? AccountId, Gui
 
     /// <summary>For a depot: the oldest day of an old price its amount was made with.</summary>
     public DateOnly? PriceOf { get; init; }
+
+    /// <summary>For an account: the bank it is at.</summary>
+    public string Bank { get; init; } = "";
 }
+
+/// <summary>One thing of the net worth as a page lists it: its amount in the report currency (null when nothing of it could be valued) and whether that is all of it.</summary>
+public sealed record WealthItem(string Group, Guid Id, string Name, string Bank, decimal? Amount, bool Complete);
 
 public sealed record WealthPart(string Group, TotalDto Total, int Count);
 public sealed record Holding(string Currency, string Amount);
@@ -17,6 +24,10 @@ public sealed record WealthToday(string Currency, TotalDto Total, IReadOnlyList<
 {
     /// <summary>The oldest day of an old price in the total: "Kurs vom ...".</summary>
     public DateOnly? PriceOf { get; init; }
+
+    /// <summary>Every thing that counts, once, whatever its currencies: together they are the parts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<WealthItem> Items { get; init; } = [];
 }
 
 /// <summary>
@@ -26,6 +37,13 @@ public sealed record WealthToday(string Currency, TotalDto Total, IReadOnlyList<
 public static class NetWorth
 {
     public static readonly string[] Groups = ["accounts", "depots", "assets", "debts"];
+
+    /// <summary>
+    /// The change of the net worth over a history: the last point less the first, less what accounts that are known only from a later day brought with them (<paramref name="joined"/>), which is no gain.
+    /// Nothing when either end is not a whole figure, or when there is one day alone.
+    /// </summary>
+    public static decimal? Change(IReadOnlyList<SeriesPoint> points, decimal joined) =>
+        points.Count < 2 || points[0].Total is not { } first || points[^1].Total is not { } last ? null : decimal.Parse(last, CultureInfo.InvariantCulture) - decimal.Parse(first, CultureInfo.InvariantCulture) - joined;
 
     public static WealthToday Today(IReadOnlyList<SourceValue> sources, RateBook book, string currency, DateOnly day)
     {
@@ -42,6 +60,14 @@ public static class NetWorth
             [.. sources.Where(s => s.Amount is not null).GroupBy(s => s.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new Holding(g.Key, MoneyJson.Text(decimal.Round(g.Sum(s => s.Amount!.Value), Money.Digits(g.Key), MidpointRounding.AwayFromZero))))])
         {
             PriceOf = sources.Min(s => s.PriceOf),
+            Items = [.. sources.GroupBy(s => (s.Group, s.Key)).Select(g => Item([.. g], book, currency, day))],
         };
+    }
+
+    private static WealthItem Item(IReadOnlyList<SourceValue> sources, RateBook book, string currency, DateOnly day)
+    {
+        var amounts = sources.Select(s => s.Amount is { } a ? book.Convert(a, s.Currency, currency, day).Value?.Amount : null).ToList();
+        var first = sources[0];
+        return new(first.Group, first.Key.Id, first.Name, first.Bank, amounts.Any(a => a is not null) ? amounts.Sum() : null, amounts.All(a => a is not null));
     }
 }

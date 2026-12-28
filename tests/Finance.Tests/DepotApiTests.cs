@@ -232,7 +232,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var value = view.GetProperty("value");
         Assert.Equal(("200", false), (Text(value, "amount"), value.GetProperty("complete").GetBoolean()));
         Assert.Equal(["unassigned:Anleihe Beispiel", "unassigned:Sparbrief Beispiel", "unnamed:"], value.GetProperty("missing").EnumerateObject().Select(m => m.Name).Order(StringComparer.Ordinal));
-        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
+        var page = await (await p.RawGetAsync($"/wealth/depots/{depot}", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("Sparbrief Beispiel", page);
 
         await StoreReportAsync(p, depot, Report(known));                                                               // the next report assigns everything
@@ -256,12 +256,12 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("performance.purchases", Text(result, "reason"));
         Assert.False(result.TryGetProperty("mwr", out _));
         Assert.Equal(12.5m, result.GetProperty("missing")[0].GetProperty("pieces").GetDecimal());
-        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
+        var page = await (await p.RawGetAsync($"/wealth/depots/{depot}", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("Kauf von 12,5 Stück", page);
     }
 
     [Fact]
-    public async Task A_phone_row_of_a_position_names_every_number()
+    public async Task A_row_of_a_position_names_its_pieces_and_folds_open_to_the_rest()
     {
         FinanceApp.SkipIfMissing();
         await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
@@ -269,9 +269,9 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var depot = await DepotAsync(p);
         await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
         await ReadAsync();
-        var page = await (await p.RawGetAsync("/wealth", withCookie: true)).Content.ReadAsStringAsync(None);
-        var phone = System.Net.WebUtility.HtmlDecode(string.Concat(System.Text.RegularExpressions.Regex.Matches(page, "<div class=\"t-sub-m[^\"]*\">.*?</div>").Select(m => m.Value)));
-        foreach (var word in new[] { "12,5 Stück", "Wert ", "Kurs " }) Assert.Contains(word, phone);
+        var page = await (await p.RawGetAsync($"/wealth/depots/{depot}", withCookie: true)).Content.ReadAsStringAsync(None);
+        page = System.Net.WebUtility.HtmlDecode(page);
+        foreach (var word in new[] { "12,5 Stück", "ISIN", "Kurs vom" }) Assert.Contains(word, page);
     }
 
     // ---- the name as it is shown
@@ -284,7 +284,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var depot = await DepotAsync(p);
         await p.OkAsync(p.Post($"/api/depots/{depot}/trades", new { type = "buy", day = Ago(10), quantity = 2m, amount = 100m, currency = "EUR", isin = Etf, name = "/DE/A0ABCD BEISPIELFONDS WELT" }));
         Assert.Equal(["price:Beispielfonds Welt"], (await DetailAsync(p, depot)).GetProperty("value").GetProperty("missing").EnumerateObject().Select(m => m.Name));
-        foreach (var url in new[] { "/wealth", $"/wealth/depots/{depot}/trades/new" })
+        foreach (var url in new[] { "/wealth", $"/wealth/depots/{depot}", $"/wealth/depots/{depot}/trades/new" })
         {
             var page = await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None);
             Assert.Contains("Beispielfonds Welt", page);

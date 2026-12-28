@@ -47,7 +47,7 @@ internal sealed class StartAccounts(StartBoard board, Amounts amounts, int rows,
             foreach (var a in board.Accounts.Take(rows))
                 list.Add(new ListRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, new Piece((ref Html w) => w.Text(a.Name)),
                     a.Institution.Length > 0 || a.PriceOf is not null ? new Piece((ref Html w) => w.Text(a.PriceOf is { } old ? (a.Institution.Length > 0 ? a.Institution + " · " : "") + WealthText.PriceOf(w.Texts, old) : a.Institution)) : null,
-                    new Piece((ref Html w) => w.Text(a.Balance is { } value ? amounts.Money(w, value, a.Currency) : "–"))) { Href = a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id });
+                    new Piece((ref Html w) => w.Text(a.Balance is { } value ? amounts.Money(w, value, a.Currency) : "–"))) { Href = a.Kind == "depot" ? DepotPage.Address(a.Id) : "/accounts/" + a.Id });
             StartFrame.Tray(ref h, list);
         }
         StartFrame.More(ref h, "/accounts", "start.accounts_all");

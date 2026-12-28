@@ -88,7 +88,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             var share = shares?[i];
             var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
             return new ListRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id) },
-                new Piece((ref Html h) => { h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, a.Kind == "depot" ? "/wealth" : "/accounts/" + a.Id.ToString() + "#today"); h.Text(a.Name); h.Close(Tag.A); }),
+                new Piece((ref Html h) => { h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, a.Kind == "depot" ? DepotPage.Address(a.Id) : "/accounts/" + a.Id.ToString() + "#today"); h.Text(a.Name); h.Close(Tag.A); }),
                 new Piece((ref Html h) =>
                 {
                     if (stand is { NotedCount: > 0 }) h.T("place.noted_sum", "sum", AccountCards.Noted(ref h, stand)); else if (a.IbanLast4 is { } last) h.Text("…" + last); else h.T("kind." + a.Kind);

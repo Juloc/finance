@@ -93,7 +93,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
-            if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = "/wealth" })) { Flush = true }).Write(ref h);
+            if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) })) { Flush = true }).Write(ref h);
             else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
             h.Close(Tag.Div);
             if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today, p._admin, p.Here)) { Name = "rates" }.Write(ref h);

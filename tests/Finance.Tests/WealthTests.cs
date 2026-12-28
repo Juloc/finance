@@ -150,6 +150,28 @@ public class WealthTests
     }
 
     [Fact]
+    public void Every_thing_is_listed_with_its_amount_and_the_list_adds_up_to_the_total()
+    {
+        var book = new RateBook([(D("2026-03-02"), "USD", 1.1m)]);
+        var today = NetWorth.Today([Source("account", "accounts", "EUR", 1000m, "a"), Source("account", "accounts", "USD", 110m, "b"), Source("loan", "debts", "EUR", -300m, "c"), Source("account", "accounts", "JPY", 5000m, "d")], book, "EUR", D("2026-03-02"));
+        Assert.Equal(["a:1000", "b:100", "c:-300", "d:"], today.Items.OrderBy(i => i.Name).Select(i => i.Name + ":" + i.Amount?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(today.Total.Amount, today.Items.Sum(i => i.Amount ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void The_change_leaves_out_what_a_later_account_brought_and_is_absent_when_an_end_is_a_gap()
+    {
+        static SeriesPoint P(string day, string? total) => new(D(day), total, true, null);
+        SeriesPoint[] points = [P("2026-01-01", "100"), P("2026-02-01", "5000"), P("2026-03-01", "5250.50")];
+        Assert.Equal(5150.50m, NetWorth.Change(points, 0));
+        Assert.Equal(250.50m, NetWorth.Change(points, 4900m));
+        Assert.Null(NetWorth.Change([P("2026-01-01", null), .. points[1..]], 0));
+        Assert.Null(NetWorth.Change([.. points[..2], P("2026-03-01", null)], 0));
+        Assert.Null(NetWorth.Change([points[0]], 0));
+        Assert.Null(NetWorth.Change([], 0));
+    }
+
+    [Fact]
     public void An_unvalued_source_is_left_out_and_named_by_what_it_is()
     {
         var sources = new[] { Source("account", "accounts", "EUR", 10m), new SourceValue("depot", "depots", Guid.NewGuid(), null, null, "Depot", "EUR", null, "price:XX") };

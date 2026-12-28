@@ -304,12 +304,12 @@ public sealed class StartPriceRefresh(PriceService prices, JobRegistry jobs) : S
     }
 }
 
-public sealed record DepotCardsQuery(string? Window = null);
+public sealed record DepotCardsQuery(string? Window = null, Guid? Account = null);
 /// <summary>One depot as its card on Vermögen shows it: the detail of today, the purchases the bookings suggest, the newest trades and the performance over the window (null with a reason when there is none).</summary>
 public sealed record DepotCard(DepotSummary Summary, DepotView? View, IReadOnlyList<ProposalView> Proposals, IReadOnlyList<TradeDto> Trades, PerformanceDto? Performance);
 public sealed record DepotCards(DateOnly Today, string Window, IReadOnlyList<DepotCard> Items, IReadOnlyDictionary<Guid, string> Names);
 
-/// <summary>Everything the depot cards of Vermögen show, in one call (decision 7: a heavy page computes it for the request and shows it at once): each depot with its positions, proposals, the newest 50 trades and the performance over the window.</summary>
+/// <summary>Everything the page of a depot shows, in one call (decision 7: a heavy page computes it for the request and shows it at once): each depot with its positions, proposals, the newest 50 trades and the performance over the window.</summary>
 // stopgap (move to base 1.0): see ReadDepots
 [NoTool("feeds the page; the tools read the depots, their trades, proposals and performance one by one")]
 public sealed class ReadDepotCards(DepotService depots, DepotStore store, SecurityStore securities, TimeProvider time) : StoreRead<DepotCardsQuery, DepotCards>
@@ -334,6 +334,7 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
         var cards = new List<DepotCard>();
         foreach (var summary in await depots.ListAsync(c.UserId, null, c.Ct))
         {
+            if (c.In.Account is { } only && summary.AccountId != only) continue;
             var view = await depots.GetAsync(c.UserId, summary.AccountId, null, null, c.Ct);
             var proposals = await depots.ProposalsAsync(c.UserId, summary.AccountId, c.Ct);
             var trades = await store.ListAsync(c.UserId, summary.AccountId, new PageRequest(Newest, null), c.Ct);

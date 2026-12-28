@@ -201,7 +201,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var line = now is null || preview && !shows.Contains(OwnCard.Worth) ? null : await Part("wealth", async () => await wealth.HistoryAsync(userId, from, today, "month", currency, shows.Contains(OwnCard.Worth), ct, sources, held, read, withSources: shows.Contains(OwnCard.Worth)));
         var worth = now is { Parts.Count: > 0 } && now.Total.Complete ? PlanNum(now.Total.Amount) : (decimal?)null;
         var worthLine = (line?.Points ?? []).Select(p => new StartWorthPoint(new(p.Day.Year, p.Day.Month, 1), p.Total is { } t ? PlanNum(t) : null)).ToList();
-        var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) : (decimal?)null;
+        var worthBefore = line?.Points.FirstOrDefault(p => p.Day == thisMonth.AddDays(-1))?.Total is { } before ? PlanNum(before) + line.JoinedAfter(thisMonth.AddDays(-1)) : (decimal?)null;     // an account that joined since is no gain
 
         WealthTile? wealthTile = null;
         if (!preview && now is { Parts.Count: > 0 })

@@ -17,6 +17,11 @@ public sealed record HistoryAnswer(string Currency, string Step, IReadOnlyList<S
 {
     /// <summary>The things and loans whose figures before their first entry, inside this series, are computed; the day is the one of that entry.</summary>
     public IReadOnlyList<HistoryStart> Computed { get; init; } = [];
+    /// <summary>What each account or depot that is not known on the first point brought with it, on the first day it is: known money from then on, but no gain.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<(DateOnly Day, decimal Amount)> Joins { get; init; } = [];
+    /// <summary>What joined after a day: a change counted from that day leaves it out.</summary>
+    public decimal JoinedAfter(DateOnly day) => Joins.Where(j => j.Day > day).Sum(j => j.Amount);
     /// <summary>Each thing that counts by itself, when asked for (an own card of the start page): the same figures the points add up.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<Guid, SourceCourse>? Sources { get; init; }
@@ -103,12 +108,14 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var courses = withSources ? new Dictionary<Guid, SourceCourse>() : null;
         var points = new List<SeriesPoint>();
         var (gapDays, missing) = (0, new SortedSet<string>(StringComparer.Ordinal));
+        var (known, joins) = (new HashSet<(string Kind, Guid Id)>(), new List<(DateOnly Day, decimal Amount)>());
         foreach (var day in days)
         {
             if (day < since && day != today) continue;
             var all = new Sum(currency);
             var parts = withParts ? NetWorth.Groups.ToDictionary(g => g, _ => new Sum(currency)) : null;
             var (included, allMeasured) = (0, true);
+            var fresh = new List<(string Kind, Guid Id)>();
             IEnumerable<(SourceValue Source, decimal? Amount, string? Unvalued, bool Measured, bool Present)> values = day == end && end == today
                 ? live.Select(s => (s, s.Amount, s.Unvalued, true, true))
                 : series.Select(s =>
@@ -125,11 +132,17 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
                 var converted = amount is { } a ? book.Convert(a, source.Currency, currency, day) : (Conversion?)null;
                 foreach (var sum in parts is null ? [all] : new[] { all, parts[source.Group] })
                     if (converted is { } c) sum.Add(c); else sum.Leave(unvalued ?? source.Unvalued ?? source.Currency);
+                if (converted?.Value is { } worth && !known.Contains(source.Key))
+                {
+                    fresh.Add(source.Key);
+                    if (points.Count > 0 && source.Kind is "account" or "depot") joins.Add((day, worth.Amount));
+                }
                 if (courses is null) continue;
                 if (!courses.TryGetValue(source.Key.Id, out var course)) courses[source.Key.Id] = course = new(source, []);
                 // one thing with several currencies is one figure: a part that is missing leaves it unknown, never smaller
                 course.Days[day] = course.Days.TryGetValue(day, out var sofar) ? sofar + converted?.Value?.Amount : converted?.Value?.Amount;
             }
+            known.UnionWith(fresh);     // after the day: an account with two currencies joins with both
             if (included == 0) continue;
             if (all.Point() is not { } point)
             {
@@ -144,7 +157,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
         var starts = series.Where(s => s.First is not null).GroupBy(s => s.Source.Key).Select(g => g.MinBy(s => s.First)!).Where(s => s.First > start && s.First <= end)
             .Select(s => new HistoryStart(s.First!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
         var computed = series.Where(s => s.Entry > start && !(s.First >= s.Entry)).Select(s => new HistoryStart(s.Entry!.Value, s.Source.Kind, s.Source.Key.Id, s.Source.Name)).OrderBy(s => s.Day).ToList();
-        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance)) { Computed = computed, Sources = courses };
+        return new(currency, chosen, points, starts, new(gapDays, [.. missing], noBalance)) { Computed = computed, Sources = courses, Joins = joins };
     }
 
     /// <summary>The balance walk of one account in each currency it has a figure in, and every currency it has figures or booked rows in (an own card of the start page walks by the same rule).</summary>

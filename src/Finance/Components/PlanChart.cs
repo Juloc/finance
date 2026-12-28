@@ -31,6 +31,9 @@ public sealed class PlanChart : IComponent
         (_points, _solidDays, _from, _chosen, _currency, _labelKey, _zeroBased, _words) = (points, solidDays, from, chosen, currency, labelKey, zeroBased, words);
     }
 
+    /// <summary>The line in a category colour, with the space under it filled softly, on the card it stands in (without a frame of its own); null for the plain line in its frame.</summary>
+    public int? Cat { get; init; }
+
     public void Write(ref Html h)
     {
         var n = _points.Count;
@@ -44,9 +47,12 @@ public sealed class PlanChart : IComponent
         string Money(double v) => Format(v, language);
         var format = n > 1 && _points[^1].Day.DayNumber - _points[0].Day.DayNumber > 400 ? "MM.yy" : "dd.MM.";
 
-        h.Open(Tag.Figure); h.Class("panel"u8); h.Class("chart"u8); h.Class("plan-chart"u8);
+        h.Open(Tag.Figure); if (Cat is { } cat) { h.Class("pc-open"u8); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); } else h.Class("panel"u8);
+        h.Class("chart"u8); h.Class("plan-chart"u8);
+        // one kind of line needs no word: the legend stands where a figure is only calculated in some places
+        var mixed = Cat is null || figures.Any(p => p.Faint) && figures.Any(p => !p.Faint);
         h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
-        foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
+        if (mixed) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         // the sentence for a screen reader: where it starts, its lowest and its end
         h.Open(Tag.P); h.Class("sr-only"u8); h.Set(Attr.Id, "plan-chart-summary");
@@ -95,6 +101,7 @@ public sealed class PlanChart : IComponent
                 while (j < n - 1 && Joined(j) && _points[j + 1].Faint == faint && Dashed(j) == dash) j++;
                 var pts = new (double X, double Y)[j - i + 1];
                 for (var k = i; k <= j; k++) pts[k - i] = (X(k), Y(_points[k].Value!.Value));
+                if (Cat is not null) { h.Open(Tag.Path); h.Class("pc-area"u8); h.Set(Attr.D, ChartMath.LayerPath(pts, [.. pts.Select(p => (p.X, 100.0))])); h.Close(Tag.Path); }
                 Line(ref h, pts, faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
                 i = j;
             }
