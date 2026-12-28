@@ -25,15 +25,14 @@
 .fm-well { padding: var(--s3); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
 @container sp-card-room (min-width: 640px) { .fm-round { grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr); gap: var(--s5); } }
 
-/* the page: the bar under the figure, then the parts (fp-) in one of three looks */
+/* the page: the bar under the figure, then the parts (fp-) */
 .fm-top { display: grid; gap: var(--s4); align-items: center; }
-.fp-side { display: grid; align-content: start; gap: var(--s2); min-width: 0; scroll-margin-top: 80px; }
+.fp-side { display: grid; align-content: start; gap: var(--s2); min-width: 0; }
 .fp-side > h2 { display: flex; justify-content: space-between; gap: var(--s3); margin: 0; padding: 0 var(--s4); font-size: var(--text-l); }
 .fp-side > h2 > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fp-sides, .fp-beside { margin-top: var(--s2); display: grid; gap: var(--s5) var(--s4); align-items: start; min-width: 0; }
+.fp-sides { margin-top: var(--s2); display: grid; gap: var(--s5) var(--s4); align-items: start; min-width: 0; }
 @media (width >= 1100px) {
   .fp-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .fp-beside { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 }
 
 /* "Anpassen": the span and what stays on top, then what counts in areas of their own; on a computer the window keeps its size and each of the two sides scrolls, on a phone the window does */

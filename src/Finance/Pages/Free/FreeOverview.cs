@@ -62,10 +62,9 @@ internal sealed record FreePart(string Name, string Key, string Icon, int Cat, d
 }
 
 /// <summary>
-/// The page "Frei" in one of three looks (<see cref="Services.Looks.FreePage"/>). A: two sides, what is there and comes against what goes off, every part one row that folds open. B: the parts as a list, the lines of the chosen one beside it.
-/// C: the way from what is there down to what is free as one picture, a bar per part. To give up a look, delete its method.
+/// The page "Frei": the figure with its bar, then two sides, what is there and comes against what goes off; every part is one row that folds open.
 /// </summary>
-internal sealed class FreeOverview(FreeMoney f, char look, string? chosen) : IComponent
+internal sealed class FreeOverview(FreeMoney f) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -75,13 +74,12 @@ internal sealed class FreeOverview(FreeMoney f, char look, string? chosen) : ICo
         {
             w.Open(Tag.Div); w.Class("fm-top"u8);
             FreeWords.Head(w, f, amounts).Write(ref w);
-            if (look != 'c' && FreeWords.Bar(w, f, amounts, "free-bar") is { } bar) { w.Open(Tag.Div); w.Class("fm-bar"u8); bar.Write(ref w); w.Close(Tag.Div); }
+            if (FreeWords.Bar(w, f, amounts, "free-bar") is { } bar) { w.Open(Tag.Div); w.Class("fm-bar"u8); bar.Write(ref w); w.Close(Tag.Div); }
             w.Close(Tag.Div);
         })).Write(ref h);
-        switch (look) { case 'b': Beside(ref h, [.. plus, .. minus]); break; case 'c': Steps(ref h, plus, minus); break; default: Sides(ref h, plus, minus); break; }
+        Sides(ref h, plus, minus);
     }
 
-    // ---- A ----
     private void Sides(ref Html h, List<FreePart> plus, List<FreePart> minus)
     {
         h.Open(Tag.Div); h.Class("fp-sides"u8);
@@ -94,46 +92,14 @@ internal sealed class FreeOverview(FreeMoney f, char look, string? chosen) : ICo
     {
         h.Open(Tag.Section); h.Class("fp-side"u8);
         h.Open(Tag.H2); h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span); h.Open(Tag.B); h.Text(PlanText.Money(h, sum, f.Currency)); h.Close(Tag.B); h.Close(Tag.H2);
-        PartRow.Tray(ref h, [.. parts.Select(p => Fold(p))]);
+        PartRow.Tray(ref h, [.. parts.Select(Fold)]);
         h.Close(Tag.Section);
     }
 
     // one part as a row that folds open, what comes in open from the start; one without lines is only the row
-    private PartRow Fold(FreePart p, (double, double, int)? bar = null) => new(PartRow.Tile(p.Icon, p.Cat), new T(p.Key), Sub(p), End(p))
-        { Body = p.Lines.Count > 0 ? new RowList(p.Lines) : null, Open = p.Name == FreeMoney.Income, Quiet = p.Instead is not null, Bar = bar };
+    private PartRow Fold(FreePart p) => new(PartRow.Tile(p.Icon, p.Cat), new T(p.Key), Sub(p), End(p))
+        { Body = p.Lines.Count > 0 ? new RowList(p.Lines) : null, Open = p.Name == FreeMoney.Income, Quiet = p.Instead is not null };
 
     private static Piece? Sub(FreePart p) => p.Sub is { } sub ? new Piece((ref Html h) => h.Text(sub)) : null;
     private Piece End(FreePart p) => new((ref Html h) => p.Amount(ref h, f));
-
-    // ---- B ----
-    private void Beside(ref Html h, List<FreePart> parts)
-    {
-        var now = parts.FirstOrDefault(p => p.Name == chosen && p.Lines.Count > 0) ?? parts[0];
-        h.Open(Tag.Div); h.Class("fp-beside"u8);
-        h.Open(Tag.Nav); h.AttrT(Attr.AriaLabel, "free.parts");
-        PartRow.Tray(ref h, [.. parts.Select(p => new PartRow(PartRow.Tile(p.Icon, p.Cat), new T(p.Key), Sub(p), End(p))
-            { Href = p.Lines.Count > 0 ? FreeWords.Href + "?part=" + p.Name + "#part" : null, Current = p == now, Quiet = p.Instead is not null })]);
-        h.Close(Tag.Nav);
-        h.Open(Tag.Section); h.Class("fp-side"u8); h.Set(Attr.Id, "part");
-        h.Open(Tag.H2); h.Open(Tag.Span); h.T(now.Key); h.Close(Tag.Span); h.Open(Tag.B); now.Amount(ref h, f); h.Close(Tag.B); h.Close(Tag.H2);
-        StartFrame.Tray(ref h, [.. now.Lines]);
-        h.Close(Tag.Section);
-        h.Close(Tag.Div);
-    }
-
-    // ---- C ----
-    private void Steps(ref Html h, List<FreePart> plus, List<FreePart> minus)
-    {
-        var (top, low, at) = (Math.Max(f.Held + f.In, 1), Math.Min(0, Math.Min(f.Free, f.Held)), 0m);
-        double X(decimal v) => (double)((v - low) / (Math.Max(top, f.Held) - low)) * 100;
-        var rows = new List<IComponent>();
-        foreach (var p in plus.Concat(minus))
-        {
-            rows.Add(Fold(p, (X(Math.Min(at, at + p.Sum)), X(Math.Max(at, at + p.Sum)), p.Cat)));
-            at += p.Sum;
-        }
-        var left = new FreePart("free", "free.left", FreeWords.Icon, f.Free < 0 ? 8 : 2, f.Free, FreeWords.Until(h, f), []);
-        rows.Add(Fold(left, (X(Math.Min(0, f.Free)), X(Math.Max(0, f.Free)), left.Cat)));
-        PartRow.Tray(ref h, rows, bars: true);
-    }
 }

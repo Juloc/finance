@@ -294,7 +294,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         new Capsule("start.arrange_for", new NavLink(here + "pc", "start.for_pc") { Current = !_phone, IconName = "monitor" }, new NavLink(here + "phone", "start.for_phone") { Current = _phone, IconName = "phone" }).Write(ref h);
         h.Open(Tag.Span); h.Class("ge-hint"u8); h.Class("ge-mouse"u8); h.T("start.arrange_mouse"); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("ge-hint"u8); h.Class("ge-finger"u8); h.T("start.arrange_finger"); h.Close(Tag.Span);
-        if (_admin) new LookSwitch(Looks.StartBoard, LookOf(Looks.StartBoard), here + wire).Write(ref h);
         h.Close(Tag.Div);
         var on = _answer.Cards.Of(_phone);
         var cards = new List<GridCard>();
@@ -312,7 +311,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             var one = BoardLayout.Fresh(k.Kind, "store-" + k.Kind);
             if (k.Kind != OwnCard.Kind && !Empty(one)) store.Add(new StoreCard(k.Kind, h.Plain("start.w." + k.Kind), one.Width, Widget(one, one.Id, amounts), on.Any(w => w.Kind == k.Kind)));
         }
-        new CardGridEdit(cards, store, _phone, LookOf(Looks.StartBoard), here + wire + "&own=new").Write(ref h);
+        new CardGridEdit(cards, store, _phone, here + wire + "&own=new").Write(ref h);
         h.Open(Tag.Div); h.Class("sp-gone"u8);
         new Form("/", [new HiddenField("do", "reset"), new HiddenField("device", wire)]) { Id = "ge-reset", Layout = "" }.Write(ref h);
         h.Close(Tag.Div);

@@ -139,7 +139,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         await p.BookingAsync(account, DateTime.Now.ToString("yyyy-MM-dd"), -12m);
         await app.Db.ExecAsync("update bookings set status = 'pending' where user_id = $1", None, p.Id);
         var edit = await PageAsync(p, "/?edit=1");
-        Assert.Contains("class=\"ge look-a ge-pc\"", edit);
+        Assert.Contains("class=\"ge ge-pc\"", edit);
         Assert.DoesNotContain("class=\"look\"", edit);                          // the switch of the looks is an administrator's
         Assert.Contains("name=\"do\" value=\"remove\"", edit);
         Assert.Contains("name=\"kind\" value=\"balance\"", edit);

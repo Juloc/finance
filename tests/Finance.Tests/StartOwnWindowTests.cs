@@ -33,14 +33,14 @@ public class StartOwnWindowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var opened = WebUtility.HtmlDecode(await (await anna.RawGetAsync("/?edit=1&device=pc&own=new", withCookie: true)).Content.ReadAsStringAsync(None));
         Assert.Contains("id=\"sp-make\"", opened);
-        Assert.Contains("class=\"ge look-a", opened);
+        Assert.Contains("class=\"ge ge-", opened);
         Assert.Equal(HttpStatusCode.NotFound, (await anna.RawGetAsync("/?edit=1&device=pc&own=nothing", withCookie: true)).StatusCode);
 
         // a choice by script is answered with the window alone, in few trips
         var url = "/?edit=1&device=pc&own=new";
         var (look, html) = await PostAsync(anna, url, ("do", "own"), ("for", "accounts"), ("what", "accounts"), ("how", "meters"), ("ids", account.ToString("D")));
         Assert.Contains("Giro Fenster", html);
-        Assert.DoesNotContain("class=\"ge look-a", html);
+        Assert.DoesNotContain("class=\"ge ge-", html);
         var counts = look.Headers.GetValues("X-Base-Counts").Single();
         Assert.True(PageBudgetTests.TripsOf(counts) <= 3, counts);
 
@@ -88,7 +88,7 @@ public class StartOwnWindowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var response = await p.SendRawAsync(request);
         var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("class=\"ge look-a", html);
+        Assert.Contains("class=\"ge ge-", html);
         Assert.Contains("id=\"sp-make\"", html);
         Assert.Contains("Ohne Skript", html);
         Assert.Contains("Giro Ohne", html);

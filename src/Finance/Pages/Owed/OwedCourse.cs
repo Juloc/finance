@@ -5,10 +5,9 @@ using Finance.Owed;
 namespace Finance.Pages;
 
 /// <summary>
-/// The page "Raten" in one of three looks (<see cref="Services.Looks.OwedPage"/>); in each a purchase has its own colour, and the pictures reach until everything is paid. A: what goes off per month over a timetable, a bar per purchase from now
-/// to its last instalment. B: a card per purchase with its own falling line. C: the purchases as a list, beside it both pictures with all of them. Under it, month by month what goes off. To give up a look, delete its method.
+/// The page "Raten": what goes off per month over a timetable, a bar per purchase from now to its last instalment; each purchase has its own colour, and both reach until everything is paid. Under it, month by month what goes off.
 /// </summary>
-internal sealed class OwedCourse(OwedMoney o, char look) : IComponent
+internal sealed class OwedCourse(OwedMoney o) : IComponent
 {
     // colours that stay apart from each other; the open purchases without instalments keep their own
     private static readonly int[] Colours = [4, 5, 0, 3, 2, 1, 7];
@@ -22,57 +21,26 @@ internal sealed class OwedCourse(OwedMoney o, char look) : IComponent
     {
         foreach (var l in o.Lines) if (l.Item is { } i) _cats[i] = Colours[_cats.Count % Colours.Length];
         OwedWords.Tiles(h, o, new Amounts(false), links: false).Write(ref h);
-        switch (look) { case 'b': Cards(ref h); break; case 'c': Lines(ref h); break; default: Timetable(ref h); break; }
+        Timetable(ref h);
         MonthList(ref h);
     }
 
-    // ---- A ----
     private void Timetable(ref Html h)
     {
         Pays(ref h);
         Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
-        PartRow.Tray(ref h, [.. Plans().Select(l => Row(l, (0, l.Lasts * 100.0 / Math.Max(1, Months), Cat(l.Item))))], bars: true);
+        PartRow.Tray(ref h, [.. Plans().Select(l => Row(l, l.Lasts * 100.0 / Math.Max(1, Months)))], bars: true);
         h.Close(Tag.Section);
-    }
-
-    // ---- B ----
-    private void Cards(ref Html h)
-    {
-        Pays(ref h);
-        Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
-        var (n, rows) = (0, new List<IComponent>());
-        foreach (var l in Plans())
-        {
-            if (l.Item?.Plan is null) { rows.Add(Row(l, null)); continue; }
-            var course = Course("owed-c" + (n++).ToString(CultureInfo.InvariantCulture), [l], ChartKind.Area, l.Lasts, 130, h);
-            rows.Add(Row(l, null, new El(Tag.Div, course).Class("ow-chart")));
-        }
-        PartRow.Tray(ref h, rows, two: true);
-        h.Close(Tag.Section);
-    }
-
-    // ---- C ----
-    private void Lines(ref Html h)
-    {
-        h.Open(Tag.Div); h.Class("ow-page"u8);
-        Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
-        PartRow.Tray(ref h, [.. Plans().Select(l => Row(l, null))]);
-        h.Close(Tag.Section);
-        h.Open(Tag.Div); h.Class("stack"u8);
-        Pays(ref h);
-        if (o.Lines.Any(l => l.Item is not null)) One(ref h, "owed.open", Course("owed-course", [.. o.Lines.Where(l => l.Item is not null)], ChartKind.Lines, Months, 220, h));
-        h.Close(Tag.Div);
-        h.Close(Tag.Div);
     }
 
     // the plans, then each purchase without instalments by itself
     private IEnumerable<OwedLine> Plans() => [.. o.Lines.Where(l => l.Item is not null), .. o.Items.Where(i => i.Plan is null).Select(i => new OwedLine(i, [.. Enumerable.Range(0, 1 + (i.Next.Year - Month(0).Year) * 12 + i.Next.Month - Month(0).Month).Select(n => 1m)]))];
 
-    private PartRow Row(OwedLine l, (double, double, int)? bar, IComponent? below = null)
+    private PartRow Row(OwedLine l, double until)
     {
         var i = l.Item!;
         return new(PartRow.Tile(i.Plan is null ? Ic.Clock : OwedWords.Icon, Cat(i)), new Piece((ref Html h) => h.Text(OwedWords.Name(i))), new Piece((ref Html h) => h.Text(OwedRows.Line(h, o, i))),
-            new Piece((ref Html h) => h.Text(PlanText.Whole(h, i.Rest, i.Currency)))) { Href = OwedWords.Link(i), Bar = bar, Below = below };
+            new Piece((ref Html h) => h.Text(PlanText.Whole(h, i.Rest, i.Currency)))) { Href = OwedWords.Link(i), Bar = (0, until, Cat(i)) };
     }
 
     /// <summary>What goes off in each month, purchase upon purchase, until everything is paid.</summary>
@@ -86,17 +54,6 @@ internal sealed class OwedCourse(OwedMoney o, char look) : IComponent
         for (var i = 0; i < points.Length; i++) points[i] = new(Label(h, i), [.. lines.Select(l => (double)l.Pays[i])], ContractWords.MonthYear(h, Month(i)));
         One(ref h, "owed.per_month", new Chart("owed-pays", [.. lines.Select(l => new ChartSeries(l.Item is { } i ? OwedWords.Name(i) : later) { Cat = Cat(l.Item) })], points)
             { Kind = ChartKind.BarsStacked, Height = 220, Format = v => PlanText.Whole(language, (decimal)v, currency) });
-    }
-
-    /// <summary>What is open of the purchases after each month, from today down to nothing.</summary>
-    private Chart Course(string id, IReadOnlyList<OwedLine> lines, ChartKind kind, int months, int height, in Html h)
-    {
-        var (language, currency) = (h.Texts.Language, o.Currency);
-        var left = lines.Select(l => l.Left).ToList();
-        var points = new Base.Ui.ChartPoint[months + 1];
-        points[0] = new(h.Plain("fmt.today"), [.. lines.Select(l => (double)l.Pays.Sum())]);
-        for (var i = 0; i < months; i++) points[i + 1] = new(Label(h, i), [.. left.Select(l => (double)l[i])], ContractWords.MonthYear(h, Month(i)));
-        return new Chart(id, [.. lines.Select(l => new ChartSeries(OwedWords.Name(l.Item!)) { Cat = Cat(l.Item) })], points) { Kind = kind, Height = height, Format = v => PlanText.Whole(language, (decimal)v, currency) };
     }
 
     // over more than a year a month alone does not say when

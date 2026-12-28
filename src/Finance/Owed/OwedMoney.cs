@@ -27,9 +27,6 @@ public sealed record OwedPart(Guid RefId, string Name, DateOnly Day, decimal Amo
 /// <summary>What one purchase takes in each month from the first of <see cref="OwedMoney.Months"/> until everything is paid, in the report currency; the open purchases without instalments are one line together (<see cref="Item"/> null).</summary>
 public sealed record OwedLine(OwedItem? Item, IReadOnlyList<decimal> Pays)
 {
-    /// <summary>What is still open after each month.</summary>
-    public IReadOnlyList<decimal> Left { get { var left = Pays.Sum(); return [.. Pays.Select(p => left -= p)]; } }
-
     /// <summary>In how many months from the first on it is paid.</summary>
     public int Lasts => Pays.Count - Pays.Reverse().TakeWhile(p => p == 0).Count();
 }

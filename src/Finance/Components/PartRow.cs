@@ -14,11 +14,7 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     public IComponent? Body { get; init; }
     public bool Open { get; init; }
 
-    /// <summary>What always stands under the row, in the same raised field: a picture.</summary>
-    public IComponent? Below { get; init; }
-
     public string? Href { get; init; }
-    public bool Current { get; init; }
 
     /// <summary>The figure says something else than a sum that counts: quieter.</summary>
     public bool Quiet { get; init; }
@@ -41,8 +37,8 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     {
         h.Use(Css);
         var tag = Body is not null ? Tag.Summary : Href is not null ? Tag.A : Tag.Div;
-        h.Open(Body is null ? Tag.Div : Tag.Details); h.Class("prw"u8); if (Current) h.Class("prw-now"u8); if (Body is not null && Open) h.Flag(Attr.Open);
-        h.Open(tag); h.Class("prw-head"u8); if (lead is null) h.Class("prw-plain"u8); if (Href is not null) h.Set(Attr.Href, Href); if (Current) h.Set(Attr.AriaCurrent, "true");
+        h.Open(Body is null ? Tag.Div : Tag.Details); h.Class("prw"u8); if (Body is not null && Open) h.Flag(Attr.Open);
+        h.Open(tag); h.Class("prw-head"u8); if (lead is null) h.Class("prw-plain"u8); if (Href is not null) h.Set(Attr.Href, Href);
         lead?.Write(ref h);
         h.Open(Tag.Span); h.Class("prw-name"u8);
         h.Open(Tag.B); name.Write(ref h); h.Close(Tag.B);
@@ -53,7 +49,6 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
         if (Body is not null || Href is not null) Icon.WriteSmall(ref h, Body is not null ? Ic.Down : Ic.Right);
         h.Close(tag);
         Body?.Write(ref h);
-        Below?.Write(ref h);
         h.Close(Body is null ? Tag.Div : Tag.Details);
     }
 

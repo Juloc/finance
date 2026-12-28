@@ -51,9 +51,9 @@ internal sealed record StoreCard(string Kind, string Name, int Width, IComponent
 /// <summary>
 /// Arranging the cards on the page itself: a card is dragged (a finger holds it first) and the others make room at once, its size is one of three keys or its corner, it goes away with a key and its content opens in a window. The store beside
 /// the board holds every card as it will look, with a search; one is dragged in or added with its key. Every change is one post of <c>do</c> and is kept at once (<c>CardGrid.js</c>); without script the same forms and four keys that move a
-/// card do it. In three looks: A real size with the store as a drawer, B the whole board small with the store beside it, C the cards at one height with the store as a strip at the bottom.
+/// card do it. The store is a drawer, on a phone a sheet from the bottom.
 /// </summary>
-internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<StoreCard> store, bool phone, char look, string ownHref) : IComponent
+internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<StoreCard> store, bool phone, string ownHref) : IComponent
 {
     private static readonly Attr Id = Attr.Data("id"), Name = Attr.Data("name"), Row = Attr.Data("row"), Col = Attr.Data("col"), Width = Attr.Data("w"), Kind = Attr.Data("kind"), Device = Attr.Data("device"), Close = Attr.Data("ge-close"),
         Find = Attr.Data("ge-find"), Token = Attr.Data("token"), Moved = Attr.Data("moved"), Sized = Attr.Data("sized"), Inert = Attr.Of("inert");
@@ -63,7 +63,7 @@ internal sealed class CardGridEdit(IReadOnlyList<GridCard> cards, IReadOnlyList<
     public void Write(ref Html h)
     {
         h.Use(CardGrid.Css); h.Use("p/CardGrid.js");
-        h.Open(Tag.Div); h.Class("ge"u8); h.Class("look-" + look); h.Class(phone ? "ge-phone" : "ge-pc"); h.Set(Device, Wire); h.AttrT(Moved, "start.moved"); h.AttrT(Sized, "start.sized");
+        h.Open(Tag.Div); h.Class("ge"u8); h.Class(phone ? "ge-phone" : "ge-pc"); h.Set(Device, Wire); h.AttrT(Moved, "start.moved"); h.AttrT(Sized, "start.sized");
         if (h.FormToken is { } token) h.Set(Token, token);
         h.Open(Tag.Div); h.Class("ge-frame"u8);
         h.Open(Tag.Div); h.Class("gr"u8); h.Class("ge-board"u8);

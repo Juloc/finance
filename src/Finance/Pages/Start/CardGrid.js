@@ -280,7 +280,6 @@ document.addEventListener('click', (e) => {
   if (!key) return;
   e.preventDefault();
   const ge = document.querySelector('.ge');
-  if (ge.matches('.look-c') || (ge.matches('.look-b') && innerWidth >= 1200)) { ge.querySelector('[data-ge-find]').focus(); return; }
   ge.classList.toggle('ge-open');
   if (ge.classList.contains('ge-open') && matchMedia('(pointer: fine)').matches) ge.querySelector('[data-ge-find]').focus();
 });

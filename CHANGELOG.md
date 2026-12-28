@@ -6,8 +6,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - "Money flow" under Analysis draws where the money of a period came from and where it went; a category opens to what it was spent on
 - The whole IBAN and the BIC of an account can be kept, encrypted, and copied with one press; asked for when a bank is connected, a file is read or an account is made, and off until then
-- "Free until payday" shows income that is due and not there yet, and the page comes in three looks an administrator can switch
-- "What is owed" draws every plan until it is paid off, with the amount of each month, in three looks an administrator can switch
+- "Free until payday" shows income that is due and not there yet
+- "What is owed" draws every plan until it is paid off, with the amount of each month
 - The warnings save at once and the calendar beside them follows
 - The currency is chosen from a list with flags and names, found by its name or its code; a booking has the currency of its account
 - "What counts where" begins with the banks that have the most accounts and leaves no empty places

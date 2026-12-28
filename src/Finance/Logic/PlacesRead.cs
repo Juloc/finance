@@ -26,9 +26,6 @@ public sealed record AccountPlace(AccountDto Account, string? Group, LatestBooki
     /// <summary>The whole IBAN and the BIC, when the owner has them kept; only for the page.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public AccountNumber Number { get; init; } = AccountNumber.None;
-
-    /// <summary>The look the number is shown in.</summary>
-    public char NumberLook { get; init; } = Looks.First;
 }
 
 /// <summary>A read of a bank with what it brought to each account.</summary>
@@ -105,7 +102,7 @@ public static class PlacesRead
         return new AccountPlace(AccountDto.Of(a, CurrentBalance.Choose(balances.Items, a.Currency)) with { Bank = bank.Items.FirstOrDefault(), Standings = Standing.Of(balances.Items, a.Currency, noted.Items) },
             group.Items.FirstOrDefault(), latest.Value, Auto(person, rules), file.Items.FirstOrDefault()) 
         {
-            Card = totals.Items.Count == 0 ? null : Card(), Number = number.Items[0], NumberLook = Looks.Of(SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(Looks.Key), Looks.AccountNumber),
+            Card = totals.Items.Count == 0 ? null : Card(), Number = number.Items[0],
         };
 
         CardPlace Card()

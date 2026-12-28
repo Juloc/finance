@@ -163,62 +163,24 @@
 .ge-none { margin: 0; padding: var(--s4); color: var(--text-2); text-align: center; }
 @media (scripting: enabled) {
   .ge-steps { display: none !important; }
-  /* A: the store is a drawer, out of the way while something is carried */
-  .ge.look-a > .ge-store { position: fixed; z-index: 60; inset-block: var(--s3); inset-inline-end: var(--s3); display: flex; flex-direction: column; width: min(380px, calc(100vw - 2 * var(--s3))); box-shadow: 0 0 60px rgb(0 0 0 / .25); transition: translate .22s var(--ease), visibility .22s; }
-  .ge.look-a:is(:not(.ge-open), .ge-carry) > .ge-store { translate: calc(100% + 2 * var(--s3)) 0; visibility: hidden; }
-  .ge.look-a > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .ge.look-a .ge-close { display: inline-grid; }
-}
-/* B has it too where there is no room beside the board */
-@media (scripting: enabled) and (width < 1200px) {
-  .ge.look-b > .ge-store { position: fixed; z-index: 60; inset-block: var(--s3); inset-inline-end: var(--s3); display: flex; flex-direction: column; width: min(380px, calc(100vw - 2 * var(--s3))); box-shadow: 0 0 60px rgb(0 0 0 / .25); transition: translate .22s var(--ease), visibility .22s; }
-  .ge.look-b:is(:not(.ge-open), .ge-carry) > .ge-store { translate: calc(100% + 2 * var(--s3)) 0; visibility: hidden; }
-  .ge.look-b > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-  .ge.look-b .ge-close { display: inline-grid; }
+  /* the store is a drawer, out of the way while something is carried */
+  .ge > .ge-store { position: fixed; z-index: 60; inset-block: var(--s3); inset-inline-end: var(--s3); display: flex; flex-direction: column; width: min(380px, calc(100vw - 2 * var(--s3))); box-shadow: 0 0 60px rgb(0 0 0 / .25); transition: translate .22s var(--ease), visibility .22s; }
+  .ge:is(:not(.ge-open), .ge-carry) > .ge-store { translate: calc(100% + 2 * var(--s3)) 0; visibility: hidden; }
+  .ge > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .ge-close { display: inline-grid; }
 }
 @media (scripting: none) { .ge-corner, .ge-store-head > .input { display: none; } }
-
-/* B: the whole board small, the store always beside it */
-.ge-pc.look-b .ge-board { min-width: 730px; }
-.ge.look-b .ge-card .ge-body > div { zoom: .6; }
-.ge.look-b .ge-card .ge-body { max-height: 150px; }
-.ge.look-b .ge-tools .ge-size { min-width: 25px; padding: 0 4px; }
-.ge.look-b .ge-tools .ge-key { width: 30px; height: 30px; }
-@media (width >= 1200px) {
-  .ge.look-b { grid-template-columns: minmax(0, 1fr) 300px; }
-  .ge.look-b > .ge-store { position: sticky; top: var(--s4); display: flex; flex-direction: column; max-height: calc(100dvh - 130px); }
-  .ge.look-b > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; grid-template-columns: minmax(0, 1fr); }
-}
-
-/* C: the cards at one height, the store as a strip at the bottom that stays */
-.ge.look-c .ge-card .ge-body { max-height: 190px; }
-/* clear of the page's own keys */
-.ge.look-c > .ge-store { position: sticky; bottom: 84px; z-index: 20; box-shadow: 0 -6px 40px rgb(0 0 0 / .16), var(--raised); }
-.ge.look-c .ge-store-head { padding-block: var(--s3) var(--s2); }
-.ge.look-c .ge-store-head > h2 { flex: 1 1 auto; }
-.ge.look-c .ge-store-head > .input { flex: 0 1 240px; }
-.ge.look-c .ge-store-list { display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: thin; }
-.ge.look-c .ge-offer { flex: 0 0 210px; align-content: start; }
-.ge.look-c .ge-offer .ge-body { max-height: 84px; }
-.ge.look-c .ge-offer { align-self: stretch; }
 
 @media (width < 900px) {
   .ge-frame { padding: var(--s2); }
   .ge-board { gap: var(--s2); }
   .ge-tools { justify-content: space-between; }
   .ge-size { min-width: 34px; }
-  .ge.look-c > .ge-store { bottom: 96px; }
-  .ge.look-c .ge-store-head { padding: var(--s2) var(--s3); }
-  .ge.look-c .ge-store-head > .input { flex: 1 1 120px; }
-  .ge.look-c .ge-store-head > h2 { display: none; }
-  .ge.look-c .ge-store-list { padding: var(--s2); margin: 0 var(--s2) var(--s2); }
-  .ge.look-c .ge-offer { flex-basis: 170px; }
-  .ge.look-c .ge-offer .ge-body { max-height: 56px; }
   @media (scripting: enabled) {
     /* a sheet from the bottom, out of the way while something is carried */
-    .ge:is(.look-a, .look-b) > .ge-store { position: fixed; z-index: 60; inset: auto 0 0; display: flex; flex-direction: column; width: auto; max-height: 78dvh; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: 0 0 60px rgb(0 0 0 / .3); transition: translate .22s var(--ease), visibility .22s; }
-    .ge:is(.look-a, .look-b):not(.ge-open) > .ge-store, .ge.ge-carry > .ge-store { translate: 0 105%; visibility: hidden; }
-    .ge:is(.look-a, .look-b) > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
-    .ge:is(.look-a, .look-b) .ge-close { display: inline-grid; }
+    .ge > .ge-store { position: fixed; z-index: 60; inset: auto 0 0; display: flex; flex-direction: column; width: auto; max-height: 78dvh; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: 0 0 60px rgb(0 0 0 / .3); transition: translate .22s var(--ease), visibility .22s; }
+    .ge:not(.ge-open) > .ge-store, .ge.ge-carry > .ge-store { translate: 0 105%; visibility: hidden; }
+    .ge > .ge-store > .ge-store-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
+    .ge-close { display: inline-grid; }
   }
 }

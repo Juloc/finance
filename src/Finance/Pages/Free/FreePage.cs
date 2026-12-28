@@ -12,12 +12,10 @@ namespace Finance.Pages;
 /// "Frei bis zum Gehalt" (PAGES.md): the figure, the bar with its parts and the kinds as cards. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
 /// </summary>
 [Page(FreeWords.Href, FinanzenHost.Perm.Read)]
-public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
+public sealed class FreePage(ReadFree read) : Page
 {
     private FreeMoney? _free;
-    private bool _write, _admin;
-    private char _look = Looks.First;
-    private string? _part;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -25,9 +23,6 @@ public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _free = r.Value.Money;
-        _part = c.Query("part");
-        _admin = c.Allows(FinanzenHost.Perm.Admin);
-        if (_admin && await c.Run(looks, new None()) is { Ok: true } set) _look = set.Value[Looks.FreePage];
     }
 
     public override void Define(PageBody page)
@@ -44,8 +39,7 @@ public sealed class FreePage(ReadFree read, ReadLooks looks) : Page
             var amounts = new Amounts(false);
             foreach (var (kind, text) in FreeWords.Notes(h, f, amounts)) new Notice(kind, new Piece((ref Html w) => w.Text(text))).Write(ref h);
         }));
-        if (_admin) page.Add(new LookSwitch(Looks.FreePage, _look, FreeWords.Href));
-        page.Add(new FreeOverview(f, _look, _part));
+        page.Add(new FreeOverview(f));
         if (_write) page.Add(new ActionBar(null, null, [new LinkButton(FreeWords.Edit, "free.edit", ButtonKind.Primary) { IconName = Ic.Sliders, Dialog = true }]) { Pill = true });
     }
 }

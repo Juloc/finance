@@ -82,7 +82,6 @@ public class AccountNumberTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(Bic, kept.Bic);
         Assert.DoesNotContain("0532013000", Encoding.UTF8.GetString(kept.Sealed!));
         Assert.Contains(FinanzguruWorkbook.SampleIban, (await GetAsync(p, place)).Html);
-        Assert.Contains(FinanzguruWorkbook.SampleIban, (await GetAsync(p, $"/accounts/{account}/number")).Html);
 
         // in no list, no answer of a tool and no export; another person finds nothing
         Assert.DoesNotContain("0532013000", (await p.OkAsync(p.Get("/api/accounts"))).ToString());
@@ -90,7 +89,7 @@ public class AccountNumberTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.All(zip.Where(f => f.Key.StartsWith("data/", StringComparison.Ordinal)), f => Assert.DoesNotContain("0532013000", Encoding.UTF8.GetString(f.Value)));
         Assert.Contains($"\"bic\":\"{Bic}\"", Assert.Single(zip.Lines("data/accounts.ndjson")).Replace(" ", ""));
         var stranger = await PersonAsync();
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, $"/accounts/{account}/number")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, place)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/accounts/{account}/details", ("what", "iban"))).Status);
         Assert.True((await StoredAsync(account)).Keep);
 

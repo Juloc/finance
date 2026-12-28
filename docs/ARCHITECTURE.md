@@ -1647,7 +1647,7 @@ What a person bought and has not paid yet, as one sum with its months (`Owed/Owe
 - **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich". A purchase of a file that the bank brought too (16.4, "dieselbe Zahlung") is asked about and not owed twice, and a row that names PayPal itself is PayPal settling an earlier purchase, not one of its own.
 - **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
 - **Each plan has its own months** (what is still open after each debit, until nothing is), for the picture on its page.
-- **Three looks** of the card on Start (`Looks` "owed-card") and of the page ("owed-page"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
+- **Three looks** of the card on Start (`Looks` "owed-card"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 
