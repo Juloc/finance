@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.73 (pre-release)
+
+- The newest shared base: the page stands ready with the first picture and nothing moves while it loads
+
 ## 1.0.5-dev.72 (pre-release)
 
 - Pictures of banks and merchants also load in a window of JulOS
