@@ -97,7 +97,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         var hints = new List<Hint>();
         foreach (var c in shared?.Pre?.Banks ?? (await banks.ListAsync(userId, PageRequest.From(PageRequest.MaxLimit, null), ct)).Items)
             if (c.State is "tan_needed" or "consent_ended" || c is { State: "failing", NextRunAt: null })
-                hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), "/settings/banks"));
+                hints.Add(new($"bank:{c.Id:N}:{c.State}", HintRules.Bank, "hint.bank." + c.State, HintRules.Args(("bank", c.Institution)), $"/accounts/banks/{c.Id}"));
         return hints;
     }
 

@@ -20,7 +20,7 @@ public static class AccountRows
         {
             if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
             h.T("kind." + a.Kind);
-            // the last digits stand once: after the name when the group has twins, else here; when the bank was read is on Bankverbindungen (the line stays short on a phone)
+            // the last digits stand once: after the name when the group has twins, else here; when the bank was read is on the page of the bank (the line stays short on a phone)
             if (!twin && a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
         });
         // what is wrong with the bank that fills the account is a line of its own: the line above wraps on a phone, and a warning must not be cut off

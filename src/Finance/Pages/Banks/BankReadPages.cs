@@ -8,26 +8,8 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// "Jetzt aktualisieren" of a bank connection (a row's menu or button): starts the read beside the request and leads to the page that shows it (<see cref="BankReadPage"/>). It reads now with the person's own browser headers; it bypasses the cadence,
-/// never the rest after a rate limit (ARCHITECTURE 6.8).
-/// </summary>
-[Page("/settings/banks/{id:guid}/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
-public sealed class BankRefreshPage(StartBankRead start) : Page
-{
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var started = await c.Run(start, new BankReadStart(c.RouteGuid("id"), null, PsuContext.Of(c.Request.HttpContext)));
-        return started.Ok ? PageResult.Redirect($"/settings/banks/read/{started.Value.Job}") : PageResult.Fail(started.Error!);
-    }
-
-    public override void Define(PageBody page) { }
-}
-
-/// <summary>
-/// "Alle aktualisieren" of a group on Konten: starts the read of each bank connection posted (one <c>id</c> field each) beside the request, one job each, and leads to the page that shows them all (<see cref="BankReadsPage"/>); with one connection it
-/// is the page of that read. Each read is started the way <see cref="BankRefreshPage"/> starts it, so the lock of a connection still keeps the same bank from being read twice at once. The person comes back to <c>back</c> (Konten).
+/// The key that fetches, of one bank or of all: starts the read of each bank connection posted (one <c>id</c> field each) beside the request, one job each, and leads to the page that shows them all (<see cref="BankReadsPage"/>); with one connection
+/// it is the page of that read. It reads now with the person's own browser headers: it bypasses the cadence, never the rest after a rate limit (ARCHITECTURE 6.8), and the lock of a connection keeps a bank from being read twice at once. The person comes back to <c>back</c>.
 /// </summary>
 [Page("/settings/banks/refresh", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
 public sealed class BankRefreshManyPage(StartBankRead start) : Page
@@ -38,7 +20,7 @@ public sealed class BankRefreshManyPage(StartBankRead start) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var back = form.Get("back") is { Length: > 0 } given && RequestChecks.IsLocalPath(given) ? given : "/settings/banks";
+        var back = form.Get("back") is { Length: > 0 } given && RequestChecks.IsLocalPath(given) ? given : BankLinks.All;
         var psu = PsuContext.Of(c.Request.HttpContext);
         var jobs = new List<Guid>();
         Error? first = null;
@@ -60,7 +42,7 @@ public sealed class BankRefreshManyPage(StartBankRead start) : Page
 public sealed class BankReadsPage(ReadBankRead read, ReadBanks banks) : Page
 {
     private readonly List<(Guid Job, string Bank, BankReadView View)> _reads = [];
-    private string _back = "/settings/banks";
+    private string _back = BankLinks.All;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -147,13 +129,13 @@ internal sealed class BankReadBody(BankReadView view, Guid job, string back) : I
     }
 }
 
-/// <summary>The page of a read that was started (<see cref="BankRefreshPage"/>, the refresh of an account): live while it runs, its outcome after. Without script it shows where the read stands and a link that asks again; with script the region follows the read by itself, so nothing moves.</summary>
+/// <summary>The page of a read that was started (<see cref="BankRefreshManyPage"/>, the refresh of an account): live while it runs, its outcome after. Without script it shows where the read stands and a link that asks again; with script the region follows the read by itself, so nothing moves.</summary>
 [Page("/settings/banks/read/{job:guid}", FinanzenHost.Perm.Read)]
 public sealed class BankReadPage(ReadBankRead read) : Page
 {
     private BankReadView _view = null!;
     private Guid _job;
-    private string _back = "/settings/banks";
+    private string _back = BankLinks.All;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -179,7 +161,7 @@ public sealed class BankReadPart(ReadBankRead read) : Part
 {
     private BankReadView _view = null!;
     private Guid _job;
-    private string _back = "/settings/banks";
+    private string _back = BankLinks.All;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -193,22 +175,7 @@ public sealed class BankReadPart(ReadBankRead read) : Part
     public override IComponent Define() => new BankReadBody(_view, _job, _back);
 }
 
-/// <summary>"Aus gespeicherten Bankdaten neu einlesen" of one bank account of a connection (its id): the kept answers go through the row pipeline again, with no call to the bank; the page that follows is the read's page.</summary>
-[Page("/settings/banks/replay/{id:guid}", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
-public sealed class BankReplayPage(StartBankReplay start) : Page
-{
-    public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
-
-    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
-    {
-        var started = await c.Run(start, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return started.Ok ? PageResult.Redirect($"/settings/banks/read/{started.Value.Job}") : PageResult.Fail(started.Error!);
-    }
-
-    public override void Define(PageBody page) { }
-}
-
-/// <summary>"Aus gespeicherten Daten neu einlesen" in the menu of a connection (its id): the kept answers of all its bank accounts go through the row pipeline again; the page that follows is the read's page.</summary>
+/// <summary>"Aus gespeicherten Daten neu einlesen" on the page of a bank (its id): the kept answers of all its bank accounts go through the row pipeline again; the page that follows is the read's page.</summary>
 [Page("/settings/banks/{id:guid}/replay", FinanzenHost.Perm.Write, PostOnly = true, MaxBody = 4096)]
 public sealed class BankConnectionReplayPage(StartBankConnectionReplay start) : Page
 {
@@ -217,7 +184,7 @@ public sealed class BankConnectionReplayPage(StartBankConnectionReplay start) : 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var started = await c.Run(start, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        return started.Ok ? PageResult.Redirect($"/settings/banks/read/{started.Value.Job}") : PageResult.Fail(started.Error!);
+        return started.Ok ? PageResult.Redirect(BankLinks.Read(started.Value.Job, c.RouteGuid("id") ?? Guid.Empty)) : PageResult.Fail(started.Error!);
     }
 
     public override void Define(PageBody page) { }

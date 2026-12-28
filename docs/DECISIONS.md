@@ -253,7 +253,7 @@ Bank connections, import, sharing, taxes and data are places with a settings gro
 
 ## The sub line of an account has no "refreshed" time
 
-The row on Konten drops "aktualisiert vor ..." and shows the last digits only once, because the line wrapped on a phone; when a bank was read is on Einstellungen > Bankverbindungen.
+The row on Konten drops "aktualisiert vor ..." and shows the last digits only once, because the line wrapped on a phone; when a bank was read is on the page of the bank.
 
 ## A connect left at the bank is removed when its sign-in has run out
 

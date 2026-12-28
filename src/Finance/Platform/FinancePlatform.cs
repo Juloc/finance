@@ -30,7 +30,7 @@ public static class FinancePlatform
         Actions =
         [
             PlatformAction.Link("setup", new Localized("Set up", "Einrichten"), "/setup/steps", "check-circle"),
-            PlatformAction.Link("banks", new Localized("Bank connections", "Bankverbindungen"), "/settings/banks", "bank"),
+            PlatformAction.Link("banks", new Localized("Accounts and banks", "Konten und Banken"), "/accounts", "bank"),
         ],
         Configure =
         [

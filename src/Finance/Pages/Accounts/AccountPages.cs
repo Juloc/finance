@@ -36,7 +36,7 @@ internal static class AccountForm
         Guid.TryParse(f.Get("groupId"), out var g) ? g : null, f.Get("inNetWorth") is "on" or "true" or "1", null, f.Get("iban") is { Length: > 0 } iban ? iban : null);
 }
 
-/// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankverbindungen), by FinTS where the installation has it, or an account by hand.</summary>
+/// <summary>"Bank oder Konto": the ways to a new account, one row each, as a dialog over Konten: connect a bank (by the rule of Einstellungen › Bankzugang), by FinTS where the installation has it, or an account by hand.</summary>
 [Page("/accounts/add", FinanzenHost.Perm.Write)]
 public sealed class AccountAddPage(ReadBanks read) : Page
 {

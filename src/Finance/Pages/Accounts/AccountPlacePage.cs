@@ -193,7 +193,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         if (bank is not null)
             body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new Say("place.connection", ("bank", Account.Institution)), new T("place.connection_sub"), []) { Href = BankLinks.Page(bank.ConnectionId) })) { Flush = true });
         else if (_write && Account.Kind is not ("cash" or "wallet"))
-            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new T("banks.connect"), null, []) { Href = "/settings/banks" })) { Flush = true });
+            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new T("banks.connect"), null, []) { Href = "/accounts/add" })) { Flush = true });
         return new PlacePart("place.part.fetch", null, [.. body]) { Name = "fetch" };
     }
 
@@ -215,7 +215,7 @@ internal static class PlaceKeys
 
     /// <summary>The same for a whole connection, whose accounts may still wait to be chosen.</summary>
     public static IComponent Fetch(BankConnection bank, DateTimeOffset now, string back, string key) =>
-        BankConcern.Of(bank, now)?.Action == "choose" ? new LinkButton("/settings/banks/choose/" + bank.Id.ToString(), "banks.action.choose", ButtonKind.Primary) { IconName = Ic.List }
+        BankConcern.Of(bank, now)?.Action == "choose" ? new LinkButton(BankLinks.Choose(bank.Id), "banks.action.choose", ButtonKind.Primary) { IconName = Ic.List }
             : Way(bank.Id, bank.State, bank.ErrorCode) ?? Post(bank.Id, "/settings/banks/refresh", back, key);
 
     private static IComponent? Way(Guid id, string state, string? error) => state switch

@@ -30,7 +30,6 @@ public sealed record BankReadStarted(Guid Job);
 
 public sealed record BankTan(Guid Id, TanRequest Tan);
 public sealed record BankPin(Guid Id, PinRequest Pin);
-public sealed record BankRunsQuery(Guid Id, int Limit);
 
 /// <summary>What the page of a TAN shows: where the connection stands, the challenge the bank parked (none once it is answered) and the connection when it is there (it is not while only being made).</summary>
 public sealed record FinTsLimitQuery(string Kind, Guid Id);
@@ -43,7 +42,7 @@ internal static class BankCalls
         given ?? new PsuContext(IPAddress.TryParse(client.Ip, out var ip) ? ip : null, client.UserAgent is { Length: > 0 } agent ? new Dictionary<string, string> { ["Psu-User-Agent"] = agent } : new Dictionary<string, string>());
 }
 
-/// <summary>Einstellungen › Bankverbindungen in one trip: the application, the connections with their bank accounts and last runs, the person's switch and what the installation says about FinTS (<see cref="BanksRead"/>).</summary>
+/// <summary>The banks in one trip: the application, the connections with their bank accounts, the person's switch and what the installation says about FinTS (<see cref="BanksRead"/>).</summary>
 [NoTool("bank connections and credentials")]
 public sealed class ReadBanks(SettingRules rules) : Service<None, BanksView>
 {
@@ -78,26 +77,6 @@ public sealed class ReadBankRun : Service<Finance.Bookings.BankRunKey, Finance.B
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<Finance.Bookings.BankRunView>> Run(Call<Finance.Bookings.BankRunKey> c) => await Finance.Bookings.PlacesRead.RunAsync(c.Sql, c.UserId, c.In, c.Ct);
-}
-
-/// <summary>The last runs of a connection, newest first (up to 50); not found for one that is not the person's.</summary>
-[NoTool("bank connections and credentials")]
-public sealed class ReadBankRuns : Service<BankRunsQuery, IReadOnlyList<SyncRun>>
-{
-    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
-
-    protected override async ValueTask<Result<IReadOnlyList<SyncRun>>> Run(Call<BankRunsQuery> c)
-    {
-        var batch = c.Sql.Batch();
-        var own = batch.Add("select 1 from bank_connections where user_id = $1 and id = $2 and state not in ('connecting', 'removed')", r => r.GetInt32(0), c.UserId, c.In.Id);
-        var runs = batch.Add(
-            """
-            select connection_id, id, trigger, started_at, finished_at, result, error_code, provider_code, counts::text from bank_sync_runs
-            where user_id = $1 and connection_id = $2 order by started_at desc, id desc limit $3
-            """, r => BanksRead.ReadRun(r, 1), c.UserId, c.In.Id, Math.Clamp(c.In.Limit, 1, 50));
-        await batch.RunAsync(c.Ct);
-        return own.Items.Count == 0 ? Error.NotFound() : runs.Items;
-    }
 }
 
 // ---- the person's application at Enable Banking
@@ -216,19 +195,6 @@ public sealed class StartBankRead(BankReads reads) : Service<BankReadStart, Bank
     protected override async ValueTask<Result<BankReadStarted>> Run(Call<BankReadStart> c)
     {
         var started = await reads.StartAsync(c.UserId, c.In.ConnectionId, c.In.AccountId, BankCalls.Psu(c.In.Psu, c.Client), c.Ct);
-        return started.Ok ? new BankReadStarted(started.Value) : started.Error!;
-    }
-}
-
-/// <summary>"Aus gespeicherten Bankdaten neu einlesen": starts the replay of the kept answers of one bank account (its id), as a read's job; what is not the person's is not found.</summary>
-[NoTool("bank connections and credentials")]
-public sealed class StartBankReplay(BankReads reads) : Service<ById, BankReadStarted>
-{
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
-
-    protected override async ValueTask<Result<BankReadStarted>> Run(Call<ById> c)
-    {
-        var started = await reads.StartReplayAsync(c.UserId, c.In.Id, c.Ct);
         return started.Ok ? new BankReadStarted(started.Value) : started.Error!;
     }
 }

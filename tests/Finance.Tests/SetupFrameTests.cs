@@ -197,7 +197,7 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         var page = (await GetAsync(p, connect.Location!)).Html;
         Assert.Contains("Speichern und weiter", page);
 
-        // the choice of accounts (the last page of the FinTS and of the Enable Banking connection): from the frame it goes back to it, else to the list
+        // the choice of accounts (the last page of the FinTS and of the Enable Banking connection): from the frame it goes back to it, else to the bank
         var mine = await PersonWithProfileAsync(app);
         app.Bank.SessionBody = Session(FakeBank.SessionId);
         await mine.OkAsync(mine.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
@@ -211,6 +211,6 @@ public sealed class SetupFrameTests(FinanceApp app) : IClassFixture<FinanceApp>
         await other.OkAsync(other.Post("/api/bank/connect", new { institution = "Beispielbank", country = "DE" }));
         var made2 = await other.OkAsync(other.Post("/api/bank/connect/finish", new { state = app.Bank.LastState, code = FakeBank.Code }));
         var plain = await PostAsync(other, $"/settings/banks/choose/{made2.GetProperty("id").GetGuid()}", ($"a.{made2.GetProperty("accounts")[0].GetProperty("id").GetGuid():N}", "new"));
-        Assert.Equal("/settings/banks", plain.Location);
+        Assert.Equal($"/accounts/banks/{made2.GetProperty("id").GetGuid()}", plain.Location);
     }
 }

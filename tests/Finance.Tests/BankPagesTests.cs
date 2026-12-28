@@ -38,22 +38,19 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static string Callback(string state, string code = FakeBank.Code) => $"/bank/callback?state={Uri.EscapeDataString(state)}&code={Uri.EscapeDataString(code)}";
 
     [Fact]
-    public async Task The_list_has_no_replay_button_per_account_and_the_menu_offers_the_replay_of_the_connection_only_when_answers_are_kept()
+    public async Task The_page_of_a_bank_offers_the_replay_only_when_answers_are_kept()
     {
         FinanceApp.SkipIfMissing();
         var link = await LinkedAsync(app);
         var replay = $"/settings/banks/{link.ConnectionId}/replay";
-        Assert.DoesNotContain(replay, (await GetAsync(link.Person, "/settings/banks")).Html);                   // nothing kept yet
+        var bank = $"/accounts/banks/{link.ConnectionId}";
+        Assert.DoesNotContain(replay, (await GetAsync(link.Person, bank)).Html);                   // nothing kept yet
 
         Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
         app.Bank.Balances[Uid] = BalanceList("987.65");
         await SyncAsync(app, link);
 
-        var (_, html) = await GetAsync(link.Person, "/settings/banks");
-        Assert.Contains(replay, html);
-        Assert.Contains("Aus gespeicherten Daten neu einlesen", html);
-        Assert.DoesNotContain("/settings/banks/replay/", html);                                                // no button under the accounts
-        Assert.DoesNotContain("Aus gespeicherten Bankdaten", html);
+        Assert.Contains(replay, (await GetAsync(link.Person, bank)).Html);
         var (status, _, location) = await PostAsync(link.Person, replay);
         Assert.Equal(HttpStatusCode.SeeOther, status);
         Assert.Matches(ReadAddress(), location!);
@@ -66,34 +63,29 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var link = await LinkedAsync(app);
         await app.Db.ExecAsync("update bank_connections set state = 'failing', error_code = 'bank.fints_pin_wrong' where id = $1", None, link.ConnectionId);
 
-        var (_, html) = await GetAsync(link.Person, "/settings/banks");
+        var (_, html) = await GetAsync(link.Person, $"/accounts/banks/{link.ConnectionId}");
 
         Assert.Contains($"href=\"/settings/banks/{link.ConnectionId}/relogin\"", html);
         Assert.Contains("Tippe auf „Neu anmelden“ und bestätige in der Bank-App, oder setze eine neue PIN.", html);
     }
 
     [Fact]
-    public async Task The_list_shows_a_connection_with_its_state_its_accounts_and_its_last_runs_and_a_stranger_sees_nothing_of_it()
+    public async Task Konten_lists_the_bank_once_the_settings_only_lead_there_and_a_stranger_sees_nothing_of_it()
     {
         FinanceApp.SkipIfMissing();
         var link = await LinkedAsync(app);
-        Rows(app, Tx("ER-1", "2026-11-20", -12.5m));
-        app.Bank.Balances[Uid] = BalanceList("987.65");
-        await SyncAsync(app, link);
+        Assert.Contains($"href=\"/accounts/banks/{link.ConnectionId}\"", (await GetAsync(link.Person, "/accounts")).Html);
 
         var (status, html) = await GetAsync(link.Person, "/settings/banks");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains("Beispielbank", html);
-        Assert.Contains("Verbunden", html);                                                      // the state as a badge
-        Assert.Contains($"href=\"/accounts/{link.AccountId}#today\"", html);                   // the bank account leads to the account it fills
-        Assert.Contains("Letzte Abrufe", html);
-        Assert.Contains("von Hand", html);                                                       // the run says how it began
-        Assert.Contains($"/settings/banks/{link.ConnectionId}/refresh", html);                   // "Jetzt aktualisieren" is a form of the row
+        Assert.Contains("Eine Bank verbunden", html);
+        Assert.Contains("href=\"/accounts\"", html);
+        Assert.DoesNotContain(link.ConnectionId.ToString(), html);                               // one place for a bank: Konten and its page
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/runs")).Status);
 
         var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
-        var (_, theirs) = await GetAsync(stranger, "/settings/banks");
-        Assert.DoesNotContain("Beispielbank", theirs);
-        foreach (var path in new[] { $"/settings/banks/{link.ConnectionId}/runs", $"/settings/banks/choose/{link.ConnectionId}", $"/settings/banks/{link.ConnectionId}/remove", $"/settings/banks/{link.ConnectionId}/renew", $"/settings/banks/{link.ConnectionId}/tan" })
+        Assert.DoesNotContain("Beispielbank", (await GetAsync(stranger, "/accounts")).Html);
+        foreach (var path in new[] { $"/accounts/banks/{link.ConnectionId}", $"/settings/banks/choose/{link.ConnectionId}", $"/settings/banks/{link.ConnectionId}/remove", $"/settings/banks/{link.ConnectionId}/renew", $"/settings/banks/{link.ConnectionId}/tan" })
             Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(stranger, path)).Status);
     }
 
@@ -173,10 +165,10 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and source = 'enable_banking'", None, person.Id));
 
         var chosen = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"));
-        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (chosen.Status, chosen.Location));
+        Assert.Equal((HttpStatusCode.SeeOther, $"/accounts/banks/{id}"), (chosen.Status, chosen.Location));
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from accounts where user_id = $1 and source = 'enable_banking'", None, person.Id));
-        // chosen: the page has nothing left to ask and leads back to the list
-        Assert.Equal("/settings/banks", (await person.RawGetAsync($"/settings/banks/choose/{id}", true)).Headers.Location?.OriginalString);
+        // chosen: the page has nothing left to ask and leads back to the bank
+        Assert.Equal($"/accounts/banks/{id}", (await person.RawGetAsync($"/settings/banks/choose/{id}", true)).Headers.Location?.OriginalString);
     }
 
     [Fact]
@@ -191,8 +183,10 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the bank stated no currency and the person skipped it
         await app.Db.ExecAsync("update bank_accounts set currency = null, sync = false, account_id = null where id = $1", None, bankAccount);
 
-        var (_, list) = await GetAsync(person, "/settings/banks");
-        Assert.Contains("Einschalten", list);
+        // nothing of it is an account yet: Konten still shows the bank, and its page says what is not read
+        Assert.Contains($"href=\"/accounts/banks/{id}\"", (await GetAsync(person, "/accounts")).Html);
+        var (_, list) = await GetAsync(person, $"/accounts/banks/{id}");
+        Assert.Contains("Nicht gelesen", list);
         Assert.Contains($"href=\"/settings/banks/choose/{id}\"", list);
         var (status, html) = await GetAsync(person, $"/settings/banks/choose/{id}");            // no redirect: only a skipped account is open
         Assert.Equal(HttpStatusCode.OK, status);
@@ -202,7 +196,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var refused = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"), ($"c.{bankAccount:N}", "eur"));
         Assert.NotEqual(HttpStatusCode.SeeOther, refused.Status);                                  // not a 3-letter upper-case code
         var chosen = await PostAsync(person, $"/settings/banks/choose/{id}", ($"a.{bankAccount:N}", "new"), ($"c.{bankAccount:N}", "EUR"));
-        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (chosen.Status, chosen.Location));
+        Assert.Equal((HttpStatusCode.SeeOther, $"/accounts/banks/{id}"), (chosen.Status, chosen.Location));
         var row = (await app.Db.QueryAsync("select b.sync, b.currency, a.currency, a.source from bank_accounts b join accounts a on a.id = b.account_id where b.id = $1", r => (r.GetBoolean(0), r.TextOrNull(1)?.Trim(), r.GetString(2).Trim(), r.GetString(3)), None, bankAccount)).Single();
         Assert.Equal((true, "EUR", "EUR", "enable_banking"), row);
     }
@@ -288,7 +282,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-2", "2026-11-21", -3m));
         app.Bank.Balances[Uid] = BalanceList("500.00");
 
-        var started = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/refresh");
+        var started = await PostAsync(link.Person, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, started.Status);                                    // the post answers at once with the page that follows the read
         var job = ReadAddress().Match(started.Location!).Groups[1].Value;
         var read = $"/settings/banks/read/{job}";
@@ -311,7 +305,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
         foreach (var path in new[] { read, $"{read}/state" })
             Assert.NotEqual(HttpStatusCode.OK, (await GetAsync(stranger, path)).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, $"/settings/banks/{link.ConnectionId}/refresh")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()))).Status);
     }
 
     [Fact]
@@ -342,7 +336,7 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var stranger = await app.NewPersonAsync("s" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(stranger, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("back", "/accounts"))).Status);
         var odd = await PostAsync(link.Person, "/settings/banks/refresh", ("id", link.ConnectionId.ToString()), ("back", "https://example.com/"));
-        Assert.Contains("back=%2Fsettings%2Fbanks", odd.Location);
+        Assert.Contains("back=%2Faccounts", odd.Location);
     }
 
     [GeneratedRegex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")]
@@ -380,9 +374,9 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var link = await LinkedAsync(app);
         await app.Db.ExecAsync("update bank_connections set state = 'consent_ended', next_run_at = null, error_code = 'bank.consent_ended' where id = $1", None, link.ConnectionId);
-        var (_, list) = await GetAsync(link.Person, "/settings/banks");
-        Assert.Contains("Zugriff beendet", list);
-        Assert.Contains($"/settings/banks/{link.ConnectionId}/renew", list);                     // the one thing to do about it is a button on the row
+        var (_, list) = await GetAsync(link.Person, $"/accounts/banks/{link.ConnectionId}");
+        Assert.Contains("Getrennt", list);
+        Assert.Contains($"/settings/banks/{link.ConnectionId}/renew", list);                     // the one thing to do about it is a button on its page
 
         var (status, renew) = await GetAsync(link.Person, $"/settings/banks/{link.ConnectionId}/renew");
         Assert.Equal(HttpStatusCode.OK, status);
@@ -395,9 +389,9 @@ public partial class BankPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Beispielbank", remove);
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1 and state <> 'removed'", None, link.ConnectionId));
         var removed = await PostAsync(link.Person, $"/settings/banks/{link.ConnectionId}/remove");
-        Assert.Equal((HttpStatusCode.SeeOther, "/settings/banks"), (removed.Status, removed.Location));
+        Assert.Equal((HttpStatusCode.SeeOther, "/accounts"), (removed.Status, removed.Location));
         Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from bank_connections where id = $1 and state = 'removed'", None, link.ConnectionId));
-        Assert.DoesNotContain("Beispielbank", (await GetAsync(link.Person, "/settings/banks")).Html);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(link.Person, $"/accounts/banks/{link.ConnectionId}")).Status);
     }
 
     [Fact]

@@ -503,7 +503,7 @@ public class FinTsFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
         var konten = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, "/accounts", null, person.Cookie))).Content.ReadAsStringAsync();
         Assert.Contains("Bank möchte eine Anmeldung auf ihrer Website", konten);
         Assert.DoesNotContain("Bank lehnt die PIN ab", konten);
-        var page = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, "/settings/banks", null, person.Cookie))).Content.ReadAsStringAsync();
+        var page = await (await person.SendRawAsync(Person.Request(HttpMethod.Get, $"/accounts/banks/{id}", null, person.Cookie))).Content.ReadAsStringAsync();
         Assert.Contains("auf ihrer Website anmeldest", page);
         Assert.Contains($"/settings/banks/{id}/relogin", page);
 

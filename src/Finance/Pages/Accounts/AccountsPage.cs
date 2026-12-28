@@ -64,7 +64,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     public override void Define(PageBody page)
     {
         page.Title("nav.accounts").HeadUnseen().Layout("stack accounts");
-        if (_view.Accounts.Count == 0 && _view.Shared.Count == 0 && !_later)
+        if (_view.Accounts.Count == 0 && _view.Shared.Count == 0 && !_later && Banks().Count == 0)
         {
             page.Add(new EmptyState(Ic.List, "accounts.empty.title", "accounts.empty.text", _write ? "/accounts/new" : null, "accounts.new"));
             if (_write) page.Add(new ActionBar(null, null, new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }));
@@ -83,7 +83,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     /// <summary>The connections "Alle abrufen" reads: every one that needs nothing from the person first (a TAN, a new consent).</summary>
     private List<BankConnection> FetchAll() => _banks is null ? [] : [.. _banks.Connections.Where(b => BankConcern.Of(b, clock.GetUtcNow())?.Action is not ("tan" or "renew" or "relogin"))];
 
-    /// <summary>Where a bank is connected, by the rule of Einstellungen › Bankverbindungen: Enable Banking when the person has its application, else the page to enter it.</summary>
+    /// <summary>Where a bank is connected, by the rule of Einstellungen › Bankzugang: Enable Banking when the person has its application, else the page to enter it.</summary>
     private string ConnectHref => _banks?.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect";
 
     /// <summary>The banks of the person: every connection, then the banks whose accounts are kept without one (by hand or from a file), each once.</summary>

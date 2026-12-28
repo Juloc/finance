@@ -69,12 +69,7 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
         return job;
     }
 
-    /// <summary>Starts the replay of the kept answers of one bank account (no call to the bank): the same job, page and limit as a read.</summary>
-    public async Task<Result<Guid>> StartReplayAsync(Guid userId, Guid bankAccountId, CancellationToken ct) =>
-        await store.ReplayTargetAsync(userId, bankAccountId, ct) is not { } target ? Error.NotFound()
-            : StartReplayJob(userId, target.ConnectionId, () => replay.ReplayAsync(userId, bankAccountId, CancellationToken.None));
-
-    /// <summary>Starts the replay of the kept answers of every bank account of one connection: one job, one run.</summary>
+    /// <summary>Starts the replay of the kept answers of every bank account of one connection (no call to the bank): one job, one run, the same page and limit as a read.</summary>
     public async Task<Result<Guid>> StartConnectionReplayAsync(Guid userId, Guid connectionId, CancellationToken ct) =>
         (await store.ReplayTargetsOfConnectionAsync(userId, connectionId, ct)).Count == 0 ? Error.NotFound()
             : StartReplayJob(userId, connectionId, () => replay.ReplayConnectionAsync(userId, connectionId, CancellationToken.None));

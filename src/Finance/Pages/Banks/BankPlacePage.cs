@@ -40,7 +40,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         if (_accounts.Any(a => a.Kind == "depot") && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _accounts = [.. _accounts.Select(a => DepotValues.On(a, d.Value))];
     }
 
-    /// <summary>The switch "Von selbst abrufen": the person's own setting, the one of Bankverbindungen.</summary>
+    /// <summary>The switch "Von selbst abrufen": the person's own setting, the one of Einstellungen › Bankzugang.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
@@ -62,6 +62,8 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             var key = p._write ? PlaceKeys.Fetch(p.Bank, h.Context.Now, p.Here, "place.fetch_now") : null;
             new BankCard(p.Bank, p._accounts, p.Pictures) { Key = key }.Write(ref h);
             if (key is not null) { h.Open(Tag.Div); h.Class("ak-tools"u8); h.Class("ak-out"u8); key.Write(ref h); h.Close(Tag.Div); }
+            // what is wrong in a whole sentence; the key beside it is what helps
+            if (BankConcern.Of(p.Bank, h.Context.Now) is { } concern) concern.Notice().Write(ref h);
             h.Close(Tag.Div);
             new PlacePart("place.accounts", null, p.Accounts()) { Name = "accounts" }.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-wide"u8);
@@ -70,7 +72,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             h.Close(Tag.Div);
             p.Runs().Write(ref h);
             h.Close(Tag.Div);
-            p.Access().Write(ref h);
+            p.Access(h.Context.Now).Write(ref h);
             if (p._write) { h.Open(Tag.Div); h.Class("ak-end"u8); new LinkButton(BankLinks.Remove(p.Bank.Id), "place.remove_bank", ButtonKind.Confirm) { IconName = Ic.Trash, Dialog = true }.Write(ref h); h.Close(Tag.Div); }
             h.Close(Tag.Div);
         }
@@ -150,20 +152,26 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         }
     }
 
-    /// <summary>The access: over what the bank is read, until when it may be, since when there are bookings, whether it is read by itself, and the key that renews it.</summary>
-    private PlacePart Access()
+    /// <summary>The access: over what the bank is read, until when it may be, since when there are bookings, whether it is read by itself, the key that renews it, a new PIN, the accounts the bank names and the app does not read, and reading what is kept once more.</summary>
+    private PlacePart Access(DateTimeOffset now)
     {
         List<PlaceFact> facts =
         [
             new("place.by_way", new T("banks.provider." + Bank.Provider)),
             new("place.valid_until", new Piece((ref Html h) => { if (Apart) h.T("place.access_apart"); else if (Bank.ValidUntil is { } end) h.Text(Days.Long(h, DateOnly.FromDateTime(end.UtcDateTime))); else h.T("place.access_open"); })),
         ];
+        if (Bank.RestUntil is { } rest && rest > now) facts.Add(new("place.rest", new Piece((ref Html h) => h.Text(h.When(rest)))));
         if (_view.Since is { } since) facts.Add(new("place.since", new Piece((ref Html h) => h.Text(Days.Long(h, since)))));
         if (_write)
         {
             var tan = Bank.State == "tan_needed";
             facts.Add(new PlaceFact(new Form(Here, new FormSwitch(BankSettings.AutoSync, "place.auto_fetch", Form, _view.AutoSync, tan ? "place.auto_waits" : Apart ? "place.auto_apart" : "place.auto_hint")) { Id = "auto", Autosave = true }));
             facts.Add(new PlaceFact("place.renew_title", new T("place.renew_sub"), new LinkButton(Bank.Provider == "fints" ? BankLinks.Relogin(Bank.Id) : BankLinks.Renew(Bank.Id), "place.renew", ButtonKind.Neutral) { IconName = Ic.Key }) { NameFirst = true });
+            if (Bank.Provider == "fints") facts.Add(new PlaceFact("banks.action.pin", new T("place.pin_sub"), new LinkButton(BankLinks.Pin(Bank.Id), "place.pin", ButtonKind.Neutral) { IconName = Ic.Lock }) { NameFirst = true });
+            // the accounts the bank names and the app does not read: the choice takes them in later, too
+            if (Bank.Accounts.Where(a => a.AccountId is null).ToList() is { Count: > 0 } left)
+                facts.Add(new PlaceFact("place.unread", new Text(string.Join(", ", left.Select(a => a.IbanLast4 is { } last ? $"{a.DisplayName} …{last}" : a.DisplayName))), new LinkButton(BankLinks.Choose(Bank.Id), "place.choose", ButtonKind.Neutral) { IconName = Ic.List }) { NameFirst = true });
+            if (Bank.HasKept) facts.Add(new PlaceFact("place.replay_title", new T("place.replay_sub"), new PostButton(BankLinks.Replay(Bank.Id), "place.replay") { Kind = ButtonKind.Neutral, Mini = false, IconName = Ic.Refresh }) { NameFirst = true });
         }
         return new PlacePart("place.access", null, new Card(null, new FactRows(facts)) { Flush = true }) { Name = "access" };
     }

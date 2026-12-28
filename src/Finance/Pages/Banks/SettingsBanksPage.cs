@@ -8,11 +8,11 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Einstellungen › Bankverbindungen (PAGES.md): the connected banks with what is wrong with each, the person's own Enable Banking application, the switch for reading in the background and, for an administrator, the installation's own
-/// settings of the banks. Everything a person must do is a button on the row it belongs to; a warning is one line that says what and one button that does it. One trip for the page (<see cref="ReadBanks"/>), a second for an administrator's settings.
+/// Einstellungen › Bankzugang (PAGES.md): what every bank needs, not the banks themselves: the way to them on Konten, the person's own Enable Banking application, the switch for reading in the background and, for an administrator, the
+/// installation's own settings of the banks. The banks have one place, Konten and the page of each (<see cref="BankPlacePage"/>). One trip for the page (<see cref="ReadBanks"/>), a second for an administrator's settings.
 /// </summary>
 [Page("/settings/banks", FinanzenHost.Perm.Read)]
-public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyBankProfile verify, ReadInstallationSettings readInstance, SaveInstallationSettings saveInstance, SettingRules rules, TimeProvider time) : Page
+public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyBankProfile verify, ReadInstallationSettings readInstance, SaveInstallationSettings saveInstance, SettingRules rules) : Page
 {
     private BanksView _view = null!;
     private IReadOnlyDictionary<string, string> _instance = new Dictionary<string, string>();
@@ -69,11 +69,8 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
     public override void Define(PageBody page)
     {
         page.Title("banks.title").Sub("banks.sub").Back("/settings").Layout("narrow stack");
-        var now = time.GetUtcNow();
-        page.Add(new Card("banks.list", _view.Connections.Count > 0
-            ? new BankRows(_view.Connections, _view.Runs, _write, now)
-            : new EmptyState(Ic.Globe, "banks.empty.title", _view.Profile.AppId is null ? "banks.empty.no_app" : "banks.empty.text"))
-        { Flush = _view.Connections.Count > 0 });
+        page.Add(new Card(null, new RowList(new ListRow(new Lead("bank"), new T("banks.yours"),
+            new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); }), new Piece((ref Html h) => Icon.WriteSmall(ref h, Ic.Right))) { Href = BankLinks.All })) { Flush = true });
         page.Add(Application());
         page.Add(new Card("banks.auto.title", new Form("/settings/banks",
             new HiddenField("do", "auto"),
@@ -112,32 +109,6 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
             }
             body.Add(new El(Tag.Div, [.. actions]).Class("cluster").Class("end"));
         }
-        return new Card("banks.app.title", [.. body]);
+        return new Card("banks.app.title", new El(Tag.Div, [.. body]).Class("stack"));
     }
-}
-
-/// <summary>The last runs of a connection (up to 50): when, how it began, how it ended and what it brought.</summary>
-[Page("/settings/banks/{id:guid}/runs", FinanzenHost.Perm.Read)]
-public sealed class BankRunsPage(ReadBankRuns read) : Page
-{
-    private IReadOnlyList<SyncRun> _runs = [];
-
-    public override async ValueTask Load(PageContext c)
-    {
-        var result = await c.Run(read, new BankRunsQuery(c.RouteGuid("id") ?? Guid.Empty, 50));
-        if (!result.Ok) { c.Fail(result.Error!); return; }
-        _runs = result.Value;
-    }
-
-    public override void Define(PageBody page)
-    {
-        page.Title("banks.runs").Back("/settings/banks").Layout("narrow stack");
-        page.Add(_runs.Count == 0 ? new EmptyState(Ic.Clock, "banks.runs_none") : new Card(null, new RunList(_runs)) { Flush = true });
-    }
-
-    private sealed class RunList(IReadOnlyList<SyncRun> runs) : IComponent
-    {
-        public void Write(ref Html h) => new RowList(runs.Select(BankRows.Run)).Write(ref h);
-    }
-
 }

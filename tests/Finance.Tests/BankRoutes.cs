@@ -55,7 +55,7 @@ public sealed partial class ServiceRoutes
             "GET connections/{id}" => RunAsync(cookie, async (scope, sp) => Answer(await scope.Run(sp.GetRequiredService<ReadBankChoice>(), new ById(id!.Value), CancellationToken.None), v => v.Connection)),
             "PUT connections/{id}/accounts" => Call<ChooseBankAccounts, BankChoice, BankConnection>(cookie, new(id!.Value, In<ChoiceRequest>()), c => c),
             "DELETE connections/{id}" => Call<RemoveBankConnection, ById, None>(cookie, new(id!.Value), null),
-            "GET connections/{id}/runs" => Call<ReadBankRuns, BankRunsQuery, IReadOnlyList<SyncRun>>(cookie, new(id!.Value, int.TryParse(query["limit"], out var limit) ? limit : 20), runs => new { items = runs, next = (string?)null }),
+            "GET connections/{id}/runs" => Call<ReadBankPlace, ById, Finance.Bookings.BankPlace>(cookie, new(id!.Value), place => new { items = place.Runs.Select(r => r.Run), next = (string?)null }),
             "POST connections/{id}/sync" => ReadAsync(cookie, id, null),
             "POST accounts/{id}/refresh" => ReadAsync(cookie, null, account),
             "POST fints/connect" => Confirmed(cookie, body, () => Call<ConnectFinTs, FinTsConnectRequest, FinTsAnswer>(cookie, In<FinTsConnectRequest>(), a => a)),

@@ -40,7 +40,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
 
     public override void Define(PageBody page)
     {
-        page.Title("banks.pick.title").Back("/settings/banks").Layout("narrow stack");
+        page.Title("banks.pick.title").Back(BankLinks.All).Layout("narrow stack");
         if (BankPageParts.Problem(Form.Problem) is { } problem) page.Add(problem);
         page.Add(new Card(null, new Form("/settings/banks/connect",
             new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "banks.country." + x.ToLowerInvariant()))], _country) { Search = true },
@@ -209,10 +209,10 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
     public override void Define(PageBody page)
     {
         var name = _connection?.Institution ?? "";
-        page.Title("banks.renew_title").AddDialog(new RenewCard(name, $"/settings/banks/{_connection!.Id}/renew"));
+        page.Title("banks.renew_title").AddDialog(new RenewCard(name, $"/settings/banks/{_connection!.Id}/renew", BankLinks.Page(_connection.Id)));
     }
 
-    private sealed class RenewCard(string bank, string action) : IComponent
+    private sealed class RenewCard(string bank, string action, string back) : IComponent
     {
         private static List<IComponent> Body(string bank, string action, string id)
         {
@@ -225,9 +225,9 @@ public sealed class BankRenewPage(ReadBankChoice read, ConnectBank connect) : Pa
         public void Write(ref Html h)
         {
             const string id = "dialog-form";
-            new DialogCard("banks.renew_title", "/settings/banks",
+            new DialogCard("banks.renew_title", back,
                 [.. Body(bank, action, id)], [],
-                [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
+                [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("banks.action.renew", ButtonKind.Primary) { FormId = id, IconName = Ic.Right }], 's').Write(ref h);
         }
     }
 }
@@ -254,7 +254,7 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
         if (!done.Ok) { (_failed, _said) = (done.Error, form.Get("said") ?? ""); return PageResult.Render(done.Error!.Status); }
         // what was made is chosen next: a new connection's accounts wait for the person, a renewal has its accounts already
         if (BankConcern.Unchosen(done.Value)) return PageResult.Redirect("/settings/banks/choose/" + done.Value.Id);
-        return PageResult.Redirect("/settings/banks", done.Value.Accounts.Count == 0 ? "bank.callback.no_accounts" : "banks.choose.renewed");
+        return PageResult.Redirect(BankLinks.Page(done.Value.Id), done.Value.Accounts.Count == 0 ? "bank.callback.no_accounts" : "banks.choose.renewed");
     }
 
     public override void Define(PageBody page)
@@ -265,17 +265,17 @@ public sealed class BankCallbackPage(FinishBankConnection finish) : Page
             page.Title("bank.callback.failed_title").Layout("narrow stack");
             var body = new List<IComponent> { new Notice("danger", _failed is not null ? new ProblemText(_failed) : new Say("err.bank.state_invalid")) };
             if (_failed is not null && _said.Length > 0) body.Add(new Muted(new Say("bank.callback.said", ("text", _said.Length > 300 ? _said[..300] : _said))));
-            body.Add(new El(Tag.Div, new LinkButton("/settings/banks", "bank.callback.back", ButtonKind.Quiet) { IconName = Ic.Left },
+            body.Add(new El(Tag.Div, new LinkButton(BankLinks.All, "bank.callback.back", ButtonKind.Quiet) { IconName = Ic.Left },
                 new LinkButton("/settings/banks/connect", "bank.callback.again", ButtonKind.Primary) { IconName = Ic.Refresh }).Class("cluster").Class("end"));
             page.Add(new Card(null, [.. body]));
             return;
         }
         page.Title("bank.callback.working").Layout("narrow stack");
         const string id = "callback";
-        page.AddDialog(new DialogCard("bank.callback.working", "/settings/banks",
+        page.AddDialog(new DialogCard("bank.callback.working", BankLinks.All,
             [new Notice("", new T("bank.callback.working")),
              new Form(BankUrls.CallbackPath, new HiddenField("state", _state), new HiddenField("code", _code), new HiddenField("error", _error), new HiddenField("said", _said)) { Id = id, Layout = "" }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("bank.callback.finish", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
+            [new LinkButton(BankLinks.All, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("bank.callback.finish", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
     }
 }
 
@@ -296,7 +296,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         var result = await c.Run(read, new ById(c.RouteGuid("chooseId") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
-        if (!BankConcern.Unlinked(_view.Connection)) c.Redirect("/settings/banks");
+        if (!BankConcern.Unlinked(_view.Connection)) c.Redirect(BankLinks.Page(_view.Connection.Id));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -314,7 +314,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         var done = await c.Run(choose, new BankChoice(id, new ChoiceRequest(picks)));
         if (!done.Ok) return PageResult.From(done.Error!);
         var key = await StepAsync(c);
-        return PageResult.Redirect(key is null ? "/settings/banks" : SetupFrame.AfterStep(key), "banks.choose.done");
+        return PageResult.Redirect(key is null ? BankLinks.Page(id) : SetupFrame.AfterStep(key), "banks.choose.done");
     }
 
     /// <summary>EUR first, then USD, GBP, CHF and what the person's accounts already use.</summary>
@@ -339,9 +339,9 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         }
         IComponent[] fields = [new RowList(rows)];
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
-        page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", "/settings/banks",
+        page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", BankLinks.Page(_view.Connection.Id),
             [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
-            [new LinkButton("/settings/banks", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
+            [new LinkButton(BankLinks.Page(_view.Connection.Id), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
     }
 }
 
@@ -361,10 +361,10 @@ public sealed class BankRemovePage(ReadBankChoice read, RemoveBankConnection rem
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var done = await c.Run(remove, new ById(c.RouteGuid("id") ?? Guid.Empty));
-        if (done.Ok) return PageResult.Redirect("/settings/banks", "banks.removed");
-        return done.Error!.Code == "bank.sync_running" ? PageResult.Redirect("/settings/banks", "err.bank.sync_running") : PageResult.Fail(done.Error);
+        if (done.Ok) return PageResult.Redirect(BankLinks.All, "banks.removed");
+        return done.Error!.Code == "bank.sync_running" ? PageResult.Redirect(BankLinks.Page(c.RouteGuid("id") ?? Guid.Empty), "err.bank.sync_running") : PageResult.Fail(done.Error);
     }
 
     public override void Define(PageBody page) =>
-        page.Title("banks.remove_title").AddDialog(new Confirm("banks.remove_title", "banks.remove_text", "bank", _connection!.Institution, "banks.action.remove", $"/settings/banks/{_connection.Id}/remove", "/settings/banks") { IconName = Ic.X });
+        page.Title("banks.remove_title").AddDialog(new Confirm("banks.remove_title", "banks.remove_text", "bank", _connection!.Institution, "banks.action.remove", $"/settings/banks/{_connection.Id}/remove", BankLinks.Page(_connection.Id)) { IconName = Ic.X });
 }

@@ -54,7 +54,7 @@ public class BankPlaceTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("1 neue Buchung", html);
         Assert.Contains($"href=\"/accounts/{link.AccountId}/details\"", html);                  // the gear of the account
         Assert.Contains($"href=\"/settings/banks/{link.ConnectionId}/remove\"", html);          // removing is the question the app has
-        Assert.Contains(page, (await GetAsync(link.Person, "/settings/banks")).Html);            // Bankverbindungen leads here
+        Assert.Contains(page, (await GetAsync(link.Person, "/accounts")).Html);                   // Konten leads here
 
         var run = await app.Db.ScalarAsync<Guid>("select id from bank_sync_runs where connection_id = $1 order by started_at desc limit 1", None, link.ConnectionId);
         Assert.Contains($"{page}/runs/{run}", html);

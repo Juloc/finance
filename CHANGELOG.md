@@ -6,6 +6,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 - Tidy up: put together a merchant the bank writes in several ways, also with the help of the AI, and answer payments that stand twice in one list; both can be taken back
 - The AI page says where the AI comes from and which model answers, with the way to change it
+- One place for a bank: its page under Konten has everything about it, the old list and its runs in the settings are gone, and every step leads back to the bank
 
 ## 1.0.5-dev.77 (pre-release)
 

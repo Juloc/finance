@@ -231,7 +231,7 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
 
     public async Task<BankConnection?> FindAsync(Guid userId, Guid id, CancellationToken ct) => (await LoadAsync(userId, id, null, 1, ct)).FirstOrDefault();
 
-    /// <summary>The bank accounts of connections of the person (<c>$2</c> the connections' ids), the way <see cref="ReadAccount"/> reads them; the page of Bankverbindungen asks for them in its one batch.</summary>
+    /// <summary>The bank accounts of connections of the person (<c>$2</c> the connections' ids), the way <see cref="ReadAccount"/> reads them; <c>ReadBanks</c> asks for them in its one batch.</summary>
     public const string AccountsSql = "select connection_id, id, display_name, iban_last4, currency, account_id, sync from bank_accounts where user_id = $1 and connection_id = any($2) order by display_name, id";
 
     public static (Guid Connection, BankAccountView Account) ReadAccount(NpgsqlDataReader r) =>

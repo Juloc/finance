@@ -123,12 +123,19 @@ internal static class AccountLinks
 /// <summary>The addresses of a bank connection.</summary>
 internal static class BankLinks
 {
+    /// <summary>Konten, where the banks stand.</summary>
+    public const string All = "/accounts";
     private static string At(Guid id, string end) => "/settings/banks/" + id.ToString() + end;
     public static string Page(Guid id) => "/accounts/banks/" + id.ToString();
     public static string Remove(Guid id) => At(id, "/remove");
     public static string Tan(Guid id) => At(id, "/tan");
     public static string Renew(Guid id) => At(id, "/renew");
     public static string Relogin(Guid id) => At(id, "/relogin");
+    public static string Pin(Guid id) => At(id, "/pin");
+    public static string Replay(Guid id) => At(id, "/replay");
+    public static string Choose(Guid id) => "/settings/banks/choose/" + id.ToString();
+    /// <summary>The page of a read that was started for a bank, which leads back to the bank's page.</summary>
+    public static string Read(Guid job, Guid id) => "/settings/banks/read/" + job.ToString() + "?back=" + Uri.EscapeDataString(Page(id));
 }
 
 /// <summary>A bank as a row of "Verbindungen" on Konten: its connection, or none for a bank whose accounts are kept without one.</summary>
