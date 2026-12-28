@@ -307,6 +307,8 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - **"Ist eine Umbuchung"** stands beside the categories: the bookings need none, they are money between the person's own accounts. The AI can propose it too.
 - **"Vorschläge"** (`?what=offers`): every payee something is proposed for, by the person's own bookings ("wie bisher bei dir") or by the AI, all ticked, each with "Ändern" to the payee's page. "Übernehmen" takes the ticked ones, "Zurück" takes all of them back. Version 2 groups them by category. "Mit KI ordnen" asks the AI; while it works its progress stands above the list. When the AI is off, the key leads to its switch.
 - **Einstellungen › KI › Ordnen** (`/settings/tidy-ai`): what the AI gets to see, the accounts it may see, and "Einmal in der Woche Vorschläge holen".
+- **"Gleicher Händler"** (`/tidy/merchants`): every group of spellings that look like one merchant, all ticked, with the bank's texts, how often each occurs and why it is proposed. "Zusammenfassen" takes the ticked ones, "Rückgängig" takes them apart. "Ändern" opens a group: its name, its texts to tick, "Nicht derselbe". "Mit KI suchen" also finds spellings that do not look alike. Version 2 has a card for each group with all keys.
+- **"Doppelte"** (`/tidy/double`): every payment that may stand twice, both bookings side by side (day, where from, what for, which one counts on), "Dieselbe" or "Sind zwei", and the last five answers with their way back. Version 2 has cards.
 - **Several bookings of the list** ("Auswählen", Kategorie) get theirs through the same picker as a single one.
 
 ### Kategorien (`/categories`), as built (2026-12-24)

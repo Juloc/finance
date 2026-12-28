@@ -162,6 +162,36 @@ internal sealed class TidyWords(TidyPageView view, bool done)
         h.Close(Tag.Button);
     }
 
+    /// <summary>What there is to tidy, each a page of its own.</summary>
+    public static Capsule Kinds(string current)
+    {
+        NavLink To(string href, string key) => new(href, key, current == href);
+        return new("tidyup.kinds", To(TidyPage.Href(TidyWhat.Open), "tidyup.open"), To(TidyPage.Href(TidyWhat.Offers), "tidyup.offers"), To(TidyPage.Href(TidyWhat.Guessed), "tidyup.guessed"),
+            To(TidyNamesPage.Address, "tidyup.names"), To(TidyDoublesPage.Address, "tidyup.doubles"));
+    }
+
+    /// <summary>The two versions, for an administrator; the page at <paramref name="here"/> takes the answer in <see cref="TidyPage.VersionField"/>.</summary>
+    public static Form Versions(string here, int now) => new(here, new El(Tag.Div, [.. new[] { "1", "2" }.Select(n => new Button("planned.version", now.ToString(CultureInfo.InvariantCulture) == n ? ButtonKind.Tonal : ButtonKind.Quiet)
+        { Words = [("n", n)], Name = TidyPage.VersionField, Value = n, Size = ButtonSize.Small })]).Class("cluster")) { Layout = "" };
+
+    /// <summary>The head of a page of its own: how many, what they are, the kinds, and its keys.</summary>
+    public static IComponent Top(string here, int count, string textKey, int version, bool admin, IComponent? key) => new Piece((ref Html h) =>
+    {
+        h.Open(Tag.Div); h.Class("tu-head"u8);
+        h.Open(Tag.Div); h.Class("tu-count"u8);
+        h.Open(Tag.B); h.Text(Number(count)); h.Close(Tag.B); h.Open(Tag.Span); h.T(textKey); h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        Kinds(here).Write(ref h);
+        if (key is not null || admin)
+        {
+            h.Open(Tag.Div); h.Class("tu-tools"u8);
+            key?.Write(ref h);
+            if (admin) Versions(here, version).Write(ref h);
+            h.Close(Tag.Div);
+        }
+        h.Close(Tag.Div);
+    });
+
     /// <summary>What waits: how many, the kinds, the key that asks the AI, and the versions for an administrator.</summary>
     public IComponent Head(bool write, bool admin) => new Piece((ref Html h) =>
     {
@@ -170,13 +200,10 @@ internal sealed class TidyWords(TidyPageView view, bool done)
         h.Open(Tag.B); h.Text(Number(view.BookingsInAll)); h.Close(Tag.B);
         h.Open(Tag.Span); h.T(view.What switch { TidyWhat.Guessed => "tidyup.head_guessed", TidyWhat.Offers => "tidyup.head_offers", _ => "tidyup.head_open" }, "n", Number(view.GroupsInAll)); h.Close(Tag.Span);
         h.Close(Tag.Div);
-        new Capsule("tidyup.kinds", new NavLink(TidyPage.Href(TidyWhat.Open), "tidyup.open", view.What == TidyWhat.Open), new NavLink(TidyPage.Href(TidyWhat.Offers), "tidyup.offers", view.What == TidyWhat.Offers),
-            new NavLink(TidyPage.Href(TidyWhat.Guessed), "tidyup.guessed", view.What == TidyWhat.Guessed)).Write(ref h);
+        Kinds(TidyPage.Href(view.What)).Write(ref h);
         h.Open(Tag.Div); h.Class("tu-tools"u8);
         if (write) new Form(TidyPage.Href(TidyWhat.Offers), new Button("tidyup.ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask", Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
-        if (admin)
-            new Form(TidyPage.Href(view.What), new El(Tag.Div, [.. new[] { "1", "2" }.Select(n => new Button("planned.version", view.Version.ToString(CultureInfo.InvariantCulture) == n ? ButtonKind.Tonal : ButtonKind.Quiet)
-                { Words = [("n", n)], Name = TidyPage.VersionField, Value = n, Size = ButtonSize.Small })]).Class("cluster")) { Layout = "" }.Write(ref h);
+        if (admin) Versions(TidyPage.Href(view.What), view.Version).Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     });

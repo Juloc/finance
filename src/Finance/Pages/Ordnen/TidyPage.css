@@ -73,3 +73,31 @@
   .tu-offers label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); padding: var(--s2) 0; }
   .tu-offers .tu-to { grid-column: 2; }
 }
+/* the merchants: the bank's texts as small tiles */
+.tu-tiles { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tu-tiles > span { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 10px; background: var(--surface-2); font-size: var(--text-s); }
+.tu-tiles > span > span { min-width: 0; overflow-wrap: anywhere; }
+.tu-tiles small { flex: none; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.tu-names label { padding: var(--s3) 0; }
+.tu-names .tu-tiles { flex: 1 1 0; }
+.tu-names .tu-what { flex: 0 1 38%; }
+.tu-card-keys { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: auto; }
+/* the pairs that may be one payment: a row for each, or a card (version 2) */
+.tu-pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.tu-pairs > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: center; gap: var(--s2) var(--s5); padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.tu-pairs .tu-card-keys { margin-top: 0; }
+.tu-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); }
+.tu-side { display: grid; align-content: start; gap: 2px; min-width: 0; padding: var(--s3); border-radius: 14px; background: var(--surface-2); color: var(--text); text-decoration: none; }
+.tu-side b { font-weight: 600; }
+.tu-side span { overflow-wrap: anywhere; font-size: var(--text-s); }
+.tu-side small { color: var(--ok); font-size: var(--text-s); }
+.tu-side.off small { color: var(--text-2); }
+.tu-note { grid-column: 1 / -1; color: var(--text-2); font-size: var(--text-s); }
+@media (max-width: 1199px) { .tu-pairs > li { grid-template-columns: minmax(0, 1fr); } }
+.tu-names .tu-what b { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  .tu-names li { display: grid; padding: var(--s2) 0; }
+  .tu-names li > .btn { justify-self: end; }
+  .tu-names label { padding-bottom: 0; }
+  .tu-names .tu-tiles { grid-column: 2; }
+}

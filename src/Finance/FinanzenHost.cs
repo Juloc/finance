@@ -190,10 +190,12 @@ public static class FinanzenHost
         services.AddSingleton<CategoryStore>();
         services.AddSingleton<RuleStore>();
         services.AddSingleton<TidyWork>();
-        // the one question Finanzen asks an AI: through the base (the hub, or an AI of the installation's own), under a purpose a model can be chosen for
-        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"));
+        // the questions Finanzen asks an AI: through the base (the hub, or an AI of the installation's own), under a purpose a model can be chosen for
+        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"), new AiPurpose(MerchantAi.Purpose, AiPurposeKind.Text, "Händler erkennen", "Recognise merchants"));
         services.AddSingleton<AskTidyAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, TidyAi.Purpose, system, text, ct, TidyAi.MostTokens); });
         services.AddSingleton<TidyAi>();
+        services.AddSingleton<AskMerchantAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, MerchantAi.Purpose, system, text, ct, TidyAi.MostTokens); });
+        services.AddSingleton<MerchantAi>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
         services.AddSingleton<CollectionExists>();
@@ -282,7 +284,7 @@ public static class FinanzenHost
         services.AddSingleton<Finance.Categories.CategoryFillStore>();
         services.AddSingleton(sp => RunnerJobs.CategoryFill(sp.GetRequiredService<Finance.Categories.CategoryFillStore>(), sp.GetRequiredService<ILogger<Finance.Categories.CategoryFillStore>>()));
         services.AddSingleton(sp => RunnerJobs.BudgetRests(sp.GetRequiredService<Finance.Budgets.BudgetStore>(), sp.GetRequiredService<ILogger<Finance.Budgets.BudgetStore>>()));
-        services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>()));
+        services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>(), sp.GetRequiredService<MerchantAi>()));
         services.AddSingleton(sp => RunnerJobs.PayLater(sp.GetRequiredService<TransferService>()));
         services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
         services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredService<DepotService>()));

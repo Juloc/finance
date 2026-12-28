@@ -472,3 +472,17 @@ from (select id from users order by created_at limit 1) u,
   (values (0, 'MOEBELHAUS BEISPIEL M', 80.00, 1, 3, 0, 240.00, 6, '00000000-0000-7000-8000-00000000ca01'::uuid), (1, 'KUECHENSTUDIO BEISPIEL', 50.00, 15, 48, 0, null, 37, null),
           (2, 'ELEKTROFACHMARKT AM ALTEN GUETERBAHNHOF MUSTERSTADT', 24.90, 4, 24, 0, null, 37, null), (3, 'FAHRRADLADEN BEISPIEL', 41.60, 11, 12, 0, null, 37, null),
           (4, 'TECHNIK BEISPIEL', 35.00, 6, 36, 9.9, null, 37, null), (5, 'REISEBUERO BEISPIEL', 31.00, 3, 3, 0, null, 37, null)) r(sort, merchant, rate, paid, months, interest, total, seen, booking);
+
+-- shops the bank writes in several ways (Aufräumen, "Gleicher Händler", flows/tidy-merchants.flow): two that the words tell, one with a long name, and two texts only somebody who knows the shop can tell (invented)
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000000d' || lpad(x.n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'er:walk-name' || x.n, 'booked', current_date - 20 - x.n * 6, x.amount, 'EUR', x.name,
+       trim(regexp_replace(upper(x.name), '[^[:alnum:]]+', ' ', 'g')), 'Einkauf', now(), now()
+from (values (1, 'Drogerie Sonnenschein', -11.40), (2, 'DROGERIE SONNENSCHEIN 0412', -7.85), (3, 'DROGERIE SONNENSCHEIN GMBH//MUSTERSTADT', -23.10), (4, 'Drogerie Sonnenschein', -4.95),
+             (5, 'Gartencenter am Alten Güterbahnhof Musterstadt', -64.20), (6, 'GARTENCENTER AM ALTEN GÜTERBAHNHOF MUSTERSTADT 77', -18.75), (7, 'GARTENCENTER AM ALTEN GÜTERBAHNHOF MUSTERSTADT GMBH', -31.00),
+             (8, 'BLMKST*ONLINE', -29.90), (9, 'Blumenkiste Versand', -34.50)) x(n, name, amount), (select id from users order by created_at limit 1) u;
+
+-- two more payments that stand twice: from a file and from the bank, one with a long purpose (Aufräumen, "Doppelte")
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000000d5' || x.n)::uuid, u.id, '00000000-0000-7000-8000-000000000202', x.key, 'booked', current_date - x.ago, x.amount, 'EUR', x.name, upper(x.name), x.purpose, now() - x.ago * interval '1 minute', now()
+from (values (1, 'manual:walk-twin2', 41, -86.40, 'Autowerkstatt Beispiel', 'Reifen'), (2, 'er:walk-twin2', 39, -86.40, 'Autowerkstatt Beispiel', 'Rechnung zur Jahresinspektion mit Reifenwechsel und Einlagerung der Sommerreifen bis zum Frühjahr'),
+             (3, 'manual:walk-twin3', 62, -240.00, 'Reisebüro Beispiel', 'Anzahlung'), (4, 'er:walk-twin3', 61, -240.00, 'Reisebüro Beispiel', 'Anzahlung')) x(n, key, ago, amount, name, purpose), (select id from users order by created_at limit 1) u;

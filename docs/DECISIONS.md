@@ -342,3 +342,5 @@ A loan payment counts as its interest (spending, in the booking's category) and 
 - **2026-12-24 A merge can be taken back** while nothing else changed the contract that stayed; the undo data is not exported. Reason: the absorbed contracts are deleted, and a wrong merge could not be repaired.
 - **2026-12-24 An answer to a price can be taken back** while nothing newer changed the contract; the audit entry names the change. Reason: every other answer of a hint has "Zurück", and a wrong "Stimmt" changed the amount for good.
 - **2026-12-24 A contract can renew for another length than it is paid** (`renew_months`, migration 061, empty as before). Reason: a policy paid monthly that renews by the year got a wrong deadline and a wrong last day.
+- **2026-12-28 Spellings of one merchant are proposed, never put together by themselves**, also by the weekly look, and one press takes back what one press did. Reason: a wrong merchant decides the categories of all its bookings.
+- **2026-12-28 No AI looks for duplicates.** The rule of 16.4 stays the only one. Reason: a wrong "the same" hides money, and the rule already compares account, amount and day exactly.
