@@ -43,7 +43,7 @@ public partial class StartLayoutTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Equal(["free", "owed", "worth", "income", "spending", "important", "budgets", "wealth"], await IdsAsync(p, "phone"));
         var html = await PageAsync(p);
         Assert.Contains("wb-board", html);
-        Assert.Contains("sp-tiles", html);
+        Assert.Contains("class=\"fg", html);
         Assert.Contains("href=\"/?edit=1\"", html);
         Assert.Equal(0, await RowsAsync(p));
     }

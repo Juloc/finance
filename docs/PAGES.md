@@ -528,14 +528,14 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 
 ### Frei bis zum Gehalt (`/free`, on top of Start), as built (2026-12-28)
 
-- **On Start** it is a card of the board, on top until the person moves it: a sign that says at once how it stands (enough, something to know, too little), the figure with the day and what is left a day, and one bar of the base; that part is the link to the calculation. Under it "Was geht ab?" unfolds each kind with its amount and its bar. While arranging it can be set to stay open. "Beträge verbergen" hides the figures and the bars. Without an account with a balance there is no card.
-- **`/free`**: at the left the figure, the bar, each kind with its bar, and what one has to know (the salary is late, a day on the way with less); at the right the accounts and each kind as a group that folds, up to five lines open. A line leads to its contract, booking, budget, goal, account or planned payment. What is left out stays in the list and says "zählt nicht mit".
-- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count (at least one; the others are said to be saved), which kinds count, and folded away the single lines.
+- **On Start** a card of the board. One quarter wide it is one figure like "Vermögen" and "Einnahmen"; wider it shows more, in three looks an administrator chooses from: A the figure, one bar and "Bereits verplant" to fold open; B a ring with what is planned beside it; C three tiles.
+- **`/free`** in three looks: A the figure with its bar and the accounts and each kind as a card that folds; B the calculation line by line, each line folds, the result at the foot; C day by day, with a line of what is left and every debit under its day. What one has to know (the salary is late, it does not last) stands on top.
+- **"Anpassen"** (`/free/edit`): until when, what always stays, which accounts count (the list scrolls by itself), and which kinds count. A kind folds open to its single lines; its box has a dash when only some of them count (`CheckTree`).
 
 ### Raten und später bezahlen (`/owed`, on Start under "Frei"), as built (2026-12-28)
 
-- **On Start** a card of the board, seen only while something is owed, the whole of it the link. Version 1 is a row with the sum and the next debit; version 2 has the months as columns beside it. The switch is for an administrator only; "Beträge verbergen" hides the sum and the columns. When the account it goes off will not hold, the card says so with the day and what is missing.
-- **`/owed`**: at the left that warning, the sum, the next debit and the months; at the right each purchase in instalments (how many are left, until when, the rate a month, a meter; it leads to the card's part "Ratenkäufe") and each purchase paid later (it leads to its booking).
+- **On Start** a card seen only while something is owed. One quarter wide it is one figure; wider in three looks: A the sum with how much is paid, B the next debits as rows, C three tiles.
+- **`/owed`** in three looks: A three tiles and a card with a ring for each purchase, B the sum going down over the months beside the purchases with a bar each, C the months, each folds open to its debits. Purchases that are paid at once stand on their own. A warning that an account will not hold stands on top.
 
 ### What the build decided for Analyse, Prognose and Start (2026-11-30)
 

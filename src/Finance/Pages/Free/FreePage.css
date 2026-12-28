@@ -1,37 +1,62 @@
-/* "Frei bis zum Gehalt" on Start and its page: tokens only; the class names start with fr- */
-.fr-start { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.fr-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--s3); min-width: 0; color: inherit; text-decoration: none; border-radius: var(--r-m); }
-.fr-link > .icon { width: 1.1em; height: 1.1em; margin-top: 2px; color: var(--text-3); }
-.fr-link > .fr-bar { grid-column: 1 / -1; }
-/* how it stands, before the words */
-.fr-state { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; }
-.fr-state .icon { width: 20px; height: 20px; }
-.fr-state.ok { background: var(--ok-soft); color: var(--ok); }
-.fr-state.warn { background: var(--warn-soft); color: var(--warn); }
-.fr-state.danger { background: var(--danger-soft); color: var(--danger); }
-.fr-bar { display: flex; flex-direction: column; min-width: 0; }
-.fr-foot { margin-top: var(--s2); font-size: var(--text-s); color: var(--text-2); }
-.fr-note { margin-top: var(--s1); font-size: var(--text-s); color: var(--text-2); }
-.fr-note.warn { color: var(--text); font-weight: 600; }
-.fr-figure { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); min-width: 0; }
-.fr-figure > h2 { margin: 0; font-size: var(--text-m); font-weight: 700; }
-.fr-figure > b { font-size: 34px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.fr-figure > b.fr-short { font-size: 28px; color: var(--danger); }
-.fr-figure > span:not([class]) { color: var(--text-2); font-size: var(--text-s); }
-/* the card by its own width: narrow the figure shrinks before it breaks, wide the bar stands beside the figure and the parts side by side */
-.fr-start .fr-figure > b { font-size: clamp(20px, 10cqi, 34px); white-space: nowrap; }
-.fr-start .fr-figure > b.fr-short { font-size: clamp(16px, 6.5cqi, 28px); white-space: normal; }
-@container sp-card-room (min-width: 560px) {
-  .fr-link { grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; }
-  .fr-link > .fr-state { align-self: start; }
-  .fr-link > .fr-bar { grid-column: 3; grid-row: 1; }
-  .fr-link > .icon { grid-column: 4; margin: 0; }
-  .fr-start .sp-tray .list { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-}
-.fr-page { display: grid; gap: var(--s4); align-items: start; }
-.fr-result .fr-figure, .fr-result .fr-bar { margin-bottom: var(--s4); }
-/* two columns only where both have room beside the menu: at 900 a word of the calculation broke in the middle */
+/* "Frei bis zum Gehalt" on Start and its page: tokens only; the class names start with fm- (fr- is the base's FoldRow) */
+.fm-start { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.fm-start > .fm-card { flex: 1 1 auto; }
+.fm-card { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.fm-link { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; color: inherit; text-decoration: none; }
+/* the bar alone: its sum is the figure's, and what each colour is stands under it */
+.fm-bar .panel.chart, .fm-chart .panel.chart { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.fm-chart .panel.chart { padding-inline-end: var(--s3); }      /* the last word under the axis reaches over its end */
+.fm-bar .ch-sum, .fm-bar:not(.fm-parts) .ch-legend { display: none; }
+.fm-bar .ch-whole { max-width: none; }
+.fm-note { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--warn-soft); font-size: var(--text-s); }
+.fm-note .icon { flex: none; width: 1.2em; height: 1.2em; color: var(--warn); }
+.fm-fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2); min-height: var(--touch); list-style: none; cursor: pointer; font-size: var(--text-m); }
+.fm-fold > summary::-webkit-details-marker { display: none; }
+.fm-fold > summary > span { font-weight: 600; }
+.fm-fold > summary > b { font-variant-numeric: tabular-nums; }
+.fm-fold > summary > .icon, .fm-line > summary > .icon { width: 20px; height: 20px; color: var(--text-3); transition: rotate 0.2s var(--ease); }
+.fm-fold[open] > summary > .icon, .fm-line[open] > summary > .icon { rotate: 180deg; }
+.fm-fold[open] > .fg-list { padding-top: var(--s2); }
+/* the share as a ring beside the figure, the kinds in a well of their own */
+.fm-round { display: grid; gap: var(--s4); align-items: center; }
+.fm-ring { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s4); min-width: 0; }
+.fm-ring > :only-child { grid-column: 1 / -1; }
+.fm-ring .dial { width: 96px; height: 96px; }
+.fm-short > b { color: var(--danger); }
+.fm-well { padding: var(--s3); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+@container sp-card-room (min-width: 640px) { .fm-round { grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr); gap: var(--s5); } }
+
+/* the page, A: the bar under the figure, the kinds as cards in columns */
+.fm-top { display: grid; gap: var(--s4); align-items: center; }
+.fm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr)); gap: var(--s3); align-items: start; }
+.fm-cards .fold-card { margin: 0; }
+.fm-cards .fold-card > summary { flex-wrap: nowrap; }
+.fm-cards .fold-values { order: 0; flex: 0 0 auto; width: auto; margin-left: auto; font-size: var(--text-m); font-weight: 600; color: var(--text); white-space: nowrap; }
+/* B: a receipt */
+.fm-sheet { display: flex; flex-direction: column; width: 100%; max-width: 860px; margin-inline: auto; }
+.fm-line { border-bottom: 1px solid var(--line); }
+.fm-line > :first-child { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 20px; align-items: center; gap: var(--s3); min-height: 60px; list-style: none; }
+.fm-line > summary { cursor: pointer; }
+.fm-line > summary::-webkit-details-marker { display: none; }
+.fm-line > :first-child > b { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--text-m); }
+.fm-line > .list { margin: 0 0 var(--s3); padding: var(--s2); border-radius: var(--r-l); background: var(--set-in-fill); box-shadow: var(--set-in); }
+.fm-total { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); margin-top: var(--s4); padding: var(--s4); border-radius: var(--r-l); background: var(--ok-soft); }
+.fm-total > .dot { --own: var(--cat); background: var(--own); width: 44px; height: 44px; color: var(--on-accent); box-shadow: var(--raised); }
+.fm-total > .dot .icon { width: 24px; height: 24px; }
+.fm-total > span { display: flex; flex-direction: column; min-width: 0; }
+.fm-total > span > span { font-size: var(--text-s); color: var(--text-2); }
+.fm-total > strong { font-size: clamp(20px, 5vw, 28px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fm-total.fm-short { background: var(--danger-soft); }
+.fm-total.fm-short > strong { color: var(--danger); }
+/* C: the days */
+.fm-course { display: grid; gap: var(--s4); align-items: start; }
+.fm-chart { margin-top: var(--s4); }
+.fm-chart .ch-legend { display: none; }
+.fm-days { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.fm-day > h3 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0 0 var(--s2); padding-inline: var(--s3); font-size: var(--text-m); font-weight: 700; }
+.fm-day > h3 > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fm-minus { color: var(--danger); }
 @media (min-width: 1100px) {
-  .fr-page { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .fr-result { position: sticky; top: var(--s4); }
+  .fm-course { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fm-stay { position: sticky; top: var(--s4); }
 }

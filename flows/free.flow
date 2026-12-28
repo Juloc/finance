@@ -4,10 +4,10 @@ press Free*
 expect url /free
 press Adjust
 expect text These accounts count
-fill Always kept = 10
+fill Always kept* = 10
 press Save
 expect text Always kept
 press Adjust
-fill Always kept =
+fill Always kept* =
 press Save
 expect url /free

@@ -1,19 +1,12 @@
 /* Start (draft "Zahlen zuerst"): tokens only; the class names start with sp- (none of the base's), the old cards keep start- */
 .sp-card { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .sp-title { margin: 0; padding-inline-start: var(--s3); font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
-.sp-tray { min-width: 0; }
 /* a link that stands under a tray begins where its heading does */
 .sp-card > .more-link { padding-inline-start: var(--s3); }
 .fill-line { display: inline-flex; align-items: center; gap: var(--s1); min-height: 44px; color: inherit; text-decoration: none; }
 .fill-line:hover { text-decoration: underline; }
 .fill-line .icon { flex: none; width: 1.1em; height: 1.1em; }
 @media (max-width: 599px) { .fill-line { font-size: var(--text-s); } .fill-line .icon { display: none; } }
-.sp-tray > ul, .sp-tray > .list { list-style: none; display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
-.sp-tray > ul > li, .sp-tray .list > li { border-radius: 18px; background: var(--surface); box-shadow: var(--sh); overflow: hidden; }
-.sp-tray .list > li + li { border: 0; }
-.sp-tray .list > li > .row { min-height: 56px; margin: 0; padding: 8px 16px 8px 12px; }
-.sp-tray .avatar { border-radius: 12px; }
-@media (max-width: 899px) { .sp-tray > ul, .sp-tray > .list { padding: 0; gap: var(--s2); background: none; box-shadow: none; } }
 /* a chart stands in the card itself, not on a plate of its own inside it; one series needs no legend */
 .sp-card > .card .panel.chart { margin: 0; padding: 0 var(--s2) 0 0; background: none; box-shadow: none; border: 0; }
 .sp-worth .ch-legend { display: none; }
@@ -25,26 +18,6 @@
 .sp-flow-head .sp-plus { color: var(--ok); }
 .sp-flow-head .sp-minus { color: var(--danger); }
 .sp-gone { display: none; }
-/* the tiles: the name above the figure; on a phone the net worth has the row, income and spending stand side by side */
-.sp-page .sp-tiles > div > a > b { grid-row: 2; align-self: center; font-weight: 700; }
-.sp-page .sp-tiles > div > a > span:first-of-type { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); }
-.sp-page .sp-tiles > div > a > span + span { grid-column: 2 / 4; grid-row: 3; margin-top: 0; }
-.sp-page .sp-tiles > div > a > div > span:first-child { grid-row: 1 / 4; }
-/* a figure is one card of the board: it fills its place, and at half width on a phone (or in the phone's frame) its mark stands above the words */
-.sp-page .sp-tiles { display: grid; }
-.sp-page .sp-tiles > div { grid-template-columns: minmax(0, 1fr); }
-.sp-page .sp-tiles > div > a { grid-column: 1; }
-@container sp-card-room (max-width: 229px) {
-  .sp-page .wb-card .sp-tiles > div > a { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: var(--s1); }
-  .sp-page .wb-card .sp-tiles > div > a > :is(b, span) { grid-column: 1; }
-  .sp-page .wb-card .sp-tiles > div > a > div > span:first-child { grid-column: 1; grid-row: 1; justify-self: start; }
-  .sp-page .wb-card .sp-tiles > div > a > span:first-of-type { grid-row: 2; margin-top: var(--s2); }
-  .sp-page .wb-card .sp-tiles > div > a > b { grid-row: 3; }
-  .sp-page .wb-card .sp-tiles > div > a > span + span { grid-row: 4; }
-  /* the whole width is the figure's now */
-  .sp-page .wb-card .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 6.6), 22px); }
-  .sp-page .wb-card .sp-tiles.sp-huge > div > a > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 8.6), 22px); }
-}
 /* a card fills the height of its row; arranging, the dashed frame stands round everything under the card's heading */
 .sp-card > .card { flex: 1 1 auto; }
 .sp-page .wb-edit .wb-body:has(> .sp-card) { outline: 0; }
@@ -56,38 +29,20 @@
 .sp-own-one .ch-legend { display: none; }
 .sp-card.sp-own > .card .panel.chart { padding-top: var(--s3); }
 .sp-own .sp-flow-head b { color: var(--text); font-weight: 700; }
-/* a figure of each part: the mark at the left, the name small over the figure; side by side from 11rem */
-.sp-each { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; padding: 0; }
-.sp-each > li { flex: 1 1 11rem; display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; align-items: center; min-width: 0; }
-.sp-each > li > :first-child { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; }
-.sp-each > li > span:nth-child(2) { align-self: end; font-size: var(--text-s); color: var(--text-2); }
-.sp-each > li > b { align-self: start; font-size: clamp(13px, 7cqi, 17px); font-variant-numeric: tabular-nums; overflow-wrap: normal; white-space: nowrap; }
-@container sp-card-room (max-width: 339px) { .sp-each > li { flex-basis: 100%; } }
-@container sp-card-room (max-width: 219px) {
-  .sp-each > li { grid-template-columns: minmax(0, 1fr); }
-  .sp-each > li > :first-child { display: none; }
-}
 .sp-own .sp-plus { color: var(--ok); }
 .sp-own .sp-minus { color: var(--danger); }
 .sp-own .sp-change svg { flex: none; }
 .sp-own .sp-change { white-space: normal; }
-/* the one line of a figure card that compares: tinted, with its arrow */
-.sp-tiles.sp-tint-good > div > a > span.number-sub { color: var(--ok); font-weight: 600; }
-.sp-tiles.sp-tint-bad > div > a > span.number-sub { color: var(--danger); font-weight: 600; }
-.sp-up > div > a > span.number-sub::before { content: "\2191\00a0"; }
-.sp-down > div > a > span.number-sub::before { content: "\2193\00a0"; }
 /* Every card is laid out by its own width, not the window's: nothing covers anything, what does not fit goes on the next line (a long name breaks, an amount shrinks) */
 .sp-page .wb-card, .sp-make-card { container: sp-card-room / inline-size; overflow-wrap: anywhere; }
-.sp-page .sp-title, .sp-page .sp-tiles span { min-width: 0; overflow-wrap: anywhere; }
+.sp-page .sp-title { min-width: 0; overflow-wrap: anywhere; }
 /* an amount is never broken: it becomes smaller */
-:is(.sp-page, .sp-make-card) .sp-tiles > div > a > b, :is(.sp-page, .sp-make-card) .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
+:is(.sp-page, .sp-make-card) .ch-ring-c strong { min-width: 0; overflow-wrap: normal; white-space: nowrap; }
 /* the sum of a ring keeps inside the ring, however small the ring is */
 :is(.sp-page, .sp-make-card) .ch-ring .ch-ring-c { inset: 12%; container-type: inline-size; }
 :is(.sp-page, .sp-make-card) .ch-ring-c strong { font-size: clamp(12px, 15cqi, var(--text-l)); }
 @container sp-card-room (max-width: 219px) { .sp-page .start-hero .trio b { font-size: clamp(13px, 9.5cqi, 22px); overflow-wrap: normal; } }
 @container sp-card-room (max-width: 519px) { .sp-page .start-month.sp-figlong .trio { grid-template-columns: minmax(0, 1fr); } }
-.sp-page .sp-tiles.sp-long > div > a > b { font-size: clamp(13px, calc((100cqi - 84px) / 6.6), 22px); }
-.sp-page .sp-tiles.sp-huge > div > a > b { font-size: clamp(13px, calc((100cqi - 84px) / 8.6), 22px); }
 /* a row: the name and its second line break; the amount at the end goes under them when there is no room beside them */
 :is(.sp-page, .sp-make-card) .sp-tray .list > li > .row { flex-wrap: wrap; row-gap: var(--s1); }
 :is(.sp-page, .sp-make-card) .sp-tray .row > .g { flex: 1 1 8rem; }

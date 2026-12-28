@@ -45,7 +45,7 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, SaveSettings sav
         page.Title("notices.title").Sub("notices.sub").Back("/settings").Layout("narrow stack");
         page.Add(new Card(null, new Form(Address,
             new DialogCols([new Piece((ref Html h) => new CheckList(KindField, "notices.kinds", Form, Rows(h, choice)).Write(ref h))],
-            [new FormControl(LargeField, "notices.large", Form, ControlKind.Text, 30, FormAmount.Show(choice.Large, _s.Currency)).Hints("off", "decimal").Hint("notices.large_hint"),
+            [new FormControl(LargeField, "notices.large", Form, ControlKind.Text, 30, FormAmount.Show(choice.Large, _s.Currency)).Amount(MoneyText.Sign(_s.Currency)).Hint("notices.large_hint"),
             new FormControl(CancelField, "notices.cancel", Form, ControlKind.Number, 2, choice.CancelDays.ToString(CultureInfo.InvariantCulture)).Hint("notices.cancel_hint"),
             new FormControl(OwedField, "notices.owed", Form, ControlKind.Number, 2, choice.OwedDays.ToString(CultureInfo.InvariantCulture)).Hint("notices.owed_hint")]),
             new El(Tag.Div, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = "notices" }));

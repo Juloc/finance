@@ -1612,7 +1612,7 @@ What a person knows of **one** payment to come: table `planned_payments` (migrat
 - **A booking that met a planned payment is no regular payment of a contract**: it meets no due day, is no price change and moves neither the rhythm nor the yearly cost.
 - **A guest** of a shared account sees none, and nobody plans on an account that is only shared with them.
 - **Merging contracts** moves the planned payments to the one that stays; taking the merge back gives them back.
-- **The form has two versions** (`PlannedFormOne`, `PlannedFormTwo`), chosen by an administrator with a switch over it (setting `planned.form`); everybody else has version 1. To remove a version, delete its class.
+- **A page or card in three looks** (A, B, C; `Service/LookServices`): what is still being decided is shown in three looks. An administrator switches them on the page itself (`LookSwitch`, kept in `user_settings` "looks"); everybody else sees A. The planned payment and the budget share the parts of their form (`Pages/Plan/BudgetForm`). To end it, delete the two looks nobody took and their name in `Looks`.
 
 ### 14.14 "Geändert ab" for a day to come (2026-12-28)
 
@@ -1645,7 +1645,7 @@ What a person bought and has not paid yet, as one sum with its months (`Owed/Owe
 - **From two sources:** the open plans of the cards (14.15) and the purchases of PayPal "pay later" that no debit has paid (`Transfers/OpenPurchases`, the same matching as `PayLater`, read backwards). A loan has its own page and is not in it.
 - **A purchase paid later speaks only for a person who has paid this way before:** PayPal does not say how a purchase is paid. It counts from the seventh day (a bank that pays at once has done so by then) to the 45th, and its day is the usual one, 30 days after the purchase, called "vermutlich". A purchase of a file that the bank brought too (16.4, "dieselbe Zahlung") is asked about and not owed twice, and a row that names PayPal itself is PayPal settling an earlier purchase, not one of its own.
 - **The sum and the months agree.** The debit the newest statement names already holds its rate, so the first month is the one after it; months an old statement leaves behind are not shown as coming. An amount without a rate is left out and its currency named.
-- **Two versions of the card on Start** (`owed.version`, administrator only) until one is given up. The tool `read_owed` reads the same.
+- **Three looks** of the card on Start and of the page (`Looks` "owed-card", "owed"). The tool `read_owed` reads the same. `OwedMonth.Parts` are the single debits of a month; they add up to its amount.
 
 ## 15. Milestone 5: rates, net worth, depot, loans
 

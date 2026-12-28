@@ -1,7 +1,11 @@
-/* The form of a budget: only where the fields stand, never how they look. The width of the window it stands in decides on two columns. */
-.bf { container: bf / inline-size; min-width: 0; }
-.bf-cols { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
-.bf-col { display: grid; gap: var(--s4); min-width: 0; }
-@container bf (min-width: 680px) { .bf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The forms of a budget and of a planned payment: only where the fields stand, never how they look. The width of the window they stand in decides on the columns. */
+.bf { display: grid; gap: var(--s5); container: bf / inline-size; min-width: 0; }
+.bf-cols, .bf-three { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.bf-col { display: grid; gap: var(--s4); min-width: 0; align-content: start; }
 .bf-ground { display: grid; gap: var(--s4); margin: 0; min-width: 0; }
 .bf-ground > h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+@container bf (min-width: 680px) {
+  .bf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bf-three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: var(--s4); }
+  .bf-three > .bf-ground { align-content: start; }
+}

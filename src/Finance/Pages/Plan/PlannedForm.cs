@@ -16,12 +16,12 @@ internal sealed record PlannedStart(string Direction = "expense", string Name = 
 }
 
 /// <summary>
-/// The form of a planned payment (PAGES.md), in one of two versions: <see cref="PlannedFormOne"/> has the main fields at once in groups, <see cref="PlannedFormTwo"/> is a sentence with the fields in it. Both send the same
-/// names, so <see cref="Read"/> knows no version. The switch between them is for an administrator only. To give up a version, delete its class and take the other one in <see cref="Body"/>.
+/// The form of a planned payment (PAGES.md), in one of three looks (<see cref="Looks"/>): A <see cref="PlannedFormColumns"/>, B <see cref="PlannedFormAmount"/>, C <see cref="PlannedFormCards"/>. All send the same names, so
+/// <see cref="Read"/> knows no look. When a look is chosen, delete the other two classes and take it in <see cref="Body"/>.
 /// </summary>
-internal sealed class PlannedForm(FormState state, PlannedStart start, BookingChoices choices, DateOnly today, int version, bool switchable, string action) : IComponent
+internal sealed class PlannedForm(FormState state, PlannedStart start, BookingChoices choices, DateOnly today, char look, bool switchable, string action) : IComponent
 {
-    public const string FormId = "dialog-form", Version = "version", Css = "p/PlannedForm.css";
+    public const string FormId = "dialog-form";
     private const int Months = 24;
 
     public FormState State => state;
@@ -29,40 +29,42 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
 
     public void Write(ref Html h)
     {
-        h.Use(Css);
-        if (switchable)
-        {
-            h.Open(Tag.Div); h.Class("pz-switch"u8);
-            // keys and not the base's SegmentPost: that one asks for the required fields before it changes the version
-            foreach (var n in new[] { 1, 2 })
-                new Button("planned.version", version == n ? ButtonKind.Tonal : ButtonKind.Quiet) { Words = [("n", n.ToString(CultureInfo.InvariantCulture))], Name = Version, Value = n.ToString(CultureInfo.InvariantCulture), FormId = FormId, NoValidate = true, Size = ButtonSize.Small, IconName = version == n ? Ic.Check : null }.Write(ref h);
-            h.Close(Tag.Div);
-        }
+        h.Use("p/BudgetForm.css");
+        if (switchable) new LookSwitch(Looks.PlannedForm, look, "") { FormId = FormId }.Write(ref h);
         new Form(action, Body(), More()) { Id = FormId }.Write(ref h);
     }
 
-    private IComponent Body() => version == 2 ? new PlannedFormTwo(this) : new PlannedFormOne(this);
+    private IComponent Body() => look switch { 'b' => new PlannedFormAmount(this), 'c' => new PlannedFormCards(this), _ => new PlannedFormColumns(this) };
 
     private static string Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 
-    public FormControl Amount() => new FormControl("amount", "planned.amount", state, ControlKind.Text, 30, start.Amount).Required().Hints("off", "decimal");
+    public FormControl Amount() => new FormControl("amount", "planned.amount", state, ControlKind.Text, 30, start.Amount).Required().Placeholder("budget.amount_example").Amount(MoneyText.Sign(start.Currency));
 
-    public FormControl Name() => new FormControl("name", "planned.name", state, maxLength: PlannedInput.MaxName, start: start.Name).Required().Hints("off");
+    public FormControl Name() => new FormControl("name", "planned.name", state, maxLength: PlannedInput.MaxName, start: start.Name).Required().Hints("off").Placeholder("planned.name_example");
 
-    public FormControl Day() => new FormControl("day", "planned.day", state, ControlKind.Date, start: Iso(start.Day ?? today.AddMonths(1))).Range(Iso(start.Day is { } d && d < today ? d : today), Iso(today.AddYears(10)));
+    private FormControl Day() => new FormControl("day", "planned.day", state, ControlKind.Date, start: Iso(start.Day ?? today.AddMonths(1))).Range(Iso(start.Day is { } d && d < today ? d : today), Iso(today.AddYears(10)));
 
     /// <summary>The month as a choice: this one and the next two years, and the payment's own when it lies outside of them.</summary>
-    public IComponent Month(bool bare = false) => new Piece((ref Html h) =>
+    private IComponent Month() => new Piece((ref Html h) =>
     {
         var first = new DateOnly(today.Year, today.Month, 1);
         var months = Enumerable.Range(0, Months + 1).Select(first.AddMonths).ToList();
         if (start.Month is { } own && !months.Contains(own)) { months.Add(own); months.Sort(); }
         var list = new List<Choice>(months.Count);
         foreach (var m in months) list.Add(new Choice(Iso(m), "", Text: BudgetPieces.Month(h, m) + " " + m.Year.ToString(CultureInfo.InvariantCulture)));
-        new FormSelect("month", "planned.month", state, [.. list], Iso(start.Month ?? first.AddMonths(1))) { Dropdown = true, HideLabel = bare }.Write(ref h);
+        new FormSelect("month", "planned.month", state, [.. list], Iso(start.Month ?? first.AddMonths(1))) { Dropdown = true }.Write(ref h);
     });
 
-    public string When => start.Month is not null ? "month" : "day";
+    public FormSegmented Direction() => new("direction", "planned.direction", state, [new Choice("expense", "planned.goes_out", "arrow-up"), new Choice("income", "planned.comes_in", "arrow-down")], start.Direction);
+
+    public FormSwitch About() => new("about", "planned.about_switch", state, start.About);
+
+    /// <summary>The day, or only the month, with the choice between them.</summary>
+    public IComponent Time() => new El(Tag.Div,
+        new FormSegmented("when", "planned.when", state, [new Choice("day", "planned.on_day", Ic.Calendar), new Choice("month", "planned.in_month", Ic.Clock)], When),
+        new ShownWhen(state, "when", ["day"], Day()), new ShownWhen(state, "when", ["month"], Month())).Class("bf-col");
+
+    private string When => start.Month is not null ? "month" : "day";
 
     private FoldCard More()
     {
@@ -96,42 +98,53 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
             Id("contractId"), f.Get("note"));
     }
 
-    /// <summary>What stands in the fields now, for the same form in the other version.</summary>
+    /// <summary>What stands in the fields now, for the same form in another look.</summary>
     public static FormState Typed(FormData f) => FormState.Failed(
         new[] { FormState.FormField, "direction", "name", "amount", "currency", "about", "when", "day", "month", "accountId", "categoryId", "contractId", "note" }.ToDictionary(n => n, n => f.Get(n)), new Dictionary<string, string>(), focus: false);
 }
 
-/// <summary>Version 1: all main fields at once. At the left what it is and how much, at the right when.</summary>
-internal sealed class PlannedFormOne(PlannedForm f) : IComponent
+/// <summary>Look A: which way the money goes over the whole width; at the left what it is and how much, at the right when.</summary>
+internal sealed class PlannedFormColumns(PlannedForm f) : IComponent
 {
     // the conditions are registered as the page is built, before the choice that marks them is written (ShownWhen)
-    private readonly IComponent _when = new El(Tag.Div,
-        new FormSegmented("when", "planned.when", f.State, [new Choice("day", "planned.on_day"), new Choice("month", "planned.in_month")], f.When),
-        new ShownWhen(f.State, "when", ["day"], f.Day()), new ShownWhen(f.State, "when", ["month"], f.Month())).Class("stack");
-
-    public void Write(ref Html h) => new FormGrid(
-        new FormWide(new FormSegmented("direction", "planned.direction", f.State, [new Choice("expense", "planned.goes_out", "arrow-up"), new Choice("income", "planned.comes_in", "arrow-down")], f.Start.Direction)),
-        new El(Tag.Div, f.Name().Placeholder("planned.name_example").Autofocus(), f.Amount().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(f.Start.Currency))), new FormSwitch("about", "planned.about_switch", f.State, f.Start.About)).Class("stack"),
-        _when).Write(ref h);
-}
-
-/// <summary>Version 2: a sentence with the fields in it, "Im Monat [März 2027] [kommen] [ungefähr] [300,00] € von [Name]".</summary>
-internal sealed class PlannedFormTwo(PlannedForm f) : IComponent
-{
-    private readonly IComponent _day = new ShownWhen(f.State, "when", ["day"], f.Day().LabelHidden()), _month = new ShownWhen(f.State, "when", ["month"], f.Month(bare: true)),
-        _to = new ShownWhen(f.State, "direction", ["expense"], new T("planned.say.to")), _from = new ShownWhen(f.State, "direction", ["income"], new T("planned.say.from"));
+    private readonly IComponent _time = f.Time();
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("pz-say"u8);
-        new FormSelect("when", "planned.when", f.State, [new Choice("day", "planned.say.on_day"), new Choice("month", "planned.say.in_month")], f.When) { Dropdown = true, HideLabel = true }.Write(ref h);
-        h.Open(Tag.Div); h.Class("pz-when"u8); _day.Write(ref h); _month.Write(ref h); h.Close(Tag.Div);
-        new FormSelect("direction", "planned.direction", f.State, [new Choice("expense", "planned.say.goes"), new Choice("income", "planned.say.comes")], f.Start.Direction) { Dropdown = true, HideLabel = true }.Write(ref h);
-        new FormSelect("about", "planned.about", f.State, [new Choice("", "planned.say.exact"), new Choice("1", "planned.say.about")], f.Start.About ? "1" : "") { Dropdown = true, HideLabel = true }.Write(ref h);
-        h.Open(Tag.Div); h.Class("pz-amount"u8); f.Amount().LabelHidden().Write(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Span); h.Text(MoneyText.Sign(f.Start.Currency)); h.Close(Tag.Span);
-        _to.Write(ref h); _from.Write(ref h);
-        h.Open(Tag.Div); h.Class("pz-name"u8); f.Name().LabelHidden("planned.name_example").Write(ref h); h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("bf"u8);
+        f.Direction().Write(ref h);
+        new El(Tag.Div, new El(Tag.Div, f.Name().Autofocus(), f.Amount(), f.About()).Class("bf-col"), new BudgetGround("planned.when", _time)).Class("bf-cols").Write(ref h);
+        h.Close(Tag.Div);
+    }
+}
+
+/// <summary>Look B: the amount first with its direction beside it, then the name and the time.</summary>
+internal sealed class PlannedFormAmount(PlannedForm f) : IComponent
+{
+    private readonly IComponent _time = f.Time();
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("bf"u8);
+        new El(Tag.Div, f.Amount().Autofocus(), f.Direction()).Class("bf-cols").Write(ref h);
+        new El(Tag.Div, new El(Tag.Div, f.Name(), f.About()).Class("bf-col"), _time).Class("bf-cols").Write(ref h);
+        h.Close(Tag.Div);
+    }
+}
+
+/// <summary>Look C: three cards side by side, what it is, how much, and when.</summary>
+internal sealed class PlannedFormCards(PlannedForm f) : IComponent
+{
+    private readonly IComponent _time = f.Time();
+
+    public void Write(ref Html h)
+    {
+        h.Open(Tag.Div); h.Class("bf"u8);
+        h.Open(Tag.Div); h.Class("bf-three"u8);
+        new BudgetGround("planned.part.what", f.Name().Autofocus(), f.Direction()).Write(ref h);
+        new BudgetGround("planned.amount", f.Amount(), f.About()).Write(ref h);
+        new BudgetGround("planned.when", _time).Write(ref h);
+        h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
 }

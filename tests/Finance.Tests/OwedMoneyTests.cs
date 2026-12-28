@@ -66,6 +66,9 @@ public class OwedMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(190m, o.Total);                                                                                // three rates of 50 and the book
         Assert.Equal([(D("2026-12-01"), 40m), (D("2027-01-01"), 50m), (D("2027-02-01"), 50m), (D("2027-03-01"), 50m)], Owed([Outlook("2026-12-15", Plan(9, 12))], [new(Guid.NewGuid(), "B", 40m, "EUR", D("2026-11-20"))])!.Months.Select(m => (m.Month, m.Amount)));
         Assert.Equal(o.Total, o.Months.Sum(m => m.Amount));
+        Assert.All(o.Months, m => Assert.Equal(m.Amount, m.Parts.Sum(p => p.Amount)));                              // every month names its single debits
+        Assert.Equal(0m, o.Months[^1].Left);
+        Assert.Equal([10, 11, 12], o.Months.SelectMany(m => m.Parts).Where(p => p.Number > 0).Select(p => p.Number));
         Assert.Equal(2, o.Items.Count);
         Assert.Null(Owed([Outlook("2026-12-15", Plan(12, 12, open: false))]));
     }

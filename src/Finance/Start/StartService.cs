@@ -84,7 +84,7 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
     public Finance.Free.FreeMoney? Free { get; init; }
     /// <summary>What is bought and not paid yet; null when there is nothing.</summary>
     public Finance.Owed.OwedMoney? Owed { get; init; }
-    public int OwedVersion { get; init; } = 1;
+    public string? Looks { get; init; }
 }
 
 /// <summary>
@@ -376,7 +376,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
 
         return new StartAnswer(true, new(items, shown?.Items.Count ?? 0, shown is null || shown.Incomplete || partial), wealthTile, available, monthTile, budgetTiles, next ?? [], [.. failed.Distinct()])
         {
-            Cards = cards, Fill = fill, Owed = owed, OwedVersion = Finance.Services.OwedVersion.Of(settings.GetValueOrDefault(Finance.Services.OwedVersion.Key)), Free = free,
+            Cards = cards, Fill = fill, Owed = owed, Looks = settings.GetValueOrDefault(Finance.Services.Looks.Key), Free = free,
             Board = new(currency, today, worth, worthBefore, monthPoints, complete, previous?.Spending.Amount ?? 0, range.PreviousThrough!.Value, worthLine, spent, budgetLines, contractRows, d.Changes.Items, budgetRows ?? [])
             { WorthComputed = line?.Computed.Count > 0, PriceOf = now?.PriceOf,
                 Held = standing, Accounts = shownAccounts, Goals = goals, Own = sourced,

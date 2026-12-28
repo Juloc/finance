@@ -136,11 +136,9 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var missing = view.Sum is null ? Missing(h, card, view, course: false) : [];
         var line = missing.Count > 0 ? missing[0] : compared is { } c ? (c.Same ? "" : Money(h, Math.Abs(view.Difference!.Value)) + " ") + c.Words : Sub(h, card, view);
         if (view.Parts.Min(p => p.PriceOf) is { } old) line += " · " + WealthText.PriceOf(h.Texts, old);
-        var box = new NumberBox(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, Money(h, view.Sum), "", href) { ShowIcon = true, Cat = colour, LabelText = name, Sub = line };
-        h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, Money(h, view.Sum));
-        if (missing.Count == 0 && compared is { Same: false } tint) { h.Class(tint.Good ? "sp-tint-good"u8 : "sp-tint-bad"u8); h.Class(tint.Up ? "sp-up"u8 : "sp-down"u8); }
-        new NumberStrip("start.tiles", box) { Many = true, Raised = true }.Write(ref h);
-        h.Close(Tag.Div);
+        var tint = missing.Count == 0 && compared is { Same: false } t ? t : default;
+        new FigureTile(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, colour, name, Money(h, view.Sum), line, href)
+            { Tone = tint.Words is null ? "" : tint.Good ? "ok" : "danger", Arrow = tint.Words is null ? 0 : tint.Up ? 1 : -1 }.Write(ref h);
     }
 
     /// <summary>The parts of one picture: no two in one colour (a later one takes the next that is free).</summary>
@@ -173,16 +171,9 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     /// <summary>Each part as a figure of its own (the draft's "einzeln"): its mark at the left, the name small over the figure.</summary>
     private void Each(ref Html h, OwnView view)
     {
-        h.Open(Tag.Ul); h.Class("sp-each"u8);
-        foreach (var p in Folded(h, view.Parts))
-        {
-            h.Open(Tag.Li);
-            new Avatar(Of(h, p)) { IconName = IconSprite.Has(p.Icon) ? p.Icon : "tag", Cat = p.Colour, Square = true }.Write(ref h);
-            h.Open(Tag.Span); h.Text(Of(h, p)); h.Close(Tag.Span);
-            h.Open(Tag.B); h.Text(Money(h, p.Value)); h.Close(Tag.B);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
+        var figures = new List<(string, int, string, string)>();
+        foreach (var p in Folded(h, view.Parts)) figures.Add((IconSprite.Has(p.Icon) ? p.Icon : "tag", p.Colour, Of(h, p), Money(h, p.Value)));
+        new FigureList(figures).Write(ref h);
     }
 
     /// <summary>The parts as bars: against what each is to reach, else against the largest.</summary>

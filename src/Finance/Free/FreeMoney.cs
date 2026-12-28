@@ -17,6 +17,9 @@ public sealed record FreeAccount(Guid Id, string Name, string Bank, decimal? Amo
 /// <summary>The day on which the least is left, and how much.</summary>
 public sealed record FreeLow(DateOnly Day, decimal Amount);
 
+/// <summary>One payment of the calculation on its day; what has no day of its own (a budget, a goal) stands on the last one. The steps add up to <see cref="FreeMoney.Free"/> from what is held less what is kept.</summary>
+public sealed record FreeStep(DateOnly Day, string Kind, string Id, string Name, decimal Amount);
+
 /// <summary>A savings goal that wants something every month, with its steps.</summary>
 public sealed record FreeGoal(Guid Id, string Name, string Currency, decimal PerMonth, IReadOnlyList<GoalStep> Steps);
 
@@ -36,6 +39,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
 
     /// <summary>How far ahead a salary is looked for, and how long a late one is waited for.</summary>
     public const int SalaryDays = 62, LateDays = 3;
+
+    /// <summary>The same calculation in the order it happens, only what counts.</summary>
+    public IReadOnlyList<FreeStep> Course { get; init; } = [];
 
     /// <summary>The days from today to the end, both counted.</summary>
     public int Days => Until.DayNumber - Today.DayNumber + 1;
@@ -89,6 +95,7 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
         moves.RemoveAll(m => m.Source == ExpectedGenerator.ContractSource && m.RefId == salary);
 
         var lines = new Dictionary<string, List<FreeLine>>();
+        var course = new List<FreeStep>();
         void Add(string kind, FreeLine line) { if (!lines.TryGetValue(kind, out var list)) lines[kind] = list = []; list.Add(line); }
         bool On(string kind, string id) => choice.Takes(kind) && choice.Takes(id);
         foreach (var g in moves.Where(m => m.InPlan && m.Day >= today && (m.SpreadFrom ?? m.Day) <= until).GroupBy(m => (Kind: Kind(m), m.RefId)))
@@ -96,7 +103,19 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             var id = g.Key.RefId.ToString("D");
             foreach (var m in g) if (book.Convert(m.Amount, m.Currency, currency, today).Value is null) missing.Add(m.Currency);
             var amount = Cent(g.Sum(m => ForecastPlay.InSpan(m, today, until, book, currency)));
-            if (amount != 0) Add(g.Key.Kind, new(id, g.First().Label, g.Min(m => m.SpreadFrom is null ? m.Day : until), amount, On(g.Key.Kind, id), g.Any(m => m.Late), g.Count(m => m.SpreadFrom is null)));
+            if (amount == 0) continue;
+            Add(g.Key.Kind, new(id, g.First().Label, g.Min(m => m.SpreadFrom is null ? m.Day : until), amount, On(g.Key.Kind, id), g.Any(m => m.Late), g.Count(m => m.SpreadFrom is null)));
+            if (!On(g.Key.Kind, id)) continue;
+            // each on its own day, rounded to the cent; the last takes what the rounding of the line leaves, so the steps come to the line
+            var days = g.Where(m => m.SpreadFrom is null).OrderBy(m => m.Day).ToList();
+            var open = amount;
+            for (var i = 0; i < days.Count; i++)
+            {
+                var one = i == days.Count - 1 && days.Count == g.Count() ? open : Cent(book.Convert(days[i].Amount, days[i].Currency, currency, today).Value?.Amount ?? 0);
+                open -= one;
+                if (one != 0) course.Add(new(days[i].Day, g.Key.Kind, id, days[i].Label, one));
+            }
+            if (open != 0) course.Add(new(until, g.Key.Kind, id, g.First().Label, open));
         }
         // money that goes to an own account that does not count is put aside: it is not free any more
         var aside = new List<(DateOnly Day, decimal Amount)>();
@@ -106,7 +125,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             var parts = g.Select(t => (t.Day, Amount: Worth(-t.Amount, t.Currency) ?? 0)).Where(t => t.Amount != 0).ToList();
             if (parts.Count == 0) continue;
             Add(Saving, new(id, g.First().Name, parts.Min(p => p.Day), parts.Sum(p => p.Amount), On(Saving, id), false, parts.Count));
-            if (On(Saving, id)) aside.AddRange(parts);
+            if (!On(Saving, id)) continue;
+            aside.AddRange(parts);
+            course.AddRange(parts.Select(p => new FreeStep(p.Day, Saving, id, g.First().Name, p.Amount)));
         }
         // the same money is not put aside twice: what is transferred for saving goes towards the goals
         var covered = -aside.Sum(a => a.Amount);
@@ -116,7 +137,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             if (Rest(g, since) is not (> 0 and var rest) || Worth(-rest, g.Currency) is not { } wanted) continue;
             var amount = Math.Min(0, wanted + covered);
             covered = Math.Max(0, covered + wanted);
-            if (amount != 0) Add(Goals, new(g.Id.ToString("D"), g.Name, until, amount, On(Goals, g.Id.ToString("D")), false, 1));
+            if (amount == 0) continue;
+            Add(Goals, new(g.Id.ToString("D"), g.Name, until, amount, On(Goals, g.Id.ToString("D")), false, 1));
+            if (On(Goals, g.Id.ToString("D"))) course.Add(new(until, Goals, g.Id.ToString("D"), g.Name, amount));
         }
 
         List<FreeGroup> groups = [.. Kinds.Where(lines.ContainsKey).Select(k =>
@@ -136,7 +159,8 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             running += day.Sum(m => m.Amount);
             if (running < (lowest?.Amount ?? free)) lowest = new(day.Key, Cent(running));
         }
-        return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id)))], lowest, [.. missing]);
+        return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id)))], lowest, [.. missing])
+        { Course = [.. course.OrderBy(x => x.Day).ThenBy(x => Array.IndexOf(Kinds, x.Kind)).ThenBy(x => x.Amount)] };
     }
 
     private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);

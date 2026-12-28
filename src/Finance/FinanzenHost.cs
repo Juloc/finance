@@ -90,11 +90,9 @@ public static class FinanzenHost
             new(StartLayout.Key, SettingScope.Person, StartLayout.Normalize),
             // the board that takes its place (start.board); the old one stays as it was, for the way back
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
-            new(PlannedFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
+            new(Looks.Key, SettingScope.Person, Looks.Normalize),
             new(CardPlansVersion.Key, SettingScope.Person, CardPlansVersion.Normalize),
-            new(BudgetFormVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
-            new(OwedVersion.Key, SettingScope.Person, PlannedFormVersion.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,

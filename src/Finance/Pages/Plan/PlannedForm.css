@@ -1,8 +1,0 @@
-/* The form of a planned payment: only where the fields stand, never how they look */
-.pz-switch { display: flex; justify-content: flex-end; gap: var(--s2); margin-bottom: var(--s3); }
-.pz-say { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); font-size: 1.05rem; }
-.pz-say > * { margin: 0; min-width: 0; }
-.pz-when { width: 13rem; }
-.pz-amount { width: 8rem; }
-.pz-name { flex: 1 1 16rem; }
-.pz-says { display: grid; gap: var(--s5); }

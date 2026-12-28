@@ -72,10 +72,10 @@ public class AccountCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
             var (away, there) = (await p.BookingAsync(daily, day, -150m), await p.BookingAsync(saving, day, 150m));
             await app.Db.ExecAsync("update bookings set transfer_id = $1, is_transfer = true, transfer_source = 'manual' where id = any($2)", None, pair, new[] { away, there });
         }
-        foreach (var page in new[] { "/", "/free" }) Assert.Matches("850[.,]00", await HtmlAsync(p, page));
+        foreach (var page in new[] { "/", "/free" }) Assert.Matches("850( |[.,]00)", await HtmlAsync(p, page));
         Assert.Contains("/accounts/" + saving, await HtmlAsync(p, "/free"));
         await SetAsync(p, daily, "forecast", false);
-        foreach (var page in new[] { "/", "/free" }) Assert.Matches("850[.,]00", await HtmlAsync(p, page));
+        foreach (var page in new[] { "/", "/free" }) Assert.Matches("850( |[.,]00)", await HtmlAsync(p, page));
     }
 
     [Fact]

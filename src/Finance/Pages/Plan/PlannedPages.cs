@@ -191,11 +191,11 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class PlannedFormPage(ReadBookingChoices choices, ReadPlannedForm version, ChoosePlannedForm choose, TimeProvider time) : Page
+public abstract class PlannedFormPage(ReadBookingChoices choices, ReadLooks looks, ChooseLook choose, TimeProvider time) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private FormState? _typed;
-    private int _version = 1;
+    private char _look = Looks.First;
     private bool _admin;
 
     protected BookingChoices Choices => _choices;
@@ -206,15 +206,15 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, ReadPlannedFor
         var r = await c.Run(choices, new ChoiceQuery());
         if (!r.Ok) { c.Fail(r.Error!); return false; }
         _choices = r.Value;
-        if (_admin && await c.Run(version, new None()) is { Ok: true } v) _version = v.Value.Version;
+        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.PlannedForm];
         return true;
     }
 
-    /// <summary>The switch "Fassung 1 | 2" was pressed: it is remembered and the form comes again with what was typed. Null when the post was a save.</summary>
+    /// <summary>The switch of the looks was pressed: it is remembered and the form comes again with what was typed. Null when the post was a save.</summary>
     protected async ValueTask<PageResult?> Switched(PageContext c, FormData form)
     {
-        if (form.Get(PlannedForm.Version) is not ("1" or "2") || !c.Allows(FinanzenHost.Perm.Admin)) return null;
-        var done = await c.Run(choose, new PlannedFormChoice(form.Get(PlannedForm.Version) == "2" ? 2 : 1));
+        if (LookSwitch.Pressed(form) is not { } look || !c.Allows(FinanzenHost.Perm.Admin)) return null;
+        var done = await c.Run(choose, new LookChoice(Looks.PlannedForm, look));
         if (!done.Ok) return PageResult.Fail(done.Error!);
         await Load(c);
         _typed = PlannedForm.Typed(form);
@@ -222,13 +222,13 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, ReadPlannedFor
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, PlannedStart start) => new(titleKey, back,
-        [new PlannedForm(_typed ?? Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _version, _admin, action)], [],
+        [new PlannedForm(_typed ?? Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), _look, _admin, action)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = PlannedForm.FormId }], 'l');
 }
 
 /// <summary>A planned payment by hand; the address may name the contract it belongs to.</summary>
 [Page("/planned/new", FinanzenHost.Perm.Write)]
-public sealed class PlannedNewPage(ReadBookingChoices choices, ReadPlannedForm version, ChoosePlannedForm choose, ReadContract contract, PlanPayment plan, TimeProvider time) : PlannedFormPage(choices, version, choose, time)
+public sealed class PlannedNewPage(ReadBookingChoices choices, ReadLooks looks, ChooseLook choose, ReadContract contract, PlanPayment plan, TimeProvider time) : PlannedFormPage(choices, looks, choose, time)
 {
     private PlannedStart _start = new();
     private string _back = "/contracts", _query = "";
@@ -261,7 +261,7 @@ public sealed class PlannedNewPage(ReadBookingChoices choices, ReadPlannedForm v
 
 /// <summary>The form of one planned payment that is still open.</summary>
 [Page("/planned/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, ReadPlannedForm version, ChoosePlannedForm choose, UpdatePlannedPayment update, TimeProvider time) : PlannedFormPage(choices, version, choose, time)
+public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, ReadLooks looks, ChooseLook choose, UpdatePlannedPayment update, TimeProvider time) : PlannedFormPage(choices, looks, choose, time)
 {
     private PlannedView _payment = null!;
 

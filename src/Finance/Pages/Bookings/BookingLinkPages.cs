@@ -76,7 +76,7 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
         {
             var line = i < _view.Lines.Count ? _view.Lines[i] : null;
             fields.Add(new FormGrid(
-                new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Hints("off", "decimal"),
+                new FormControl($"lines.{i}.amount", "booking.split_amount", Form, maxLength: 30, start: line is null ? "" : FormAmount.Show(ImportNumber.Parse(line.Amount, ImportNumber.ThreeDigitTail.Decimal), b.Currency)).Amount(MoneyText.Sign(b.Currency)),
                 new FormSelect($"lines.{i}.category", "booking.category", Form, [.. choicesList], line?.CategoryId?.ToString() ?? "") { Search = true },
                 new FormControl($"lines.{i}.note", "booking.split_note", Form, maxLength: SplitStore.MaxNote, start: line?.Note ?? "")) { Line = true });
         }

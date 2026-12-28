@@ -1,9 +1,8 @@
 # A budget for a project: only the fields of the kind that is chosen show.
 open /budgets/new
 fill Name = Balcony ${run}
-fill At most = 300
+fill Amount = 300
 fill Project = yes
-expect text A project runs once
 fill First day = 2030-01-01
 fill Last day = 2030-03-31
 press Save

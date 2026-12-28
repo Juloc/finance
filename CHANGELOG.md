@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Free until payday" and what is owed: new cards on Start and new pages, each in three looks an administrator can switch; a narrow card shows only its figure
+- What counts as free is chosen in groups that fold open, down to the single line
+- The windows for a budget and a planned payment begin with the choice that changes them, and every amount says its currency
 - Splitting a booking, its collections and its transfer can be saved from their pages again, and lines that do not make the amount are said at the form
 - The windows for an account, a category, a collection, a merchant, a rule, a goal, an asset and a loan are wide on a computer instead of long, and a rule asks only what fits what it looks at
 - Amounts in the lists to tick, in the choices and at a refund are written as everywhere else

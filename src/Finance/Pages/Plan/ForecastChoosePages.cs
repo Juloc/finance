@@ -110,7 +110,7 @@ public sealed class ForecastOncePage(TimeProvider time, ForecastService forecast
     public override void Define(PageBody page) => page.Title("forecast.once_payment").AddDialog(Dialog("forecast.once_payment", "/forecast/choose/once", "forecast.count_in", 's',
         new Muted("forecast.once_hint"),
         new FormControl("what", "forecast.what", State, ControlKind.Text, 40).Placeholder("forecast.what_example"),
-        new FormControl("amount", "forecast.amount", State, ControlKind.Text, 30).Required().Hints("off", "decimal"),
+        new FormControl("amount", "forecast.amount", State, ControlKind.Text, 30).Required().Amount(MoneyText.Sign("EUR")),
         new FormControl("day", "forecast.when", State, ControlKind.Date, start: Iso(_today.AddMonths(1))).Required().Range(Iso(_today.AddDays(1)), Iso(forecast.Cap)),
         new FormSwitch("incoming", "forecast.incoming", State)));
 }
@@ -153,7 +153,7 @@ public sealed class ForecastFigurePage(ReadForecastSheet read) : ForecastDialogP
             new HiddenField("id", _item.Id),
             new BlockTitle(name),
             new Piece((ref Html w) => { w.Open(Tag.P); w.T("forecast.figure_now", "sum", ForecastText.Figure(w, _item.Was, _item.Currency)); w.Close(Tag.P); }),
-            new FormControl("amount", "forecast.amount", State, ControlKind.Text, 30, start: FormAmount.Show(_item.Figure, _item.Currency)).Required().Hints("off", "decimal"),
+            new FormControl("amount", "forecast.amount", State, ControlKind.Text, 30, start: FormAmount.Show(_item.Figure, _item.Currency)).Required().Amount(MoneyText.Sign(_item.Currency)),
             new El(Tag.Div,
                 new LinkButton(With(_item.Was).Href(), "forecast.as_now", ButtonKind.Neutral) { Size = ButtonSize.Small },
                 new LinkButton(With(decimal.Round(_item.Was / 2, digits)).Href(), "forecast.half", ButtonKind.Neutral) { Size = ButtonSize.Small },

@@ -1,0 +1,56 @@
+/* A figure as a tile, everywhere the same (FigureTile): tokens only; the class names start with fg-. Every tile is laid out by its own width */
+.fg { display: grid; min-width: 0; container: fg / inline-size; }
+.fg > div { grid-template-columns: minmax(0, 1fr); }
+.fg > .trio.raised { align-content: start; align-items: start; }
+.fg > div > .has-icon { grid-column: 1; }
+/* the name above the figure */
+.fg > div > .has-icon > b { grid-row: 2; align-self: center; min-width: 0; font-size: clamp(16px, 9cqi, 22px); font-weight: 700; overflow-wrap: normal; white-space: nowrap; }
+.fg > div > .has-icon > .number-name { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.fg > div > .has-icon > .number-sub { grid-column: 2 / 4; grid-row: 3; margin-top: 0; min-width: 0; overflow-wrap: anywhere; }
+.fg > div > .has-icon > .number-top > .dot { grid-row: 1 / 4; }
+.fg.fg-long > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 84px) / 6.6), 22px); }
+.fg.fg-huge > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 84px) / 8.6), 22px); }
+@container fg (max-width: 229px) {
+  .fg > div > .has-icon { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: var(--s1); }
+  .fg > div > .has-icon > :is(b, .number-name, .number-sub) { grid-column: 1; }
+  .fg > div > .has-icon > .number-top > .dot { grid-column: 1; grid-row: 1; justify-self: start; }
+  .fg > div > .has-icon > .number-name { grid-row: 2; margin-top: var(--s2); }
+  .fg > div > .has-icon > b { grid-row: 3; }
+  .fg > div > .has-icon > .number-sub { grid-row: 4; }
+  /* the whole width is the figure's now */
+  .fg.fg-long > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 6.6), 22px); }
+  .fg.fg-huge > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 8.6), 22px); }
+}
+/* the one line that compares: tinted, with its arrow */
+.fg.fg-ok > div > .has-icon > .number-sub { color: var(--ok); font-weight: 600; }
+.fg.fg-danger > div > .has-icon > .number-sub { color: var(--danger); font-weight: 600; }
+.fg-up > div > .has-icon > .number-sub::before { content: "\2191\00a0"; }
+.fg-down > div > .has-icon > .number-sub::before { content: "\2193\00a0"; }
+
+/* tiles side by side: three in a row, else the first alone and the others under it */
+.fg-room { container: fg-room / inline-size; min-width: 0; }
+.fg-row { display: grid; gap: var(--s3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fg-row.n3 > :first-child { grid-column: 1 / -1; }
+@container fg-room (min-width: 660px) {
+  .fg-row.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fg-row.n3 > :first-child { grid-column: auto; }
+  .fg-row.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* the figure as the head of a card: the same, larger, without a plate of its own */
+.fg-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-width: 0; }
+.fg-head > .dot { --own: var(--cat); width: 52px; height: 52px; background: var(--own); color: var(--on-accent); box-shadow: var(--raised); }
+.fg-head > .dot .icon { width: 28px; height: 28px; }
+.fg-head > .icon { width: 1.1em; height: 1.1em; color: var(--text-3); }
+.fg-words { display: flex; flex-direction: column; min-width: 0; }
+.fg-words > h2 { margin: 0; font-size: var(--text-m); font-weight: 600; color: var(--text-2); }
+.fg-words > b { font-size: 30px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fg-words > span { font-size: var(--text-s); color: var(--text-2); }
+.fg-head.fg-danger > .fg-words > b { color: var(--danger); }
+
+/* small figures: the mark at the left, the name small over the figure; as many side by side as fit */
+.fg-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; }
+.fg-list > li { display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; align-items: center; min-width: 0; }
+.fg-list > li > :first-child { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; }
+.fg-list > li > span:nth-child(2) { align-self: end; font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
+.fg-list > li > b { align-self: start; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }

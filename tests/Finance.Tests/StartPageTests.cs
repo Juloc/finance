@@ -162,9 +162,9 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         await OldCardsAsync(p);
         var html = WebUtility.HtmlDecode(await HtmlAsync(p));
         Assert.Contains("Letzte Buchungen", html);
-        Assert.DoesNotContain("sp-tiles", html);
+        Assert.DoesNotContain("Ausgaben nach Kategorie", html);
         await p.OkAsync(p.Post("/api/start/layout", new { @do = "reset" }));
-        Assert.Contains("sp-tiles", await HtmlAsync(p));
+        Assert.Contains("Ausgaben nach Kategorie", WebUtility.HtmlDecode(await HtmlAsync(p)));
     }
 
     [Theory]

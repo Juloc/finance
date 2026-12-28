@@ -125,7 +125,7 @@ internal sealed class BookingNewForm : IComponent
         _form = new Form("/bookings/new", [.. ahead ? new IComponent[] { new Notice("", new T("planned.offer")) } : [],
             new FormGrid(
                 new FormWide(new FormSegmented("kind", "booking.kind", form, [.. kinds], "expense")),
-                new FormControl("amount", "booking.amount", form, ControlKind.Text, 30).Required().Autofocus().Placeholder("contract.amount_example", ("sign", MoneyText.Sign(manual.First(a => a.Id == start).Currency ?? "EUR"))).Hints("off", "decimal"),
+                new FormControl("amount", "booking.amount", form, ControlKind.Text, 30).Required().Autofocus().Placeholder("budget.amount_example").Amount(MoneyText.Sign(manual.First(a => a.Id == start).Currency ?? "EUR")),
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
             new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),

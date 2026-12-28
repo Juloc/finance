@@ -19,7 +19,7 @@ namespace Finance.Pages;
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 3, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, ChooseOwedVersion chooseOwed, TimeProvider time) : Page
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
@@ -78,11 +78,6 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             // a choice of this device, not of the person's data: a reader may make it too
             c.Request.HttpContext.Response.Cookies.Append(HiddenCookie, what == "hide" ? "1" : "", Cookies.Options(c.Request, what == "hide" ? TimeSpan.FromDays(400) : TimeSpan.Zero));
             return PageResult.Redirect("/");
-        }
-        if (what == StartOwed.VersionField)
-        {
-            var chosen = await c.Run(chooseOwed, new OwedVersionChoice(form.Get(StartOwed.VersionField) == "2" ? 2 : 1));
-            return chosen.Ok ? PageResult.Redirect("/") : PageResult.From(chosen.Error!);
         }
         if (what is "own" or "own-apply") return await Window(c, form, what == "own-apply");
         if (c.Query("undo") == "1")
@@ -227,7 +222,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
     {
         var (pc, phone) = (_answer.Cards.Pc.Where(w => !Empty(w)).ToList(), _answer.Cards.Phone.Where(w => !Empty(w)).ToList());
         if (pc.Count == 0 && phone.Count == 0) { new Muted("start.edit_empty").Write(ref h); return; }
-        static bool Same(BoardItem x, BoardItem y) => x.Id == y.Id && x.Title == y.Title && x.Settings.Count == y.Settings.Count && x.Settings.All(s => y.Settings.TryGetValue(s.Key, out var v) && v == s.Value);
+        static bool Same(BoardItem x, BoardItem y) => x.Id == y.Id && (!ByWidth(x.Kind) || (x.Width == 1) == (y.Width == 1)) && x.Title == y.Title && x.Settings.Count == y.Settings.Count && x.Settings.All(s => y.Settings.TryGetValue(s.Key, out var v) && v == s.Value);
         var cards = new List<BoardCard>();
         var taken = new HashSet<int>();
         for (var i = 0; i < pc.Count; i++)
@@ -245,6 +240,13 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         }
         new WidgetBoard([.. cards]).Write(ref h);
     }
+
+    // a card in more than one look: which one, and for an administrator the switch under it
+    private char LookOf(string what) => _admin ? Looks.Of(_answer.Looks, what) : Looks.First;
+    private LookSwitch? Choose(string what) => _admin && !_editing ? new LookSwitch(what, LookOf(what), "/") : null;
+
+    // these are written for their width: one figure when the card is narrow
+    private static bool ByWidth(string kind) => kind is BoardLayout.FreeCard or BoardLayout.OwedCard;
 
     // "Frei" and what is owed can have nothing to show: no hole stays on the page then
     private bool Empty(BoardItem w) => w.Kind == BoardLayout.FreeCard && _answer.Free is null || w.Kind == BoardLayout.OwedCard && _answer.Owed is null;
@@ -288,8 +290,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         return w.Kind switch
         {
             "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
-            BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, BoardLayout.Setting(w, "parts") == "open") : new Card(null, new Muted("start.free_none")),
-            BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, _answer.OwedVersion, _admin && !_editing) : new Card(null, new Muted("start.owed_none")),
+            BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, LookOf(Looks.FreeCard), w.Width == 1, BoardLayout.Setting(w, "parts") == "open", dom, Choose(Looks.FreeCard)) : new Card(null, new Muted("start.free_none")),
+            BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, LookOf(Looks.OwedCard), w.Width == 1, Choose(Looks.OwedCard)) : new Card(null, new Muted("start.owed_none")),
             "important" => new StartImportant(_answer, board, amounts, Number(w, "rows"), w.Title),
             "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom),
             "budgets" => new StartBudgets(board, amounts, Number(w, "rows"), w.Title),

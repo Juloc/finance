@@ -28,10 +28,10 @@ internal static class AssetForm
             fields.Add(new FormControl("fact_" + key, WealthText.FactKey(key), state, type switch { FactType.Number => ControlKind.Text, FactType.Day => ControlKind.Date, _ => ControlKind.Text }, 100, start));
         }
         fields.Add(new FormControl("acquiredOn", "asset.acquired_on", state, ControlKind.Date, start: Day(a?.AcquiredOn)));
-        fields.Add(new FormControl("purchasePrice", "asset.purchase_price", state, ControlKind.Text, 30, a?.PurchasePrice is { } p ? FormAmount.Show(PlanText.Num(p), currency) : "").Hints("off", "decimal"));
+        fields.Add(new FormControl("purchasePrice", "asset.purchase_price", state, ControlKind.Text, 30, a?.PurchasePrice is { } p ? FormAmount.Show(PlanText.Num(p), currency) : "").Amount(MoneyText.Sign(currency)));
         if (a is null)
         {
-            fields.Add(new FormControl("amount", "asset.first_value", state, ControlKind.Text, 30, "").Hints("off", "decimal").Hint("asset.first_value_hint"));
+            fields.Add(new FormControl("amount", "asset.first_value", state, ControlKind.Text, 30, "").Amount(MoneyText.Sign(currency)).Hint("asset.first_value_hint"));
             fields.Add(new FormControl("valuedOn", "asset.valued_on", state, ControlKind.Date, start: "").Hint("asset.valued_on_hint"));
             fields.Add(new FormSelect("method", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"));
         }
@@ -196,7 +196,7 @@ public sealed class AssetValuePage(ReadAsset read, AddAssetValuation add) : Page
         const string id = "dialog-form";
         var back = "/wealth/assets/" + _asset.Id;
         page.Title("asset.new_value").AddDialog(new DialogCard("asset.new_value", back, [new Form(back + "/value", new FormGrid(
-                new FormControl("amount", "asset.value", Form, ControlKind.Text, 30, "").Required().Autofocus().Hints("off", "decimal"),
+                new FormControl("amount", "asset.value", Form, ControlKind.Text, 30, "").Required().Autofocus().Amount(MoneyText.Sign(_asset.Currency)),
                 new FormControl("valuedOn", "asset.valued_on", Form, ControlKind.Date, start: "").Required().Hint("asset.valued_on_hint"),
                 new FormSelect("method", "asset.method", Form, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual"),
                 new FormControl("note", "asset.note", Form, ControlKind.Text, 500, ""))) { Id = id }], [],

@@ -76,7 +76,7 @@ internal static class ContractForm
         [
             new Grid(
                 new Wide(name),
-                new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Hints("off", "decimal").Placeholder("contract.amount_example", ("sign", MoneyText.Sign(currency))),
+                new FormControl("amount", "contract.amount", state, ControlKind.Text, 30, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)).Required().Amount(MoneyText.Sign(currency)).Placeholder("budget.amount_example"),
                 new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "contract.rhythm." + x))], c?.Cycle ?? "monthly") { Dropdown = true },
                 new FormControl("anchorOn", "contract.next_payment", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required(),
                 new FormSelect("accountId", "contract.account", state, [.. accounts], (c is null ? usual : c.AccountId)?.ToString() ?? "") { Dropdown = true, Search = accounts.Count > 10 },

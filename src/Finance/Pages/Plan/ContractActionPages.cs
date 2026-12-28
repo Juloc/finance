@@ -131,7 +131,7 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
         page.Title("contract.change_from").AddDialog(new DialogCard("contract.change_from", back,
             [new El(Tag.Div, new Muted("contract.change_text"),
              new Form(back + "/change" + (_ahead is null ? "" : "?ahead=" + _ahead.Id.ToString("D")),
-                new FormControl("amount", "contract.amount", Form, ControlKind.Text, 30, FormAmount.Show(amount, _row.Currency)).Hints("off", "decimal"),
+                new FormControl("amount", "contract.amount", Form, ControlKind.Text, 30, FormAmount.Show(amount, _row.Currency)).Amount(MoneyText.Sign(_row.Currency)),
                 new FormSelect("accountId", "contract.account", Form, [.. accounts], usual?.ToString() ?? "") { Search = accounts.Count > 10 },
                 new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: (_ahead?.Day ?? today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }).Class("stack")],
             _ahead is null ? [] : [new Button("contract.ahead_remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, FormId = id, Name = "do", Value = "remove" }],

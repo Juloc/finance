@@ -401,22 +401,25 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("id=\"today\"", (await GetAsync(p, "/bookings?after=" + Uri.EscapeDataString(Finance.Bookings.BookingCursor.Of(Today.AddDays(-1), yesterday)))).Html);
     }
 
-    [Fact]
-    public async Task Only_an_administrator_chooses_the_version_of_the_planned_payment_form_and_it_is_remembered()
+    [Theory]
+    [InlineData("/planned/new", "bf-three")]
+    [InlineData("/budgets/new", "bf-three")]
+    public async Task Only_an_administrator_chooses_the_look_of_a_form_and_what_was_typed_stays(string path, string mark)
     {
         FinanceApp.SkipIfMissing();
-        const string Switch = "name=\"version\"", Two = "\"pz-say\"";
+        const string Switch = "name=\"look\"";
         var member = await app.NewPersonAsync("v" + Guid.NewGuid().ToString("N")[..8]);
-        Assert.Contains(Switch, (await GetAsync(app.Anna, "/planned/new")).Html);
-        var changed = await PostAsync(app.Anna, "/planned/new", ("version", "2"), ("name", "Beispiel Reparatur"));
-        Assert.Contains(Two, changed.Html);
+        Assert.Contains(Switch, (await GetAsync(app.Anna, path)).Html);
+        var changed = await PostAsync(app.Anna, path, ("look", "c"), ("name", "Beispiel Reparatur"));
+        Assert.Contains(mark, changed.Html);
         Assert.Contains("Beispiel Reparatur", changed.Html);
-        Assert.Contains(Two, (await GetAsync(app.Anna, "/planned/new")).Html);
+        Assert.Contains(mark, (await GetAsync(app.Anna, path)).Html);
 
-        await PostAsync(member, "/planned/new", ("version", "2"));
-        var (status, html) = await GetAsync(member, "/planned/new");
+        await PostAsync(member, path, ("look", "c"));
+        var (status, html) = await GetAsync(member, path);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.DoesNotContain(Switch, html);
-        Assert.DoesNotContain(Two, html);
+        Assert.DoesNotContain(mark, html);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(member, "/look", ("what", "free"), ("look", "b"))).Status);
     }
 }

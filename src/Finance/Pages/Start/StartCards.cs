@@ -39,16 +39,10 @@ internal static class StartFrame
 
     public static void Close(ref Html h) => h.Close(Tag.Section);
 
-    /// <summary>A figure with many places says so by a class, so that in a narrow card it becomes smaller instead of leaving it (an ordinary one keeps its size).</summary>
-    public static void Size(ref Html h, string value)
-    {
-        if (value.Length > 11) h.Class("sp-huge"u8);
-        else if (value.Length > 8) h.Class("sp-long"u8);
-    }
-
     /// <summary>The rows of a card, each raised, in one tray.</summary>
     public static void Tray(ref Html h, IReadOnlyList<IComponent> rows)
     {
+        h.Use("p/Tray.css");
         h.Open(Tag.Div); h.Class("sp-tray"u8);
         new RowList(rows).Write(ref h);
         h.Close(Tag.Div);
@@ -85,9 +79,7 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
         };
         // a figure made with an old price says from which day it is
         if (kind is "worth" or "balance" && b.PriceOf is { } old) sub += " · " + WealthText.PriceOf(h.Texts, old);
-        h.Open(Tag.Div); h.Class("sp-tiles"u8); StartFrame.Size(ref h, value);
-        new NumberStrip("start.tiles", new NumberBox(icon, value, "", href) { ShowIcon = true, Cat = colour, Sub = sub, LabelText = title ?? h.Plain("start.w." + kind) }) { Many = true, Raised = true }.Write(ref h);
-        h.Close(Tag.Div);
+        new FigureTile(icon, colour, title ?? h.Plain("start.w." + kind), value, sub, href).Write(ref h);
     }
 
     private string Spent(in Html h, decimal spending, string inMonth)

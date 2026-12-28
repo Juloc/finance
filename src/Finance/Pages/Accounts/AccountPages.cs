@@ -167,7 +167,7 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd");
         page.TitleOf(_account!.Name).AddDialog(new DialogCard("balance.title", "/accounts", [new Form($"/accounts/{_account.Id}/balance", new FormGrid(
-            new FormControl("amount", "balance.amount", Form, ControlKind.Text, 30).Required().Autofocus().Hint("balance.amount_hint").Hints("off", "decimal"),
+            new FormControl("amount", "balance.amount", Form, ControlKind.Text, 30).Required().Autofocus().Hint("balance.amount_hint").Amount(MoneyText.Sign(_account.Currency)),
             new FormControl("currency", "balance.currency", Form, maxLength: 3, start: _account.Currency).Required().Raw("characters"),
             new FormControl("asOf", "balance.day", Form, ControlKind.Date, start: today).Required().Range(null, today),
             new FormWide(new FormControl("note", "balance.note", Form, ControlKind.Multiline, 2000)))) { Id = id }], [],

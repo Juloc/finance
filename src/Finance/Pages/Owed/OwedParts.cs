@@ -4,83 +4,106 @@ using Finance.Owed;
 
 namespace Finance.Pages;
 
-/// <summary>The words and links of "Raten und später bezahlen" on Start and on its page.</summary>
+/// <summary>The words, marks and links of "Raten und später bezahlen" on Start and on its page.</summary>
 internal static class OwedWords
 {
-    public const string Css = "p/OwedPage.css", Href = "/owed";
-
-    /// <summary>"640 €", with "rund" when a part of it is known only roughly.</summary>
-    public static string Sum(in Html h, OwedMoney o, Amounts amounts) => (o.About ? h.Plain("owed.about") + " " : "") + amounts.Whole(h, o.Total, o.Currency);
+    public const string Css = "p/OwedPage.css", Href = "/owed", Icon = "card";
+    public const int Cat = 4, LaterCat = 6;
 
     /// <summary>What goes off next: the debit of a card, or the first purchase that is due.</summary>
-    public static string? Next(in Html h, OwedMoney o, Amounts amounts)
+    public static (DateOnly Day, decimal Amount, string Currency)? Next(OwedMoney o)
     {
         var later = o.Items.FirstOrDefault(i => i.Plan is null);
-        if (o.NextDebit is { } d && (later is null || d.Day <= later.Next))
-            return h.Plain("owed.next").Replace("{day}", ContractWords.Near(h, d.Day, o.Today), StringComparison.Ordinal).Replace("{amount}", amounts.Money(h, -d.Amount, d.Currency), StringComparison.Ordinal);
-        return later is null ? null : h.Plain("owed.next_about").Replace("{day}", ContractWords.Near(h, later.Next, o.Today), StringComparison.Ordinal).Replace("{amount}", amounts.Money(h, later.Amount, later.Currency), StringComparison.Ordinal);
+        if (o.NextDebit is { } d && (later is null || d.Day <= later.Next)) return (d.Day, -d.Amount, d.Currency);
+        return later is null ? null : (later.Next, later.Amount, later.Currency);
     }
+
+    /// <summary>"Nächste Abbuchung 3. Januar: 85,00 €".</summary>
+    public static string? NextLine(in Html h, OwedMoney o, Amounts amounts) => Next(o) is not { } n ? null
+        : h.Plain("owed.next").Replace("{day}", ContractWords.Near(h, n.Day, o.Today), StringComparison.Ordinal).Replace("{amount}", amounts.Money(h, n.Amount, n.Currency), StringComparison.Ordinal);
 
     public static string Short(in Html h, OwedMoney o, ShortAccount s, Amounts amounts) => h.Plain("owed.short").Replace("{day}", ContractWords.Near(h, s.Day, o.Today), StringComparison.Ordinal)
         .Replace("{amount}", amounts.Money(h, s.Missing, s.Currency), StringComparison.Ordinal).Replace("{name}", s.Name, StringComparison.Ordinal);
 
-    /// <summary>What goes off month by month.</summary>
-    public static Chart Months(in Html h, OwedMoney o, string id, int height)
+    /// <summary>The last month in which something goes off, and how many instalments that is.</summary>
+    public static DateOnly Done(OwedMoney o) => o.Items.Max(i => i.Last);
+
+    /// <summary>How much of the instalment plans is paid, in per cent; null without one. A share of the money, plan by plan in its own currency weighed by its rate.</summary>
+    public static int? Paid(OwedMoney o)
     {
-        var (language, currency) = (h.Texts.Language, o.Currency);
-        var points = new Base.Ui.ChartPoint[o.Months.Count];
-        for (var i = 0; i < points.Length; i++) points[i] = new(BudgetPieces.ShortMonth(h, o.Months[i].Month), [(double)o.Months[i].Amount], BudgetPieces.Month(h, o.Months[i].Month));
-        return new Chart(id, [ChartSeries.Keyed("owed.month") with { Cat = 4 }], points) { Kind = ChartKind.Bars, Form = PartForm.B, Height = height, Format = v => PlanText.Whole(language, (decimal)v, currency) };
+        var plans = o.Items.Where(i => i.Plan is not null && i.Currency == o.Currency).Select(i => i.Plan!).ToList();
+        var all = plans.Sum(p => p.Rate * p.Months);
+        return all <= 0 ? null : (int)Math.Clamp(Math.Round(plans.Sum(p => p.Rate * p.Paid) / all * 100, 0, MidpointRounding.AwayFromZero), 0, 100);
+    }
+
+    public static string Name(OwedItem i) => i.Plan is null ? i.Name : CardWords.Merchant(i.Name);
+
+    public static Avatar Mark(OwedItem i) => new(Name(i)) { IconName = i.Plan is null ? Ic.Clock : Icon, Cat = i.Plan is null ? LaterCat : Cat, Square = true };
+
+    public static string Link(OwedItem i) => i.Plan is null ? "/bookings/" + i.RefId : "/accounts/" + i.RefId + CardWords.Part;
+
+    /// <summary>"Rate 5 von 12", or that it is paid at once.</summary>
+    public static string Rate(in Html h, int number, int of) => number == 0 ? h.Plain("owed.at_once")
+        : h.Plain("owed.rate_n").Replace("{n}", number.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{of}", of.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    /// <summary>The three figures of it: still open, the next debit, when all is paid.</summary>
+    public static FigureTiles Tiles(in Html h, OwedMoney o, Amounts amounts, bool links)
+    {
+        var next = Next(o);
+        var href = links ? Href : null;
+        return new FigureTiles(
+            new FigureTile(Icon, Cat, h.Plain("owed.open"), amounts.Whole(h, o.Total, o.Currency), FreeWords.Count(h, "owed.items", o.Items.Count), href),
+            new FigureTile(Ic.Calendar, 5, h.Plain("owed.next_debit"), next is { } n ? amounts.Money(h, n.Amount, n.Currency) : "–", next is { } d ? ContractWords.Near(h, d.Day, o.Today) : null, href),
+            new FigureTile("flag", 2, h.Plain("owed.done"), ContractWords.MonthYear(h, Done(o)), Paid(o) is { } paid ? h.Plain("owed.paid_share").Replace("{n}", paid.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : null, href));
     }
 }
 
 /// <summary>
-/// What is bought and not paid yet, on Start under "Frei bis zum Gehalt", in one of two versions, the whole card the link to its page: 1 is a row with the sum, 2 the sum with what goes off month by month. The switch between them
-/// is for an administrator only. To give up a version, delete its method and take the other one in <see cref="Write"/>.
+/// What is bought and not paid yet, on Start, in one of three looks (<see cref="Services.Looks"/>): A the sum with how much of it is paid; B the next payments as rows; C three tiles, open, next debit, done. A narrow card
+/// (<paramref name="compact"/>) is one tile in every look. To give up a look, delete its method.
 /// </summary>
-internal sealed class StartOwed(OwedMoney o, Amounts amounts, int version, bool switchable) : IComponent
+internal sealed class StartOwed(OwedMoney o, Amounts amounts, char look, bool compact, IComponent? choose) : IComponent
 {
-    public const string VersionField = "owed-version";
+    private const int Rows = 4;
 
     public void Write(ref Html h)
     {
         h.Use(OwedWords.Css);
+        if (compact)
+        {
+            new FigureTile(OwedWords.Icon, OwedWords.Cat, h.Plain("owed.short_title"), amounts.Whole(h, o.Total, o.Currency), OwedWords.Next(o) is { } n ? h.Plain("owed.next_day").Replace("{day}", ContractWords.Near(h, n.Day, o.Today), StringComparison.Ordinal) : null, OwedWords.Href).Write(ref h);
+            return;
+        }
         h.Open(Tag.Section); h.Class("ow-start"u8);
-        h.Open(Tag.A); h.Class("ow-link"u8); h.Set(Attr.Href, OwedWords.Href);
-        if (version == 2) Two(ref h); else One(ref h);
-        h.Close(Tag.A);
-        if (switchable)
-            new Form("/", new HiddenField("do", VersionField), new El(Tag.Div, [.. new[] { "1", "2" }.Select(n => new Button("planned.version", version.ToString(CultureInfo.InvariantCulture) == n ? ButtonKind.Tonal : ButtonKind.Quiet)
-                { Words = [("n", n)], Name = VersionField, Value = n, Size = ButtonSize.Small })]).Class("cluster")) { Layout = "" }.Write(ref h);
+        switch (look) { case 'b': List(ref h); break; case 'c': OwedWords.Tiles(h, o, amounts, links: true).Write(ref h); Note(ref h); break; default: Sum(ref h); break; }
+        choose?.Write(ref h);
         h.Close(Tag.Section);
     }
 
-    private void One(ref Html h)
+    private void Sum(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("ow-one"u8);
-        new Lead("card", "cat-4 cat-soft").Write(ref h);
-        h.Open(Tag.Div); h.Class("ow-say"u8);
-        h.Open(Tag.H2); h.T("owed.title"); h.Close(Tag.H2);
-        if (OwedWords.Next(h, o, amounts) is { } next) { h.Open(Tag.Span); h.Text(next); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Open(Tag.B); h.Class("ow-sum"u8); h.Text(OwedWords.Sum(h, o, amounts)); h.Close(Tag.B);
+        h.Open(Tag.A); h.Class("card"u8); h.Class("pad"u8); h.Class("ow-link"u8); h.Set(Attr.Href, OwedWords.Href);
+        new FigureHead(OwedWords.Icon, OwedWords.Cat, h.Plain("owed.title"), amounts.Whole(h, o.Total, o.Currency), OwedWords.NextLine(h, o, amounts)) { Goes = true }.Write(ref h);
+        if (!amounts.Hidden && OwedWords.Paid(o) is { } paid)
+            new Meter(paid, 100) { Cat = OwedWords.Cat, LabelKey = "owed.paid", Text = paid.ToString(CultureInfo.InvariantCulture) + " %" }.Write(ref h);
         Note(ref h);
-        h.Close(Tag.Div);
+        h.Close(Tag.A);
     }
 
-    private void Two(ref Html h)
+    private void List(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("ow-two"u8);
-        h.Open(Tag.Div); h.Class("ow-say"u8);
-        h.Open(Tag.H2); h.T("owed.title"); h.Close(Tag.H2);
-        h.Open(Tag.B); h.Class("ow-sum"u8); h.Text(OwedWords.Sum(h, o, amounts)); h.Close(Tag.B);
-        h.Open(Tag.Span); h.T("owed.still"); h.Close(Tag.Span);
-        if (OwedWords.Next(h, o, amounts) is { } next) { h.Open(Tag.Span); h.Text(next); h.Close(Tag.Span); }
+        StartFrame.Open(ref h, null, "owed.title");
+        var rows = new List<IComponent>();
+        foreach (var i in o.Items.Take(Rows))
+        {
+            var number = i.Plan is { } plan ? plan.Months - plan.Left + 1 : 0;
+            rows.Add(new ListRow(OwedWords.Mark(i), new Piece((ref Html w) => w.Text(OwedWords.Name(i))),
+                new Piece((ref Html w) => w.Text(ContractWords.Near(w, i.Next, o.Today) + " · " + OwedWords.Rate(w, number, i.Plan?.Months ?? 0))), new Piece((ref Html w) => w.Text(amounts.Money(w, i.Amount, i.Currency)))) { Href = OwedWords.Href });
+        }
+        StartFrame.Tray(ref h, rows);
         Note(ref h);
-        h.Close(Tag.Div);
-        // hidden amounts: the columns would tell them
-        if (!amounts.Hidden) { h.Open(Tag.Div); h.Class("ow-chart"u8); OwedWords.Months(h, o, "start-owed", 130).Write(ref h); h.Close(Tag.Div); }
-        h.Close(Tag.Div);
+        StartFrame.More(ref h, OwedWords.Href, "owed.all");
+        StartFrame.Close(ref h);
     }
 
     private void Note(ref Html h)

@@ -9,14 +9,6 @@ using Finance.Transfers;
 
 namespace Finance.Services;
 
-/// <summary>Which version of "Raten und später bezahlen" the person sees on Start (1 or 2). Only an administrator can choose; everybody else has version 1.</summary>
-public static class OwedVersion
-{
-    public const string Key = "owed.version";
-
-    public static int Of(string? json) => json == "2" ? 2 : 1;
-}
-
 /// <summary>What is bought and not paid yet; <see cref="Money"/> null: nothing.</summary>
 public sealed record OwedView(OwedMoney? Money);
 
@@ -35,20 +27,5 @@ public sealed class ReadOwed(ForecastService forecast, TimeProvider time) : Serv
         await batch.RunAsync(c.Ct);
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), c.Ct);
         return new OwedView(OwedMoney.Of(cards.Cards(), cards.Rows(today, plan.To), later.Items(today), ShortAccounts.Of(plan), plan.Book, plan.Currency, today));
-    }
-}
-
-public sealed record OwedVersionChoice(int Version);
-
-[NoTool("how a page looks, chosen by an administrator")]
-public sealed class ChooseOwedVersion : Service<OwedVersionChoice, None>
-{
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Admin) { GoesOut = false };
-
-    protected override async ValueTask<Result<None>> Run(Call<OwedVersionChoice> c)
-    {
-        await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct,
-            c.UserId, OwedVersion.Key, c.In.Version == 2 ? "2" : "1");
-        return new None();
     }
 }

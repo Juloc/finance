@@ -13,7 +13,7 @@ public static class CardPlansVersion
     public const string Key = "cards.plans";
 
     /// <summary>1 or 2, for a form, the service and a restore; anything else is no value.</summary>
-    public static string? Normalize(JsonElement value) => PlannedFormVersion.Normalize(value);
+    public static string? Normalize(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n is 1 or 2 ? value.GetRawText() : null;
 }
 
 public sealed record CardPlansChoice(int Version);

@@ -12,7 +12,16 @@ namespace Finance.Owed;
 public sealed record OwedItem(Guid RefId, string Name, string From, decimal Rest, decimal Amount, string Currency, DateOnly Next, DateOnly Last, bool About, CardPlan? Plan = null);
 
 /// <summary>What goes off in one month for everything that is owed, in the report currency.</summary>
-public sealed record OwedMonth(DateOnly Month, decimal Amount);
+public sealed record OwedMonth(DateOnly Month, decimal Amount)
+{
+    /// <summary>What it is made of, in the order of the days.</summary>
+    public IReadOnlyList<OwedPart> Parts { get; init; } = [];
+    /// <summary>What is still to be paid when the month is over, in the report currency.</summary>
+    public decimal Left { get; init; }
+}
+
+/// <summary>One payment of a month in its own currency; <see cref="Number"/> of <see cref="Of"/>: which instalment it is, 0 for a purchase paid at once.</summary>
+public sealed record OwedPart(Guid RefId, string Name, DateOnly Day, decimal Amount, string Currency, int Number, int Of);
 
 /// <summary>
 /// "Raten und später bezahlen" (ARCHITECTURE 14.16), pure: what the person has bought and not paid yet, from the instalments of the cards (14.15) and the open purchases of "pay later" (13.2). The sums are in the report currency; an
@@ -30,6 +39,7 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
     {
         var items = new List<OwedItem>();
         var months = new SortedDictionary<DateOnly, decimal>();
+        var parts = new List<OwedPart>();
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         decimal Worth(decimal amount, string from)
         {
@@ -50,19 +60,30 @@ public sealed record OwedMoney(string Currency, DateOnly Today, decimal Total, I
                 // the debit the statement names holds the rate it lists; the next one is a month later. A statement that is old leaves months behind that have passed: what they took is still in the rest, until a new one says it is paid
                 var next = Enumerable.Range(1, p.Left).FirstOrDefault(n => c.DebitOn.AddMonths(n) >= today, p.Left);
                 items.Add(new(c.CardId, p.Merchant, c.Name, p.Rest, p.Due(next), c.Currency, c.DebitOn.AddMonths(next), c.DebitOn.AddMonths(p.Left), p.About, p));
-                for (var n = next; n <= p.Left; n++) Goes(c.DebitOn.AddMonths(n), p.Due(n), c.Currency);
+                for (var n = next; n <= p.Left; n++)
+                {
+                    Goes(c.DebitOn.AddMonths(n), p.Due(n), c.Currency);
+                    parts.Add(new(c.CardId, p.Merchant, c.DebitOn.AddMonths(n), p.Due(n), c.Currency, p.Paid + n, p.Months));
+                }
             }
         foreach (var b in purchases)
         {
             var due = b.DueOn < today ? today : b.DueOn;
             items.Add(new(b.Id, b.Name, "", b.Amount, b.Amount, b.Currency, due, due, true));
             Goes(due, b.Amount, b.Currency);
+            parts.Add(new(b.Id, b.Name, due, b.Amount, b.Currency, 0, 0));
         }
         if (items.Count == 0) return null;
         // the months without a debit in between stand as 0, so the picture has no jump
         var (first, last) = (months.Keys.First(), months.Keys.Last());
         var line = new List<OwedMonth>();
-        for (var m = first; m <= last && line.Count < MonthsShown; m = m.AddMonths(1)) line.Add(new(m, months.GetValueOrDefault(m)));
+        var left = items.Sum(i => Worth(i.Rest, i.Currency));
+        for (var m = first; m <= last && line.Count < MonthsShown; m = m.AddMonths(1))
+        {
+            var amount = months.GetValueOrDefault(m);
+            left -= amount;
+            line.Add(new(m, amount) { Left = Math.Max(0, left), Parts = [.. parts.Where(p => p.Day.Year == m.Year && p.Day.Month == m.Month).OrderBy(p => p.Day).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)] });
+        }
 
         var with = cards.Where(c => c.Plans.Any(p => p.Open)).ToList();
         var debit = debits.Where(d => d.Source == ExpectedGenerator.CardSource && with.Any(c => c.CardId == d.RefId)).OrderBy(d => d.Day).FirstOrDefault();

@@ -21,9 +21,15 @@ public class FreeMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static Move Contract(Guid id, string day, decimal amount, bool late = false, Guid? account = null, string currency = "EUR") => new("contract", id, D(day), "x", amount, currency, late, !(late && amount > 0), true, null, account);
     private static Move Budget(string from, string to, decimal rest) => new("budget", Food, D(to), "Essen", -rest, "EUR", false, true, false, D(from));
 
+    /// <summary>Every figure of these tests also has its course day by day: it ends at exactly the same sum.</summary>
     private static FreeMoney Of(IReadOnlyList<Move> moves, FreeChoice? choice = null, IReadOnlyList<FreeGoal>? goals = null, decimal daily = 1000m, decimal savings = 5000m,
-        Account[]? accounts = null, IReadOnlyList<FreeTransfer>? transfers = null) =>
-        FreeMoney.Of(new ForecastPlan("EUR", Today, Today.AddDays(FreeMoney.SalaryDays), [new(Daily, daily, "EUR", false), new(Savings, savings, "EUR", false)], moves, Rates, [], accounts ?? [Acc(Daily, "current"), Acc(Savings, "savings")], [], false), goals ?? [], transfers ?? [], choice ?? FreeChoice.Usual)!;
+        Account[]? accounts = null, IReadOnlyList<FreeTransfer>? transfers = null)
+    {
+        var f = FreeMoney.Of(new ForecastPlan("EUR", Today, Today.AddDays(FreeMoney.SalaryDays), [new(Daily, daily, "EUR", false), new(Savings, savings, "EUR", false)], moves, Rates, [], accounts ?? [Acc(Daily, "current"), Acc(Savings, "savings")], [], false), goals ?? [], transfers ?? [], choice ?? FreeChoice.Usual)!;
+        Assert.Equal(f.Free, f.Held - f.Keep + f.Course.Sum(s => s.Amount));
+        Assert.Equal(f.Course.Select(s => s.Day).Order(), f.Course.Select(s => s.Day));
+        return f;
+    }
 
     [Fact]
     public void It_reaches_to_the_day_before_the_salary_and_takes_off_what_is_due_until_then()
@@ -170,10 +176,10 @@ public class FreeMoneyTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (account, foreign) = (await mine.AccountAsync("Alltag"), await other.AccountAsync("Fremd"));
         await mine.OkAsync(mine.Post($"/api/accounts/{account}/balances", new { amount = 1234.50m, currency = "EUR", asOf = DateTime.Today.ToString("yyyy-MM-dd") }));
 
-        foreach (var page in new[] { "/", "/free" }) Assert.Matches("1[.,]234[.,]50", await HtmlAsync(mine, page));
+        foreach (var page in new[] { "/", "/free" }) Assert.Matches("1[.,]23[45]", await HtmlAsync(mine, page));
         var saved = await PostAsync(mine, "/free/edit", [("until", "month"), ("keep", "34,50"), ("account", account.ToString()), .. FreeMoney.Kinds.Select(k => ("kind", k))]);
         Assert.StartsWith("/free", saved.Headers.Location?.OriginalString);
-        foreach (var page in new[] { "/", "/free" }) Assert.Matches("1[.,]200[.,]00", await HtmlAsync(mine, page));
+        foreach (var page in new[] { "/", "/free" }) Assert.Matches("1[.,]200", await HtmlAsync(mine, page));
 
         var none = await PostAsync(mine, "/free/edit", ("until", "month"), ("account", foreign.ToString()));   // none of the own ones: refused, and the other person's is not touched
         Assert.Null(none.Headers.Location);

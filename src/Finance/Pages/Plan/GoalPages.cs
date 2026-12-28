@@ -64,10 +64,10 @@ internal static class GoalForm
         List<IComponent> fields =
         [
             (g is null ? new FormControl("name", "goal.name", state, maxLength: SavingsGoals.MaxName, start: g?.Name ?? "").Required().Autofocus() : new FormControl("name", "goal.name", state, maxLength: SavingsGoals.MaxName, start: g?.Name ?? "").Required()),
-            new FormControl("target", "goal.target", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Target), currency)).Required().Hints("off", "decimal"),
+            new FormControl("target", "goal.target", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Target), currency)).Required().Amount(MoneyText.Sign(currency)),
         ];
         if (g is null) fields.Add(new FormControl("currency", "goal.currency", state, maxLength: 3, start: currency).Required().Raw("characters"));
-        fields.Add(new FormControl("saved", "goal.saved", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Saved), currency)).Hint("goal.saved_hint").Hints("off", "decimal"));
+        fields.Add(new FormControl("saved", "goal.saved", state, ControlKind.Text, 30, g is null ? "" : FormAmount.Show(PlanText.Num(g.Saved), currency)).Hint("goal.saved_hint").Amount(MoneyText.Sign(currency)));
         fields.Add(new FormControl("due", "goal.due_field", state, ControlKind.Date, start: g?.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
         fields.Add(new Base.Ui.MarkChoice(state, Symbols, icon: g?.Icon ?? "").SymbolsOnly("icon", "goal.symbol").NoneShows("piggy"));
         return [.. fields];
