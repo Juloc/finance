@@ -2,6 +2,10 @@
 
 Versions follow SemVer. The version stands in `Directory.Build.props`.
 
+## 1.0.5-dev.72 (pre-release)
+
+- Pictures of banks and merchants also load in a window of JulOS
+
 ## 1.0.5-dev.71 (pre-release)
 
 - Connecting a bank: a fault at the bank is told apart from a refusal, with a key to try again
