@@ -50,11 +50,11 @@ public sealed class DeskWin(AppEntry app, DeskWindow place, IComponent body) : I
         h.Close(Tag.Button);
     }
 
-    // back means back (decision 1065): the arrow at the start of the title bar. A framed window keeps its room from the first paint, grey (Desk.js takes it from an app that stays silent); any other window has it hidden
-    private static void Back(ref Html h, bool room)
+    // back means back (decision 1065): the arrow at the start of the title bar. Hidden: every page has its own before its heading (decision 1074); Desk.js shows this one only in a tab that a desk of before has told its apps to hide theirs
+    private static void Back(ref Html h)
     {
         h.Open(Tag.Button); h.Class("d-wc"u8); h.Class("d-wback"u8); h.Set(Attr.Type, "button"); h.Set(DataAct, "back"); h.AttrT(Attr.AriaLabel, "desk.back"); h.AttrT(Attr.Title, "desk.back");
-        if (room) h.Set(Attr.AriaDisabled, "true"); else h.Flag(Attr.Hidden);
+        h.Flag(Attr.Hidden);
         Icon.WriteSmall(ref h, Ic.ArrowLeft);
         h.Close(Tag.Button);
     }
@@ -81,10 +81,9 @@ public sealed class DeskWin(AppEntry app, DeskWindow place, IComponent body) : I
         if (Own) { h.Flag(DataFrame); h.Flag(DataOwn); }
         else if (framed && Live) { h.Flag(DataFrame); DeskDock.MarkDock(ref h, filled); }      // data-dock: what the app's manifest says, when it is known
         var a = app;
-        var room = !Own && framed && Live;
         var title = new Inline((ref Html w) =>
         {
-            Back(ref w, room);
+            Back(ref w);
             new AppIcon(filled).Write(ref w);
             w.Open(Tag.B); if (Bar is not null) w.Class("sr-only"u8); w.Text(Title is { Length: > 0 } ? Title : a.Name); w.Close(Tag.B);
             if (Bar is { } bar) { w.Open(Tag.Span); w.Class("d-wtools"u8); bar.Write(ref w); w.Close(Tag.Span); }
@@ -189,6 +188,9 @@ public sealed class DeskFrame(DeskState state, IReadOnlyList<AppEntry> apps, str
     /// <summary>The panel over the clock has three keys under its list (decision 1048): "Mark all read", "Clear all" and "All notifications", in place of the list's head and the link under the panel. For the base's own panel
     /// (<see cref="Notices"/> null); a host that writes its own list sets <see cref="NoticeList.Keys"/> on it. Default false.</summary>
     public bool NoticeKeys { get; init; }
+
+    /// <summary>The panel of the notices offers push on this device while it has none (decision 1079); set it only where push can work (<c>PasskeySite.Available</c>).</summary>
+    public bool OfferPush { get; init; }
 
     public int NoticeCount { get; init; }
 
@@ -559,6 +561,7 @@ public sealed class DeskFrame(DeskState state, IReadOnlyList<AppEntry> apps, str
         var panel = new AnchoredPopover(NoticesId, new Inline((ref Html p) =>
         {
             WritePhoneHead(ref p, caller, settings);
+            if (OfferPush) new PushSwitch { Offer = true }.Write(ref p);
             if (Notices is { } n) n.Write(ref p);
             else DeskPanel.Write(ref p, unread, NoticeKeys);
             DeskCalendar.Write(ref p, new TrayData { Zone = caller.Zone, DeviceZone = caller.DeviceZone });

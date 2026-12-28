@@ -110,6 +110,7 @@ public sealed class Assets
         var isStyle = path.EndsWith(".css", StringComparison.Ordinal);
         if (isScript || isStyle)
         {
+            bytes = Encoding.UTF8.GetBytes(isStyle ? LeanFiles.Style(Encoding.UTF8.GetString(bytes)) : LeanFiles.Script(Encoding.UTF8.GetString(bytes)));
             string Swap(string reference)
             {
                 if (reference.StartsWith("data:", StringComparison.Ordinal) || reference.StartsWith('#') || reference.Contains("://", StringComparison.Ordinal) || reference.StartsWith('/')) return reference;

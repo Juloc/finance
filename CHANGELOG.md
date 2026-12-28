@@ -15,6 +15,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - The newest shared base (2.0.1-dev.135): when JulOS refuses a permission, the page says why instead of showing the same page again.
 
 ## 1.0.5 (not released)
+- The newest shared base (2.0.1-dev.146): wide windows on a computer, the font no longer swaps after the first picture, and no page goes through the service worker.
 - The pictures of banks and merchants also load when the app is open in a window of JulOS.
 - Connecting a bank: a fault at the bank or the provider is called that, with what the bank said, and no longer "not allowed"; the page has a key to try again and nothing is cut off on a phone.
 - PayPal "pay in 30 days" counts once: the purchase counts, the bank's later debit to PayPal does not, also for what was there already. The debit says which purchase it paid, the purchase says when it was taken. "Not a transfer" on the debit makes it count again for good.
