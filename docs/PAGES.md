@@ -301,6 +301,13 @@ One picker, opened from the chip of a booking, from "Auswählen › Kategorie", 
 - A category the app guessed is not marked in the picker; the picker is only about choosing.
 - **Wish for the base** (the rule "Komponenten immer in base"): a part that Belege needs too, for its own categories. Until the base has it, Finanzen builds it in `lib.js` with a mark ("Stopgap until base: picker"), and replaces it when the part arrives.
 
+### Buchung von Hand (`/bookings/new`), as built (2026-12-28)
+
+- **What it is comes first:** Ausgabe, Einnahme or Umbuchung. The amount needs no sign; an expense typed with a minus is the same expense, an income with a minus is refused.
+- **Expense and income:** amount, day, counterparty, account (manual ones, own or shared for change) and the category with search. Purpose and note are folded. A day ahead is offered as a planned payment, with everything typed.
+- **Transfer:** "Von" and "Nach" among the person's own accounts. Two manual accounts get both bookings, linked. When a bank fills one of the two, only the manual one gets its booking, marked as a transfer; the bank's own is linked or offered under "Mögliche Umbuchungen". Between two accounts of banks there is nothing to book, and the form says so.
+- After saving, "Ansehen" in the message leads to the booking.
+
 ### Aufräumen (`/tidy`, first tab of Kategorien, Händler, Regeln), as built (2026-12-28)
 
 - **One payee after the other.** On top how many bookings wait and of how many payees, and the choice "Ohne Kategorie" or "Erraten". Left the payees, most bookings first, with sum, last day and what probably fits; right the open one. On a phone each payee is a tile with up to four keys that order all of its bookings at once; its name and "Ansehen" open the payee.

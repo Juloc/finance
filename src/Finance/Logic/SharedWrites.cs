@@ -66,6 +66,53 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         return seen.Count > 0 ? new Written<BookingDto>(who.Value, seen[0]) : Error.NotFound();
     }
 
+    /// <summary>
+    /// A transfer by hand between two of the person's OWN accounts, in the call's transaction. A manual account gets its leg; between two manual ones both legs are made and linked. The leg of an account a bank or a file fills is
+    /// never made here, it would stand twice when the bank reports it: the manual leg is marked as a transfer to that account, and its partner is linked or offered as any other pair is (a purchase of the same amount could be meant, so nothing is linked on the amount alone). Between two such accounts there is
+    /// nothing to book by hand.
+    /// </summary>
+    public async ValueTask<Result<BookingDto>> TransferAsync(SqlTx tx, Guid me, Guid fromId, Guid toId, DateOnly day, Money money, string purpose, string note, CancellationToken ct)
+    {
+        var db = new TxDb(tx);
+        await PersonLock.TakeAsync(db, me, ct);
+        await AccountLock.TakeAllAsync(db, me, ct);
+        var rows = await tx.QueryAsync("select id, name, source = 'manual', currency from accounts where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1), Manual: r.GetBoolean(2), Currency: r.GetString(3)), ct, me, new[] { fromId, toId });
+        if (rows.Count != 2) return Error.NotFound();
+        var (from, to) = (rows.Single(a => a.Id == fromId), rows.Single(a => a.Id == toId));
+        var v = new Validator();
+        if (!from.Manual && !to.Manual) v.Fail("toId", "booking.transfer_by_bank");
+        else if (!string.Equals(from.Currency, to.Currency, StringComparison.OrdinalIgnoreCase)) v.Fail("toId", "booking.transfer_currency");
+        if (v.Error is { } wrong) return wrong;
+
+        Booking? sent = null, got = null;
+        if (from.Manual)
+        {
+            var made = await bookings.AddManualInAsync(db, me, from.Id, day, Money.Of(-money.Amount, money.Currency).Value, to.Name, purpose, note, null, ct);
+            if (!made.Ok) return made.Error!;
+            sent = made.Value;
+        }
+        if (to.Manual)
+        {
+            var made = await bookings.AddManualInAsync(db, me, to.Id, day, money, from.Name, purpose, note, null, ct);
+            if (!made.Ok) return made.Error!;
+            got = made.Value;
+        }
+        // money between the person's own accounts has no category, also when a rule or a known name would give it one
+        await tx.ExecAsync("update bookings set category_id = null, category_source = null where user_id = $1 and id = any($2) and category_id is not null", ct, me, new[] { sent, got }.OfType<Booking>().Select(b => b.Id).ToArray());
+        if (sent is not null && got is not null)
+        {
+            var linked = await TransfersLogic.LinkAsync(tx, time, me, sent.Id, got.Id, "manual", ct);
+            if (!linked.Ok) return linked.Error!;
+        }
+        else
+        {
+            var marked = await TransfersLogic.MarkAsync(tx, time, me, (sent ?? got)!.Id, true, sent is not null ? to.Id : from.Id, ct);
+            if (!marked.Ok) return marked.Error!;
+            await TransfersLogic.LinkAutoAsync(tx, time, me, [fromId, toId], ct);
+        }
+        return await SeenAsync(db, me, (sent ?? got)!.Id, ct) is { } seen ? seen : Error.NotFound();
+    }
+
     public async ValueTask<Result<Resolved>> SplitAsync(SqlTx tx, Caller caller, Guid bookingId, IReadOnlyList<SplitLine> lines, DateTimeOffset? expected, CancellationToken ct)
     {
         var db = new TxDb(tx);

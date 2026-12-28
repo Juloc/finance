@@ -1,0 +1,24 @@
+# A booking by hand (made-up data): the kind gives the amount its direction, the category goes with it, and a transfer is one entry for both accounts.
+open /bookings/new
+fill Amount = 7.25
+fill Counterparty = Flow kiosk ${run}
+press Save
+expect text Booking saved.
+press Flow kiosk ${run}
+expect text −7.25
+open /bookings/new
+fill Income = yes
+fill Amount = 31.40
+fill Counterparty = Flow gift ${run}
+press Save
+expect text Booking saved.
+open /bookings?q=Flow%20gift%20${run}
+press Flow gift ${run}
+expect text 31.40
+expect no text −31.40
+open /bookings/new
+fill Transfer = yes
+fill Amount = 18.35
+press Save
+expect url /bookings/new
+expect no text Transfer saved.

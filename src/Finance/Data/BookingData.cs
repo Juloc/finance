@@ -2,7 +2,7 @@ using Base.Core;
 
 namespace Finance.Bookings;
 
-public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amount, string? Currency, string? Counterparty, string? Purpose, string? Note)
+public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amount, string? Currency, string? Counterparty, string? Purpose, string? Note, Guid? CategoryId = null)
 {
     /// <summary>The checked manual booking, or the error that names every wrong field. What is still to come is expected by contracts and budgets, not booked by hand; a booking of nothing moves no money.</summary>
     public Error? Check(DateOnly today, out Money? money, out string counterparty, out string purpose, out string note)
@@ -14,6 +14,26 @@ public sealed record BookingRequest(Guid? AccountId, DateOnly? Day, decimal? Amo
         if (Amount == 0) v.Fail("amount", "booking.zero");
         money = MoneyJson.Read(v, Amount, Currency);
         counterparty = v.OptionalText("counterparty", Counterparty, BookingLimits.Counterparty);
+        purpose = v.OptionalText("purpose", Purpose, BookingLimits.Purpose, multiline: true);
+        note = v.OptionalText("note", Note, BookingLimits.Note, multiline: true);
+        return v.Error;
+    }
+}
+
+/// <summary>A transfer by hand between two accounts of the person's own: the amount is what moves, always positive.</summary>
+public sealed record TransferRequest(Guid? FromId, Guid? ToId, DateOnly? Day, decimal? Amount, string? Currency, string? Purpose = null, string? Note = null)
+{
+    public Error? Check(DateOnly today, out Money? money, out string purpose, out string note)
+    {
+        var v = new Validator();
+        if (FromId is null) v.Fail("fromId", Validator.Required);
+        if (ToId is null) v.Fail("toId", Validator.Required);
+        else if (ToId == FromId) v.Fail("toId", "booking.same_account");
+        if (Day is not { } day) v.Fail("day", Validator.Required);
+        else if (day > today) v.Fail("day", "booking.future");
+        if (Amount == 0) v.Fail("amount", "booking.zero");
+        else if (Amount < 0) v.Fail("amount", Validator.NotValid);
+        money = MoneyJson.Read(v, Amount, Currency);
         purpose = v.OptionalText("purpose", Purpose, BookingLimits.Purpose, multiline: true);
         note = v.OptionalText("note", Note, BookingLimits.Note, multiline: true);
         return v.Error;

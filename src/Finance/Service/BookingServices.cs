@@ -77,7 +77,35 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
     {
         c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
         var made = await writes.BookAsync(c.Tx, c.Caller, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
-        return made.Ok ? made.Value.Value : made.Error!;
+        if (!made.Ok) return made.Error!;
+        if (c.In.CategoryId is not { } category) return made.Value.Value;
+        var booked = made.Value.Value;
+        var set = await writes.CategoriseAsync(c.Tx, c.Caller, booked.Id, category, false, booked.UpdatedAt, c.Ct);
+        // the person's own categories do not fit an account of somebody else
+        if (!set.Ok) return set.Error!.Kind == ErrorKind.NotFound ? NoCategory() : set.Error!;
+        return await SharedWrites.SeenAsync(new TxDb(c.Tx), c.UserId, booked.Id, c.Ct) is { } seen ? seen : Error.NotFound();
+    }
+
+    private static Error NoCategory()
+    {
+        var v = new Validator();
+        v.Fail("categoryId", "booking.category_elsewhere");
+        return v.Error!;
+    }
+}
+
+/// <summary>A transfer by hand between two accounts of the person's own (<see cref="SharedWrites.TransferAsync"/>): the answer is the leg that was booked, the outgoing one when both were.</summary>
+[Tool]
+public sealed class CreateTransfer(SharedWrites writes, TimeProvider time) : Service<TransferRequest, BookingDto>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
+
+    protected override Error? Validate(TransferRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _);
+
+    protected override async ValueTask<Result<BookingDto>> Run(Call<TransferRequest> c)
+    {
+        c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var purpose, out var note);
+        return await writes.TransferAsync(c.Tx, c.UserId, c.In.FromId!.Value, c.In.ToId!.Value, c.In.Day!.Value, money!, purpose, note, c.Ct);
     }
 }
 
