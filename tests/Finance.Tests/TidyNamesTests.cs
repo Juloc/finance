@@ -101,7 +101,7 @@ public class TidyNamesTests(FinanceApp app) : IClassFixture<FinanceApp>
         await PostAsync(p, "/tidy/merchants", ("take", group.Key + "|" + MerchantGroups.Hash("old")));
         Assert.Null(await MerchantOfAsync(one));
 
-        Assert.Equal((HttpStatusCode.SeeOther, "/tidy/merchants?done=1"), await PostAsync(p, "/tidy/merchants", box));
+        Assert.Equal((HttpStatusCode.SeeOther, "/tidy/merchants"), await PostAsync(p, "/tidy/merchants", box));
         Assert.Equal(("Drogerie Sonne", "Drogerie Sonne", null), (await MerchantOfAsync(one), await MerchantOfAsync(two), await MerchantOfAsync(other)));
         Assert.Equal("Drogerie Sonne", await MerchantOfAsync(await p.BookingAsync(account, "2026-11-04", -8m, "DROGERIE SONNE 9 NORD")));
         Assert.Empty(await OfAsync(p));
@@ -177,6 +177,7 @@ public class TidyNamesTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         await PostAsync(p, "/tidy/merchants", ("do", "apart"), ("key", group.Key));
         Assert.DoesNotContain("DROGERIE SONNE 0412", await HtmlAsync(p, "/tidy/merchants"));
+        Assert.Contains("/tidy/merchants?again=" + group.Key, await HtmlAsync(p, "/history"));
         await PostAsync(p, "/tidy/merchants?again=" + group.Key);
         Assert.Contains("DROGERIE SONNE 0412", await HtmlAsync(p, "/tidy/merchants"));
     }
@@ -229,11 +230,11 @@ public class TidyNamesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False(await HiddenAsync());
         await PostAsync(p, "/tidy/double", ("key", key), ("do", "same"));
         Assert.True(await HiddenAsync());
-        Assert.Contains("Zuletzt beantwortet", await HtmlAsync(p, "/tidy/double"));
-        await PostAsync(p, "/tidy/double", ("key", key), ("do", "back"));
+        Assert.Contains("Als eine Zahlung gespeichert", await HtmlAsync(p, "/history"));
+        await PostAsync(p, "/tidy/double?again=" + Uri.EscapeDataString(key));
         Assert.False(await HiddenAsync());
         await PostAsync(p, "/tidy/double", ("key", key), ("do", "two"));
         Assert.False(await HiddenAsync());
-        Assert.Contains("Keine doppelten Buchungen", await HtmlAsync(p, "/tidy/double"));
+        Assert.Contains("Keine Duplikate", await HtmlAsync(p, "/tidy/double"));
     }
 }

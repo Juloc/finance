@@ -12,15 +12,9 @@ using Finance.Merchants;
 
 namespace Finance.Services;
 
-/// <summary>What one press put together and can be taken apart again: the merchants of the step, and how many of the bank's texts.</summary>
-public sealed record TidyNameStep(Guid Id, string Name, int Merchants, int Texts);
+public sealed record TidyNamesView(IReadOnlyList<MerchantGroup> Groups, int InAll);
 
-public sealed record TidyNamesView(IReadOnlyList<MerchantGroup> Groups, IReadOnlyList<TidyNameStep> Steps)
-{
-    public int InAll { get; init; }
-}
-
-/// <summary>"Gleicher Händler": the groups of bank texts that probably mean one shop, those with the most bookings first, and the last steps. Two trips.</summary>
+/// <summary>"Gleicher Händler": the groups of bank texts that probably mean one shop, those with the most bookings first. Two trips.</summary>
 [NoTool("feeds the page; the tools read and change merchants one by one")]
 public sealed class ReadTidyNames : Service<None, TidyNamesView>
 {
@@ -33,12 +27,9 @@ public sealed class ReadTidyNames : Service<None, TidyNamesView>
         var known = batch.Add(MerchantGroups.MerchantsSql, MerchantGroups.ReadMerchant, c.UserId);
         var offers = batch.Add(MerchantGroups.OffersSql, MerchantGroups.ReadOffer, c.UserId);
         var apart = batch.Add(MerchantGroups.ApartSql, r => r.GetString(0), c.UserId);
-        var steps = batch.Add(
-            "select batch_id, min(name), count(*), array_agg(texts) from tidy_name_steps where user_id = $1 and undone_at is null group by 1 order by max(created_at) desc, 1 limit 5",
-            r => new TidyNameStep(r.GetGuid(0), r.GetString(1), (int)r.GetInt64(2), r.GetFieldValue<int[]>(3).Sum()), c.UserId);
         await batch.RunAsync(c.Ct);
         var groups = MerchantGroups.Build(names.Items, known.Items, offers.Items, apart.Items.ToHashSet(StringComparer.Ordinal));
-        return new TidyNamesView([.. groups.Take(MerchantGroups.Most)], steps.Items) { InAll = groups.Count };
+        return new TidyNamesView([.. groups.Take(MerchantGroups.Most)], groups.Count);
     }
 }
 

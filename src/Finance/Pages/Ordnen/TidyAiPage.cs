@@ -43,7 +43,7 @@ public sealed class TidyAiPage(ReadTidyAiSettings read, SaveTidyAiSettings save,
     public override void Define(PageBody page)
     {
         page.Title("ai.title").Back("/settings").Layout("narrow stack");
-        page.Add(new Piece((ref Html h) => h.Use(TidyWords.Css)));
+        page.Add(new Piece((ref Html h) => h.Use(TidyShell.Css)));
         page.Add(AiTabs.Bar(options, Address));
         var accounts = _now.Accounts.SelectMany(a => new IComponent[]
         {

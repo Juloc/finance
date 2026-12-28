@@ -172,6 +172,7 @@
 /tidy?what=offers
 /tidy/merchants
 /tidy/double
+/history
 /settings/tidy-ai
 /free
 /free/edit

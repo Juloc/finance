@@ -8,6 +8,7 @@
 /tidy
 /tidy/merchants
 /tidy/double
+/history
 /contracts
 /planned/new
 /budgets

@@ -1312,12 +1312,13 @@ Where the build departed from or filled in the text above; nothing here changes 
 
 ### 13.12 Tidy up (2026-12-28)
 
-- **What waits** is grouped by *payee and direction* (`PayeeKey`: the merchant, else the normalized name, else the single booking): bookings without a category, or, under "Erraten", those the catalogue guessed (`category_source = 'catalog'`). Money in and money out of one payee are two rows, because they never mean the same category. At most 60 payees and 100 bookings of the open one are read.
+- **What waits** is grouped by *payee and direction* (`PayeeKey`: the merchant, else the normalized name, else the single booking): bookings without a category, or, under "Zu prüfen", those the catalogue guessed (`category_source = 'catalog'`). Money in and money out of one payee are two rows, because they never mean the same category. At most 60 payees and 100 bookings of the open one are read.
 - **The offer** (`TidySuggest`) is a count, not a guess of the app: the category most bookings of this payee have, else of payees with the same first word (four letters or more); a tie offers nothing.
-- **One step** (`OrderPayee`) gives the chosen bookings the category (`manual`) and, with "Künftig immer so", teaches the same rule a single booking teaches (13.4) and lets it work on the rest. Ids of another payee, account or person are left out without a word.
-- **"Ist eine Umbuchung"** stands among the keys: the bookings are marked as transfers instead of getting a category, as on one booking (`transfer_source = 'manual'`), and "Künftig immer so" remembers it as a transfer rule without a target. Taken back, a booking that found its other side since stays a transfer.
+- **One step** (`OrderPayee`) gives the chosen bookings the category (`manual`) and, with "Für künftige Buchungen merken", teaches the same rule a single booking teaches (13.4) and lets it work on the rest. Ids of another payee, account or person are left out without a word.
+- **"Umbuchung"** stands among the keys: the bookings are marked as transfers instead of getting a category, as on one booking (`transfer_source = 'manual'`), and the same switch remembers it as a transfer rule without a target. Taken back, a booking that found its other side since stays a transfer.
 - **The way back** (`UndoTidyStep`): `tidy_steps` and `tidy_step_bookings` keep for 90 days what each booking had before and after, and what the rule said before. Only a booking that still has what the step gave it goes back; what the person changed since stays. Not in the export: it is a way back, no data of the person.
-- **One look, by the width of the window:** from 900 px on the payees are a list beside the open one, below that each payee is a tile with its likely categories as keys. Both are in the page and the style sheet shows one, so nothing jumps.
+- **The history** (`ReadHistory`, `/history`) is read from what the way back needs anyway: `tidy_steps`, `tidy_name_steps` and the answers `double:` and `names:` in `hint_answers`. What one press did is one entry. Nothing is written for it.
+- **Looks** (`LookServices`): the pages have three each, switched by an administrator (13.12 and 13.14: `tidy`, `tidy-list`, `history`). The services and the forms are the same in all.
 
 ### 13.13 The AI proposes, the person takes (2026-12-28)
 
@@ -1334,7 +1335,7 @@ Where the build departed from or filled in the text above; nothing here changes 
 - **The AI** (`MerchantAi`, purpose `tidy.merchants`): one question a run with at most 200 texts and the names of 150 merchants, cleaned as in 13.13, without the accounts hidden from it, and none while there is no new text. It answers a name and our own numbers. `tidy_name_offers` keeps the answer for 60 days. The weekly look (`tidy.ai_weekly`) asks this too.
 - **Never more than was shown:** a group whose spelling would win a text from another merchant is not proposed; a text a spelling takes along stands in the group. The form carries a stamp of what was shown, a group that changed since is passed over. A text left out that holds a chosen one is refused (`merchant.holds`), because the spelling would find it anyway.
 - **Taking** (`MerchantStore.GatherAsync`) makes the merchant or adds to the one there is, gives it only the spellings that are needed (the name itself when all it finds is in the group, so further branches follow by themselves) and decides the bookings again once. Categories by hand stay.
-- **The way back** (`tidy_name_steps`, 90 days): what one press took goes back with one press. A made merchant that was used, changed or merged since stays (`merchant.used_since`). "Not the same" is an answer in `hint_answers` (`names:<key>`), which goes with the export.
+- **The way back** (`tidy_name_steps`, 90 days): what one press took goes back with one press. A made merchant that was used, changed or merged since stays (`merchant.used_since`). "Getrennt lassen" is an answer in `hint_answers` (`names:<key>`), which goes with the export.
 - **Duplicates** (`ReadTidyDoubles`) is the question of 16.4 as a list, all pairs (at most 300) where Start asks about 20; rule and answers are the same, no AI is asked.
 
 ## 14. Milestone 4: contracts and budgets, and the expected future

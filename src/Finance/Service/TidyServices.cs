@@ -30,17 +30,7 @@ public sealed record TidyBooking(Guid Id, DateOnly? Day, decimal Amount, string 
 /// <summary>The payee that is open, with its newest bookings (at most <see cref="ReadTidyPage.MostBookings"/>).</summary>
 public sealed record TidyOpen(TidyGroup Group, IReadOnlyList<TidyBooking> Bookings);
 
-/// <summary>What one press did and what can be taken back: a step, or all steps of <see cref="Payees"/> payees that were taken together (then without a category when there were several).</summary>
-public sealed record TidyStep(Guid Id, string Name, Guid? CategoryId, int Count, bool Learned, int Payees)
-{
-    /// <summary>The step said "these are transfers"; it gave no category.</summary>
-    public bool Transfer { get; init; }
-}
-
-public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups, long GroupsInAll, long BookingsInAll, TidyOpen? Open, IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<(Guid Id, bool In)> Often, long Others)
-{
-    public IReadOnlyList<TidyStep> Steps { get; init; } = [];
-}
+public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups, long GroupsInAll, long BookingsInAll, TidyOpen? Open, IReadOnlyList<ChoiceCategory> Categories, IReadOnlyList<(Guid Id, bool In)> Often, long Others);
 
 /// <summary>
 /// "Aufräumen": who was paid, with the bookings that have no category (or one the app guessed), those with the most bookings first, the category to offer for each, and the bookings of the one that is open. Two trips: the groups with
@@ -73,12 +63,6 @@ public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
         var categories = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id",
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId);
         var others = batch.Add($"select count(*) from bookings b where {TidyWaits.Sql(what == TidyWhat.Guessed ? TidyWhat.Open : TidyWhat.Guessed)}", r => r.GetInt64(0), c.UserId);
-        var steps = batch.Add(
-            """
-            select x.id, x.name, x.category, (select count(*) from tidy_step_bookings t join tidy_steps s on s.user_id = $1 and s.id = t.step_id where t.user_id = $1 and coalesce(s.batch_id, s.id) = x.id), x.learned, x.payees, x.transfer
-            from (select coalesce(s.batch_id, s.id) as id, min(s.name) as name, case when count(distinct s.category_id) = 1 and bool_and(s.transfer is null) then (array_agg(s.category_id))[1] end as category, bool_or(s.rule_id is not null or s.transfer = 'always') as learned, bool_and(s.transfer is not null) as transfer, count(*) as payees, max(s.created_at) as at
-                  from tidy_steps s where s.user_id = $1 and s.undone_at is null group by 1 order by at desc, id desc limit 5) x order by x.at desc, x.id desc
-            """, r => new TidyStep(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), (int)r.GetInt64(3), r.GetBoolean(4), (int)r.GetInt64(5)) { Transfer = r.GetBoolean(6) }, c.UserId);
         await batch.RunAsync(c.Ct);
 
         // the open one was read first so that it is there however many come before it; it stands in the list where it belongs
@@ -121,7 +105,7 @@ public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
         }
         var one = open is null ? null : new TidyOpen(list.First(g => g.Key == open), bookings.Items);
         List<(Guid Id, bool In)> use = [.. often.Items.Where(o => active.Contains(o.Id))];
-        return new TidyPageView(what, list, groupsInAll, bookingsInAll, one, categories.Items, use, others.Items[0]) { Steps = steps.Items };
+        return new TidyPageView(what, list, groupsInAll, bookingsInAll, one, categories.Items, use, others.Items[0]);
     }
 }
 
@@ -262,7 +246,8 @@ public sealed class OrderPayee(TidyWork work) : Service<TidyOrder, TidyDone>
 /// <summary>The proposals the person takes: each payee with the category that stood beside it on the page (<see cref="TidyTarget.Transfer"/>: a transfer).</summary>
 public sealed record TidyTake(IReadOnlyList<(string Payee, Guid Category)> Items);
 
-public sealed record TidyTaken(int Payees, int Bookings);
+/// <summary>What was taken, with what its steps have in common (<see cref="UndoTidyStep"/>).</summary>
+public sealed record TidyTaken(Guid Batch, int Payees, int Bookings);
 
 /// <summary>Takes proposals: every payee as one step with its rule ("Künftig immer so"), all of them one batch that goes back with one press. A payee that is ordered already, or a category that is gone, is passed over.</summary>
 [NoTool("the person takes on the page what was proposed there")]
@@ -286,7 +271,7 @@ public sealed class TakeTidyOffers(TidyWork work) : Service<TidyTake, TidyTaken>
             payees++;
             bookings += done.Value.Count;
         }
-        return payees == 0 ? Error.NotFound() : new TidyTaken(payees, bookings);
+        return payees == 0 ? Error.NotFound() : new TidyTaken(batch, payees, bookings);
     }
 }
 

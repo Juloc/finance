@@ -93,10 +93,10 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         (string, string)[] form = [("do", "take"), ("take", home + "|o.n.PFLANZENHOF ZWEI"), ("take", home + "|o.n.SCHUSTER DREI")];
         await PostAsync(stranger, "/tidy?what=offers", form);
         Assert.Null(await CategoryAsync(one));
-        Assert.Equal((HttpStatusCode.SeeOther, "/tidy?what=offers&done=1"), await PostAsync(p, "/tidy?what=offers", form));
+        Assert.Equal((HttpStatusCode.SeeOther, "/tidy?what=offers"), await PostAsync(p, "/tidy?what=offers", form));
         Assert.Equal(("housing", "housing", null), (await CategoryAsync(one), await CategoryAsync(two), await CategoryAsync(secret)));
         Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from category_rules where user_id = $1", None, p.Id));
-        Assert.Contains("2 Empfänger: Wohnen", await HtmlAsync(p, "/tidy?what=offers&done=1"));
+        Assert.Contains("Wohnen · 2 Buchungen", await HtmlAsync(p, "/history"));
 
         // money between the person's own accounts can be proposed too, and goes back with the rest
         var own = await p.BookingAsync(open, "2026-11-04", -50m, "Mein Sparkonto Beispiel");
@@ -126,7 +126,7 @@ public class TidyAiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var asked = new List<string>();
         await Answering(asked, "Wohnen").RunAsync(p.Id, JobProgress.None, None);
         Assert.Empty(asked);
-        Assert.Contains("wie bisher bei dir", await HtmlAsync(p, "/tidy?what=offers"));
+        Assert.Contains("wie frühere Buchungen", await HtmlAsync(p, "/tidy?what=offers"));
 
         await p.BookingAsync(account, "2026-11-03", -7m, "Schuster Drei");
         var talk = await new TidyAi(app.Db, (_, _, _, _) => Task.FromResult<Result<string>>("No list today."), TimeProvider.System).RunAsync(p.Id, JobProgress.None, None);

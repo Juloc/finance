@@ -12,42 +12,48 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Aufräumen › Gleicher Händler (PAGES.md): bank texts that probably mean one shop, all ticked; one press puts them together, one takes them apart again. "Ändern" opens a group with its name and texts.
-/// Each row has every key of its own (<see cref="NameRows"/>).
+/// Aufräumen › Händler (PAGES.md): bank texts that probably mean one shop. One press puts a group together, the ticked ones or all; "Getrennt lassen" ends a proposal. The message takes back what was done, and it stands in the history
+/// (<see cref="HistoryPage"/>). "Ändern" opens a group with its name and texts. Three looks (<see cref="TidyList"/>).
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 64 * 1024)]
-public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob) : Page
+public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTidyNames undo, KeepTidyNamesApart apart, StartMerchantAi ask, ReadJob readJob, ReadLooks looks) : Page
 {
     public const string Address = "/tidy/merchants";
 
     private TidyNamesView _view = null!;
-    private bool _write, _done;
+    private bool _write, _admin;
+    private char _look = Looks.First;
+    private string? _at;
     private (Guid Id, JobView? View)? _job;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        _done = c.Query("done") == "1";
+        _at = c.Query("at");
+        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.TidyList];
         if (c.QueryGuid("job") is { } job) _job = (job, await c.Run(readJob, new ById(job)) is { Ok: true } found ? found.Value : null);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        var home = HistoryPage.Back(c, Address);
         if (Guid.TryParse(c.Query("undo"), out var step))
         {
             var back = await c.Run(undo, new TidyUndo(step));
-            return back.Ok ? PageResult.Redirect(Address, "tidyup.undone")
-                : back.Error!.Code == "merchant.used_since" ? PageResult.Redirect(Address, "err.merchant.used_since")
-                : back.Error.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.undone_gone") : PageResult.Fail(back.Error);
+            return back.Ok ? PageResult.Redirect(home, "tidyup.undone")
+                : back.Error!.Code == "merchant.used_since" ? PageResult.Redirect(home, "err.merchant.used_since")
+                : back.Error.Kind == ErrorKind.NotFound ? PageResult.Redirect(home, "tidyup.undone_gone") : PageResult.Fail(back.Error);
         }
         if (c.Query("again") is { Length: > 0 } key)
         {
             var again = await c.Run(apart, new TidyNamesApart(key, true));
-            return again.Ok ? PageResult.Redirect(Address, "tidyup.undone") : again.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.undone_gone") : PageResult.Fail(again.Error);
+            return again.Ok ? PageResult.Redirect(home, "tidyup.undone") : again.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(home, "tidyup.undone_gone") : PageResult.Fail(again.Error);
         }
+        var here = TidyShell.After(Address, form.Get("next"));
         switch (form.Get("do"))
         {
             case "ask":
@@ -56,113 +62,75 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
                 if (started.Ok) return PageResult.Redirect(Address + "?job=" + started.Value.ToString("D"));
                 return started.Error!.Code == AiCodes.Off ? PageResult.Redirect(AiCard.Address + "?next=" + Uri.EscapeDataString(Address), "tidyup.ai_off") : PageResult.Fail(started.Error);
             }
-            case "apart": return await Apart(c, apart, form.Get("key"));
+            case "apart": return await Apart(c, apart, form.Get("key"), here);
             default:
             {
                 // each box holds the group and how it looked, so that what the person saw is what happens
                 var items = form.GetAll("take").Select(x => x.Split('|')).Where(x => x.Length == 2).Select(x => new TidyNameItem(x[0], x[1])).ToList();
-                if (items.Count == 0) return PageResult.Redirect(Address, "tidyup.none_ticked");
+                if (items.Count == 0) return PageResult.Redirect(here, "tidyup.none_ticked");
                 var taken = await c.Run(take, new TidyNamesTake(items));
-                return taken.Ok ? PageResult.Redirect(Address + "?done=1") : Refused(taken.Error!);
+                return taken.Ok ? Done(here, taken.Value) : Refused(taken.Error!);
             }
         }
     }
 
+    internal static PageResult Done(string here, TidyNamesDone done) =>
+        PageResult.Redirect(here, TidyPage.Said("tidyup.names_done", done.Merchants), [("n", done.Merchants)], new HintAction(Address + "?undo=" + done.Step.ToString("D"), "common.undo", Post: true));
+
     internal static PageResult Refused(Error error) => error.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.names_gone") : PageResult.From(error);
 
-    internal static async ValueTask<PageResult> Apart(PageContext c, KeepTidyNamesApart apart, string key)
+    internal static async ValueTask<PageResult> Apart(PageContext c, KeepTidyNamesApart apart, string key, string here)
     {
         var kept = await c.Run(apart, new TidyNamesApart(key));
-        return kept.Ok ? PageResult.Redirect(Address, "tidyup.names_apart", action: new HintAction(Address + "?again=" + key, "common.undo", Post: true))
+        return kept.Ok ? PageResult.Redirect(here, "tidyup.names_apart", action: new HintAction(Address + "?again=" + key, "common.undo", Post: true))
             : kept.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.names_gone") : PageResult.Fail(kept.Error);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("tidyup.title").Layout("stack").HeadUnseen();
-        page.Add(new Piece((ref Html h) => { h.Use(TidyWords.Css); h.Use(TidyWords.Js); }));
-        page.Add(new El(Tag.Div, new OrderCapsule("tidyup")).Class("tu-top"));
-        page.Add(TidyWords.Top(Address, _view.InAll, _view.InAll == 1 ? "tidyup.head_name" : "tidyup.head_names"));
-        if (_write) page.Add(TidyWords.Bar(_view.Groups.Count == 0 ? null : (NameRows.FormId, "tidyup.names_take_all"), new Form(Address, new Button("tidyup.names_ai", ButtonKind.Tonal) { IconName = Ic.Spark, Name = "do", Value = "ask" }) { Layout = "" }));
-        if (_done && _write && _view.Steps.Count > 0) page.Add(new Piece((ref Html h) => Last(ref h, _view.Steps[0])));
+        const string form = "tidy-names", all = "tidy-names-all";
+        page.Title("tidyup.title").Layout("stack");
+        page.Add(TidyShell.Head(Address, _view.InAll, TidyPage.Said("tidyup.head_names", _view.InAll), 0, _admin ? new LookSwitch(Looks.TidyList, _look, Address) : null));
+        if (_write) page.Add(TidyShell.Asking(Address));
         if (_job is { View: not { State: "done" } } running) page.Add(JobAddress.Region(running.Id, running.View, Address, Address));
         else if (_job is { View.Result: TidyOffered { Count: 0 } }) page.Add(Notice.Info("tidyup.names_ai_none"));
         if (_view.Groups.Count == 0)
         {
             if (_job is not { View.State: "running" }) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.names_title", "tidyup.none.names")));
+            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai", null));
+            return;
         }
-        else
+        var items = _view.Groups.Select(Item).ToList();
+        page.Add(new TidyList(_look, form, "tidyup.names_who", "tidyup.names_texts", items, _at, _write));
+        if (_view.InAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.names_shown", ("n", TidyShell.Number(_view.Groups.Count)), ("of", TidyShell.Number(_view.InAll)))));
+        if (!_write) return;
+        page.Add(new Form(Address, new HiddenField("do", "take")) { Layout = "", Id = form });
+        page.Add(new Form(Address, [new HiddenField("do", "take"), .. items.Select(i => new HiddenField("take", i.Box!))]) { Layout = "", Id = all });
+        page.Add(TidyShell.Bar(new Button("tidyup.names_take_all", ButtonKind.Primary) { IconName = Ic.Check, FormId = all }, "tidyup.names_ai", TidyList.Skip(_look, Address, items, _at),
+            (form, [new Button("tidyup.names_take", ButtonKind.Primary) { IconName = Ic.Check, FormId = form }])));
+    }
+
+    private static TidyItem Item(MerchantGroup g) => new(g.Key, new Avatar(g.Name) { Square = true }, g.Name, new Piece((ref Html h) =>
         {
-            page.Add(new NameRows(_view.Groups, _write));
-            if (_view.InAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.names_shown", ("n", TidyWords.Number(_view.Groups.Count)), ("of", TidyWords.Number(_view.InAll)))));
-        }
-        if (_write && _view.Steps.Count > 0)
-            page.Add(new Card("tidyup.names_last", new RowList(_view.Steps.Select(s => new ListRow(new Lead(Ic.Check), new Piece((ref Html w) => w.Text(Name(w, s))), new Piece((ref Html w) => w.Text(Texts(w, s.Texts))),
-                new PostButton(Address + "?undo=" + s.Id.ToString("D"), "common.undo") { IconName = Ic.Refresh, Mini = true })))));
-    }
-
-    private static string Name(in Html h, TidyNameStep s) => s.Merchants == 1 ? s.Name : h.Plain("tidyup.merchants_n").Replace("{n}", TidyWords.Number(s.Merchants), StringComparison.Ordinal);
-
-    internal static string Texts(in Html h, int n) => h.Plain(n == 1 ? "tidyup.text_one" : "tidyup.texts_n").Replace("{n}", TidyWords.Number(n), StringComparison.Ordinal);
-
-    internal static string Line(in Html h, MerchantGroup g) => Texts(h, g.Names.Count) + " · " + TidyWords.Count(h, (int)g.Bookings);
-
-    /// <summary>Why these are proposed: the same words, the AI, or a merchant there is already.</summary>
-    internal static string Why(MerchantGroup g) => g.Merchant is not null ? "tidyup.why_known" : g.ByAi ? "tidyup.by_ai" : "tidyup.why_words";
-
-    private static void Last(ref Html h, TidyNameStep step)
-    {
-        h.Open(Tag.Div); h.Class("tu-last"u8); h.Set(Attr.Role, "status");
-        h.Open(Tag.Span); h.Class("tu-ok"u8); Icon.Write(ref h, Ic.Check); h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("tu-said"u8);
-        h.Open(Tag.B); h.Text(Name(h, step)); h.Close(Tag.B); h.Open(Tag.Small); h.T("tidyup.names_done"); h.Close(Tag.Small);
-        h.Close(Tag.Span);
-        new PostButton(Address + "?undo=" + step.Id.ToString("D"), "common.undo") { IconName = Ic.Refresh, Mini = true }.Write(ref h);
-        h.Close(Tag.Div);
-    }
+            h.Text(TidyShell.Count(h, (int)g.Bookings)); h.Text(" · "); h.T(g.Merchant is not null ? "tidyup.why_known" : g.ByAi ? "tidyup.by_ai" : "tidyup.why_words");
+        }),
+        new Piece((ref Html h) => h.T("tidyup.texts_n", "n", TidyShell.Number(g.Names.Count))), new Piece((ref Html h) => Tiles(ref h, g)), next =>
+        [
+            TidyShell.Key(Address, "tidyup.names_take", Ic.Check, ButtonKind.Tonal, next, ("do", "take"), ("take", g.Key + "|" + g.Stamp)),
+            new LinkButton(TidyNamePage.Href(g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Dialog = true },
+            TidyShell.Key(Address, "tidyup.names_no", Ic.X, ButtonKind.Quiet, next, ("do", "apart"), ("key", g.Key)),
+        ]) { Box = g.Key + "|" + g.Stamp };
 
     /// <summary>The bank's texts of a group, each a small tile with how often it stands on a booking.</summary>
-    internal static void Tiles(ref Html h, MerchantGroup g, int most)
+    private static void Tiles(ref Html h, MerchantGroup g)
     {
         h.Open(Tag.Span); h.Class("tu-tiles"u8);
-        foreach (var n in g.Names.Take(most))
-        {
-            h.Open(Tag.Span); h.Open(Tag.Span); h.Text(n.Example); h.Close(Tag.Span); h.Open(Tag.Small); h.Text(n.Count.ToString(CultureInfo.InvariantCulture) + "×"); h.Close(Tag.Small); h.Close(Tag.Span);
-        }
-        if (g.Names.Count > most) { h.Open(Tag.Span); h.Text("+" + (g.Names.Count - most).ToString(CultureInfo.InvariantCulture)); h.Close(Tag.Span); }
+        foreach (var n in g.Names) { h.Open(Tag.Span); h.Open(Tag.Span); h.Text(n.Example); h.Close(Tag.Span); h.Open(Tag.Small); h.Text(TidyShell.Number(n.Count) + "×"); h.Close(Tag.Small); h.Close(Tag.Span); }
         h.Close(Tag.Span);
     }
 }
 
-/// <summary>The groups, all ticked for the key over them; each row has its own keys too: put together, change, not the same. Columns on a wide window, a tile with large keys on a phone.</summary>
-internal sealed class NameRows(IReadOnlyList<MerchantGroup> groups, bool write) : IComponent
-{
-    public const string FormId = "tidy-names";
-
-    public void Write(ref Html h)
-    {
-        if (write) new Form(TidyNamesPage.Address, new HiddenField("do", "take")) { Layout = "", Id = FormId }.Write(ref h);
-        TidyWords.Open(ref h, "tidyup.names_who", "tidyup.names_texts");
-        foreach (var g in groups)
-        {
-            h.Open(Tag.Li);
-            TidyWords.Who(ref h, write ? (FormId, g.Key + "|" + g.Stamp) : null, new Avatar(g.Name) { Square = true }, g.Name, TidyNamesPage.Line(h, g), TidyNamesPage.Why(g));
-            TidyNamesPage.Tiles(ref h, g, 4);
-            if (write)
-            {
-                h.Open(Tag.Div); h.Class("tu-row-keys"u8);
-                new Form(TidyNamesPage.Address, new HiddenField("take", g.Key + "|" + g.Stamp), new Button("tidyup.names_take", ButtonKind.Tonal) { IconName = Ic.Check, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
-                new LinkButton(TidyNamePage.Href(g.Key), "tidyup.change", ButtonKind.Quiet) { IconName = Ic.Edit, Size = ButtonSize.Small, Dialog = true }.Write(ref h);
-                new Form(TidyNamesPage.Address, new HiddenField("do", "apart"), new HiddenField("key", g.Key), new Button("tidyup.names_no", ButtonKind.Quiet) { IconName = Ic.X, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
-                h.Close(Tag.Div);
-            }
-            h.Close(Tag.Li);
-        }
-        TidyWords.Close(ref h);
-    }
-}
-
-/// <summary>One group before it is put together: its name, and which of the bank's texts belong to it. "Nicht derselbe" ends the proposal.</summary>
+/// <summary>One group before it is put together: its name, and which of the bank's texts belong to it. "Getrennt lassen" ends the proposal.</summary>
 [Page("/tidy/merchants/{key}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 public sealed class TidyNamePage(ReadTidyNames read, TakeTidyNames take, KeepTidyNamesApart apart) : Page
 {
@@ -181,10 +149,9 @@ public sealed class TidyNamePage(ReadTidyNames read, TakeTidyNames take, KeepTid
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var key = c.Route("key") ?? "";
-        if (form.Get("do") == "apart") return await TidyNamesPage.Apart(c, apart, key);
+        if (form.Get("do") == "apart") return await TidyNamesPage.Apart(c, apart, key, TidyNamesPage.Address);
         var taken = await c.Run(take, new TidyNamesTake([new TidyNameItem(key, form.Get("stamp"), form.Get("name") is { Length: > 0 } name ? name : null, form.GetAll("names"))]));
-        // from the dialog the page below stays as it is, so the way back is in the message
-        return taken.Ok ? PageResult.Redirect(TidyNamesPage.Address, "tidyup.names_done", action: new HintAction(TidyNamesPage.Address + "?undo=" + taken.Value.Step.ToString("D"), "common.undo", Post: true)) : taken.Error!.Code == "merchant.holds" ? PageResult.Again(taken.Error) : TidyNamesPage.Refused(taken.Error);
+        return taken.Ok ? TidyNamesPage.Done(TidyNamesPage.Address, taken.Value) : taken.Error!.Code == "merchant.holds" ? PageResult.Again(taken.Error) : TidyNamesPage.Refused(taken.Error);
     }
 
     public override void Define(PageBody page)

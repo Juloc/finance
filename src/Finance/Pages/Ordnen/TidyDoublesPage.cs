@@ -8,86 +8,80 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// Aufräumen › Doppelte (PAGES.md): every pair of bookings that may be one payment, with both answers beside it, and the last answers with their way back. The same question stands on Start one at a time (<see cref="SamePaymentPage"/>).
-/// Two versions, the switch is for an administrator only: a list, or a card for each pair with the two bookings side by side.
+/// Aufräumen › Duplikate (PAGES.md): every pair of bookings that may be one payment, with both answers beside it. The same question stands on Start one at a time (<see cref="SamePaymentPart"/>). The message takes an answer back, and it
+/// stands in the history (<see cref="HistoryPage"/>). Three looks (<see cref="TidyList"/>).
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer) : Page
+public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer, ReadLooks looks) : Page
 {
     public const string Address = "/tidy/double";
 
-    private TidyDoublesView _view = null!;
-    private bool _write;
+    private IReadOnlyList<TidyDouble> _pairs = [];
+    private bool _write, _admin;
+    private char _look = Looks.First;
+    private string? _at;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
+        _admin = c.Allows(FinanzenHost.Perm.Admin);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _view = r.Value;
+        _pairs = r.Value;
+        _at = c.Query("at");
+        if (_admin && await c.Run(looks, new None()) is { Ok: true } l) _look = l.Value[Looks.TidyList];
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         // only the question of this page: the same service answers the other hints too
+        if (c.Query("again") is { Length: > 0 } again)
+        {
+            var home = HistoryPage.Back(c, Address);
+            if (!SamePayment.TryKey(again, out _, out _)) return PageResult.Redirect(home, "tidyup.undone_gone");
+            var back = await c.Run(unanswer, new HintDismiss(again));
+            return back.Ok ? PageResult.Redirect(home, "tidyup.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(home, "tidyup.undone_gone") : PageResult.Fail(back.Error);
+        }
         var key = form.Get("key");
         if (!SamePayment.TryKey(key, out _, out _)) return PageResult.Redirect(Address, "tidyup.doubles_gone");
-        var choice = form.Get("do");
-        var done = choice == "back" ? await c.Run(unanswer, new HintDismiss(key)) : await c.Run(answer, new HintAnswer(key, choice == "same" ? HintStore.Done : HintStore.Ignored));
+        var same = form.Get("do") == "same";
+        var done = await c.Run(answer, new HintAnswer(key, same ? HintStore.Done : HintStore.Ignored));
         if (!done.Ok) return done.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.doubles_gone") : PageResult.Fail(done.Error);
-        return PageResult.Redirect(Address, choice switch { "back" => "tidyup.undone", "same" => "same.hidden", _ => "same.two_noted" });
+        return PageResult.Redirect(TidyShell.After(Address, form.Get("next")), same ? "same.hidden" : "same.two_noted", action: new HintAction(Address + "?again=" + Uri.EscapeDataString(key), "common.undo", Post: true));
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("tidyup.title").Layout("stack").HeadUnseen();
-        page.Add(new Piece((ref Html h) => h.Use(TidyWords.Css)));
-        page.Add(new El(Tag.Div, new OrderCapsule("tidyup")).Class("tu-top"));
-        page.Add(TidyWords.Top(Address, _view.Open.Count, _view.Open.Count == 1 ? "tidyup.head_double" : "tidyup.head_doubles"));
-        if (_view.Open.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
-        else page.Add(new Piece(Open));
-        if (_view.Answered.Count > 0)
-            page.Add(new Card("tidyup.doubles_last", new RowList(_view.Answered.Select(d => new ListRow(new Lead(d.Answer == HintStore.Done ? Ic.Check : Ic.X), new Piece((ref Html h) => h.Text(Name(d))),
-                new Piece((ref Html h) => { h.T(d.Answer == HintStore.Done ? "tidyup.double_same" : "tidyup.double_two"); h.Text(" · "); h.Text(AnalysisWords.Day(h, d.Pair.Sides[0].Day)); h.Text(" · "); h.Text(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency)); }),
-                _write ? [new PostButton(Address, "common.undo") { IconName = Ic.Refresh, Mini = true, Fields = [("do", "back"), ("key", d.Pair.Key)] }] : [])))));
+        page.Title("tidyup.title").Layout("stack");
+        page.Add(TidyShell.Head(Address, _pairs.Count, TidyPage.Said("tidyup.head_doubles", _pairs.Count), 0, _admin ? new LookSwitch(Looks.TidyList, _look, Address) : null));
+        var items = _pairs.Select(Item).ToList();
+        if (items.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
+        else page.Add(new TidyList(_look, "tidy-doubles", "tidyup.payees", "nav.bookings", items, _at, _write));
+        if (_write) page.Add(TidyShell.Bar(null, null, TidyList.Skip(_look, Address, items, _at)));
     }
 
     private static string Name(TidyDouble d) => d.Pair.Sides.OrderByDescending(s => s.Kept).Select(s => s.Counterparty).FirstOrDefault(n => n.Length > 0) ?? "–";
 
-    private void Open(ref Html h)
+    private static TidyItem Item(TidyDouble d)
     {
-        h.Open(Tag.Ul); h.Class("tu-pairs"u8);
-        foreach (var d in _view.Open)
+        var both = new Piece((ref Html h) =>
         {
-            h.Open(Tag.Li);
-            h.Open(Tag.Div); h.Class("tu-card-head"u8);
-            h.Open(Tag.B); h.Text(Name(d)); h.Close(Tag.B);
-            h.Open(Tag.B); h.Class("tu-sum"u8); h.Text(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency)); h.Close(Tag.B);
-            h.Open(Tag.Small); h.Text(d.Account); h.Close(Tag.Small);
-            h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("tu-two"u8);
             for (var i = 0; i < d.Pair.Sides.Count; i++) Side(ref h, d.Pair.Sides[i], d.Purposes[i]);
-            h.Close(Tag.Div);
-            if (_write)
-            {
-                h.Open(Tag.Div); h.Class("tu-card-keys"u8);
-                Key(ref h, d, "same", "same.one", Ic.Check, ButtonKind.Tonal);
-                Key(ref h, d, "two", "same.two", Ic.X, ButtonKind.Quiet);
-                h.Close(Tag.Div);
-            }
             if (d.Pair.Missing.Count > 0)
             {
                 var words = new List<string>(d.Pair.Missing.Count);
                 foreach (var what in d.Pair.Missing) words.Add(h.Plain("same.own_" + what));
                 h.Open(Tag.Small); h.Class("tu-note"u8); h.T("same.missing", "what", string.Join(", ", words)); h.Close(Tag.Small);
             }
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ul);
+            h.Close(Tag.Div);
+        });
+        return new TidyItem(d.Pair.Key, new Avatar(Name(d)) { Square = true }, Name(d), new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency), d.Account))), both, both, next =>
+        [
+            TidyShell.Key(Address, "same.one", Ic.Check, ButtonKind.Tonal, next, ("key", d.Pair.Key), ("do", "same")),
+            TidyShell.Key(Address, "same.two", Ic.X, ButtonKind.Quiet, next, ("key", d.Pair.Key), ("do", "two")),
+        ]) { Plain = true };
     }
-
-    private static void Key(ref Html h, TidyDouble d, string answer, string label, string icon, ButtonKind kind) =>
-        new Form(Address, new HiddenField("key", d.Pair.Key), new HiddenField("do", answer), new Button(label, kind) { IconName = icon, Size = ButtonSize.Small }) { Layout = "" }.Write(ref h);
 
     /// <summary>One of the two: its day, where it comes from, what for, and whether it counts on when they are the same. Opens the booking.</summary>
     private static void Side(ref Html h, SamePaymentSide side, string purpose)

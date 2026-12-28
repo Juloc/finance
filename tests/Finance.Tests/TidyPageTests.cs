@@ -78,12 +78,14 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         // one is chosen, the rule takes the other of the same payee and direction; the id of another payee is left alone
         var next = "o.n.SCHUSTER DREI";
         var done = await PostAsync(p, "/tidy", ("payee", Payee), ("ids", one.ToString()), ("ids", other.ToString()), ("category", home.ToString()), ("always", "1"), ("next", next));
-        Assert.Equal((HttpStatusCode.SeeOther, "/tidy?p=o.n.SCHUSTER%20DREI&done=1"), done);
+        Assert.Equal((HttpStatusCode.SeeOther, "/tidy?p=o.n.SCHUSTER%20DREI"), done);
         Assert.Equal((home, "manual"), await OfAsync(one));
         Assert.Equal((home, "learned"), await OfAsync(two));
         Assert.Null((await OfAsync(back)).Category);
         Assert.Null((await OfAsync(other)).Category);
-        Assert.Contains("2 Buchungen · Künftig immer so", await HtmlAsync(p, done.Location!));
+        // the history names it with the way back, for its owner only
+        Assert.Contains("/tidy?undo=" + await StepAsync(p) + "&from=history", await HtmlAsync(p, "/history"));
+        Assert.DoesNotContain("Pflanzenhof", await HtmlAsync(stranger, "/history"));
         Assert.Equal((home, "learned"), await OfAsync(await p.BookingAsync(account, "2026-11-05", -7m, "Pflanzenhof Zwei")));
 
         // what the person changed since stays, the rest and the rule go back; nobody else can take it back, and nobody twice
@@ -91,7 +93,8 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         await p.OkAsync(p.Put($"/api/bookings/{two}/category", new { categoryId = leisure }));
         await PostAsync(stranger, "/tidy?undo=" + step);
         Assert.Equal((home, "manual"), await OfAsync(one));
-        await PostAsync(p, "/tidy?undo=" + step);
+        Assert.Equal((HttpStatusCode.SeeOther, "/history"), await PostAsync(p, "/tidy?undo=" + step + "&from=history"));
+        Assert.Contains("Rückgängig gemacht", await HtmlAsync(p, "/history"));
         Assert.Null((await OfAsync(one)).Category);
         Assert.Equal((leisure, "manual"), await OfAsync(two));
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from category_rules where user_id = $1", None, p.Id));
@@ -139,7 +142,7 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(("manual", null, 0L), (await Mark(one), await Mark(two), await Rules()));
         await PostAsync(p, "/tidy", ("payee", Payee), ("ids", two.ToString()), ("do", "transfer"), ("always", "1"));
         Assert.Equal(("manual", 1L), (await Mark(two), await Rules()));
-        Assert.Contains("Pflanzenhof Zwei: Umbuchung", await HtmlAsync(p, "/tidy?done=1"));
+        Assert.Contains("Umbuchung · 1 Buchung", await HtmlAsync(p, "/history"));
 
         await PostAsync(p, "/tidy?undo=" + await StepAsync(p));
         Assert.Equal(("manual", null, 0L), (await Mark(one), await Mark(two), await Rules()));
@@ -161,5 +164,23 @@ public class TidyPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Null((await OfAsync(booking)).Category);
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from tidy_steps where user_id = any($1)", None, new[] { p.Id, stranger.Id }));
         Assert.DoesNotContain("Pflanzenhof", await HtmlAsync(stranger, "/tidy?p=" + Uri.EscapeDataString(Payee)));
+    }
+
+    [Fact]
+    public async Task The_window_with_all_categories_keeps_what_was_chosen_for_one_payee()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        var one = await p.BookingAsync(account, "2026-11-01", -5m, "Pflanzenhof Zwei");
+        await p.BookingAsync(account, "2026-11-02", -6m, "Pflanzenhof Zwei");
+        var request = Person.Request(HttpMethod.Post, "/tidy", null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([new("payee", Payee), new("ids", one.ToString()), new("always", "on"), new("do", "choose")]);
+        var html = WebUtility.HtmlDecode(await (await p.SendRawAsync(request)).Content.ReadAsStringAsync(None));
+
+        Assert.Contains("Weitere Kategorien", html);
+        Assert.Contains($"name=\"ids\" value=\"{one}\"", html);
+        Assert.Contains("name=\"always\" value=\"on\"", html);
+        Assert.Null((await OfAsync(one)).Category);
     }
 }
