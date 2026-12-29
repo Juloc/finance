@@ -28,7 +28,7 @@ internal static class BudgetScopeFields
     public static IComponent CategoryField(FormState state, IReadOnlyList<ChoiceCategory> all, IReadOnlyList<ScopeCategory> has)
     {
         var offered = Offered(all, has);
-        return new PickManyField(Categories, "budget.scope.categories", state, Picks.Categories(offered)) { Start = [.. Ticks(offered, has).Select(x => x.ToString())], NoneKey = "budget.category_all" };
+        return new PickManyField(Categories, "budget.scope.categories", state, Picks.Categories(offered)) { Start = [.. Ticks(offered, has).Select(x => x.ToString())], NoneKey = "budget.category_all", NewHref = "/categories/new", NewKey = "category.new", Source = Picks.CategoriesSource };
     }
 
     /// <param name="chosen">What is ticked before anything was sent.</param>

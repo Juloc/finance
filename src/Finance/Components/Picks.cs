@@ -35,7 +35,7 @@ internal static class PickWindow
 /// <summary>The rows of a <see cref="PickField"/> for what the app offers to choose.</summary>
 internal static class Picks
 {
-    public const string CategorySource = "/categories/pick", Css = "p/Picks.css";
+    public const string CategorySource = "/categories/pick", CategoriesSource = CategorySource + "?many=1", Css = "p/Picks.css";
 
     /// <summary>The field for a category: the same in every form, with a new one in reach.</summary>
     public static PickField Category(string name, string labelKey, FormState state, IReadOnlyList<ChoiceCategory> all, Guid? chosen, string? noneKey = "contract.no_category", IReadOnlyList<Guid>? recent = null, string? hintKey = null) =>
