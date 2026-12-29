@@ -201,7 +201,7 @@ public sealed class BookingRefundPage(ReadBooking read, ReadRefundCandidates can
                     PostButton.Write(ref w, "/bookings/" + booking + "/refund", "booking.refund_pick", ButtonKind.Tonal, null, false, [("do", "link"), ("original", o.Id.ToString())]);
                     PostButton.Write(ref w, "/bookings/" + booking + "/refund", "booking.refund_no", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("original", o.Id.ToString())]);
                     w.Close(Tag.Span);
-                })))).Write(ref h);
+                })))) { Variant = ListVariant.Tray }.Write(ref h);
         }
     }
 }

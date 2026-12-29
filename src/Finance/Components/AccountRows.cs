@@ -53,7 +53,7 @@ public static class AccountRows
 /// <summary>The hidden accounts at the end of Konten, folded at first (the browser's own <c>details</c>): they keep everything, count in no sum and are shown again from their menu.</summary>
 public sealed class HiddenAccounts(IReadOnlyList<AccountDto> accounts) : IComponent
 {
-    public void Write(ref Html h) => new FoldCard("accounts.hidden", new RowList(accounts.Select(a => AccountRows.Row(a)))) { SubPlural = ("accounts.count", accounts.Count), Id = "hidden" }.Write(ref h);
+    public void Write(ref Html h) => new FoldCard("accounts.hidden", new RowList(accounts.Select(a => AccountRows.Row(a))) { Variant = ListVariant.Tray }) { SubPlural = ("accounts.count", accounts.Count), Id = "hidden" }.Write(ref h);
 }
 
 /// <summary>The accounts other people shared with the person: listed apart, with who owns them and what the person may do, and never added to anything of their own (ARCHITECTURE 17.2).</summary>
@@ -63,5 +63,5 @@ public sealed class SharedCard(IReadOnlyList<SharedAccountDto> accounts) : IComp
         AccountRows.Mark(a.Id, a.Name, "bank"), new Text(a.Name),
         new Piece((ref Html w) => { w.T("accounts.shared_by", "name", a.Owner); w.Text(" · "); w.T("share.mode." + a.Mode); }),
         new Piece((ref Html w) => { w.Open(Tag.Span); w.Class("row-end"u8); foreach (var b in a.Balances) MoneyText.Write(ref w, b.Value, b.Currency); w.Close(Tag.Span); }))
-        { Href = "/accounts/" + a.Id.ToString() + "#today" }))) { SubText = accounts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Open = true }.Write(ref h);
+        { Href = "/accounts/" + a.Id.ToString() + "#today" })) { Variant = ListVariant.Tray }) { SubText = accounts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }

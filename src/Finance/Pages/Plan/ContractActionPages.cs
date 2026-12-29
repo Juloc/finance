@@ -183,13 +183,13 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             new ListRow(null, new T("contract.view_amount"), null, new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(p.Direction, p.Amount), p.Currency, plusSign: true))),
             new ListRow(null, new T("contract.view_confidence"), null, new T(p.Sure ? "contract.sure" : "contract.likely")),
             new ListRow(null, new T("contract.view_next"), null, new Piece((ref Html w) => w.Text(PlanText.Day(p.NextDay)))),
-        ]);
+        ]) { Variant = ListVariant.Tray };
         var past = _payments.Count == 0
             ? new Muted("contract.view_no_payments")
             : (IComponent)new RowList(_payments.Select(b => new ListRow(null,
                 new Piece((ref Html w) => w.Text(PlanText.Day(b.Day ?? DateOnly.MinValue))),
                 new Piece((ref Html w) => { w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
-                new Piece((ref Html w) => MoneyText.Write(ref w, b.Amount, b.Currency, plusSign: true)))));
+                new Piece((ref Html w) => MoneyText.Write(ref w, b.Amount, b.Currency, plusSign: true))))) { Variant = ListVariant.Tray };
         var answers = new Piece((ref Html w) =>
         {
             w.Open(Tag.Div); w.Class("row-actions"u8);

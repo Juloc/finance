@@ -51,7 +51,7 @@ internal static class WealthText
     public static void Incomplete(ref Html h, TotalDto total)
     {
         if (total.Complete) return;
-        h.Open(Tag.P); h.Class("rm"u8); h.Class("wealth-note"u8);
+        h.Open(Tag.P); h.Class("wealth-note"u8);
         h.T("wealth.without", "what", Missing(h.Texts, total.Missing)); h.Text(" · ");
         h.Open(Tag.A); h.Set(Attr.Href, "/wealth/rates"); h.T("wealth.rates"); h.Close(Tag.A);
         h.Close(Tag.P);
@@ -159,7 +159,7 @@ internal sealed class WealthFigures(WealthView view)
     /// <summary>What the total leaves out and the old price it was made with, in words; nothing when there is nothing to say.</summary>
     public void Notes(ref Html h)
     {
-        if (view.Today.PriceOf is { } old) { h.Open(Tag.P); h.Class("rm"u8); h.Class("wealth-note"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
+        if (view.Today.PriceOf is { } old) { h.Open(Tag.P); h.Class("wealth-note"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
         WealthText.Incomplete(ref h, view.Today.Total);
     }
 }

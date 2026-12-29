@@ -18,9 +18,9 @@ internal sealed class CardPreview(DryCardDto card) : IComponent
         h.Use(CardRates.Css);
         new Card("import.card.title", new Muted(new Piece((ref Html w) => w.T("import.card.period", ("from", Days.Shown(ref w, card.From)), ("to", Days.Shown(ref w, card.To))))), new Piece(Figures)).Write(ref h);
         if (card.Rates.Count == 0) return;
-        new Card("cards.plans", new RowList([.. card.Rates.Select(r => new ListRow(new Lead(Ic.Repeat), new Piece((ref Html w) => w.Text(CardWords.Merchant(r.Merchant))),
+        new ResultPart("cards.plans", new RowList([.. card.Rates.Select(r => new ListRow(new Lead(Ic.Repeat), new Piece((ref Html w) => w.Text(CardWords.Merchant(r.Merchant))),
             new Piece((ref Html w) => { w.T("cards.of", ("n", CardWords.Number(r.Paid)), ("of", CardWords.Number(r.Months))); w.Text(" · "); w.T("cards.a_month", "sum", PlanText.Money(w, PlanText.Num(r.Rate), card.Currency)); }),
-            new Piece((ref Html w) => { if (r.Paid == r.Months) w.T("cards.paid_all"); else w.T("cards.left", "sum", CardWords.Left(ref w, PlanText.Num(r.Left), r.About, card.Currency)); })))])) { Flush = true }.Write(ref h);
+            new Piece((ref Html w) => { if (r.Paid == r.Months) w.T("cards.paid_all"); else w.T("cards.left", "sum", CardWords.Left(ref w, PlanText.Num(r.Left), r.About, card.Currency)); })))]) { Variant = ListVariant.Tray }) { Bare = true }.Write(ref h);
     }
 
     /// <summary>A debt is written as what it is, without a sign that could be read the wrong way round.</summary>

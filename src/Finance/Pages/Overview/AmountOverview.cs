@@ -114,7 +114,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
     {
         if (items.Count == 0 || items.Count == 1 && emptyName is null && items[0].Name.Length == 0) return;
         var top = items.Max(i => Math.Abs(i.Sum));
-        new Card(titleKey, new RowList(items.Select(i =>
+        new ResultPart(titleKey, new RowList(items.Select(i =>
         {
             var share = top == 0 ? 0d : (double)(Math.Abs(i.Sum) / top);
             return new ListRow(null,
@@ -122,7 +122,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
                 new Piece((ref Html w) => w.Plural("analysis.bookings", (int)Math.Min(i.Count, int.MaxValue))),
                 new Piece((ref Html w) => MoneyText.Write(ref w, i.Sum, currency)))
             { Extra = [new Meter(share, 1.0) { LabelText = i.Name, Bare = true }] };
-        }))) { Flush = false }.Write(ref h);
+        })) { Variant = ListVariant.Tray }) { Bare = true }.Write(ref h);
     }
 
     private void Rows(ref Html h)

@@ -95,7 +95,7 @@ public sealed class AssetNewPage(CreateAsset create) : Page
     {
         if (_kind is null)
         {
-            page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new Card(null, new RowList([.. AssetFacts.Kinds.Select(k => new ListRow(new Lead(WealthText.KindIcon(k)), new T("asset.kind." + k), null, []) { Href = "/wealth/assets/new?kind=" + k })])) { Flush = true }], [],
+            page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new RowList([.. AssetFacts.Kinds.Select(k => new ListRow(new Lead(WealthText.KindIcon(k)), new T("asset.kind." + k), null, []) { Href = "/wealth/assets/new?kind=" + k })]) { Variant = ListVariant.Tray, Two = true }], [],
                 [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
             return;
         }

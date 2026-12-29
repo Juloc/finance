@@ -75,7 +75,7 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
             PartRow.Rows(banks.Select(b => new PartRow(PartRow.Tile("bank", 5), new Text(b.Name), null,
                 BankSignInPage.Needed(b, psu)
                     ? new LinkButton(BankSignInPage.Address(b.Name, country, psu), "banks.pick.choose", ButtonKind.Tonal) { IconName = Ic.Right }
-                    : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))) { Edge = true }), two: true).Write(ref h);
+                    : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))) { Keys = true }), two: true).Write(ref h);
         }
     }
 }
@@ -340,7 +340,7 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
                 new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 },
                 .. a.Currency is null ? new IComponent[] { new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") } : []] });
         }
-        IComponent[] fields = [new RowList(rows), new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")];
+        IComponent[] fields = [new RowList(rows) { Variant = ListVariant.Tray }, new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")];
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", BankLinks.Page(_view.Connection.Id),
             [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],

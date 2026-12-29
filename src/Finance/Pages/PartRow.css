@@ -1,34 +1,3 @@
-/* One raised row of a calculation or a plan in its tray (PartRow): tokens only */
-.prw-tray { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.prw { display: block; min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
-.prw-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 20px; align-items: center; gap: var(--s2) var(--s3); min-height: 60px; padding: 8px 14px 8px 10px; border-radius: 18px; color: inherit; text-decoration: none; }
-.prw-plain { grid-template-columns: minmax(0, 1fr) auto 20px; padding-inline-start: var(--s4); }
-.prw-keys { grid-template-columns: auto minmax(0, 1fr) auto; }
-.prw-keys.prw-plain { grid-template-columns: minmax(0, 1fr) auto; }
-summary.prw-head { list-style: none; cursor: pointer; }
-summary.prw-head::-webkit-details-marker { display: none; }
-:is(summary, a).prw-head:hover { background: var(--surface-2); }
-:is(summary, a).prw-head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.prw-head > .icon { width: 20px; height: 20px; color: var(--text-3); transition: rotate .2s var(--ease); }
-details[open] > .prw-head > .icon { rotate: 180deg; }
-.prw-name { display: grid; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
-.prw-name > span, .prw-quiet { color: var(--text-2); font-size: var(--text-s); }
-.prw-end { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
-.prw-quiet { font-weight: 400; }
-.prw > .list { padding: 0 var(--s2) var(--s2); }
-.prw-two { grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); align-items: start; }
-@media (width < 700px) { .prw-below > .prw-end { grid-column: 1 / -1; } }
-.prw-bar { grid-column: 2 / 4; grid-row: 2; width: 100%; height: 12px; border-radius: 6px; background: var(--set-in-fill); box-shadow: var(--set-in); }
-.prw-plain > .prw-bar { grid-column: 1 / 3; }
+/* The bar of a row of a calculation (PartRow): from where to where on a scale all rows share. The row itself is the base's (ListVariant.Tray) */
+.prw-bar { display: block; width: 100%; height: 12px; border-radius: 6px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 .prw-bar > rect { fill: var(--cat); }
-.prw-bars .prw-end { grid-column: 3; grid-row: 1; }
-.prw-bars .prw-head > .icon { grid-column: 4; grid-row: 1; }
-@media (width >= 1100px) {
-  .prw-bars .prw-head { grid-template-columns: auto minmax(13rem, 1fr) minmax(0, 2fr) 8rem 20px; }
-  .prw-bars .prw-bar { grid-column: 3; grid-row: 1; height: 26px; border-radius: 8px; }
-  .prw-bars .prw-end { grid-column: 4; }
-  .prw-bars .prw-head > .icon { grid-column: 5; }
-}
-/* rows side by side are equally high, also where only one of them has a second line */
-@media (width >= 900px) { .prw-two > .prw > .prw-head { min-height: 76px; } }
-.prw > .prw-tray { margin: 0 var(--s2) var(--s2); border-radius: 20px; }

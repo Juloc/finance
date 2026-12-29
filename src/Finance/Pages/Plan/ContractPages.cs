@@ -277,5 +277,5 @@ internal sealed class SharedContracts(IReadOnlyList<SharedContractDto> items) : 
             w.T("accounts.shared_by", "name", c.Owner); w.Text(" · ");
             if (c.Visibility == "full") PlanText.Cycle(ref w, c.Cycle, c.Interval); else w.T("share.partial_plan");
         }),
-        c.Visibility == "full" && c.Amount is { } amount && c.Currency is { } currency ? [new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(c.Direction ?? "expense", amount), currency, plusSign: true))] : [])))) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
+        c.Visibility == "full" && c.Amount is { } amount && c.Currency is { } currency ? [new Piece((ref Html w) => MoneyText.Write(ref w, PlanText.Signed(c.Direction ?? "expense", amount), currency, plusSign: true))] : []))) { Variant = ListVariant.Tray }) { SubText = items.Count.ToString(CultureInfo.InvariantCulture), Open = true }.Write(ref h);
 }

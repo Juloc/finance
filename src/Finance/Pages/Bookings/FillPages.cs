@@ -55,8 +55,8 @@ public sealed class FillListPage(ReadFillList read) : Page
                 h.Close(Tag.P);
             }),
         ];
-        if (_list.Rows.Count > 0) body.Add(new RowList(_list.Rows.Select(Row)));
         page.Add(new Card(null, [.. body]));
+        if (_list.Rows.Count > 0) page.Add(new RowList(_list.Rows.Select(Row)) { Variant = ListVariant.Tray, Two = true });
         if (_write && _list.Open) page.Add(new ActionBar(null, null, new LinkButton("/bookings/filled/" + _list.RunId + "/undo", "fill.undo", ButtonKind.Tonal) { IconName = Ic.Refresh }));
     }
 

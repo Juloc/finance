@@ -28,7 +28,7 @@ public sealed class OrderRows(IReadOnlyList<OrderRow> rows) : IComponent
             if (row.Sub is not null) { h.Text(row.Sub); if (row.PluralKey is not null) h.Text(" · "); }
             if (row.PluralKey is not null) h.Plural(row.PluralKey, (int)Math.Min(row.Count, int.MaxValue));
         });
-        return new PartRow(new Avatar(row.Title) { IconName = row.Icon, Cat = row.Cat, Image = row.Image, Square = true }, title, sub, row.Right ?? new Text("")) { Href = row.Href, Quiet = row.Right is Say };
+        return new PartRow(new Avatar(row.Title) { IconName = row.Icon, Cat = row.Cat, Image = row.Image, Square = true }, title, sub, row.Right) { Href = row.Href, Quiet = row.Right is Say };
     }
 }
 

@@ -87,7 +87,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
-            if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new Card(null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) })) { Flush = true }).Write(ref h);
+            if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) }) { Variant = ListVariant.Tray }).Write(ref h);
             else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
             h.Close(Tag.Div);
             if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today)) { Name = "rates" }.Write(ref h);
@@ -196,9 +196,9 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         facts.Add(new PlaceFact("place.last_file", new Piece((ref Html h) => { if (_view.File is { } f) { h.Text(f.Name); h.Text(" · "); Moments.Write(ref h, f.At); } else h.T("place.no_file"); })));
         List<IComponent> body = [new Card(null, new FactRows(facts)) { Flush = true }];
         if (bank is not null)
-            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new Say("place.connection", ("bank", Account.Institution)), new T("place.connection_sub"), []) { Href = BankLinks.Page(bank.ConnectionId) })) { Flush = true });
+            body.Add(new RowList(new ListRow(new Lead(Ic.Link), new Say("place.connection", ("bank", Account.Institution)), new T("place.connection_sub"), []) { Href = BankLinks.Page(bank.ConnectionId) }) { Variant = ListVariant.Tray });
         else if (_write && Account.Kind is not ("cash" or "wallet"))
-            body.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Link), new T("banks.connect"), null, []) { Href = "/accounts/add" })) { Flush = true });
+            body.Add(new RowList(new ListRow(new Lead(Ic.Link), new T("banks.connect"), null, []) { Href = "/accounts/add" }) { Variant = ListVariant.Tray });
         return new PlacePart("place.part.fetch", null, [.. body]) { Name = "fetch" };
     }
 

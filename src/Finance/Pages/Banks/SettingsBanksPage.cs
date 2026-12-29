@@ -48,9 +48,9 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
         page.Title("banks.title").Sub("banks.sub").Back("/settings").Layout("stack");
         page.Add(PartRow.Rows(
         [
-            new PartRow(PartRow.Tile("bank", 5), new T("banks.yours"), new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); }), new Text("")) { Href = BankLinks.All },
-            new PartRow(PartRow.Tile(Ic.Key, 2), new T("banks.app.title"), new Piece((ref Html h) => Application(ref h, app)), new Text("")) { Href = _write ? "/settings/banks/profile" : null },
-            .. _admin ? [new PartRow(PartRow.Tile("sliders", 0), new T("banks.set.title"), new T("banks.set.sub"), new Text("")) { Href = BankInstallationPage.Address }] : Array.Empty<PartRow>(),
+            new PartRow(PartRow.Tile("bank", 5), new T("banks.yours"), new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); })) { Href = BankLinks.All },
+            new PartRow(PartRow.Tile(Ic.Key, 2), new T("banks.app.title"), new Piece((ref Html h) => Application(ref h, app))) { Href = _write ? "/settings/banks/profile" : null },
+            .. _admin ? [new PartRow(PartRow.Tile("sliders", 0), new T("banks.set.title"), new T("banks.set.sub")) { Href = BankInstallationPage.Address }] : Array.Empty<PartRow>(),
         ], two: !_admin));
         if (app.Active == false) page.Add(new Notice("warn", new T("banks.app.inactive")));
         page.Add(new Card(null, new Form("/settings/banks",

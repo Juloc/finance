@@ -59,7 +59,7 @@ public sealed class AccountAddPage(ReadBanks read) : Page
         }
         ways.Add(new ListRow(new Lead(Ic.Edit), new T("account.new"), new T("accounts.add_hand"), []) { Href = "/accounts/new" });
         ways.Add(new ListRow(new Lead(Ic.Folder), new T("accounts.groups"), null, []) { Href = "/accounts/groups/new" });
-        page.Title("accounts.add").AddDialog(new DialogCard("accounts.add", "/accounts", [new Card(null, new RowList(ways)) { Flush = true }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
+        page.Title("accounts.add").AddDialog(new DialogCard("accounts.add", "/accounts", [new RowList(ways) { Variant = ListVariant.Tray }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
 
@@ -253,7 +253,7 @@ internal static class GroupForm
     {
         const string id = "dialog-form";
         List<IComponent> body = [new Form(action, new FormControl("name", "group.name", state, maxLength: GroupRequest.MaxName, start: name).Required().Autofocus()) { Id = id }];
-        if (others is { Count: > 0 }) body.Add(new Card("group.there", new RowList(others.Select(g => new ListRow(null, g.Name.Length > 0 ? new Text(g.Name) : new T("group.default"), null, []) { Href = "/accounts/groups/" + g.Id.ToString() }))));
+        if (others is { Count: > 0 }) body.Add(new ResultPart("group.there", new RowList(others.Select(g => new ListRow(null, g.Name.Length > 0 ? new Text(g.Name) : new T("group.default"), null, []) { Href = "/accounts/groups/" + g.Id.ToString() })) { Variant = ListVariant.Tray }) { Bare = true });
         return new DialogCard(titleKey, "/accounts", [.. body],
             deleteHref is null ? [] : [new LinkButton(deleteHref, "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash }],
             [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }]);

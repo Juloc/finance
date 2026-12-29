@@ -642,6 +642,7 @@ catalog.general.filter.all = Alle
 catalog.p7a.fold.title = Sicherungen
 catalog.p7a.fold.sub = Die letzte ist heute fertig geworden
 catalog.p7a.fold.text = Drei Sicherungen werden aufgehoben. Öffne die Karte, um sie zu sehen.
+catalog.p7a.fold.later = Der Inhalt kommt beim Öffnen
 catalog.p7a.fold.action = Jetzt ausführen
 catalog.p7a.step.one = Öffne die Einstellungen deiner Bank und wähle den Export.
 catalog.p7a.step.two = Lade die Datei herunter und lege sie dort ab, wo du sie findest.

@@ -656,7 +656,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }
         page.Add(new Card("import.per_account", new El(Tag.Ul, [.. rows]).Class("list"), new Muted(new T("import.per_account_hint"))));
         foreach (var a in d.Accounts) if (a is { Skipped: false, Card: { } card }) page.Add(new CardPreview(card));
-        if (refused > 0) page.Add(new Card("import.refused", Refused(d.Refused.Items, d.Refused.Next)) { Flush = true });
+        if (refused > 0) page.Add(new ResultPart("import.refused", Refused(d.Refused.Items, d.Refused.Next)) { Bare = true });
     }
 
     /// <summary>One account of the file as a row: the account of Finanzen, where its rows came from and how it was recognised, the balance when it would change the account, and "+N"; the whole row opens the new bookings of that account.</summary>
@@ -750,7 +750,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var lines = rows.Select(r => (IComponent)new ListRow(new Lead(Ic.XCircle, "d"),
             new Piece((ref Html h) => { if (r.Line is { } line) h.T("import.line", ("n", line.ToString(CultureInfo.InvariantCulture))); else h.Text(r.Counterparty.Length > 0 ? r.Counterparty : r.Purpose); }),
             new Piece((ref Html h) => { if (r.Reason is { } reason && h.TryT("import.reason." + reason)) { } if (r.Text is { Length: > 0 } text) { h.Text(" · "); h.Text(text); } }))).ToArray();
-        var list = new RowList(lines);
+        var list = new RowList(lines) { Variant = ListVariant.Tray };
         return next is null ? list : new El(Tag.Div, list, new LinkButton(ImportAddress.To("/settings/import/" + _id.ToString("D"), _back, ("step", ImportWizard.Review), ("show", DryRunView.Refused), ("cursor", next)), "import.more_rows", false) { Wide = true }).Class("stack");
     }
 }

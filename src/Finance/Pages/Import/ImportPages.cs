@@ -70,7 +70,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             if (r.State is "applied" or "rolled_back") { h.Text(" · "); h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); }
             if (KeptOf(r) is { } kept) { h.Text(" · "); h.T("import.kept_applied", ("n", kept.RunsApplied.ToString(CultureInfo.InvariantCulture))); }
             if (r.State == "rolled_back") { h.Text(" · "); h.T("import.rolled_back"); }
-        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.FileName } : new Text("")) { Edge = true };
+        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.FileName } : null) { Keys = true };
     }
 
     /// <summary>The kept original of the file a run came from (the same file name): its id is what "Neu einlesen" takes.</summary>
@@ -202,7 +202,7 @@ public sealed class ImportFilePage(ReadUploadRuns read) : Page
         {
             h.T("import.run_counts", ("n", r.Run.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Run.Counts.Enriched.ToString(CultureInfo.InvariantCulture)));
             if (r.Run.State == "rolled_back") { h.Text(" · "); h.T("import.rolled_back"); }
-        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.Account } : new Text("")) { Edge = true };
+        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.Account } : null) { Keys = true };
     }
 }
 

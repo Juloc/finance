@@ -584,10 +584,10 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
         }
         var year = _year.ToString(CultureInfo.InvariantCulture);
         page.Title("analysis.export").AddDialog(new DialogCard("analysis.export", back,
-            [new Form("/analysis/choose/export", new HiddenField("q", _address.Segment()), new Muted("analysis.export_hint")) { Id = id, Layout = "" }, new Card(null, new RowList([
+            [new Form("/analysis/choose/export", new HiddenField("q", _address.Segment()), new Muted("analysis.export_hint")) { Id = id, Layout = "" }, new RowList([
                 new ListRow(new Avatar("") { IconName = "download" }, new Piece((ref Html w) => w.T("analysis.export_tax", "year", year)), new T("analysis.export_tax_sub")) { Href = "/tax/" + year + "/export" },
                 new ListRow(new Avatar("") { IconName = "download" }, new T("analysis.export_all"), new T("analysis.export_all_sub")) { Href = "/settings/data" },
-            ])) { Flush = true }],
+            ]) { Variant = ListVariant.Tray }],
             [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }, new Button("analysis.export_period", ButtonKind.Primary) { IconName = "download", FormId = id }]));
     }
 }

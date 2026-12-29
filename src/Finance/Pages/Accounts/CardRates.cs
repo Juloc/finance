@@ -24,7 +24,7 @@ internal sealed class CardRates(CardPlace card, DateOnly today) : IComponent
         if (open.Length > 0) new CardRatesRows(this, open).Write(ref h);
         else new Card(null, new EmptyState(Ic.Check, "cards.none.title", "cards.none.text")).Write(ref h);
         if (open.Any(p => p.Older)) { new Muted(new T("cards.older")).Write(ref h); }
-        if (done.Length > 0) new FoldCard("cards.done", new RowList([.. done.Select(Done)])) { SubText = h.Plain(done.Length == 1 ? "cards.count_one" : "cards.count").Replace("{n}", CardWords.Number(done.Length), StringComparison.Ordinal) }.Write(ref h);
+        if (done.Length > 0) new FoldCard("cards.done", new RowList([.. done.Select(Done)]) { Variant = ListVariant.Tray }) { SubText = h.Plain(done.Length == 1 ? "cards.count_one" : "cards.count").Replace("{n}", CardWords.Number(done.Length), StringComparison.Ordinal) }.Write(ref h);
         h.Close(Tag.Div);
     }
 

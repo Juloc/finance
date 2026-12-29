@@ -306,7 +306,7 @@ public sealed class TaxAddPage(ReadBookings read) : Page
             body.Add(_hits.Count == 0 ? new Muted(new T("tax.manual.none"))
                 : new RowList(_hits.Select(b => new ListRow(null, new Piece((ref Html h) => h.Text(b.Counterparty.Length > 0 ? b.Counterparty : h.Plain("tax.no_name"))),
                     new Piece((ref Html h) => { h.Text(PlanText.Money(h, Math.Abs(PlanText.Num(b.Amount)), b.Currency)); if (b.Day is { } d) h.Text(" · " + PlanText.Day(d)); }))
-                { Href = back + "/add/" + b.Id.ToString("D") })));
+                { Href = back + "/add/" + b.Id.ToString("D") })) { Variant = ListVariant.Tray });
         page.Title("tax.manual.title").AddDialog(new DialogCard("tax.manual.title", back, [.. body], [], [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }

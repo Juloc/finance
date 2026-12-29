@@ -63,19 +63,17 @@ public sealed class SharingPage(ReadShares read, AcceptShare accept, LeaveShare 
         new Piece((ref Html h) => { h.T("share.invites_short", ("owner", i.Owner)); h.Text(" · "); h.T("share.mode." + i.Mode); }),
         _write ? new Piece((ref Html h) =>
         {
-            h.Open(Tag.Span); h.Class("row-end"u8);
             new PostButton("/settings/sharing", "share.accept") { Kind = ButtonKind.Tonal, IconName = Ic.Check, Fields = [("do", "accept"), ("account", i.AccountId.ToString()), ("mode", i.Mode)] }.Write(ref h);
             new PostButton("/settings/sharing", "share.decline") { IconName = Ic.X, Fields = [("do", "decline"), ("account", i.AccountId.ToString())] }.Write(ref h);
-            h.Close(Tag.Span);
-        }) : new Text("")) { Edge = true, Below = true };
+        }) : null) { Keys = true };
 
     private PartRow Given(ShareDto s) => new(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Account),
         new Piece((ref Html h) => { h.Text(s.Person); h.Text(" · "); h.T("share.mode." + s.Mode); if (s.State == "invited") { h.Text(" · "); h.T("share.invited_state"); } }),
-        _write ? new Piece((ref Html h) => ShareRows.Actions(ref h, "/settings/sharing", s, "/settings/sharing")) : new Text("")) { Edge = true };
+        _write ? new Piece((ref Html h) => ShareRows.Actions(ref h, "/settings/sharing", s, "/settings/sharing")) : null) { Keys = true };
 
     private PartRow Received(ReceivedDto r) => new(new Avatar(r.Owner) { IconName = Ic.User, Cat = 6 }, new Text(r.Account),
         new Piece((ref Html h) => { h.T("share.shared_by", ("owner", r.Owner)); h.Text(" · "); h.T("share.mode." + r.Mode); }),
-        _write ? new Piece((ref Html h) => new LinkButton($"/settings/sharing/{r.AccountId}/leave", "share.leave", ButtonKind.Quiet) { IconName = Ic.X }.Write(ref h)) : new Text("")) { Edge = true };
+        _write ? new Piece((ref Html h) => new LinkButton($"/settings/sharing/{r.AccountId}/leave", "share.leave", ButtonKind.Quiet) { IconName = Ic.X }.Write(ref h)) : null) { Keys = true };
 }
 
 /// <summary>What a share row of the owner offers, in the settings and in the dialog of the account: the other mode (the raise asks the person again, the lowering never does) and taking back.</summary>
@@ -84,11 +82,9 @@ internal static class ShareRows
     public static void Actions(ref Html h, string action, ShareDto s, string back)
     {
         var raise = s.Mode == Narrowing.Viewer;
-        h.Open(Tag.Span); h.Class("row-end"u8);
         new Menu("share.rights", MenuItem.Post(raise ? "share.raise" : "share.lower", action, raise ? Ic.Edit : Ic.Eye, false, ("do", raise ? "raise" : "lower"), ("account", s.AccountId.ToString()), ("person", s.PersonId.ToString())),
             MenuItem.Separator(),
             MenuItem.Link("share.remove", $"/settings/sharing/{s.AccountId}/{s.PersonId}/remove", Ic.Trash, danger: true)).Write(ref h);
-        h.Close(Tag.Span);
     }
 }
 
@@ -180,12 +176,12 @@ public sealed class ShareDialogPage(ReadAccountShares read, InviteToShare invite
         const string id = "share-form";
         var back = "/accounts/" + _account;
         var rows = _shares.Count > 0
-            ? (IComponent)new RowList(_shares.Select(s => new ListRow(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Person),
+            ? new ResultPart("share.with", new RowList(_shares.Select(s => new ListRow(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Person),
                 new Piece((ref Html h) => { h.T("share.mode." + s.Mode); if (s.State == "invited") { h.Text(" · "); h.T("share.invited_state"); } }),
-                new Piece((ref Html h) => ShareRows.Actions(ref h, $"/accounts/{_account}/share", s, back)))))
-            : new Muted("share.none");
+                new RowEnd(new Piece((ref Html h) => ShareRows.Actions(ref h, $"/accounts/{_account}/share", s, back)))))) { Variant = ListVariant.Tray }) { Bare = true }
+            : (IComponent)new Card("share.with", new Muted("share.none"));
         page.Title("menu.share").AddDialog(new DialogCard("menu.share", back,
-            [new El(Tag.Div, new Card("share.with", rows), new Card("share.invite",
+            [new El(Tag.Div, rows, new Card("share.invite",
              new Form($"/accounts/{_account}/share", new HiddenField("do", "invite"), new FormGrid(
                 new FormControl("person", "share.person", Form, maxLength: 100).Required().Hint("share.person_hint"),
                 new FormSegmented("mode", "share.rights", Form, [new Choice(Narrowing.Viewer, "share.mode.viewer"), new Choice(Narrowing.Editor, "share.mode.editor")], Narrowing.Viewer),

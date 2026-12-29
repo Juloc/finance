@@ -4,7 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
-- Base 2.0.1-dev.161
+- Base 2.0.1-dev.163
+- Lists that were plain white are raised rows in a tray, the base's own part; the app's rows no longer have a look of their own
 - Settings, Figures: the switch for loan payments saves at once and shows on your own payment what it does; the page leads to the other places that decide what counts
 - Settings, Bank access: the installation's settings are a page of their own, in three short cards; reading by itself is saved as soon as it is switched
 - Choosing a bank: the search stands first, the banks are raised rows, two side by side on a wide window, and the key stays at the end of its row on a phone

@@ -124,6 +124,6 @@ internal sealed class TaxHints(TaxOverview o) : IComponent
         var lines = o.Checklist.Where(l => l.Code is not ("open_suggestions" or "year_not_over")).ToList();
         if (lines.Count == 0) return;
         new ResultPart("tax.look", new Piece((ref Html w) => PartRow.Tray(ref w, lines.Select(l =>
-            new PartRow(PartRow.Tile(l.Code == "receipt_missing" ? "file" : Ic.Info, 9), new Piece((ref Html s) => { s.Open(Tag.Span); s.Class("tax-hint"u8); s.T("tax.check." + l.Code, "n", l.Count.ToString(CultureInfo.InvariantCulture)); s.Close(Tag.Span); }), null, new Text("")))))) { Bare = true }.Write(ref h);
+            new PartRow(PartRow.Tile(l.Code == "receipt_missing" ? "file" : Ic.Info, 9), new Piece((ref Html s) => { s.Open(Tag.Span); s.Class("tax-hint"u8); s.T("tax.check." + l.Code, "n", l.Count.ToString(CultureInfo.InvariantCulture)); s.Close(Tag.Span); }), null))))) { Bare = true }.Write(ref h);
     }
 }

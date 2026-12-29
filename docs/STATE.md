@@ -9,7 +9,7 @@ As of 29 Dec 2026.
 
 ## On `dev`, not yet live
 
-- Base 2.0.1-dev.161.
+- Base 2.0.1-dev.163.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
@@ -17,7 +17,8 @@ As of 29 Dec 2026.
 
 ## Open
 
-- **The tray as a base part.** `ListVariant.Tray` is built in the base repository on the branch `feat/row-tray`, not merged. One check is red: the two catalogue examples make the catalogue page 250,648 bytes, allowed are 245,000 (`CatalogueTests`). Shorten the examples, run the checks again, then it is for the base to take over and tag. After the tag: lift the base copy, use the variant in place of `Components/PartRow.cs` and `PartRow.css`, and for the lists that are still plain white (`grep "new RowList" src/Finance`). The from-to bar of `PartRow` (page "Frei") has no base part and stays.
+- Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.
+- The three ways of reading the bank (setup) stand narrow on a phone: `ChoiceTiles.Stacked` comes with a later base.
 - Savings goals: how they are used, in three looks; waits for answers of the owner.
 - Pages not reworked yet: some forms and windows.
 - Before a state goes to the real app no page may offer more than one look (`docs/ARCHITECTURE.md`).

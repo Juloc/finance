@@ -43,8 +43,8 @@ public sealed class FigureSettingsPage(ReadFigureSettings read, SaveSettings sav
         if (!_write) return;
         page.Add(PartRow.Rows(
         [
-            new PartRow(PartRow.Tile("bank", 5), new T("figures.accounts"), new T("figures.accounts_sub"), new Text("")) { Href = AccountCountingPage.Href },
-            new PartRow(PartRow.Tile("coins", 2), new T("figures.free"), new T("figures.free_sub"), new Text("")) { Href = FreeWords.Edit },
+            new PartRow(PartRow.Tile("bank", 5), new T("figures.accounts"), new T("figures.accounts_sub")) { Href = AccountCountingPage.Href },
+            new PartRow(PartRow.Tile("coins", 2), new T("figures.free"), new T("figures.free_sub")) { Href = FreeWords.Edit },
         ]));
     }
 

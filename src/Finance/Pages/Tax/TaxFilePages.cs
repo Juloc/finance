@@ -162,9 +162,9 @@ public sealed class SettingsTaxPage(ReadTaxSettings read, SetTaxSettings save) :
             _write ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end") : new El(Tag.Span)) { Id = "tax-settings" }));
         page.Add(new Piece((ref Html h) => PartRow.Tray(ref h,
         [
-            new PartRow(PartRow.Tile(Ic.Check, 3), new T("tax.settings.is"), new T("tax.settings.is_text"), new Text("")),
-            new PartRow(PartRow.Tile(Ic.X, 9), new T("tax.settings.is_not"), new T("tax.settings.is_not_text"), new Text("")),
-            new PartRow(PartRow.Tile(Ic.Info, 5), new T("tax.settings.years_title"), new Text(years), new Text("")),
+            new PartRow(PartRow.Tile(Ic.Check, 3), new T("tax.settings.is"), new T("tax.settings.is_text")),
+            new PartRow(PartRow.Tile(Ic.X, 9), new T("tax.settings.is_not"), new T("tax.settings.is_not_text")),
+            new PartRow(PartRow.Tile(Ic.Info, 5), new T("tax.settings.years_title"), new Text(years)),
         ])));
         List<IComponent> actions = [new LinkButton("/tax/mappings", "tax.settings.mappings", ButtonKind.Quiet) { IconName = Ic.List }];
         if (_write) actions.Add(new LinkButton("/settings/tax/delete", "tax.settings.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });

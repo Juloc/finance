@@ -67,7 +67,7 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
         if (plan.Refused.Count > 0)
             page.Add(new ResultPart("depot.import.refused", PartRow.Rows(plan.Refused.Take(ShownRefused).Select(r => new PartRow(PartRow.Tile(Ic.Alert, 3),
                 new Piece((ref Html h) => { if (!h.TryT("depot.import.reason." + r.Reason)) h.T("depot.import.reason.other"); }),
-                new Piece((ref Html h) => { h.T("depot.import.row", ("n", r.Row)); h.Text(" · " + r.Text); }), new Text("")) { Edge = true }), two: true)) { Bare = true });
+                new Piece((ref Html h) => { h.T("depot.import.row", ("n", r.Row)); h.Text(" · " + r.Text); }))), two: true)) { Bare = true });
         if (plan.Rows.Count == 0) page.Add(new EmptyState(Ic.List, "depot.import.none"));
         else
             page.Add(new ResultPart("depot.import.trades", PartRow.Rows(plan.Rows.OrderByDescending(r => r.Trade.Day).Take(Shown).Select(Row), two: true)) { Bare = true });
@@ -93,6 +93,6 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
                 if (t.Quantity is { } q) { h.Text(" · "); h.T("depot.import.pieces", ("n", DepotText.Pieces(h, q))); }
                 if (!r.IsNew) { h.Text(" · "); h.T("depot.import.known"); }
             }),
-            new Piece((ref Html h) => { if (t.Amount is { } a) h.Text(PlanText.Money(h, a, t.Currency)); })) { Edge = true, Quiet = !r.IsNew };
+            new Piece((ref Html h) => { if (t.Amount is { } a) h.Text(PlanText.Money(h, a, t.Currency)); })) { Quiet = !r.IsNew };
     }
 }

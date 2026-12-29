@@ -31,7 +31,7 @@ internal sealed class OwedCourse(OwedMoney o) : IComponent
         Pays(ref h);
         Part(ref h, "owed.until_paid", o.Items.Any(i => i.Plan is null));
         var all = Math.Max(1, _last.DayNumber - o.Today.DayNumber);
-        PartRow.Tray(ref h, [.. Sorted.Select(i => Row(i, Math.Max(1, i.Last.DayNumber - o.Today.DayNumber) * 100.0 / all))], bars: true);
+        PartRow.Tray(ref h, [.. Sorted.Select(i => Row(i, Math.Max(1, i.Last.DayNumber - o.Today.DayNumber) * 100.0 / all))]);
         h.Close(Tag.Section);
         MonthList(ref h);
     }

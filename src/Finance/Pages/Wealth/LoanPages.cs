@@ -404,7 +404,7 @@ public sealed class LoanSchedulePage(ReadLoan read, ReadLoanSchedule schedule) :
             return new PartRow(null, new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
                 new Piece((ref Html w) => w.T("loan.year_line", ("interest", Whole(PlanText.Money(w, interest, l.Currency))), ("principal", Whole(PlanText.Money(w, principal, l.Currency))))),
                 new Piece((ref Html w) => w.T("booking.split_rest", ("amount", PlanText.Whole(w, left.GetValueOrDefault(y.Year), l.Currency)))))
-            { Bar = interest + principal > 0 ? (0, (double)(principal / (interest + principal) * 100), 2) : null, Edge = true };
+            { Bar = interest + principal > 0 ? (0, (double)(principal / (interest + principal) * 100), 2) : null };
         }), two: true));
         page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth/loans/" + l.Id, [.. body], [], [new LinkButton("/wealth/loans/" + l.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }

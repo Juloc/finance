@@ -329,11 +329,11 @@ public sealed class BankRunPage(ReadBankRun read) : Page
         }
         // what was new per account: only where the bookings themselves say it, so the rows and the figure above never tell two things
         if (run.Result is "success" or "partial" && _view.Accounts.Count > 0 && (_view.Run.New.Count > 0 || RunWords.New(_view.Run) == 0))
-            body.Add(new Card(null, new RowList(_view.Accounts.Select(a => new ListRow(null, new Text(a.Name), null, new Piece((ref Html h) =>
+            body.Add(new RowList(_view.Accounts.Select(a => new ListRow(null, new Text(a.Name), null, new Piece((ref Html h) =>
             {
                 var n = _view.Run.New.FirstOrDefault(x => x.AccountId == a.Id).New;
                 if (n > 0) h.Plural("place.run.new", n); else h.T("place.run.nothing");
-            }))))) { Flush = true });
+            })))) { Variant = ListVariant.Tray });
         if (_view.Bookings.Count > 0) body.Add(PlaceBookings.Rows(_view.Bookings, true));
         List<IComponent> end_ = [new LinkButton(BankLinks.Page(bank.Id), "common.close", ButtonKind.Quiet) { IconName = Ic.X }];
         if (_write && bad && bank.State != "active") end_.Add(new Piece((ref Html h) => PlaceKeys.Fetch(bank, h.Context.Now, BankLinks.Page(bank.Id), "place.fetch_now").Write(ref h)));

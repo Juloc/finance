@@ -46,7 +46,7 @@ public sealed class SamePaymentPage(ReadSamePayment read, AnswerHint answer, Und
     public override void Define(PageBody page)
     {
         var here = $"/bookings/same/{_view.Sides[0].Id:D}/{_view.Sides[1].Id:D}";
-        var content = new List<IComponent> { new RowList(_view.Sides.Select(Row)) };
+        var content = new List<IComponent> { new RowList(_view.Sides.Select(Row)) { Variant = ListVariant.Tray } };
         if (_view.Missing.Count > 0)
             content.Add(new Piece((ref Html h) =>
             {

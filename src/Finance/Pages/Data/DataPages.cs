@@ -50,7 +50,7 @@ public sealed class DataPage(ReadExportInfo read, StartExport export) : Page
     private sealed class NotExported : IComponent
     {
         public void Write(ref Html h) => PartRow.Tray(ref h, ExportKinds.NotExported().Select(k =>
-            new PartRow(PartRow.Tile(Ic.Lock, 9), new Piece((ref Html w) => { if (!w.TryT("export.not." + k.Code)) w.Text(k.Code); }), new Piece((ref Html w) => w.TryT("export.not." + k.Code + ".why")), new Text(""))), two: true);
+            new PartRow(PartRow.Tile(Ic.Lock, 9), new Piece((ref Html w) => { if (!w.TryT("export.not." + k.Code)) w.Text(k.Code); }), new Piece((ref Html w) => w.TryT("export.not." + k.Code + ".why")))), two: true);
     }
 
     public override void Define(PageBody page)

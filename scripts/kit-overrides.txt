@@ -185,10 +185,6 @@ src/Finance/Pages/Owed/OwedPage.css	.ow-chart .ch-legend
 src/Finance/Pages/Owed/OwedPage.css	.ow-chart .panel.chart
 src/Finance/Pages/Owed/OwedPage.css	.ow-less > .icon
 src/Finance/Pages/Owed/OwedPage.css	.ow-note .icon
-src/Finance/Pages/PartRow.css	.prw > .list
-src/Finance/Pages/PartRow.css	.prw-bars .prw-head > .icon
-src/Finance/Pages/PartRow.css	.prw-head > .icon
-src/Finance/Pages/PartRow.css	details[open] > .prw-head > .icon
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-open .bv-who > .avatar
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-parts > summary .icon
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-parts[open] > summary .icon

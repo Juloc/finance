@@ -403,10 +403,10 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
                     {
                         if (c.Kind != "merge" || c.OldAmount != c.NewAmount) { w.Text(PlanText.Money(w, PlanText.Num(c.OldAmount), c.Currency)); w.Text(" → "); w.Text(PlanText.Money(w, PlanText.Num(c.NewAmount), c.Currency)); }
                         if (write && c.CanUndo) PostButton.Write(ref w, Here, "contract.undo", ButtonKind.Quiet, null, false, [("do", "undo"), ("change", c.Id.ToString("D"))]);
-                    })))).Write(ref cw);
+                    })))) { Variant = ListVariant.Tray }.Write(ref cw);
             if (detail.History.Count > 0)
                 new RowList(detail.History.Select(p => new ListRow(null, new Piece((ref Html w) => w.Text(PlanText.Day(p.DetectedOn))), null,
-                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent))))))).Write(ref cw);
+                    new Piece((ref Html w) => w.T("contract.price_change", ("from", PlanText.Money(w, PlanText.Num(p.OldAmount), p.Currency)), ("to", PlanText.Money(w, PlanText.Num(p.NewAmount), p.Currency)), ("change", PlanText.PriceChange(w, p.Percent))))))) { Variant = ListVariant.Tray }.Write(ref cw);
         })) { Open = false }.Write(ref h);
     }
 }
