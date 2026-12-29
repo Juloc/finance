@@ -33,15 +33,19 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
     {
         var name = kind switch { GroupKind.Depot => h.Plain("accounts.list.depots"), GroupKind.Without => h.Plain("accounts.list.no_bank"), _ => rows[0].Institution.Trim() };
         var sums = Sum(rows);
+        var now = h.Context.Now;
         var held = sums.Where(s => s.Booked != 0m).ToList();
         var shown = held.Count > 0 ? held : sums.Take(1).ToList();
         var total = string.Join(" · ", ShownSums(ref h, shown));
         new FoldCard("accounts.connections", PartRow.Rows(rows.Select(a => Row(a, faces[a.Id]))))
         {
-            TitleText = name, Open = true,
+            // flush: on a phone the rows need the room of the card's edge
+            TitleText = name, Open = true, Flush = true,
             Lead = kind == GroupKind.Bank ? AccountMark.Bank(name, pictures) : PartRow.Tile(kind == GroupKind.Depot ? "chart" : "wallet", 7),
             // at the right of the head on the same line, also on a phone (the card's own values take a line of their own there)
             Actions = [new El(Tag.B, new Text(total))],
+            // what is wrong with the bank stands once at its head, not at each of its accounts
+            Sub = rows.Select(a => a.Bank).FirstOrDefault(b => b is not null && BankConcern.Of(b, now) is not null) is { } bad ? [BankConcern.Of(bad, now)!.Value.Tag()] : [],
         }.Write(ref h);
     }
 
@@ -60,11 +64,9 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         {
             var first = true;
             if (a.IbanLast4 is { } last) { PlanText.Dot(ref h, ref first); h.Text("…" + last); }
-            if (!a.InSum) { PlanText.Dot(ref h, ref first); h.T("accounts.card.left_out"); }
-        });
-        var concern = new Piece((ref Html h) =>
-        {
-            if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem) problem.Tag().Write(ref h);
+            if (a.Standings.Count > 0 && a.Standings[0].NotedCount > 0) { PlanText.Dot(ref h, ref first); h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0])); }
+            // with a tick beside it the words would say it twice
+            if (!a.InSum && !write) { PlanText.Dot(ref h, ref first); h.T("accounts.card.left_out"); }
         });
         var amount = new Piece((ref Html h) =>
         {
@@ -80,8 +82,7 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         });
         return new PartRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, name, sub, amount)
         {
-            EndSub = a.Standings.Count > 0 && a.Standings[0].NotedCount > 0 ? new Piece((ref Html h) => h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0]))) : null,
-            Tick = tick, Extra = [concern],
+            Tick = tick,
         };
     }
 }

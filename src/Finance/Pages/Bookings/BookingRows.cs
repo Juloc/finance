@@ -77,6 +77,7 @@ public static class BookingRows
             Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.TransferSource ? "booking.transfer_mark" : plan.Source == ExpectedGenerator.CardSource ? "booking.card_mark" : plan.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
             if (plan.About) { Dot(ref h, ref first); h.T("planned.about"); }
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
+            if (AccountOf(r) is not null && r.Mark is { } from) { h.Open(Tag.Span); h.Class("day-sub-low"u8); h.Text(" · "); from.Write(ref h); h.Close(Tag.Span); }
             return;
         }
         // the mark of a noted row comes first: the line is cut at its end, never the mark

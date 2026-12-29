@@ -191,7 +191,6 @@ src/Finance/Pages/Plan/BudgetPages.css	.bg-chart .panel.chart
 src/Finance/Pages/Plan/BudgetPages.css	.bg-mini .spark.f-b
 src/Finance/Pages/Plan/BudgetPages.css	.bg-offer > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-row > .avatar
-src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .avatar, .bo-sign .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .list > li > .row
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .money
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray > ul, .bg-tray > .list
@@ -208,10 +207,8 @@ src/Finance/Pages/Plan/ContractsPage.css	.vt-ended > summary .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-ended[open] > summary .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-head .vt-sort .dd-button, .vt-sort .select
 src/Finance/Pages/Plan/ContractsPage.css	.vt-needs > header .btn
-src/Finance/Pages/Plan/ContractsPage.css	.vt-row .avatar
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort .dd-button
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort > .icon
-src/Finance/Pages/Plan/ContractsPage.css	.vt-what .avatar, .vt-row .avatar
 src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .ch-legend
 src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .panel.chart
 src/Finance/Pages/Plan/ForecastPage.css	.fc-figure .icon

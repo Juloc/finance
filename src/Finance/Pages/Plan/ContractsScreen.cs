@@ -305,7 +305,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     private void Row(ref Html h, ContractRow c)
     {
         var income = c.Direction == "income";
-        var account = c.AccountId is { } a && view.Page.Accounts.TryGetValue(a, out var found) ? found : null;
+        // under the head of an account the row does not name it again
+        var account = query.Group != ContractGroups.Account && c.AccountId is { } a && view.Page.Accounts.TryGetValue(a, out var found) ? found : null;
         var category = c.CategoryId is { } k && Categories.TryGetValue(k, out var cat) ? cat.Name : null;
         var rhythm = ContractWords.Rhythm(h, c.Cycle, c.Interval);
         var ends = c.EndsOn is { } e && (c.Ended || c.Cancelled) ? e : (DateOnly?)null;
