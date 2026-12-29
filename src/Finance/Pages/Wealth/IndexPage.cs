@@ -83,10 +83,6 @@ internal static class IndexWords
     public static string? Share(in Html h, decimal? share) =>
         share is { } s ? h.Plain("index.share").Replace("{percent}", PlanText.Number(h.Texts.Language == "de", Math.Abs(s) * 100m, "0.#"), StringComparison.Ordinal) : null;
 
-    /// <summary>The difference in words with what it is of what was paid in.</summary>
-    public static string Said(in Html h, IndexResult r, string currency) =>
-        Difference(h, r, currency) + (Share(h, r.Share) is { } share ? " · " + share : "");
-
     /// <summary>Why there are no figures, in words.</summary>
     public static void Reason(ref Html h, IndexView view)
     {
@@ -100,7 +96,7 @@ internal static class IndexWords
     }
 }
 
-/// <summary>The head: the fund, the difference in words, and the two figures.</summary>
+/// <summary>The head: the difference in words, under it what it is of what was paid in and the fund, and the two figures.</summary>
 internal static class IndexHead
 {
     private static Avatar Sign() => new("Index") { IconName = Sym.Chart, Cat = 6 };
@@ -108,7 +104,7 @@ internal static class IndexHead
     public static ResultHead Of(in Html h, IndexView view, IndexResult r)
     {
         var (currency, name) = (view.Currency, h.Plain(view.Fund!.NameKey));
-        return new(Sign(), name, new Piece((ref Html w) => w.Text(IndexWords.Said(w, r, currency))),
+        return new(Sign(), IndexWords.Difference(h, r, currency), new Piece((ref Html w) => w.Text(IndexWords.Share(w, r.Share) is { } share ? share + " · " + name : name)),
             new ResultFigure("index.depot", new Piece((ref Html w) => w.Text(PlanText.Whole(w, r.DepotSide, currency))),
                 r.Dividends == 0m ? null : new Piece((ref Html w) => w.T("index.with_dividends", "amount", PlanText.Whole(w, r.Dividends, currency)))),
             new ResultFigure("index.index", new Piece((ref Html w) => w.Text(PlanText.Whole(w, r.Index, currency)))));
