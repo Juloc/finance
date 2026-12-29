@@ -152,7 +152,9 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
     {
         var here = "/wealth/assets/" + _asset.Id;
         page.TitleOf(_asset.Name).Back("/wealth").HeadUnseen();
-        page.Add(new ResultScreen(Head(), [.. Course(), .. House(), .. Loans()], [.. History(here)], [Facts()]));
+        page.Add(_figures is { } f
+            ? new ResultScreen(Head(), [.. Course(), HouseParts.Own(_asset, f), .. Loans()], [HouseParts.Costs(_asset, f, _house!), .. Earnings(f)], [Facts(), .. History(here)])
+            : new ResultScreen(Head(), [.. Course(), .. Loans()], [.. History(here)], [Facts()]));
         if (_write) page.Add(new ActionBar(null, null, [
             new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/value", "asset.add_value", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
@@ -189,9 +191,8 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
         return new ResultHead(new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5 }, a.Name, new T("asset.kind." + a.Kind), [.. figures]);
     }
 
-    /// <summary>What only a property has: what it costs, what of it is the person's own and, when it is rented or brings money in, what it brings.</summary>
-    private List<IComponent> House() => _figures is not { } f ? [] :
-        [HouseParts.Costs(_asset, f, _house!), HouseParts.Own(_asset, f), .. f.Rented || f.Income.Count > 0 ? [HouseParts.Earnings(_asset, f)] : Array.Empty<IComponent>()];
+    /// <summary>What a property brings, when it is rented or brings money in.</summary>
+    private List<IComponent> Earnings(HouseFigures f) => f.Rented || f.Income.Count > 0 ? [HouseParts.Earnings(_asset, f)] : [];
 
     /// <summary>The line of the value; a single day is no line.</summary>
     private List<IComponent> Course()

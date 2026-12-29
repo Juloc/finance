@@ -22,8 +22,9 @@ internal sealed class HouseSum(IEnumerable<(string Key, IComponent? Value)> fact
 /// <summary>The parts only a property has (ARCHITECTURE 15.13): what it costs, what of it is the person's own, what it brings. A sum leads to the overview of exactly its bookings where there is such an address.</summary>
 internal static class HouseParts
 {
-    private static string Overview(HouseFigures f, Guid contract) =>
-        BookingsAddress.Href("/overview", new BookingsQuery(From: f.From, To: f.To, ContractId: contract, Counted: true));
+    // a contract counts with all its bookings, on whatever account; a loan's payment as the analysis counts it (its interest)
+    private static string Overview(HouseFigures f, Guid contract, bool loan = false) =>
+        BookingsAddress.Href("/overview", new BookingsQuery(From: f.From, To: f.To, ContractId: contract, Counted: loan));
 
     private static IComponent Money(decimal amount, string currency, string? href = null) => new Piece((ref Html h) =>
     {
@@ -57,12 +58,12 @@ internal static class HouseParts
         var currency = a.Currency;
         List<ResultRow> rows = [.. f.Costs.Select(l => Contract(f, l, currency))];
         rows.AddRange(f.Interest.Select(i => Row(f, i.Line, currency, new Piece((ref Html h) => h.T("house.interest_of", "name", i.Name)),
-            new Avatar(i.Name) { IconName = Sym.Debt, Cat = 0 }, Overview(f, i.ContractId))));
+            new Avatar(i.Name) { IconName = Sym.Debt, Cat = 0 }, Overview(f, i.ContractId, true))));
         List<IComponent> body = [];
         if (rows.Count > 0) body.Add(new ResultRows(rows));
         // one contract in a sum has an address for exactly its bookings; several have none
         var one = f.Costs.Count == 1 && f.Interest.Count == 0 && !f.Costs[0].Refunded ? Overview(f, f.Costs[0].Id) : null;
-        var paid = f.Interest.Count == 1 ? Overview(f, f.Interest[0].ContractId) : null;
+        var paid = f.Interest.Count == 1 ? Overview(f, f.Interest[0].ContractId, true) : null;
         if (f.CostSum is { } sum)
             body.Add(new HouseSum([("house.sum_year", Money(sum, currency, one)), ("house.sum_month", Money(f.CostMonth!.Value, currency)),
                 ("house.principal", f.Interest.Any(i => i.Line.Amount is not null) ? Money(f.Principal, currency, paid) : null)]));
@@ -77,7 +78,8 @@ internal static class HouseParts
     {
         var currency = a.Currency;
         List<IComponent> body = [];
-        if (f.Years.Count > 0)
+        // one year is no course
+        if (f.Years.Count > 1)
         {
             var years = f.Years;
             body.Add(new Piece((ref Html h) =>
@@ -102,7 +104,7 @@ internal static class HouseParts
         if (f.Value is null) body.Add(new Muted("house.need_value"));
         else if (f.Debt is null) body.Add(new Muted("house.need_debt"));
         if (a.Debts.Count == 0) body.Add(new Muted("house.no_loan"));
-        if (f.Value is not null && f.Years.Count == 0) body.Add(new Muted("house.no_years"));
+        if (f.Value is not null && f.Years.Count < 2) body.Add(new Muted("house.no_years"));
         return new ResultPart("house.yours", [.. body]) { Bare = true };
     }
 

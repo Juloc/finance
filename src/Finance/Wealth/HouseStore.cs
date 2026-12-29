@@ -16,7 +16,7 @@ public sealed record HouseData(IReadOnlyList<HouseContract> Contracts, IReadOnly
 /// <summary>A contract the person can link to a property: every one of theirs but those a loan is paid by.</summary>
 public sealed record HouseChoice(Guid Id, string Name, string Direction, bool Linked);
 
-/// <summary>The contracts of a property (ARCHITECTURE 15.13) and what its page reads of them, one trip. Every statement names the owner (DATA-03); what counts is <c>counted_rows</c>, as on the pages a figure links to.</summary>
+/// <summary>The contracts of a property (ARCHITECTURE 15.13) and what its page reads of them, one trip. Every statement names the owner (DATA-03); what counts is every booking of the contract, also on an account that is left out of the spending: rent often goes to an account of its own.</summary>
 public static class HouseStore
 {
     public const int MaxContracts = 100;
@@ -45,7 +45,7 @@ public static class HouseStore
             $"""
              select x.contract_id, x.day, x.currency, x.amount, ({ContractStore.Paid("b")}), b.contract_id is null from (
                select cr.booking_id, cr.day, cr.currency, coalesce(k.contract_id, o.contract_id) as contract_id, sum(cr.amount) as amount
-               from counted_rows cr join bookings k on k.id = cr.booking_id and k.user_id = cr.user_id left join bookings o on o.id = k.refund_of_id and o.user_id = k.user_id
+               from all_counted_rows cr join bookings k on k.id = cr.booking_id and k.user_id = cr.user_id left join bookings o on o.id = k.refund_of_id and o.user_id = k.user_id
                where cr.user_id = $1 and cr.status = 'booked' and coalesce(k.contract_id, o.contract_id) in {Wanted} and cr.day between $3 and $4 group by 1, 2, 3, 4) x
              join bookings b on b.id = x.booking_id and b.user_id = $1
              order by x.day, b.id

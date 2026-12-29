@@ -76,6 +76,13 @@ public class HouseTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.NotEqual("", link);
         var overview = (await GetAsync(p, WebUtility.HtmlDecode(link))).Html;
         Assert.Contains("10.800,00", overview);
+        // an account left out of the spending: its bookings are still the property's, here and behind the link
+        await app.Db.ExecAsync("update accounts set in_spending = false where id = $1", None, account);
+        var apart = (await GetAsync(p, $"/wealth/assets/{flat}")).Html;
+        Assert.Contains(Shown(2350m), apart);
+        Assert.Contains(Shown(10_800m), apart);
+        Assert.Contains("10.800,00", (await GetAsync(p, WebUtility.HtmlDecode(link))).Html);
+        await app.Db.ExecAsync("update accounts set in_spending = true where id = $1", None, account);
 
         // the loan of a contract is no running cost of its own
         var rate = await ContractAsync(p, "Rate Beispiel", 500m);
