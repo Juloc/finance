@@ -610,6 +610,29 @@ Outside = new OutsideOptions([OutsideProviders.Google(
   internal static IComponent DayCardExample() => new DayCard(new DateOnly(2026, 1, 5), 12);
   ```
 
+## A chat: the thread, the composer and a streaming answer
+
+`ChatView` is the chat as a part of a page (decision 1143); try it at `/base/catalog/chat`. The app keeps the messages, runs the model and the tools; the part draws and streams.
+
+```csharp
+// the page: ChatHead is the head, ChatView the thread and the composer
+page.ChatHeader(chat.Title, "/chat", "/chat/new", MenuItem.Link("chatpart.rename", $"/chat/{id}/rename", Ic.Edit, dialog: true), MenuItem.Post("chatpart.delete", $"/chat/{id}/delete", Ic.Trash, danger: true));
+page.Add(new ChatView(messages)          // ChatMessage.Me(text, at, question), ChatMessage.Answer(markdown, at, question) or { Body = [new ChatText(..), new ChatFigure(..)] }
+{
+    Action = $"/chat/{id}", Turn = $"/api/chat/{id}/turn", Resume = $"/api/chat/{id}/resume", Stop = $"/api/chat/{id}/stop",
+    Run = runs.Find(caller, id) is { State: ChatState.Running } run ? run : null,          // loaded in the middle of an answer
+    Choices = new ChatChoices([new ChatChoice("model", "chat.model", options, chosen)], [new ChatSwitch("tools", "chat.tools", true)]),
+    Chats = new ChatList(items) { Search = "/chat", Query = q },          // on a phone the list is its own page with the same ChatList
+});
+```
+
+- **The page without script** posts the form: `ChatAsk.From(form)` (null: only spaces), store, run the whole turn, redirect back.
+- **The turn** (`[ServiceEndpoint("POST", ..., Stream = true)]`, input `{ text, id, lang, again, ...choices }`): refuse with `409` (an error code of the app, with its text) while `runs.Find(caller, chat)` is running (before anything is stored), store the question **once per `id`** (the same id again is the same question: "again" after a failure sends it anew), `runs.Start(caller, chat, id, lang)` (null: one runs already, answer a conflict), start the engine **apart from the request** (`_ = Task.Run(..)`, so leaving the page ends nothing) and return `run.Stream()`. The engine calls `run.Write(words)`, `run.Step(key, words, state)`, `run.Add(block)`, `run.Note`, `run.Approval` and ends with `run.Done()` or `run.Fail(words)`; it gives `run.Stopped` to the model call and stores `run.Markdown` and `run.State` at the end (with the failure words, if any).
+- **Resume** (`GET`, input `{ after, question }`): `runs.Find(caller, chat, question)` then `run.Stream(after)`, else `Error.NotFound()`. **Stop** (`POST`, `{ question }`): `runs.Find(..)?.Stop()`.
+- **One renderer.** The server writes the Markdown (`ChatText`) for the stored answer, the page without script and every step of the stream: the events carry `{ n, keep, html }`, so nothing is written twice and nothing jumps at the end. While it runs, half-typed marks are held back.
+- **Blocks** of an answer are `ChatFigure`, `ChatRows` (three seen), `ChatChart` (plot at most 140 px), `ChatSource`, `ChatStep`, `ChatNote`; nothing in an answer is larger than a card row.
+- A run lives in memory (ten minutes after its end, a bounded number): after a restart the app's stored answer is what there is. A block that needs a file of its own gets it with the event.
+
 ## Sign-in through the hub without a page
 
 - A person signed in at the hub never sees the sign-in page, and a framed app signs in with one tap; nothing to set.

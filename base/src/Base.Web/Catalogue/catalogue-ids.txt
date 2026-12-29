@@ -48,6 +48,9 @@ chart-donut
 chart-lines
 chart-with-gaps
 chart-with-legend
+chat
+chat-blocks
+chat-list-and-head
 check-chips
 check-list
 check-list-with-colours-and-sparks

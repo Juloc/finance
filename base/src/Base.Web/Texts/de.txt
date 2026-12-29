@@ -1995,3 +1995,7 @@ catalog.pick.accounts = Konten
 catalog.pick.all_accounts = Alle Konten
 catalog.pick.name = Name
 catalog.live.asked = Sources
+catalog.chat.open=Mit erfundenem Strom ausprobieren
+catalog.chat.scenario=Erfundenes Modell
+catalog.chat.effort=Stärke
+catalog.chat.tools=Werkzeuge nutzen
