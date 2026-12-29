@@ -30,6 +30,16 @@ public sealed class WealthSources(AccountStore accounts, BalanceStore balances, 
         return Compose(counted, latest, valued, assetRows, gaps, loanRows.Select(l => (l.Id, l.Name, l.Currency, l.InNetWorth, l.IsActive, l.AccountId, l.DebtValue)));
     }
 
+    /// <summary>The accounts and depots that were left out of the wealth, each with what stands on it: shown quietly on Vermögen, never added. One that is the same money as another is not listed.</summary>
+    public async Task<List<SourceValue>> OutsideAsync(Guid userId, CancellationToken ct)
+    {
+        var left = (await accounts.AllAsync(userId, ct)).Where(a => a.IsActive && !a.InNetWorth && a.CountsAsId is null).ToList();
+        if (left.Count == 0) return [];
+        var latest = await balances.LatestDayAsync(userId, [.. left.Select(a => a.Id)], ct);
+        var valued = await depots.SourcesAsync(userId, [.. left.Where(a => a.Kind == "depot")], ct, null);
+        return Compose(left, latest, valued, [], [], []);
+    }
+
     /// <summary>The sources from what was read: the one rule, whoever read it.</summary>
     public static List<SourceValue> Compose(IReadOnlyList<Account> counted, IEnumerable<Balance> latestRows, IReadOnlyDictionary<Guid, List<SourceValue>> valued, IEnumerable<AssetData> assetRows,
         IEnumerable<SourceValue> gaps, IEnumerable<(Guid Id, string Name, string Currency, bool InNetWorth, bool IsActive, Guid? AccountId, decimal? DebtValue)> loanRows)

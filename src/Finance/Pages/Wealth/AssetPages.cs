@@ -50,7 +50,6 @@ internal static class AssetForm
             fields.Add(new FormControl("valuedOn", "asset.valued_on", state, ControlKind.Date, start: "").Hint("asset.valued_on_hint"));
             fields.Add(new FormSelect("valuedHow", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true });
         }
-        fields.Add(new FormSwitch("inNetWorth", "asset.in_net_worth", state, a?.InNetWorth ?? true));
         fields.Add(new FormControl("note", "asset.note", state, ControlKind.Text, 500, a?.Note ?? ""));
         return [.. fields];
     }
@@ -79,7 +78,7 @@ internal static class AssetForm
         bool badShare = false;
         decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out badShare);
         if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
-        var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
+        var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, null, PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
             JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("valuedHow") : null);
         wrongField = bad;
         return request;
@@ -127,7 +126,7 @@ public sealed class AssetNewPage(CreateAsset create) : Page
 /// </summary>
 [Page("/wealth/assets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time) : Page
+public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts counts, TimeProvider time) : Page
 {
     private AssetRow _asset = null!;
     private bool _write;
@@ -146,6 +145,14 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
         var h = await c.Run(house, new ById(_asset.Id));
         if (!h.Ok) { c.Fail(h.Error!); return; }
         (_house, _figures) = (h.Value, HouseFigures.Of(_asset, h.Value, _today));
+    }
+
+    /// <summary>The switch "Zählt zum Vermögen" among the facts: it saves at once.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(counts, new ThingCount(SetThingCounts.Asset, id, form.Get("active") == "1"));
+        return done.Ok ? PageResult.Redirect("/wealth/assets/" + id, "common.saved") : PageResult.Fail(done.Error!);
     }
 
     public override void Define(PageBody page)
@@ -243,7 +250,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
             facts.Add(("house.per_m2", house.PerSquareMetre is { } m2 ? Whole(m2) : null));
         }
         if (a.SharePercent != "100") facts.Add(("asset.share", new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", PlanText.Num(a.SharePercent), "0.###") + " %"))));
-        facts.Add(("asset.in_net_worth", new T(a.InNetWorth ? "contract.yes" : "contract.no_word")));
+        facts.Add(("asset.in_net_worth", _write ? new PostSwitch("/wealth/assets/" + a.Id.ToString("D"), a.InNetWorth, "asset.in_net_worth") : new T(a.InNetWorth ? "contract.yes" : "contract.no_word")));
         facts.Add(("asset.note", a.Note.Length > 0 ? new Text(a.Note) : null));
         List<IComponent> body = [new ResultFacts(facts)];
         if (_figures is { CostOfBuying: null }) body.Add(new Muted("house.need_cost"));

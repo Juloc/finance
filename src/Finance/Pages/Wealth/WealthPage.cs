@@ -46,6 +46,7 @@ public sealed class WealthPage(ReadWealth read) : Page
         }));
         List<IComponent> actions = [];
         if (_write) actions.AddRange([new LinkButton("/wealth/assets/new", "wealth.add_value", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }, new LinkButton("/wealth/loans/new", "wealth.add_loan", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
+        if (_write) actions.Add(new LinkButton(AccountCountingPage.Href + "?back=/wealth", "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders, InMenu = true });
         actions.Add(new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet) { IconName = Ic.Coin });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }

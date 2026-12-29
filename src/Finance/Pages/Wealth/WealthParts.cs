@@ -99,6 +99,13 @@ internal sealed record WealthGroup(string Key, decimal Sum, TotalDto? Total, IRe
             [Debts] = [.. view.Loans.Select(l => Loan(l, items[Debts].FirstOrDefault(i => i.Id == (l.AccountId ?? l.Id)), today.Currency)),
                 .. items[Debts].Where(i => !view.Loans.Any(l => (l.AccountId ?? l.Id) == i.Id)).Select(i => Place(i, today.Currency, Sym.Debt, "/accounts/"))],
         };
+        // what was left out stands with its group, quietly; a loan on such an account is its row already
+        foreach (var left in view.Outside.Where(s => s.AccountId is { } id && !view.Loans.Any(l => l.AccountId == id)).GroupBy(s => s.AccountId!.Value))
+        {
+            var first = left.First();
+            var (icon, path) = first.Group switch { Depots => (Sym.Chart, "/wealth/depots/"), Debts => (Sym.Debt, "/accounts/"), _ => ("bank", "/accounts/") };
+            lines[first.Group].Add(Outside(left.Key, [.. left], icon, path));
+        }
         return [.. NetWorth.Groups.Where(g => lines[g].Count > 0).Select(g =>
         {
             var part = today.Parts.FirstOrDefault(p => p.Group == g);
@@ -112,10 +119,26 @@ internal sealed record WealthGroup(string Key, decimal Sum, TotalDto? Total, IRe
         new Avatar(i.Name) { IconName = icon, Cat = i.Bank.Length > 0 ? BankLook.Tone(i.Bank) : AccountRows.Colour(i.Id), Square = true },
         i.Bank.Length > 0 && i.Bank != i.Name ? new Piece((ref Html h) => h.Text(i.Bank)) : null, i.Amount, Amount(i.Amount, currency), path + i.Id.ToString("D"));
 
+    private static WealthLine Outside(Guid id, IReadOnlyList<SourceValue> values, string icon, string path)
+    {
+        var (name, bank) = (values[0].Name, values[0].Bank);
+        var own = values.GroupBy(v => v.Currency).Select(g => (Currency: g.Key, Amount: g.Any(v => v.Amount is null) ? (decimal?)null : g.Sum(v => v.Amount!.Value))).ToList();
+        return new(name, new Avatar(name) { IconName = icon, Cat = bank.Length > 0 ? BankLook.Tone(bank) : AccountRows.Colour(id), Square = true },
+            new Piece((ref Html h) => { if (bank.Length > 0 && bank != name) { h.Text(bank); h.Text(" · "); } h.T("wealth.not_counted"); }), null,
+            new Piece((ref Html h) => h.Text(string.Join(" · ", Texts(h, own)))), path + id.ToString("D")) { Counts = false };
+
+        static List<string> Texts(in Html h, List<(string Currency, decimal? Amount)> own)
+        {
+            List<string> texts = [];
+            foreach (var (currency, amount) in own) texts.Add(amount is { } v ? PlanText.Whole(h, v, currency) : "–");
+            return texts;
+        }
+    }
+
     private static WealthLine Thing(AssetRow a, WealthItem? item, string currency) => new(a.Name, new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5, Square = true }, new Piece((ref Html h) =>
     {
         h.T("asset.kind." + a.Kind); h.Text(" · ");
-        if (a.Value is not { } v) { h.T("asset.no_value_short"); return; }
+        if (a.Value is not { } v) { h.T("asset.no_value_short"); if (!a.InNetWorth) { h.Text(" · "); h.T("wealth.not_counted"); } return; }
         h.Text(PlanText.Day(v.ValuedOn));
         if (v.Stale) { h.Text(" · "); h.T("asset.stale"); }
         if (a.SharePercent != "100") { h.Text(" · "); h.Text(a.SharePercent.Replace('.', h.Texts.Language == "de" ? ',' : '.')); h.Text(" %"); }

@@ -43,7 +43,11 @@ public sealed class ReadNetWorthHistory(WealthService wealth, TimeProvider time)
 }
 
 /// <summary>Everything the page Vermögen shows, in one call: the net worth, its history over the chosen range, the assets and the loans (decision 7: a heavy page computes it for the request and shows it at once).</summary>
-public sealed record WealthView(string Range, DateOnly From, WealthToday Today, HistoryAnswer History, IReadOnlyList<AssetRow> Assets, IReadOnlyList<LoanRow> Loans);
+public sealed record WealthView(string Range, DateOnly From, WealthToday Today, HistoryAnswer History, IReadOnlyList<AssetRow> Assets, IReadOnlyList<LoanRow> Loans)
+{
+    /// <summary>The accounts and depots left out of the wealth, with what stands on them.</summary>
+    public IReadOnlyList<SourceValue> Outside { get; init; } = [];
+}
 
 /// <summary>The page Vermögen as one read: the sources are read once and shared by the figure of today and the last point of the history, so the headline and the end of the line are one number.</summary>
 // stopgap (move to base 1.0): see ReadNetWorth
@@ -71,7 +75,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Asse
         var live = await sources.TodayAsync(c.UserId, c.Ct);
         var now = await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct, live);
         var history = await wealth.HistoryAsync(c.UserId, from, today, null, now.Currency, false, c.Ct, live);
-        return new WealthView(range, from, now, history, await assets.ListAsync(c.UserId, c.Ct), await loans.ListAsync(c.UserId, c.Ct));
+        return new WealthView(range, from, now, history, await assets.ListAsync(c.UserId, c.Ct), await loans.ListAsync(c.UserId, c.Ct)) { Outside = await sources.OutsideAsync(c.UserId, c.Ct) };
     }
 }
 

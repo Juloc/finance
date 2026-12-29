@@ -80,6 +80,8 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28). On a wide window the banks stand in two columns, the largest first, each as high as its accounts need and stacked without gaps.
 
+Under the banks, a card **Sachwerte** and a card **Kredite** (running loans), a row each with the tick for Vermögen; the other columns show "–". A loan on a loan account counts as that account and says so in place of a tick. The head of a bank shows the bank's plate (with its picture). This is the one place for what counts, with the switch "Zählt zum Vermögen" on the page of a thing and of a loan; the edit windows have none. The page's menu of Vermögen leads here and back.
+
 An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
 
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
@@ -759,7 +761,7 @@ Built as server pages of base 1.0 (docs/MOVE-1.0.md, M1); the look is the owner'
 ## Vermögen on base 1.0 (M6a, 2026-12-05): where the built pages differ from the decided look
 
 - **`/wealth`, as built (2026-12-28, `Pages/Wealth/WealthParts.cs`)** opens on 1 Jahr (keys 3 Monate, 6 Monate, 1 Jahr, 5 Jahre, Alles; `?range=`; a press changes only the figures and the line). The figure stands over its line, then two sides, what there is and what is owed, every group a row that folds open (chosen by the owner, 2026-12-28).
-- **Every thing is a row that leads to its own page:** an account, a depot, an asset, a loan (with its payment, its end and how much is paid off). What does not count is not in it.
+- **Every thing is a row that leads to its own page:** an account, a depot, an asset, a loan (with its payment, its end and how much is paid off). What does not count is there too, quiet, with "zählt nicht mit" (an account that is the same money as another is not listed); no sum and no course has it.
 - **The change** leaves out what an account or a depot that is known only from a later day brought with it (`HistoryAnswer.Joins`, `NetWorth.Change`; the figure on Start does the same): that is no gain. A thing or a loan that begins does count: it was paid for. "seit {Tag}" stands when the first point is later than the range. It is absent when either end is a gap.
 - **The history** is the line of Planung (`PlanChart`): a day without a rate or price is a gap, never a smaller total; an estimated stretch is faint. What there is to say about it (gaps, what begins late, what was computed back) is folded under "Hinweise zum Verlauf", the amounts per original currency beside it.
 - **The kind of an asset is chosen first** (`/wealth/assets/new?kind=`, chips), because its facts differ; the kind of an existing asset is fixed. Facts are fields named `fact_<key>`.

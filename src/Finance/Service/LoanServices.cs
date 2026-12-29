@@ -71,7 +71,11 @@ public sealed class UpdateLoan(LoanStore loans, TimeProvider time) : Service<Loa
 
     protected override async ValueTask<Result<None>> Run(Call<LoanChange> c)
     {
-        var done = await loans.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, LoanInput.Update(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        var db = new TxDb(c.Tx);
+        var fields = LoanInput.Update(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!;
+        // a change that does not say whether the loan counts keeps what was decided (the form has no switch)
+        if (c.In.Fields.InNetWorth is null && await loans.RawAsync(db, c.UserId, c.In.Id, c.Ct) is { } before) fields = fields with { InNetWorth = before.Fields.InNetWorth };
+        var done = await loans.UpdateAsync(db, c.UserId, c.In.Id, fields, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
