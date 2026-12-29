@@ -1,23 +1,21 @@
 /* What the AI may see: the state, the accounts bank by bank, what is sent. Tokens only. */
 .ai-columns, .ai-side { display: grid; gap: var(--s4); align-items: start; min-width: 0; }
-.card.ai-card { margin: 0; }
 .card.ai-card { display: grid; gap: var(--s3); min-width: 0; }
 .fg-room + .ai-columns { margin-top: var(--s4); }
-.ai-card > h2 { margin: 0; font-size: var(--text-m); font-weight: 600; }
-.ai-card p { margin: 0; }
+.ai-card > h2 { font-size: var(--text-m); font-weight: 600; }
 .ai-card .field-label { display: none; }
 .ai-source { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .ai-source > div { flex: 1 1 0; display: grid; gap: 2px; min-width: 0; }
 .ai-source b { font-weight: 600; }
-.ai-source span:not([class]) { color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
+.ai-source span:not([class]) { color: var(--text-2); font-size: var(--text-s); }
 .ai-source .badge { flex: none; }
 .ai-keys { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .ai-data { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
 .ai-data > div { display: grid; align-content: start; gap: 6px; padding: var(--s3); border-radius: 16px; background: var(--surface-2); }
-.ai-data h3 { margin: 0; font-size: var(--text-s); font-weight: 600; }
-.ai-data ul { list-style: none; display: grid; gap: 3px; margin: 0; padding: 0; font-size: var(--text-s); }
+.ai-data h3 { font-size: var(--text-s); font-weight: 600; }
+.ai-data ul { display: grid; gap: 3px; font-size: var(--text-s); }
 .ai-data li { display: flex; align-items: center; gap: var(--s2); }
-.ai-data .icon { flex: none; width: 16px; height: 16px; }
+.ai-data .icon { width: 16px; height: 16px; }
 .ai-data .yes .icon { color: var(--ok); }
 .ai-data .no .icon { color: var(--danger); }
 /* the list of accounts takes the height of the window: what it stands beside is seen whole */
