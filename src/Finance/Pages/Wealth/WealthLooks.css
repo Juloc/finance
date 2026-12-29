@@ -1,0 +1,16 @@
+/* the looks of Vermögen: tokens only */
+.lk-total { display: block; font-size: clamp(34px, 5vw, 52px); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lk-change { display: block; color: var(--ok); font-size: var(--text-l); }
+.lk-change.lk-down { color: var(--danger); }
+.pc-strong .pc-line { stroke-width: 4px; }
+.pc-marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.pc-marks circle { fill: var(--surface); stroke: var(--text); stroke-width: 2px; }
+.pc-marks text { fill: var(--text); font-size: var(--text-xs); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.lk-layer { fill: color-mix(in oklab, var(--cat) 62%, var(--surface)); stroke: var(--surface); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.lk-columns { display: block; width: 100%; height: 240px; overflow: visible; }
+.lk-hit { fill: transparent; }
+.lk-columns a.on .lk-hit { fill: var(--accent-soft); }
+.lk-column { fill: var(--ok); }
+.lk-column.lk-down { fill: var(--danger); }
+.lk-zero { fill: var(--text-3); }
+.lk-ends { display: flex; justify-content: space-between; margin-bottom: var(--s4); color: var(--text-2); font-size: var(--text-s); }

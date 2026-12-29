@@ -17,11 +17,13 @@ public sealed class WealthPage(ReadWealth read, SetAccountCounts setAccount, Set
 {
     private WealthView _view = null!;
     private bool _write;
+    private string? _look, _off, _month;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var r = await c.Run(read, new WealthQuery(c.Query(WealthCourse.Field)));
+        (_look, _off, _month) = (Looks.Of(c), c.Query(WealthLooks.Off), c.Query(WealthLooks.Month));
+        var r = await c.Run(read, new WealthQuery(c.Query(WealthCourse.Field), Parts: _look is "b" or "c", Step: _look == "c" ? "month" : null));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
     }
@@ -38,13 +40,14 @@ public sealed class WealthPage(ReadWealth read, SetAccountCounts setAccount, Set
                 : (await c.Run(setThing, new ThingCount(kind, id, on))).Error;
             if (error is not null) return PageResult.Fail(error);
         }
-        return PageResult.Redirect(WealthCourse.Address(range));
+        return PageResult.Redirect(WealthLooks.Address(range, Looks.Of(c), c.Query(WealthLooks.Off), null));
     }
 
     public override void Define(PageBody page)
     {
         page.Title("nav.wealth").HeadUnseen().Layout("stack");
         var groups = WealthGroup.Of(_view, pictures);
+        if (_look is { } shown) page.Add(new LookBar("/wealth", shown));
         if (groups.Count == 0)
         {
             page.Add(new EmptyState(Sym.Chart, "wealth.empty.title", "wealth.empty.text", _write ? "/wealth/assets/new" : null, "asset.new"));
@@ -53,14 +56,15 @@ public sealed class WealthPage(ReadWealth read, SetAccountCounts setAccount, Set
         page.Add(new Piece((ref Html h) =>
         {
             h.Open(Tag.Div); h.Class("stack"u8); h.Class("l"u8);
-            new WealthSides(_view, groups, _write).Write(ref h);
+            if (_look is null) new WealthSides(_view, groups, _write).Write(ref h);
+            else WealthLooks.Write(ref h, new(_view, groups, _write, _look, _off, _month));
             new SwapPart(WealthMore.Part, new WealthMore(_view)).Write(ref h);
             h.Close(Tag.Div);
         }));
         List<IComponent> actions = [];
         // one "+": what is new is chosen in its window (a thing of value of a kind, or a loan)
         if (_write) actions.Add(new LinkButton("/wealth/assets/new", "wealth.add", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true });
-        if (_write) actions.Add(new LinkButton(AccountCountingPage.Href + "?back=/wealth", "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders, InMenu = true });
+        if (_write) actions.Add(new LinkButton(AccountCountingPage.Href + "?back=" + Uri.EscapeDataString(Looks.With("/wealth", _look)), "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders, InMenu = true });
         actions.Add(new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet) { IconName = Ic.Coin, InMenu = true });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }

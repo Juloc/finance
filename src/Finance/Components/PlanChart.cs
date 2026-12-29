@@ -34,6 +34,12 @@ public sealed class PlanChart : IComponent
     /// <summary>The line in a category colour, with the space under it filled softly, on the card it stands in (without a frame of its own); null for the plain line in its frame.</summary>
     public int? Cat { get; init; }
 
+    /// <summary>A thicker line, no legend at all, and what is only calculated dashed.</summary>
+    public bool Strong { get; init; }
+
+    /// <summary>Days of the line with a word of their own: a dot on the line and the word beside it.</summary>
+    public IReadOnlyList<(DateOnly Day, string Word)> Marks { get; init; } = [];
+
     public void Write(ref Html h)
     {
         var n = _points.Count;
@@ -48,11 +54,11 @@ public sealed class PlanChart : IComponent
         var format = n > 1 && _points[^1].Day.DayNumber - _points[0].Day.DayNumber > 400 ? "MM.yy" : "dd.MM.";
 
         h.Open(Tag.Figure); if (Cat is { } cat) { h.Class("pc-open"u8); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); } else h.Class("panel"u8);
-        h.Class("chart"u8); h.Class("plan-chart"u8);
+        h.Class("chart"u8); h.Class("plan-chart"u8); if (Strong) h.Class("pc-strong"u8);
         // one kind of line needs no word: the legend stands where a figure is only calculated in some places
         var mixed = Cat is null || figures.Any(p => p.Faint) && figures.Any(p => !p.Faint);
         h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
-        if (mixed) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
+        if (mixed && !Strong) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         // the sentence for a screen reader: where it starts, its lowest and its end
         h.Open(Tag.P); h.Class("sr-only"u8); h.Set(Attr.Id, "plan-chart-summary");
@@ -102,7 +108,7 @@ public sealed class PlanChart : IComponent
                 var pts = new (double X, double Y)[j - i + 1];
                 for (var k = i; k <= j; k++) pts[k - i] = (X(k), Y(_points[k].Value!.Value));
                 if (Cat is not null) { h.Open(Tag.Path); h.Class("pc-area"u8); h.Set(Attr.D, ChartMath.LayerPath(pts, [.. pts.Select(p => (p.X, 100.0))])); h.Close(Tag.Path); }
-                Line(ref h, pts, faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
+                Line(ref h, pts, Strong ? (faint || dash ? "pc-line pc-dash" : "pc-line") : faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
                 i = j;
             }
         }
@@ -116,6 +122,7 @@ public sealed class PlanChart : IComponent
             h.Open(Tag.Path); h.Class("pc-cursor"u8); h.Set(Attr.D, "M" + ChartMath.Num((double)(day.DayNumber - _from.DayNumber) / span * 100) + " 0V100"); h.Close(Tag.Path);
         }
         h.Close(Tag.Svg);
+        if (Marks.Count > 0 && n > 1) WriteMarks(ref h, X, Y);
         if (!any) { h.Open(Tag.P); h.Class("ch-empty"u8); h.T("chart.empty"); h.Close(Tag.P); }
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("ch-axis"u8); h.Set(Attr.AriaHidden, "true");
@@ -132,6 +139,26 @@ public sealed class PlanChart : IComponent
         h.Close(Tag.Div);
         h.Close(Tag.Div);
         h.Close(Tag.Figure);
+    }
+
+    // over the plot, not stretched with it: places as percentages of its size, so dots stay round and words keep their shape
+    private void WriteMarks(ref Html h, Func<int, double> x, Func<double, double> y)
+    {
+        static string Percent(double v) => ChartMath.Num(v) + "%";
+        h.Open(Tag.Svg); h.Class("pc-marks"u8); h.Set(Attr.Focusable, "false");
+        var k = 0;
+        foreach (var (day, word) in Marks.OrderBy(m => m.Day))
+        {
+            var i = 0;
+            while (i < _points.Count - 1 && _points[i].Day < day) i++;
+            if (_points[i].Value is not { } v) continue;
+            var (px, py) = (x(i), y(v));
+            h.Open(Tag.Circle); h.Set(Attr.Cx, Percent(px)); h.Set(Attr.Cy, Percent(py)); h.Set(Attr.R, "5"); h.Close(Tag.Circle);
+            // above and below by turns, so two near words do not lie on each other
+            var above = k++ % 2 == 0 ? py > 12 : py > 88;
+            h.Open(Tag.SvgText); h.Set(Attr.X, Percent(px)); h.Set(Attr.Y, Percent(Math.Clamp(py + (above ? -6 : 10), 6, 97))); h.Set(Attr.Of("text-anchor"), px > 65 ? "end" : px < 20 ? "start" : "middle"); h.Text(word); h.Close(Tag.SvgText);
+        }
+        h.Close(Tag.Svg);
     }
 
     private static void Line(ref Html h, ReadOnlySpan<(double X, double Y)> pts, string classes)
