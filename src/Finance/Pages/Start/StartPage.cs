@@ -232,6 +232,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             if (_pick is not null || _set is not null) page.Add(Own(amounts));
             return;
         }
+        // this branch only: the way to the three looks of three pages
+        page.Add(new Card(null, new LinkRow("looks.title", null, Looks.Choose, "looks.start")));
         if (a.Fill is { } fill) page.Add(new FillNoticePart(fill, _write, "/"));
         var bar = Bar(amounts);
         page.Add(new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("sp-page"u8); h.Class("stack"u8); Board(ref h, amounts); h.Close(Tag.Div); }));

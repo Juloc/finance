@@ -165,17 +165,18 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingC
         }
         ExtraEffect? effect = null;
         var (extraText, extraOn, wrong) = (c.Query("extra") ?? "", c.Query("on") ?? "", false);
+        var (look, every) = (Looks.Of(c), c.Query("how") == "every");
         if (extraText.Length > 0 && overview is not null)
         {
             var amount = FormAmount.Read(extraText, l.Currency, out var unread);
             var day = extraOn.Length == 0 ? today : PlanText.ReadDay(extraOn);
             if (unread || amount is not > 0 || day is null || day < today) wrong = true;
-            else effect = overview.WithExtra(amount.Value, day.Value);
+            else effect = overview.WithExtra(amount.Value, day.Value, every);
             if (!wrong && effect is null) wrong = true;
         }
         _view = new LoanView(l, a.Value, overview, today, c.Allows(FinanzenHost.Perm.Write))
         {
-            Pictures = pictures, ExtraText = extraText, ExtraOn = extraOn, ExtraWrong = wrong, Effect = effect, Year = int.TryParse(c.Query("year"), out var year) ? year : null,
+            Pictures = pictures, ExtraText = extraText, ExtraOn = extraOn, ExtraWrong = wrong, Effect = effect, Year = int.TryParse(c.Query("year"), out var year) ? year : null, Look = look, Every = every && look == "c",
         };
     }
 
@@ -183,7 +184,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingC
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
-        var here = "/wealth/loans/" + id;
+        var here = Looks.With("/wealth/loans/" + id, Looks.Of(c));
         if (form.Get("do") != "plan")
         {
             var done = await c.Run(counts, new ThingCount(SetThingCounts.Loan, id, form.Get("active") == "1"));
@@ -202,13 +203,14 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingC
         var l = _view.Loan;
         var here = _view.Here;
         page.TitleOf(l.Name).Back("/wealth").HeadUnseen();
+        if (_view.Look is { } look) page.Add(new LookBar(here, look));
         if (_view.Write && l.BeganOn is null && l.AccountId is null && l.Figures is { Count: > 0 }) page.Add(new Notice("", new T("loan.began_note")));
         if (l.Payment is not null && _view.Overview is { PlanRuns: false }) page.Add(new Notice("warn", new T("loan.plan_not_running")));
-        page.Add(LoanParts.Screen(_view, Form));
+        page.Add(_view.Look switch { "b" => LoanLooks.Way(_view, Form), "c" => LoanLooks.WhatIf(_view, Form), _ => LoanParts.Screen(_view, Form) });
         List<IComponent> actions = [];
-        if (_view.Write) actions.AddRange([new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }, new LinkButton(here + "/figure", "loan.new_figure_short", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
-        if (_view.Write && l.Payment is not null && l.ContractId is null) actions.Add(new LinkButton(here + "/contract", "loan.make_contract", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true, Dialog = true });
-        if (_view.Write) actions.Add(new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
+        if (_view.Write) actions.AddRange([new LinkButton(_view.Kept(here + "/edit"), "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }, new LinkButton(_view.Kept(here + "/figure"), "loan.new_figure_short", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
+        if (_view.Write && l.Payment is not null && l.ContractId is null) actions.Add(new LinkButton(_view.Kept(here + "/contract"), "loan.make_contract", ButtonKind.Quiet) { IconName = Ic.Right, InMenu = true, Dialog = true });
+        if (_view.Write) actions.Add(new LinkButton(_view.Kept(here + "/delete"), "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true });
         if (actions.Count > 0) page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 }
@@ -220,9 +222,11 @@ public sealed class LoanEditPage(ReadLoan read, ReadLoanAccounts accounts, Updat
 {
     private LoanRow _loan = null!;
     private IReadOnlyList<ChoiceName> _accounts = [];
+    private string? _look;
 
     public override async ValueTask Load(PageContext c)
     {
+        _look = Looks.Of(c);
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         var a = await c.Run(accounts, new None());
         if (!r.Ok || !a.Ok) { c.Fail((r.Error ?? a.Error)!); return; }
@@ -235,15 +239,15 @@ public sealed class LoanEditPage(ReadLoan read, ReadLoanAccounts accounts, Updat
         var change = LoanForm.Read(form, false, out var wrongField);
         if (wrongField is { } refused) return PageResult.From(FormAmount.Refused(refused));
         var done = await c.Run(update, new LoanChange(id, change));
-        if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.saved");
+        if (done.Ok) return PageResult.Redirect(Looks.With("/wealth/loans/" + id, Looks.Of(c)), "loan.saved");
         return PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var back = "/wealth/loans/" + _loan.Id;
-        page.Title("loan.edit").AddDialog(new DialogCard("loan.edit", back, [LoanForm.Window(back + "/edit", id, Form, _loan, _accounts)], [],
+        var back = Looks.With("/wealth/loans/" + _loan.Id, _look);
+        page.Title("loan.edit").AddDialog(new DialogCard("loan.edit", back, [LoanForm.Window(Looks.With("/wealth/loans/" + _loan.Id + "/edit", _look), id, Form, _loan, _accounts)], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 }
@@ -254,9 +258,11 @@ public sealed class LoanEditPage(ReadLoan read, ReadLoanAccounts accounts, Updat
 public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
 {
     private LoanRow _loan = null!;
+    private string? _look;
 
     public override async ValueTask Load(PageContext c)
     {
+        _look = Looks.Of(c);
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _loan = r.Value;
@@ -269,15 +275,15 @@ public sealed class LoanFigurePage(ReadLoan read, AddLoanFigure add) : Page
         if (!current.Ok) return PageResult.Fail(current.Error!);
         var amount = FormAmount.Read(form.Get("amount"), current.Value.Currency, out var wrong);
         var done = await c.Run(add, new FigureChange(id, new(amount, PlanText.ReadDay(form.Get("asOf")), form.Get("note"))));
-        if (done.Ok) return PageResult.Redirect("/wealth/loans/" + id, "loan.figure_saved");
+        if (done.Ok) return PageResult.Redirect(Looks.With("/wealth/loans/" + id, Looks.Of(c)), "loan.figure_saved");
         return PageResult.From(wrong ? FormAmount.Wrong(done.Error!, "amount") : done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var back = "/wealth/loans/" + _loan.Id;
-        page.Title("loan.new_figure").AddDialog(new DialogCard("loan.new_figure", back, [new Form(back + "/figure", new FormGrid(new Muted("loan.figure_hint"),
+        var back = Looks.With("/wealth/loans/" + _loan.Id, _look);
+        page.Title("loan.new_figure").AddDialog(new DialogCard("loan.new_figure", back, [new Form(Looks.With("/wealth/loans/" + _loan.Id + "/figure", _look), new FormGrid(new Muted("loan.figure_hint"),
                 new AmountField("amount", "loan.debt", Form, _loan.Currency) { Required = true, Autofocus = true },
                 new FormControl("asOf", "loan.debt_on", Form, ControlKind.Date, start: "").Required(),
                 new FormWide(new FormControl("note", "loan.figure_note", Form, ControlKind.Text, 500, "")))) { Id = id }], [],
@@ -304,9 +310,11 @@ public sealed class LoanSchedulePage : Page
 public sealed class LoanContractPage(ReadLoan read, MakeLoanContract make) : Page
 {
     private LoanRow _loan = null!;
+    private string? _look;
 
     public override async ValueTask Load(PageContext c)
     {
+        _look = Looks.Of(c);
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _loan = r.Value;
@@ -319,7 +327,7 @@ public sealed class LoanContractPage(ReadLoan read, MakeLoanContract make) : Pag
     }
 
     public override void Define(PageBody page) =>
-        page.Title("loan.make_contract").AddDialog(new Confirm("loan.make_contract", "loan.make_contract_text", "name", _loan.Name, "loan.make_contract_do", $"/wealth/loans/{_loan.Id}/contract", $"/wealth/loans/{_loan.Id}", danger: false));
+        page.Title("loan.make_contract").AddDialog(new Confirm("loan.make_contract", "loan.make_contract_text", "name", _loan.Name, "loan.make_contract_do", Looks.With($"/wealth/loans/{_loan.Id}/contract", _look), Looks.With($"/wealth/loans/{_loan.Id}", _look), danger: false));
 }
 
 /// <summary>Delete a loan with its remaining debts (asks first).</summary>
@@ -328,9 +336,11 @@ public sealed class LoanContractPage(ReadLoan read, MakeLoanContract make) : Pag
 public sealed class LoanDeletePage(ReadLoan read, DeleteLoan delete) : Page
 {
     private LoanRow _loan = null!;
+    private string? _look;
 
     public override async ValueTask Load(PageContext c)
     {
+        _look = Looks.Of(c);
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _loan = r.Value;
@@ -343,5 +353,5 @@ public sealed class LoanDeletePage(ReadLoan read, DeleteLoan delete) : Page
     }
 
     public override void Define(PageBody page) =>
-        page.Title("loan.delete_title").AddDialog(new Confirm("loan.delete_title", "loan.delete_text", "name", _loan.Name, "common.delete", $"/wealth/loans/{_loan.Id}/delete", $"/wealth/loans/{_loan.Id}") { IconName = Ic.Trash });
+        page.Title("loan.delete_title").AddDialog(new Confirm("loan.delete_title", "loan.delete_text", "name", _loan.Name, "common.delete", Looks.With($"/wealth/loans/{_loan.Id}/delete", _look), Looks.With($"/wealth/loans/{_loan.Id}", _look)) { IconName = Ic.Trash });
 }

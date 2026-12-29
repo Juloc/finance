@@ -13,6 +13,9 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
 {
     public const string Part = "list";
 
+    /// <summary>Where a tick posts to.</summary>
+    public string Action { get; init; } = "/accounts";
+
     private enum GroupKind { Bank, Depot, Without }
 
     public void Write(ref Html h)
@@ -57,8 +60,9 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
     }
 
     // the bank stands at the head of the group and the last digits under the name, so the name is the account's alone. One line: sign, name, balance, tick; the name's link covers the row
-    private PartRow Row(AccountDto a, AccountFace face)
+    internal PartRow Row(AccountDto a, AccountFace face, IComponent? lead = null)
     {
+        var action = Action;
         var name = new Piece((ref Html h) => { h.Use(AccountCards.Css); h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, a.Kind == "depot" ? DepotPage.Address(a.Id) : AccountLinks.Page(a.Id)); h.Text(face.Name); h.Close(Tag.A); });
         var sub = new Piece((ref Html h) =>
         {
@@ -77,10 +81,10 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         var tick = !write ? null : new Piece((ref Html h) =>
         {
             h.Open(Tag.Span); h.Class("ak-key"u8);
-            TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", Part]);
+            TickButton.Write(ref h, action, a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", Part]);
             h.Close(Tag.Span);
         });
-        return new PartRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, name, sub, amount)
+        return new PartRow(lead ?? new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, name, sub, amount)
         {
             Tick = tick,
         };

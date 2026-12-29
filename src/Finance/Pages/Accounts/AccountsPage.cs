@@ -24,12 +24,14 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     private bool _write, _later;
     private DateOnly _today;
     private BanksView? _banks;
+    private string? _look;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         _later = c.Query("after") is { Length: > 0 };
+        _look = Looks.Of(c);
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -47,22 +49,23 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     /// <summary>The check mark of a card (<c>count</c>), or hide and show an account.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        var here = Looks.With("/accounts", Looks.Of(c));
         // cards or list: kept for the person
         if (form.Get("do") == "view")
         {
             var kept = await c.Run(save, new SaveSettingsInput([SettingChange.Text(AccountsLayout.Key, form.Get("view"))]));
-            return kept.Ok ? PageResult.Redirect("/accounts") : PageResult.Fail(kept.Error!);
+            return kept.Ok ? PageResult.Redirect(form.Get("view") == AccountsLayout.Cards ? "/accounts" : here) : PageResult.Fail(kept.Error!);
         }
         if (!Guid.TryParse(form.Get("id"), out var id)) return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         switch (form.Get("do"))
         {
             case "count":
                 var set = await c.Run(setInSum, new AccountInSum(id, TickButton.Wanted(form)));
-                return set.Ok ? PageResult.Redirect("/accounts") : PageResult.Fail(set.Error!);
+                return set.Ok ? PageResult.Redirect(here) : PageResult.Fail(set.Error!);
             case "hide" or "show":
                 var hide = form.Get("do") == "hide";
                 var done = await c.Run(setActive, new AccountActive(id, !hide));
-                return done.Ok ? PageResult.Redirect("/accounts", hide ? "account.hidden" : "account.shown") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, hide ? "account.hidden" : "account.shown") : PageResult.Fail(done.Error!);
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         }
@@ -71,6 +74,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     public override void Define(PageBody page)
     {
         page.Title("nav.accounts").HeadUnseen().Layout("stack accounts");
+        if (_look is { } look) page.Add(new LookBar("/accounts", look));
         if (_view.Accounts.Count == 0 && _view.Shared.Count == 0 && !_later && Banks().Count == 0)
         {
             page.Add(new EmptyState(Ic.List, "accounts.empty.title", "accounts.empty.text", _write ? "/accounts/new" : null, "accounts.new"));
@@ -116,7 +120,9 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             if (p._later) new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left }.Write(ref h);
             else if (shown.Count > 0) p.Sum(ref h, shown);
             if (shown.Count > 0 && !p._later) p.ViewKeys(ref h);
-            if (shown.Count > 0 && p._view.AsList) new AccountList(shown, p._write, p.Pictures).Write(ref h);
+            // a look of this branch shows the list whatever the person keeps
+            if (shown.Count > 0 && p._look is "b" or "c") AccountLooks.Write(ref h, p._look, shown, p._write, p.Pictures, Looks.With("/accounts", p._look));
+            else if (shown.Count > 0 && (p._view.AsList || p._look is not null)) new AccountList(shown, p._write, p.Pictures) { Action = Looks.With("/accounts", p._look) }.Write(ref h);
             else if (shown.Count > 0)
             {
                 h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Class("w" + AccountCards.ColumnsBig(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (shown.Count <= 8) h.Class("few"u8);
@@ -142,8 +148,8 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     /// <summary>"Karten | Liste": the base's two keys, each posts the choice.</summary>
     private void ViewKeys(ref Html h)
     {
-        var list = _view.AsList;
-        new Form("/accounts", new HiddenField("do", "view"), new SegmentPost("view", "accounts.view", null,
+        var list = _view.AsList || _look is not null;
+        new Form(Looks.With("/accounts", _look), new HiddenField("do", "view"), new SegmentPost("view", "accounts.view", null,
             [new SegmentKey(AccountsLayout.Cards, h.Plain("accounts.view.cards"), "card", !list), new SegmentKey(AccountsLayout.List, h.Plain("accounts.view.list"), Ic.List, list)])) { Layout = "" }.Write(ref h);
     }
 

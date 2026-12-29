@@ -79,14 +79,14 @@ internal sealed record WealthLine(string Name, IComponent Lead, Piece? Sub, deci
     public double? Paid { get; init; }
 
     /// <summary>With <paramref name="range"/> (a person who may write) the row has its tick and its name is the link, stretched over the row; else the row is the link.</summary>
-    public PartRow Row(string? range, (double From, double To, int Cat)? bar = null)
+    public PartRow Row(string? range, (double From, double To, int Cat)? bar = null, string action = "/wealth")
     {
         if (range is null) return new(Lead, new Text(Name), Sub, End) { Href = Href, Quiet = !Counts, Bar = bar };
         var name = new Piece((ref Html h) => { h.Use(AccountCards.Css); h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, Href); h.Text(Name); h.Close(Tag.A); });
         var tick = new Piece((ref Html h) =>
         {
             h.Open(Tag.Span); h.Class("ak-key"u8);
-            TickButton.Write(ref h, "/wealth", Tick.On, "wealth.counts", null, [("name", Name)], [(WealthTick.Field, Tick.Kind), ("id", Tick.Id.ToString("D")), (WealthCourse.Field, range)], WealthSide.Parts);
+            TickButton.Write(ref h, action, Tick.On, "wealth.counts", null, [("name", Name)], [(WealthTick.Field, Tick.Kind), ("id", Tick.Id.ToString("D")), (WealthCourse.Field, range)], WealthSide.Parts);
             h.Close(Tag.Span);
         });
         return new(Lead, name, Sub, End) { Tick = tick, Quiet = !Counts, Bar = bar };
@@ -230,7 +230,7 @@ internal sealed class WealthCourse(WealthView view) : IComponent
     public const string Part = "wealth-course", Field = "range";
     private static readonly ChartWords Words = new("wealth.chart_summary", ("pc-sw-line", "wealth.measured"), ("pc-sw-faint", "wealth.estimated"));
 
-    public static string Address(string range) => Chips.Pick("/wealth", Field, range == "1y" ? null : range);
+    public static string Address(string range, string? look = null) => Looks.With(Chips.Pick("/wealth", Field, range == "1y" ? null : range), look);
 
     private string? Change(in Html h, WealthFigures figures) => figures.Change is { } c ? WealthFigures.Arrow(c.Amount) + PlanText.Whole(h, Math.Abs(c.Amount), view.Today.Currency) + " " + figures.Span(h) : null;
 
@@ -310,7 +310,7 @@ internal sealed class WealthMore(WealthView view) : IComponent
 internal static class WealthSide
 {
     /// <summary>Everything a tick can change: the figure and its line, each side's sum, each group's sum, count and rows (a group folded open stays open), and the notes.</summary>
-    public static readonly string[] Parts = [WealthCourse.Part, "t-have", "t-debts", "s-accounts", "s-depots", "s-assets", "c-accounts", "c-depots", "c-assets", "g-accounts", "g-depots", "g-assets", "g-debts", WealthMore.Part];
+    public static readonly string[] Parts = [WealthCourse.Part, "g-all", "t-have", "t-debts", "s-accounts", "s-depots", "s-assets", "c-accounts", "c-depots", "c-assets", "g-accounts", "g-depots", "g-assets", "g-debts", WealthMore.Part];
 
     /// <summary>Words inside a line that a tick swaps.</summary>
     public static Piece Part(string name, WriteTo words) => new((ref Html h) => { h.Open(Tag.Span); h.Set(Swap.PartAttr, name); words(ref h); h.Close(Tag.Span); });
@@ -324,26 +324,32 @@ internal static class WealthSide
     }
 
     /// <summary>A group as a row that folds open to its things.</summary>
-    public static PartRow Fold(WealthGroup g, string currency, string? range) => new(g.Sign, new T(g.Title), g.Count, g.Figure(currency))
-        { Body = new SwapPart("g-" + g.Key, new Piece((ref Html w) => PartRow.Tray(ref w, g.Lines.Select(l => l.Row(range))))) };
+    public static PartRow Fold(WealthGroup g, string currency, string? range, string action = "/wealth") => new(g.Sign, new T(g.Title), g.Count, g.Figure(currency))
+        { Body = new SwapPart("g-" + g.Key, new Piece((ref Html w) => PartRow.Tray(ref w, g.Lines.Select(l => l.Row(range, null, action))))) };
 
     /// <summary>A loan with how much of it is paid off.</summary>
-    public static PartRow Debt(WealthLine l, string? range) => l.Row(range, l.Paid is { } paid ? (0, paid, 2) : null);
+    public static PartRow Debt(WealthLine l, string? range, string action = "/wealth") => l.Row(range, l.Paid is { } paid ? (0, paid, 2) : null, action);
 }
 
 /// <summary>The figure over its line in one card, then two sides, what is owned (each group folds open) against what is owed (each loan with what is paid off).</summary>
 internal sealed class WealthSides(WealthView view, IReadOnlyList<WealthGroup> groups, bool write) : IComponent
 {
+    /// <summary>False where a look draws a picture of its own over the lists.</summary>
+    public bool Course { get; init; } = true;
+
+    /// <summary>Where a tick posts to.</summary>
+    public string Action { get; init; } = "/wealth";
+
     public void Write(ref Html h)
     {
         var currency = view.Today.Currency;
         var range = write ? view.Range : null;
-        new SwapPart(WealthCourse.Part, new WealthCourse(view)).Write(ref h);
+        if (Course) new SwapPart(WealthCourse.Part, new WealthCourse(view)).Write(ref h);
         var have = groups.Where(g => g.Key != WealthGroup.Debts).ToList();
         h.Open(Tag.Div); h.Class("we-sides"u8);
-        if (have.Count > 0) WealthSide.Write(ref h, "wealth.have", "t-have", have.Sum(g => g.Sum), currency, PartRow.Rows(have.Select(g => WealthSide.Fold(g, currency, range))));
+        if (have.Count > 0) WealthSide.Write(ref h, "wealth.have", "t-have", have.Sum(g => g.Sum), currency, PartRow.Rows(have.Select(g => WealthSide.Fold(g, currency, range, Action))));
         if (groups.FirstOrDefault(g => g.Key == WealthGroup.Debts) is { } debts)
-            WealthSide.Write(ref h, debts.Title, "t-debts", debts.Sum, currency, new SwapPart("g-debts", PartRow.Rows(debts.Lines.Select(l => WealthSide.Debt(l, range)))));
+            WealthSide.Write(ref h, debts.Title, "t-debts", debts.Sum, currency, new SwapPart("g-debts", PartRow.Rows(debts.Lines.Select(l => WealthSide.Debt(l, range, Action)))));
         h.Close(Tag.Div);
     }
 }

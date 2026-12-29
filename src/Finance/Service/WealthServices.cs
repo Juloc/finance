@@ -14,7 +14,7 @@ namespace Finance.Services;
 
 public sealed record CurrencyQuery(string? Currency = null);
 public sealed record HistoryQuery(DateOnly? From = null, DateOnly? To = null, string? Step = null, string? Currency = null, bool Parts = false);
-public sealed record WealthQuery(string? Range = null, string? Currency = null);
+public sealed record WealthQuery(string? Range = null, string? Currency = null, bool Parts = false, string? Step = null);
 public sealed record RatesQuery(DateOnly? On = null, string? Currencies = null);
 public sealed record RatesAnswer(DateOnly On, IReadOnlyList<RateAnswer> Items);
 
@@ -78,7 +78,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Acco
         var from = Start(range, today);
         var live = await sources.TodayAsync(c.UserId, c.Ct);
         var now = await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct, live);
-        var history = await wealth.HistoryAsync(c.UserId, from, today, null, now.Currency, false, c.Ct, live);
+        var history = await wealth.HistoryAsync(c.UserId, from, today, c.In.Step, now.Currency, c.In.Parts, c.Ct, live);
         return new WealthView(range, from, now, history, await assets.ListAsync(c.UserId, c.Ct), await loans.ListAsync(c.UserId, c.Ct)) {
             Outside = await sources.OutsideAsync(c.UserId, c.Ct),
             Faces = AccountFaces.Of((await accounts.AllAsync(c.UserId, c.Ct)).Select(a => (a.Id, new AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4)))),

@@ -34,6 +34,12 @@ public sealed class PlanChart : IComponent
     /// <summary>The line in a category colour, with the space under it filled softly, on the card it stands in (without a frame of its own); null for the plain line in its frame.</summary>
     public int? Cat { get; init; }
 
+    /// <summary>A thicker line, no legend at all, and what is only calculated dashed.</summary>
+    public bool Strong { get; init; }
+
+    /// <summary>Days of the line with a number of their own on the line; what each means stands under the picture.</summary>
+    public IReadOnlyList<(DateOnly Day, string Number)> Marks { get; init; } = [];
+
     public void Write(ref Html h)
     {
         var n = _points.Count;
@@ -48,11 +54,11 @@ public sealed class PlanChart : IComponent
         var format = n > 1 && _points[^1].Day.DayNumber - _points[0].Day.DayNumber > 400 ? "MM.yy" : "dd.MM.";
 
         h.Open(Tag.Figure); if (Cat is { } cat) { h.Class("pc-open"u8); h.Class("cat-" + cat.ToString(CultureInfo.InvariantCulture)); } else h.Class("panel"u8);
-        h.Class("chart"u8); h.Class("plan-chart"u8);
+        h.Class("chart"u8); h.Class("plan-chart"u8); if (Strong) h.Class("pc-strong"u8);
         // one kind of line needs no word: the legend stands where a figure is only calculated in some places
         var mixed = Cat is null || figures.Any(p => p.Faint) && figures.Any(p => !p.Faint);
         h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
-        if (mixed) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
+        if (mixed && !Strong) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
         h.Close(Tag.Div);
         // the sentence for a screen reader: where it starts, its lowest and its end
         h.Open(Tag.P); h.Class("sr-only"u8); h.Set(Attr.Id, "plan-chart-summary");
@@ -92,6 +98,8 @@ public sealed class PlanChart : IComponent
             }
             // the line, in stretches of days that have a figure each and look alike (solid or lighter, sure or dashed): a gap ends a stretch, and two stretches share the day where they meet
             bool Dashed(int i) => _points[i].Day.DayNumber - _from.DayNumber >= _solidDays;
+            // a line that is calculated all the way has nothing to set a dashed part against
+            var mixedFaint = figures.Any(p => !p.Faint);
             bool Joined(int i) => _points[i].Value is not null && _points[i + 1].Value is not null;
             for (var i = 0; i < n - 1;)
             {
@@ -102,7 +110,7 @@ public sealed class PlanChart : IComponent
                 var pts = new (double X, double Y)[j - i + 1];
                 for (var k = i; k <= j; k++) pts[k - i] = (X(k), Y(_points[k].Value!.Value));
                 if (Cat is not null) { h.Open(Tag.Path); h.Class("pc-area"u8); h.Set(Attr.D, ChartMath.LayerPath(pts, [.. pts.Select(p => (p.X, 100.0))])); h.Close(Tag.Path); }
-                Line(ref h, pts, faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
+                Line(ref h, pts, Strong ? (faint && mixedFaint || dash ? "pc-line pc-dash" : "pc-line") : faint ? (dash ? "pc-line pc-faint pc-dash" : "pc-line pc-faint") : (dash ? "pc-line pc-dash" : "pc-line"));
                 i = j;
             }
         }
@@ -116,6 +124,7 @@ public sealed class PlanChart : IComponent
             h.Open(Tag.Path); h.Class("pc-cursor"u8); h.Set(Attr.D, "M" + ChartMath.Num((double)(day.DayNumber - _from.DayNumber) / span * 100) + " 0V100"); h.Close(Tag.Path);
         }
         h.Close(Tag.Svg);
+        if (Marks.Count > 0 && n > 1) WriteMarks(ref h, X, Y);
         if (!any) { h.Open(Tag.P); h.Class("ch-empty"u8); h.T("chart.empty"); h.Close(Tag.P); }
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("ch-axis"u8); h.Set(Attr.AriaHidden, "true");
@@ -132,6 +141,23 @@ public sealed class PlanChart : IComponent
         h.Close(Tag.Div);
         h.Close(Tag.Div);
         h.Close(Tag.Figure);
+    }
+
+    // over the plot, not stretched with it: places as percentages of its size, so dots stay round and words keep their shape
+    private void WriteMarks(ref Html h, Func<int, double> x, Func<double, double> y)
+    {
+        static string Percent(double v) => ChartMath.Num(v) + "%";
+        h.Open(Tag.Svg); h.Class("pc-marks"u8); h.Set(Attr.Focusable, "false"); h.Set(Attr.AriaHidden, "true");
+        foreach (var (day, number) in Marks)
+        {
+            var i = 0;
+            while (i < _points.Count - 1 && _points[i].Day < day) i++;
+            if (_points[i].Value is not { } v) continue;
+            var (px, py) = (Percent(x(i)), Percent(y(v)));
+            h.Open(Tag.Circle); h.Set(Attr.Cx, px); h.Set(Attr.Cy, py); h.Set(Attr.R, "10"); h.Close(Tag.Circle);
+            h.Open(Tag.SvgText); h.Set(Attr.X, px); h.Set(Attr.Y, py); h.Set(Attr.Of("text-anchor"), "middle"); h.Set(Attr.Of("dominant-baseline"), "central"); h.Text(number); h.Close(Tag.SvgText);
+        }
+        h.Close(Tag.Svg);
     }
 
     private static void Line(ref Html h, ReadOnlySpan<(double X, double Y)> pts, string classes)

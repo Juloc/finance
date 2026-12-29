@@ -203,3 +203,4 @@
 /accounts/counting
 # Spartipps
 /tips
+/looks

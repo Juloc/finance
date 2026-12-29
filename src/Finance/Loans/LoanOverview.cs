@@ -85,15 +85,24 @@ public sealed class LoanOverview
         return [.. sorted.Where((p, i) => p.Stated || i % k == 0 || i == sorted.Count - 1)];
     }
 
-    /// <summary>A special repayment of <paramref name="extra"/> on <paramref name="day"/> (not before the newest figure): the new end and the interest saved against the plan as it runs now. Null without a plan or when the plan does not run.</summary>
-    public ExtraEffect? WithExtra(decimal extra, DateOnly day)
+    /// <summary>A special repayment of <paramref name="extra"/> on <paramref name="day"/> (not before the newest figure): the new end and the interest saved against the plan as it runs now. With <paramref name="every"/> it is paid with every payment after that day. Null without a plan or when the plan does not run.</summary>
+    public ExtraEffect? WithExtra(decimal extra, DateOnly day, bool every = false)
     {
-        if (_plan is null || !PlanRuns || extra <= 0 || _timeline.At(day) is not { } at) return null;
+        if (ExtraPlan(extra, day, every) is not var (balance, schedule)) return null;
         var before = Payments.Where(p => p.Row.Day > day).ToList();
         var oldInterest = before.Sum(p => p.Row.Interest);
-        var after = Math.Max(0m, at.Amount - extra);
-        if (after == 0) return new(before.Count > 0 ? before[^1].Row.Day : null, day, oldInterest, before.Count, 0m);
-        if (Amortization.Build(after, day, _plan, _digits) is not { Ok: true } built) return null;
-        return new(before.Count > 0 ? before[^1].Row.Day : null, built.Value.PayoffOn, oldInterest - built.Value.TotalInterest, before.Count - built.Value.Rows.Count, after);
+        var old = before.Count > 0 ? before[^1].Row.Day : (DateOnly?)null;
+        if (schedule is null) return new(old, day, oldInterest, before.Count, 0m);
+        return new(old, schedule.PayoffOn, oldInterest - schedule.TotalInterest, before.Count - schedule.Rows.Count, balance);
+    }
+
+    /// <summary>What is owed on <paramref name="day"/> after paying more and the plan from there; no plan when that pays it all off.</summary>
+    public (decimal Balance, Schedule? Schedule)? ExtraPlan(decimal extra, DateOnly day, bool every = false)
+    {
+        if (_plan is null || !PlanRuns || extra <= 0 || _timeline.At(day) is not { } at) return null;
+        var after = Math.Max(0m, every ? at.Amount : at.Amount - extra);
+        if (after == 0) return (0m, null);
+        var plan = every ? _plan with { Payment = _plan.Payment + extra } : _plan;
+        return Amortization.Build(after, day, plan, _digits) is { Ok: true } built ? (after, built.Value) : null;
     }
 }
