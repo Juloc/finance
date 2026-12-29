@@ -39,6 +39,13 @@ public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Serv
             select r.booking_id, r.account_id, r.day, r.amount, r.currency from counted_rows r
             where r.user_id = $1 and r.status = 'booked' and r.day between $2 and $3 and r.category_id in (select id from interest)
             """, r => new InterestBooking(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4)), user, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+        // what the bank showed of the securities that left a depot: pieces nobody entered a purchase for make a sale unknown
+        var shown = batch.Add(
+            """
+            select s.account_id, p.security_id, s.as_of, p.quantity from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id
+            where s.user_id = $1 and s.as_of <= $2
+              and exists (select 1 from depot_trades t where t.user_id = $1 and t.account_id = s.account_id and t.security_id = p.security_id and t.type in ('sell', 'transfer_out'))
+            """, r => new BankPieces(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), user, new DateOnly(year, 12, 31));
         await batch.RunAsync(c.Ct);
         if (off.Items.Count > 0) return Error.NotFound(TaxInput.Disabled, "The tax assistant is switched off.");
 
@@ -47,7 +54,7 @@ public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Serv
         var oldest = trades.Items.Select(t => t.Day).Append(new DateOnly(year, 1, 1)).Min();
         var book = await rates.LoadAsync(c.Sql, currencies, oldest < last ? oldest : last, last, c.Ct);
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        return new CapitalView(year, TaxInput.Settings(TaxSettings.Default, today).Years, accounts.Items.Any(a => a.Kind == "depot"), CapitalIncome.Of(year, trades.Items, bookings.Items, book),
+        return new CapitalView(year, TaxInput.Settings(TaxSettings.Default, today).Years, accounts.Items.Any(a => a.Kind == "depot"), CapitalIncome.Of(year, trades.Items, bookings.Items, book, shown.Items),
             accounts.Items.ToDictionary(a => a.Id, a => a.Name), securities.Items.ToDictionary(s => s.Id, s => SecurityName.Readable(s.Name)));
     }
 }

@@ -44,6 +44,28 @@ public class CapitalIncomeTests
     }
 
     [Fact]
+    public void Pieces_the_bank_showed_without_a_purchase_are_sold_first_and_their_cost_is_unknown()
+    {
+        BankPieces Shown(string day, decimal pieces) => new(DepotA, Fund, Day(day), pieces);
+        CapitalReport With(IReadOnlyList<Trade> trades, params BankPieces[] shown) => CapitalIncome.Of(2026, trades, [], new RateBook([]), shown);
+        List<Trade> trades = [T("buy", "2026-01-05", 10, 1000), T("sell", "2026-03-05", 8, 960)];
+
+        Assert.Equal(160m, Gain(Assert.Single(With(trades, Shown("2026-02-01", 10)).Sales)));          // the bank and the ledger agree
+        var older = With(trades, Shown("2026-02-01", 15));                                             // 5 pieces are older than the ledger
+        Assert.Equal((1, 0m), (older.UnknownSales, older.GainTotal.Amount));
+        Assert.Equal([5m, 3m], Assert.Single(older.Sales).Purchases.Select(p => p.Quantity));
+        Assert.Null(older.Sales[0].Purchases[0].TradeId);
+        Assert.Equal(1, With(trades, Shown("2026-06-01", 7)).UnknownSales);                            // it also shows later: 2 are left of the ledger, the bank has 7
+
+        Assert.Equal(160m, Gain(Assert.Single(With(trades, Shown("2026-03-06", 10)).Sales)));          // the sale is booked a day later at the bank: no difference
+        Assert.Equal(1, With(trades, Shown("2026-03-20", 10)).UnknownSales);                           // two weeks later it is one
+        // after a split of 2 the bank shows 20: that is what the 10 have become
+        List<Trade> split = [T("buy", "2026-01-05", 10, 1000), T("split", "2026-02-05", 2), T("sell", "2026-03-05", 5, 300)];
+        Assert.Equal(50m, Gain(Assert.Single(With(split, Shown("2026-02-20", 20)).Sales)));
+        Assert.Equal([5m], Assert.Single(With(split, Shown("2026-02-20", 26)).Sales).Purchases.Select(p => p.Quantity));   // 3 older ones are 6 after the split
+    }
+
+    [Fact]
     public void A_split_between_purchase_and_sale_changes_the_pieces_not_the_cost()
     {
         var report = Report(2026, [T("buy", "2026-01-05", 10, 1000), T("split", "2026-02-05", 2), T("sell", "2026-03-05", 5, 300)]);

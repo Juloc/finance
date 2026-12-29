@@ -6,6 +6,9 @@ namespace Finance.Tax;
 /// <summary>A booked row of an own account in the category <c>income.interest</c> (or below it), as booked: the amount is signed and in its own currency.</summary>
 public sealed record InterestBooking(Guid Id, Guid AccountId, DateOnly Day, decimal Amount, string Currency);
 
+/// <summary>The pieces of a security the bank showed in a depot at the end of a day.</summary>
+public sealed record BankPieces(Guid AccountId, Guid SecurityId, DateOnly Day, decimal Quantity);
+
 /// <summary>A dividend, in EUR at the rate of its day. The amount of a dividend trade is the gross, before fees and taxes.</summary>
 public sealed record CapitalDividend(Guid TradeId, Guid AccountId, Guid SecurityId, DateOnly Day, Conversion Amount);
 
@@ -36,12 +39,16 @@ public sealed record CapitalReport(int Year, IReadOnlyList<CapitalDividend> Divi
 /// The capital income of a year from the ledger of the depots and the interest bookings. Pure. It is no tax calculation. <b>What the amounts of a trade mean</b> (<c>DepotFileReader.Value</c>, <c>BrokerText</c>, the check of
 /// <c>depot_trades</c>): <c>Amount</c> of a buy, a sale, a dividend and an interest is the gross, before fees and taxes, which stand apart; a buy or sale may have only price and pieces.
 /// Sales are matched first in, first out per depot and security: a purchase costs its gross plus its fees, a sale brings its gross less its fees, a split changes the pieces and not the cost, a transfer in costs its
-/// <c>CostPrice</c>, and a transfer between own depots takes its purchases along. A sold piece with no known cost makes the whole sale unknown.
+/// <c>CostPrice</c>, and a transfer between own depots takes its purchases along. A sold piece with no known cost makes the whole sale unknown. Pieces the bank showed and the ledger does not explain were bought before
+/// it, so they are the first to be sold, at a cost nobody entered: a gain is never said to be known because an older purchase is missing.
 /// </summary>
 public static class CapitalIncome
 {
     /// <summary>The longest time between the two sides of a transfer between own depots.</summary>
     public const int TransferDays = 14;
+
+    /// <summary>So many days a bank may show a sale or a purchase late (it books pieces after the trade).</summary>
+    public const int SettleDays = 5;
 
     // what a split with a rounded factor leaves over is no piece
     private const decimal Dust = 0.000001m;
@@ -56,7 +63,7 @@ public static class CapitalIncome
         public string Currency = currency;
     }
 
-    public static CapitalReport Of(int year, IReadOnlyList<Trade> trades, IReadOnlyList<InterestBooking> bookings, RateBook rates)
+    public static CapitalReport Of(int year, IReadOnlyList<Trade> trades, IReadOnlyList<InterestBooking> bookings, RateBook rates, IReadOnlyList<BankPieces>? shown = null)
     {
         var (first, last) = (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
         Conversion Eur(decimal amount, string currency, DateOnly day) => rates.Convert(amount, currency, "EUR", day);
@@ -71,7 +78,7 @@ public static class CapitalIncome
             .Concat(bookings.Where(b => b.Day >= first && b.Day <= last && !linked.Contains(b.Id)).Select(b => new CapitalInterest(b.AccountId, null, b.Id, b.Day, Eur(b.Amount, b.Currency, b.Day))))
             .OrderByDescending(i => i.Day).ToList();
 
-        var sales = Match(trades.Where(t => t.Day <= last).ToList(), first, Eur);
+        var sales = Match(trades.Where(t => t.Day <= last).ToList(), first, Eur, [.. (shown ?? []).Where(s => s.Day <= last)]);
 
         var taxes = new List<CapitalTax>();
         foreach (var t in inYear)
@@ -105,7 +112,7 @@ public static class CapitalIncome
         return pairs;
     }
 
-    private static List<CapitalSale> Match(List<Trade> trades, DateOnly first, Func<decimal, string, DateOnly, Conversion> eur)
+    private static List<CapitalSale> Match(List<Trade> trades, DateOnly first, Func<decimal, string, DateOnly, Conversion> eur, IReadOnlyList<BankPieces> shown)
     {
         var moving = trades.Where(t => TradeTypes.MovesQuantity(t.Type) && t.SecurityId is not null && t.Quantity is not null).ToList();
         var pairs = Pairs(moving);
@@ -118,6 +125,7 @@ public static class CapitalIncome
 
         var stock = new Dictionary<(Guid Account, Guid Security), List<Lot>>();
         List<Lot> Of(Guid account, Guid security) => stock.TryGetValue((account, security), out var lots) ? lots : stock[(account, security)] = [];
+        foreach (var ((account, security), pieces) in Unexplained(moving, shown)) Of(account, security).Add(new(null, account, DateOnly.MinValue, pieces, null, "EUR"));
         var sales = new List<CapitalSale>();
         foreach (var (t, _, _) in events)
         {
@@ -151,7 +159,7 @@ public static class CapitalIncome
                 case "sell":
                     var sold = Take(lots, q, out var unexplained);
                     if (t.Day < first) break;
-                    var matched = sold.Select(l => new MatchedPurchase(l.TradeId, l.AccountId, l.Day, l.Quantity, l.Cost is { } c ? eur(c, l.Currency, l.Day) : null)).ToList();
+                    var matched = sold.Select(l => new MatchedPurchase(l.TradeId, l.AccountId, l.Day == DateOnly.MinValue ? t.Day : l.Day, l.Quantity, l.Cost is { } c ? eur(c, l.Currency, l.Day) : null)).ToList();
                     if (unexplained > 0) matched.Add(new(null, t.AccountId, t.Day, unexplained, null));
                     var value = t.Amount ?? t.Price * q;
                     var proceeds = value is { } v ? eur(v - t.Fees, t.Currency, t.Day) : null;
@@ -161,6 +169,34 @@ public static class CapitalIncome
         }
         sales.Reverse();
         return sales;
+    }
+
+    /// <summary>
+    /// The pieces the bank showed beyond what the ledger holds, for each depot and security, counted in the pieces of the time before the first trade (a split in between is taken back). A purchase or a sale the bank shows
+    /// some days late is no difference (<see cref="SettleDays"/>).
+    /// </summary>
+    private static IEnumerable<KeyValuePair<(Guid Account, Guid Security), decimal>> Unexplained(IReadOnlyList<Trade> moving, IReadOnlyList<BankPieces> shown)
+    {
+        var most = new Dictionary<(Guid, Guid), decimal>();
+        foreach (var all in shown.GroupBy(s => (s.AccountId, s.SecurityId)))
+        {
+            var own = moving.Where(t => t.AccountId == all.Key.AccountId && t.SecurityId == all.Key.SecurityId).OrderBy(t => t.Day).ThenBy(t => t.Type == "split" ? 0 : 1).ToList();
+            foreach (var s in all)
+            {
+                var (held, factor) = (0m, 1m);
+                var highest = 0m;
+                foreach (var t in own.TakeWhile(t => t.Day <= s.Day))
+                {
+                    // the most the ledger held in the last days: what it held when they began counts too
+                    if (t.Day > s.Day.AddDays(-SettleDays)) highest = Math.Max(highest, held);
+                    if (t.Type == "split") (held, factor, highest) = (held * t.Quantity!.Value, factor * t.Quantity.Value, highest * t.Quantity.Value);
+                    else held += t.Type is "buy" or "transfer_in" ? t.Quantity!.Value : -t.Quantity!.Value;
+                }
+                var more = (s.Quantity - Math.Max(highest, held)) / factor;
+                if (more > Dust && more > most.GetValueOrDefault(all.Key)) most[all.Key] = more;
+            }
+        }
+        return most;
     }
 
     /// <summary>The oldest pieces, taken out of the lots with their part of the cost; <paramref name="missing"/> is what no lot covers.</summary>

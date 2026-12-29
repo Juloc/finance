@@ -95,22 +95,19 @@ internal sealed class CapitalHead(CapitalView view) : IComponent
         new ResultHead(new Avatar(h.Plain("tax.capital.title")) { IconName = Sym.Coins, Cat = 2 }, h.Plain("tax.capital.title"), stepper,
             Figure("tax.capital.income", report.IncomeTotal, new Piece((ref Html w) =>
             {
-                Link(ref w, "#dividends", "tax.capital.dividends", CapitalText.Money(w, report.DividendTotal));
-                w.Text(" · ");
-                Link(ref w, "#interest", "tax.capital.interest", CapitalText.Money(w, report.InterestTotal));
+                // the parts under the head carry the same sums: here only what there is, in words
+                var parts = new List<string>(2);
+                if (report.Dividends.Count > 0) parts.Add(w.Plain("tax.capital.dividends") + " " + CapitalText.Money(w, report.DividendTotal));
+                if (report.Interest.Count > 0) parts.Add(w.Plain("tax.capital.interest") + " " + CapitalText.Money(w, report.InterestTotal));
+                w.Text(string.Join(" · ", parts).Replace(" €", "\u00a0€", StringComparison.Ordinal));
             })),
             Figure("tax.capital.gains", report.GainTotal, new Piece((ref Html w) =>
             {
-                w.Open(Tag.A); w.Set(Attr.Href, "#sales"); w.Plural("tax.capital.sales_count", report.Sales.Count); w.Close(Tag.A);
+                w.Plural("tax.capital.sales_count", report.Sales.Count);
                 if (report.UnknownSales > 0) { w.Text(" · "); w.Plural("tax.capital.unknown_sales", report.UnknownSales); }
             })),
-            Figure("tax.capital.taxes", report.TaxTotal, new Piece((ref Html w) => { w.Open(Tag.A); w.Set(Attr.Href, "#taxes"); w.Plural("tax.capital.entries", report.Taxes.Count); w.Close(Tag.A); }))
+            Figure("tax.capital.taxes", report.TaxTotal, new Piece((ref Html w) => w.Plural("tax.capital.entries", report.Taxes.Count)))
         ).Write(ref h);
-    }
-
-    private static void Link(ref Html h, string href, string key, string amount)
-    {
-        h.Open(Tag.A); h.Set(Attr.Href, href); h.T(key); h.Text(" " + amount); h.Close(Tag.A);
     }
 
     private static ResultFigure Figure(string key, Total total, IComponent under) => new(key, new Piece((ref Html h) => h.Text(CapitalText.Money(h, total))), total.Complete ? under : new Piece((ref Html h) =>
