@@ -1,21 +1,21 @@
 /* Sparziele as the accepted draft "Sparziele A" draws it. Tokens only; the tray, the titles and the large figure are those of BudgetPages.css, the columns are the base's chart. */
 .gz { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s2); }
-.gz-band { display: grid; gap: var(--s3) var(--s4); grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.gz-band { display: grid; gap: var(--s3) var(--s4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .gz-band.gz-n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gz-band.gz-n2 { grid-template-columns: minmax(0, 1fr); }
 .gz-band > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
 .gz-band > div:first-child { grid-column: 1 / -1; }
 .gz-band span { color: var(--text-2); font-size: var(--text-s); }
-.gz-band b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gz-band b { font-size: 18px; white-space: nowrap; }
 .gz-band > div:first-child b { font-size: 32px; letter-spacing: -.02em; line-height: 1.15; }
 .gz-cards { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .gz-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); align-content: start; min-width: 0; }
-.gz-goal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; margin: 0; min-width: 0; }
+.gz-goal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; min-width: 0; }
 .gz-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; color: inherit; text-decoration: none; min-width: 0; }
 .gz-top { display: flex; align-items: center; gap: var(--s3); }
-.gz-top > .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
+.gz-top > .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .gz-who { display: grid; flex: 1; min-width: 0; }
-.gz-who h2 { margin: 0; font-size: var(--text-m, 16px); overflow-wrap: anywhere; }
+.gz-who h2 { font-size: var(--text-m, 16px); }
 .gz-who > .muted { font-size: var(--text-s); }
 .gz-wide, .gz-large, .gz-course, .gz-last { display: none; }
 .gz-small { display: inline; }
@@ -25,7 +25,7 @@
 /* numbers are never cut: a long line of several goals goes on */
 .gz-moves .rm { white-space: normal; overflow: visible; }
 /* the base's chart stands on the card without a plate of its own */
-.gz-course .panel.chart, .gz-all .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+.gz-course .panel.chart, .gz-all .panel.chart { padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 .gz-course .ch-legend, .gz-course .ch-target { display: none; }
 /* a phone's short row: tighter, the figures and the bar start under the name */
 @media (max-width: 899px) {
