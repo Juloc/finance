@@ -90,6 +90,8 @@ public static class FinanzenHost
             new(StartLayout.Key, SettingScope.Person, StartLayout.Normalize),
             // the board that takes its place (start.board); the old one stays as it was, for the way back
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
+            // the person's own charts of Analyse
+            new(Finance.Analysis.OwnCharts.Key, SettingScope.Person, Finance.Analysis.OwnCharts.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
