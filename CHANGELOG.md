@@ -10,6 +10,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Choosing a bank: the search stands first, the banks are raised rows, two side by side on a wide window, and the key stays at the end of its row on a phone
 - Reading several banks: a card each, side by side, and one key that leads back
 - A depot from a file: the file is read as soon as it is chosen; the trades are rows whose amounts are never cut on a phone, what was not taken stands first, and "Take the new ones" is the key of the page
+- A new loan and a trade ask first for what every one needs; the rest is under "More details", and a security that is already there asks for no ISIN
 - Setting up: on a wide window what to do and what comes of it stand side by side
 - Import, bank access, sharing and the plan of a loan are raised rows; what can be done with an earlier file stands with words behind one key, and "read again" only where the original is still kept
 - Possible transfers, learned tax assignments and the settings of taxes and data are raised rows over the whole width; an answer about a possible transfer can be taken back

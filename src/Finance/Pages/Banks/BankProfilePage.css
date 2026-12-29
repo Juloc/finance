@@ -1,0 +1,2 @@
+/* The choice of a key file is read by a script into the text box: without one it would do nothing */
+@media (scripting: none) { .key-file { display: none; } }

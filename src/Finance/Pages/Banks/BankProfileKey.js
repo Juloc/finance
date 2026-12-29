@@ -1,10 +1,9 @@
 import { shown } from './BankScript.js';
 
-// The file choice for the private key. With script the control shows; the chosen file is read here into the text box (the key is posted as that one field, never as a file) and nothing is sent or kept by this script.
+// The file choice for the private key. The style sheet leaves the control out where there is no script; the chosen file is read here into the text box (the key is posted as that one field, never as a file) and nothing is sent or kept by this script.
 shown('#key-file', (box) => {
   const area = box.closest('form')?.querySelector('textarea[name="privateKey"]');
   if (!area) return;
-  box.hidden = false;
   const input = box.querySelector('input[type="file"]');
   const error = box.querySelector('p');
   const say = (text) => { error.textContent = text; error.hidden = !text; };

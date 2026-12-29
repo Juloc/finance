@@ -81,3 +81,5 @@
   .bf-panel .bf-months .on { background: var(--surface); }
 }
 @media (min-width: 860px) and (hover: hover) { .bf-panel .bf-months a:hover { background: var(--surface); } }
+/* narrows the tiles while typing, which only a script does */
+@media (scripting: none) { .bf-find { display: none; } }

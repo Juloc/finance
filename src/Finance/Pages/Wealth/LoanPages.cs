@@ -24,17 +24,17 @@ internal static class LoanForm
         ];
         if (pre is not null) { fields.Add(new HiddenField("contractId", pre.ContractId.ToString("D"))); fields.Add(new HiddenField("interval", pre.Interval.ToString(CultureInfo.InvariantCulture))); }
         else if (l is not null) fields.Add(new HiddenField("interval", l.Interval.ToString(CultureInfo.InvariantCulture)));
-        if (l is null) fields.Add(AmountField.Currency("currency", "loan.currency", state, accounts.Select(a => a.Currency), currency));
-        else fields.Add(new HiddenField("currency", currency));
-        fields.Add(Picks.Account("accountId", "loan.account", state, accounts, l?.AccountId, "place.no_account"));
+        if (l is not null) fields.Add(new HiddenField("currency", currency));
+        // what few loans need folds away; it opens by itself when a save refused something in it
+        List<IComponent> more = [Picks.Account("accountId", "loan.account", state, accounts, l?.AccountId, "place.no_account")];
         if (l is null)
         {
             // the plan needs a start: what is owed on a day, or the original amount and the day the loan started (without one of the two it cannot run)
-            fields.Add(new Muted("loan.debt_either"));
-            fields.Add(new AmountField("amount", "loan.debt", state, currency) { HintKey = "loan.debt_hint" });
+            fields.Add(new AmountField("amount", "loan.debt", state, currency) { Currencies = AmountField.Offer(accounts.Select(a => a.Currency), currency) });
             fields.Add(new FormControl("asOf", "loan.debt_on", state, ControlKind.Date, start: pre is null ? "" : Day(pre.Today)));
-            fields.Add(new AmountField("originalAmount", "loan.original", state, currency));
-            fields.Add(new FormControl("startOn", "loan.start_on", state, ControlKind.Date, start: ""));
+            fields.Add(new Muted("loan.debt_either"));
+            more.Add(new AmountField("originalAmount", "loan.original", state, currency));
+            more.Add(new FormControl("startOn", "loan.start_on", state, ControlKind.Date, start: ""));
         }
         fields.Add(new FormControl("interestRate", "loan.rate", state, ControlKind.Text, 8, l?.Rate ?? "").Hints("off", "decimal").Hint("loan.plan_hint"));
         fields.Add(new AmountField("payment", "loan.payment", state, currency, l?.Payment is { } p ? FormAmount.Show(PlanText.Num(p), currency) : pre is not null ? FormAmount.Show(PlanText.Num(pre.Payment), currency) : ""));
@@ -47,12 +47,14 @@ internal static class LoanForm
             var start = new FormControl("startOn", unknown ? "loan.began_ask" : "loan.start_on", state, ControlKind.Date, start: Day(l.StartedOn));
             if (unknown) start = start.Hint("loan.began_why");
             else if (l.StartedOn is null && l.BeganOn is { } began) start = start.Hint("loan.began_computed." + l.BeganFrom, ("day", PlanText.Day(began)));
-            fields.Add(start);
-            fields.Add(new AmountField("originalAmount", "loan.original", state, currency, l.OriginalAmount is { } o ? FormAmount.Show(PlanText.Num(o), currency) : ""));
+            (unknown ? fields : more).Add(start);
+            more.Add(new AmountField("originalAmount", "loan.original", state, currency, l.OriginalAmount is { } o ? FormAmount.Show(PlanText.Num(o), currency) : ""));
         }
-        fields.Add(new FormControl("endsOn", "loan.ends_on", state, ControlKind.Date, start: Day(l?.EndsOn)).Hint("loan.ends_hint"));
-        fields.Add(new FormSwitch("inNetWorth", "loan.in_net_worth", state, l?.InNetWorth ?? true));
-        fields.Add(new FormControl("note", "loan.note", state, ControlKind.Text, 2000, l?.Note ?? ""));
+        more.Add(new FormControl("endsOn", "loan.ends_on", state, ControlKind.Date, start: Day(l?.EndsOn)).Hint("loan.ends_hint"));
+        more.Add(new FormSwitch("inNetWorth", "loan.in_net_worth", state, l?.InNetWorth ?? true));
+        more.Add(new FormWide(new FormControl("note", "loan.note", state, ControlKind.Text, 2000, l?.Note ?? "")));
+        string[] folded = ["accountId", "originalAmount", "startOn", "endsOn", "inNetWorth", "note"];
+        fields.Add(new FoldCard("form.more", new FormGrid([.. more])) { SubKey = "loan.more_sub", Open = folded.Any(f => state.Error(f) is not null) });
         return [.. fields];
     }
 

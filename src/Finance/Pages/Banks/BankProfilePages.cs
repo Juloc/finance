@@ -35,12 +35,12 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
 
     /// <summary>
     /// The file choice beside the text box (BankProfileKey.js): the browser reads the chosen file into the text box, so the key travels in the one field, as pasted text does, and the file is never sent or stored. The base's <c>Form</c> cannot send
-    /// <c>multipart/form-data</c>,. The control has no name (it is never posted) and stays hidden without script, where pasting remains.
+    /// <c>multipart/form-data</c>,. The control has no name (it is never posted) and is left out without script (BankProfilePage.css), where pasting remains.
     /// </summary>
     private static void KeyFilePicker(ref Html h)
     {
-        h.Use("p/BankProfileKey.js");
-        h.Open(Tag.Div); h.Class("key-file"u8); h.Set(Attr.Id, "key-file"); h.Flag(Attr.Hidden); h.Set(DataMax, MaxKeyFile.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.AttrT(DataRefused, "banks.app.key_file_refused");
+        h.Use("p/BankProfileKey.js"); h.Use("p/BankProfilePage.css");
+        h.Open(Tag.Div); h.Class("key-file"u8); h.Set(Attr.Id, "key-file"); h.Set(DataMax, MaxKeyFile.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.AttrT(DataRefused, "banks.app.key_file_refused");
         h.Open(Tag.Label); h.Set(Attr.For, "key-file-input"); h.T("banks.app.key_file"); h.Close(Tag.Label);
         h.Open(Tag.Input); h.Set(Attr.Id, "key-file-input"); h.Set(Attr.Type, "file"); h.Set(Accept, ".pem,.key,.txt,application/x-pem-file");
         h.Open(Tag.P); h.Class("field-error"u8); h.Set(Attr.Role, "alert"); h.Flag(Attr.Hidden); h.Close(Tag.P);

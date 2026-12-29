@@ -17,6 +17,9 @@ internal static class TradeForm
     /// <summary>A number as the trade form shows it: the German comma, no grouping, without the culture data of the machine.</summary>
     internal static string Comma(decimal x, string format) => x.ToString(format, CommaFormat);
 
+    /// <summary>What folds away; it opens by itself when a save refused something in it.</summary>
+    private static readonly string[] Folded = ["fees", "taxes", "currency", "note"];
+
     public static IComponent[] Fields(FormState state, IReadOnlyList<SecurityDto> securities, string currency, TradeDto? t)
     {
         string Amount(string? x) => x is null ? "" : FormAmount.Show(PlanText.Num(x), currency);
@@ -26,16 +29,19 @@ internal static class TradeForm
         [
             new FormSelect("type", "trade.type", state, [.. TradeTypes.All.Select(x => new Choice(x, "trade.type." + x))], t?.Type ?? "buy") { Dropdown = true },
             new FormSelect("securityId", "trade.security", state, [.. choices], t?.SecurityId?.ToString("D") ?? "") { Dropdown = true },
-            new FormControl("isin", "trade.isin", state, ControlKind.Text, 12, "").Raw("characters").Hint("trade.isin_hint"),
-            new FormControl("name", "trade.name", state, ControlKind.Text, 200, ""),
+            // only a security that is not there yet needs these two
+            new FormWide(new ShownWhen(state, "securityId", [""], new FormGrid(
+                new FormControl("isin", "trade.isin", state, ControlKind.Text, 12, "").Raw("characters").Hint("trade.isin_hint"),
+                new FormControl("name", "trade.name", state, ControlKind.Text, 200, "")))),
             new FormControl("day", "trade.day", state, ControlKind.Date, start: t?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "").Required(),
             new FormControl("quantity", "trade.quantity", state, ControlKind.Text, 30, t?.Quantity is { } q ? Comma(PlanText.Num(q), "0.########") : "").Hints("off", "decimal").Hint("trade.split_hint"),
             new AmountField("price", "trade.price", state, currency, t?.Price is { } p ? Comma(PlanText.Num(p), "0.######") : ""),
             new AmountField("amount", "trade.amount", state, currency, Amount(t?.Amount)) { HintKey = "trade.amount_hint" },
-            new AmountField("fees", "trade.fees", state, currency, t is null ? "" : Amount(t.Fees)),
-            new AmountField("taxes", "trade.taxes", state, currency, t is null ? "" : Amount(t.Taxes)),
-            AmountField.Currency("currency", "trade.currency", state, [], t?.Currency ?? currency),
-            new FormControl("note", "trade.note", state, ControlKind.Text, 500, t?.Note ?? ""),
+            new FoldCard("form.more", new FormGrid(
+                new AmountField("fees", "trade.fees", state, currency, t is null ? "" : Amount(t.Fees)),
+                new AmountField("taxes", "trade.taxes", state, currency, t is null ? "" : Amount(t.Taxes)),
+                AmountField.Currency("currency", "trade.currency", state, [], t?.Currency ?? currency),
+                new FormControl("note", "trade.note", state, ControlKind.Text, 500, t?.Note ?? ""))) { SubKey = "trade.more_sub", Open = Folded.Any(f => state.Error(f) is not null) },
         ];
     }
 

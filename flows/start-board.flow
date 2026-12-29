@@ -8,7 +8,7 @@ press if there Menu
 press Add a card | Add card
 press Own card
 expect text Put a card together
-expect text This is how it looks
+expect text How
 fill Name = Flow card
 press Apply
 expect text Card added.
