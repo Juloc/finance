@@ -73,16 +73,19 @@ public class BankEbFixesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var link = await LinkedAsync(app);
         await app.Db.ExecAsync("update bank_profiles set private_key = $2 where user_id = $1", None, link.Person.Id, new byte[] { 1, 2, 3, 4 });
         await app.Db.ExecAsync("update bank_connections set next_run_at = now() - interval '1 minute' where id = $1", None, link.ConnectionId);
+        var check = Person.Request(HttpMethod.Post, "/settings/banks", null, link.Person.Cookie);
+        check.Content = new FormUrlEncodedContent([new("do", "verify"), new("_", "1")]);
+        Assert.Equal("/settings/banks/profile", (await link.Person.SendRawAsync(check)).Headers.Location?.OriginalString);      // the check leads to where the key is entered again
         var service = Service(app, TimeProvider.System, out var store);
         Assert.Contains(link.ConnectionId, (await store.DueAsync(DateTimeOffset.UtcNow, 100, None)).Select(d => d.Id));
 
         var refused = await service.SyncAsync(link.Person.Id, link.ConnectionId, "auto", null, null, None);
 
-        Assert.Equal("bank.no_profile", refused.Error!.Code);
+        Assert.Equal("bank.key_unreadable", refused.Error!.Code);                              // the application is there, only its key does not open (a backup without the server's key)
         var run = (await app.Db.QueryAsync("select result, error_code from bank_sync_runs where connection_id = $1", r => (r.GetString(0), r.GetString(1)), None, link.ConnectionId)).Single();
-        Assert.Equal(("failed", "bank.no_profile"), run);                                   // BANKS-6: there is an answer to "why is it old"
+        Assert.Equal(("failed", "bank.key_unreadable"), run);                                   // BANKS-6: there is an answer to "why is it old"
         Assert.DoesNotContain(link.ConnectionId, (await store.DueAsync(DateTimeOffset.UtcNow, 100, None)).Select(d => d.Id));
-        Assert.Equal((1, "bank.no_profile"), (await app.Db.QueryAsync("select failures, error_code from bank_connections where id = $1", r => (r.GetInt32(0), r.GetString(1)), None, link.ConnectionId)).Single());
+        Assert.Equal((1, "bank.key_unreadable"), (await app.Db.QueryAsync("select failures, error_code from bank_connections where id = $1", r => (r.GetInt32(0), r.GetString(1)), None, link.ConnectionId)).Single());
     }
 
     [Fact]

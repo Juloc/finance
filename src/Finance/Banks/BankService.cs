@@ -38,6 +38,12 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
     // every way a state can be wrong is the same answer, so it does not tell a guesser which
     private static readonly Error StateInvalid = Error.Invalid("bank.state_invalid", "This connection attempt is not valid any more. Connect again.");
     private static readonly Error NoProfile = Error.Conflict("bank.no_profile", "Enter the application of your Enable Banking account first.");
+
+    /// <summary>The application is there, but its sealed key does not open: only the database came back from a backup, without the server's own key beside it.</summary>
+    internal static readonly Error KeyUnreadable = Error.Conflict("bank.key_unreadable", "The key of your Enable Banking application cannot be opened. Enter the key file again.");
+
+    /// <summary>Why there is no application to call the provider with: none was entered, or its key does not open.</summary>
+    internal static async Task<Error> WhyNoAppAsync(BankStore store, Guid userId, CancellationToken ct) => await store.FindProfileAsync(userId, ct) is null ? NoProfile : KeyUnreadable;
     private static readonly Error RedirectMissing = Error.Conflict("bank.redirect_missing", "The address the bank sends you back to is not set yet. An administrator sets it in the installation settings.");
     private static readonly Error Unreadable = new(ErrorKind.Failed, "bank.provider_unreadable", "The provider's answer could not be read.");
 
@@ -80,7 +86,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
     /// <summary>Asks the provider again about the stored application (a production application becomes active only after the person has linked their own accounts there).</summary>
     public async Task<Result<ProfileView>> VerifyProfileAsync(Guid userId, CancellationToken ct)
     {
-        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return Error.NotFound();
+        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return await store.FindProfileAsync(userId, ct) is null ? Error.NotFound() : KeyUnreadable;
         var found = await CheckApplicationAsync(userId, loaded.App, loaded.Profile.Environment, ct);
         if (!found.Ok) return found.Error!;
         await store.SetProfileCheckedAsync(userId, found.Value.Active, ct);
@@ -114,7 +120,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         var v = new Validator();
         var code = Country(v, country);
         if (v.Error is { } invalid) return invalid;
-        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return NoProfile;
+        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return await WhyNoAppAsync(store, userId, ct);
         var banks = await BanksAsync(userId, loaded.App, code, ct);
         if (!banks.Ok) return banks.Error!;
         var items = banks.Value.Select(b => new InstitutionView(b.Name, b.Country, b.PsuTypes, b.AuthMethods)).OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -152,7 +158,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         var country = Country(v, r.Country ?? old?.Country);
         var psuType = v.OneOf("psuType", r.PsuType ?? old?.PsuType ?? "personal", ["personal", "business"]);
         if (v.Error is { } invalid) return invalid;
-        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return NoProfile;
+        if (await store.LoadAppAsync(userId, ct) is not { } loaded) return await WhyNoAppAsync(store, userId, ct);
         if (loaded.Profile is { Environment: "production", Active: false }) return Error.Conflict("bank.profile_inactive", "Your production application is not active yet: link your own accounts at the provider first.");
         var redirect = await config.RedirectUrlAsync(ct);
         if (redirect.Length == 0) return RedirectMissing;
@@ -241,7 +247,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
         if (await store.LoadAppAsync(userId, ct) is not { } loaded)
         {
             await store.DeleteConnectingAsync(userId, id, ct);
-            return NoProfile;
+            return await WhyNoAppAsync(store, userId, ct);
         }
 
         var reply = await client.CreateSessionAsync(userId, loaded.App, code, ct);

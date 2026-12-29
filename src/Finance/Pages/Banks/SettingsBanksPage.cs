@@ -36,6 +36,8 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
                 return saved.Ok ? PageResult.Redirect("/settings/banks", "banks.auto.saved") : PageResult.From(saved.Error!);
             case "verify":
                 var checkedNow = await c.Run(verify, new None());
+                // a key that does not open is entered again, so the way leads there and says why
+                if (checkedNow.Error?.Code == BankService.KeyUnreadable.Code) return PageResult.Redirect("/settings/banks/profile", "err.bank.key_unreadable");
                 return checkedNow.Ok ? PageResult.Redirect("/settings/banks", "banks.app.verified") : PageResult.Fail(checkedNow.Error!);
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));

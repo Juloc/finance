@@ -50,8 +50,9 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         if (await banks.LoadAppAsync(userId, ct) is not { } loaded)
         {
             // a key that does not open (the server key changed, the row was moved) is a failed run, not a silent refusal: the connection backs off and the page says why it is old (BANKS-6)
-            await store.RecordCrashAsync(userId, connectionId, trigger, started, await config.MinIntervalAsync(ct), ct, "bank.no_profile");
-            return Error.Conflict("bank.no_profile", "Enter the application of your Enable Banking account first.");
+            var why = await BankService.WhyNoAppAsync(banks, userId, ct);
+            await store.RecordCrashAsync(userId, connectionId, trigger, started, await config.MinIntervalAsync(ct), ct, why.Code);
+            return why;
         }
 
         var (counts, session) = (new SyncCounts(), await GetSessionAsync(userId, loaded.App, target, ct));

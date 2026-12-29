@@ -54,7 +54,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
     private SetupView _v = null!;
     private BanksView? _banks;
     private bool _admin;
-    private string? _problem;   // what the check of Enable Banking said last: mismatch, redirect, missing, provider (a word, never a text of the provider)
+    private string? _problem;   // what the check of Enable Banking said last: mismatch, redirect, missing, key, provider (a word, never a text of the provider)
 
     private string SetupQuery => _key is null ? "" : "?setup=" + Uri.EscapeDataString(_key);
 
@@ -78,7 +78,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         var view = await c.Run(read, true);
         if (!view.Ok) { c.Fail(view.Error!); return; }
         _v = view.Value;
-        _problem ??= c.Query("e") is "mismatch" or "redirect" or "missing" or "provider" ? c.Query("e") : null;
+        _problem ??= c.Query("e") is "mismatch" or "redirect" or "missing" or "provider" or "key" ? c.Query("e") : null;
         if (_step is SetupSteps.Bank or SetupSteps.Fints)
         {
             var banks = await c.Run(readBanks, new None());
@@ -128,6 +128,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         "bank.profile_mismatch" => "mismatch",
         "bank.redirect_unregistered" => "redirect",
         "bank.redirect_missing" => "missing",
+        "bank.key_unreadable" => "key",
         _ => "provider",
     };
 
@@ -202,7 +203,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
 
     private Card Way() => SetupBox.Of(null, Quiet("guide.way.lead"), new Form(Here(), new HiddenField("do", "way"),
         new ChoiceTiles("way", "guide.way.label", Form,
-            [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], _v.Way ?? "eb"),
+            [new Tile("eb", "guide.way.eb", "guide.way.eb_line"), new Tile("fints", "guide.way.fints", "guide.way.fints_line"), new Tile("both", "guide.way.both", "guide.way.both_line")], _v.Way ?? "eb") { Stacked = true },
         new QuietLine(Ic.Info, new T("guide.way.later")),
         new Button(_key is null ? "common.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check }) { Layout = "stack" });
 
@@ -222,7 +223,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
             Field("guide.f.redirect", redirect), Field("guide.f.desc", new CopyText("Meine privaten Finanzen")), Field("guide.f.mail", new T("guide.eb.mail_own")),
             Field("guide.f.privacy", privacy), Field("guide.f.terms", terms));
 
-        IComponent drop = saved
+        IComponent drop = saved && _problem != "key"
             ? new Piece((ref Html h) => new ValuesBox(Field("guide.f.appid", new Text(_v.AppId ?? "")), Field("guide.f.env", new Text("Production"))).Write(ref h))
             : new Piece((ref Html h) =>
             {
@@ -239,7 +240,7 @@ public sealed class SetupPage(ReadSetup read, SaveSetupWay saveWay, SaveBankProf
         var p = _problem;
         var checks = new ApplySteps("guide.eb.checks",
         [
-            Check(saved, "guide.chk.key", "guide.chk.key_wait", "guide.chk.key_ok"),
+            p == "key" ? Failed("guide.chk.key", "err.bank.key_unreadable") : Check(saved, "guide.chk.key", "guide.chk.key_wait", "guide.chk.key_ok"),
             p == "mismatch" ? Failed("guide.chk.known", "guide.fix.mismatch") : Check(saved, "guide.chk.known", "guide.chk.known_wait"),
             p == "redirect" ? Failed("guide.chk.redirect", saved ? "guide.fix.redirect" : "guide.fix.redirect_new") : p == "missing" ? Failed("guide.chk.redirect", "guide.fix.missing") : Check(saved, "guide.chk.redirect", "guide.chk.redirect_wait"),
             active ? Check(true, "guide.chk.active") : saved ? Check(false, "guide.chk.active", "guide.fix.inactive") : Check(false, "guide.chk.active", "guide.chk.active_wait"),

@@ -295,7 +295,7 @@ internal static class RunWords
     {
         "bank.tan_needed" or "bank.tan_pending" => "place.help.tan",
         "bank.rate_limited" or "bank.resting" or "bank.provider_unavailable" or "bank.provider_unreadable" or "bank.request_rejected" or "bank.fints_bank_error" => "place.help.wait",
-        "bank.consent_ended" or "bank.app_auth_failed" or "bank.psu_context" or "bank.session_unreadable" or "bank.fints_pin_wrong" or "bank.fints_access_locked" or "bank.fints_renew_at_bank" or "bank.fints_secret_missing" or "bank.tan_refused" => null,
+        "bank.consent_ended" or "bank.app_auth_failed" or "bank.key_unreadable" or "bank.psu_context" or "bank.session_unreadable" or "bank.fints_pin_wrong" or "bank.fints_access_locked" or "bank.fints_renew_at_bank" or "bank.fints_secret_missing" or "bank.tan_refused" => null,
         _ => "place.help.again",
     };
 }

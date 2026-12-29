@@ -634,6 +634,7 @@ bank.callback.no_accounts = The bank is connected, but it lists no account.
 err.bank.has_connections = A bank is still connected through this application. Remove the connection first.
 err.bank.state_invalid = This connection attempt is not valid any more. Connect the bank again.
 err.bank.no_profile = Enter the application of your Enable Banking account first.
+err.bank.key_unreadable = The key of your Enable Banking application cannot be opened, for example because only the database came back from a backup. Enter the key file again.
 err.bank.redirect_missing = The address the bank sends you back to is not set yet. An administrator sets it in the installation settings.
 err.bank.profile_mismatch = The provider does not know this application under this id and environment.
 err.bank.redirect_unregistered = The address the bank sends you back to is not registered in your application. Enter it there exactly as shown.
