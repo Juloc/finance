@@ -103,8 +103,15 @@ public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan, Finan
         List<IComponent> keys = [new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
             new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true },
             new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Quiet) { IconName = Ic.Repeat, Dialog = true }];
+        // an account that is short: the first key plans the money to it
+        if (_sheet.Ahead is { Short: { } missing })
+        {
+            keys.RemoveAt(2);
+            keys[0] = new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true };
+            keys.Insert(0, new LinkButton(TransferWords.New + "?to=" + missing.AccountId.ToString("D"), "transfer.plan", ButtonKind.Primary) { IconName = Ic.Repeat, Dialog = true });
+        }
         // the one key back from the forecast of one account
-        if (_sheet.Ahead is not null) keys.Insert(1, new LinkButton((a with { Accounts = null, Open = "" }).Href(), "forecast.all_accounts", ButtonKind.Quiet) { IconName = Ic.Undo });
+        if (_sheet.Ahead is not null) keys.Insert(_sheet.Ahead.Short is null ? 1 : 2, new LinkButton((a with { Accounts = null, Open = "" }).Href(), "forecast.all_accounts", ButtonKind.Quiet) { IconName = Ic.Undo });
         page.Add(new ActionBar(null, null, [.. keys]));
     }
 

@@ -7,7 +7,7 @@ using Finance.Transfers;
 
 namespace Finance.Pages;
 
-/// <summary>The words of a planned transfer: when it runs and where the money goes, as sentences.</summary>
+/// <summary>The words of a planned transfer: when it runs and what each target gets.</summary>
 internal static class TransferWords
 {
     public const string New = "/transfers/new";
@@ -24,29 +24,18 @@ internal static class TransferWords
         _ => h.Plain("transfer.once").Replace("{day}", PlanText.Day(p.OnceOn!.Value), StringComparison.Ordinal),
     };
 
-    public static string Name(in Html h, IReadOnlyDictionary<Guid, string> names, Guid id) => names.TryGetValue(id, out var n) ? n : h.Plain("transfer.gone");
-
     public static string Percent(in Html h, decimal value) => PlanText.Number(h.Texts.Language == "de", value, "0.##");
 
-    public static string Target(in Html h, TransferPlan p, TransferPart x, IReadOnlyDictionary<Guid, string> names)
-    {
-        var key = x.Kind == TransferPart.Fixed ? "transfer.to_fixed" : x.Kind == TransferPart.Share ? "transfer.to_percent" : "transfer.to_rest";
-        return h.Plain(key).Replace("{amount}", x.Amount is { } a ? PlanText.Money(h, a, p.Currency) : "", StringComparison.Ordinal).Replace("{percent}", x.Percent is { } pc ? Percent(h, pc) : "", StringComparison.Ordinal)
-            .Replace("{name}", Name(h, names, x.To), StringComparison.Ordinal);
-    }
-
-    /// <summary>"Wenn das Gehalt kommt: 300,00 € auf Tagesgeld, der Rest auf Gemeinschaftskonto".</summary>
-    public static string Sentence(in Html h, TransferPlan p, IReadOnlyDictionary<Guid, string> names, IReadOnlyDictionary<Guid, string> contracts)
-    {
-        var parts = new List<string>(p.Parts.Count);
-        foreach (var x in p.Parts) parts.Add(Target(h, p, x, names));
-        return When(h, p, contracts) + ": " + (parts.Count == 0 ? h.Plain("transfer.no_target") : string.Join(", ", parts));
-    }
+    /// <summary>"300,00 €", "10 %", "der Rest".</summary>
+    public static string Rule(in Html h, TransferPlan p, TransferPart x) =>
+        x.Kind == TransferPart.Fixed ? PlanText.Money(h, x.Amount ?? 0, p.Currency)
+        : x.Kind == TransferPart.Share ? h.Plain("transfer.rule_percent").Replace("{percent}", Percent(h, x.Percent ?? 0), StringComparison.Ordinal)
+        : h.Plain("transfer.rule_rest");
 }
 
-/// <summary>A planned transfer by the person's own words (PAGES.md): a card a plan, its targets with what the next run moves and what became of the last one, and the keys of the plan.</summary>
+/// <summary>The planned transfers (PAGES.md): a card a plan, where its money goes row by row with what the next run moves and what became of the last one, and the keys of the plan behind its menu.</summary>
 [Page("/transfers", FinanzenHost.Perm.Read)]
-public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan pause, DeleteTransferPlan delete, AnswerHint answer, UndoHint unanswer, TimeProvider time) : Page
+public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan pause, DeleteTransferPlan delete, AnswerHint answer, UndoHint unanswer, Finance.Banks.BankPictures pictures, TimeProvider time) : Page
 {
     private const string Here = "/transfers";
     private TransferPlansView _view = null!;
@@ -97,66 +86,117 @@ public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan 
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.Title("transfer.title").Back("/forecast").Layout("stack");
         if (_view.Plans.Count == 0) page.Add(new EmptyState(Ic.Repeat, "transfer.empty.title", "transfer.empty.text", _write ? TransferWords.New : null, "transfer.plan") { Dialog = true });
-        foreach (var p in _view.Plans) page.Add(new TransferPlanCard(_view, p, today, _write));
+        if (_view.Plans.Count > 0) page.Add(new Base.Ui.CardGrid([.. _view.Plans.Select(p => (IComponent)new TransferPlanCard(_view, p, today, _write, pictures))]));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
 
-/// <summary>One plan as a set-in tray: the sentence, the next run with its amounts, the state of the last run and what is missing.</summary>
-internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan, DateOnly today, bool write) : IComponent
+/// <summary>One plan as a card: its name, when it runs and its menu on top; under it the flow, from the account to each target and what stays.</summary>
+internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan, DateOnly today, bool write, Finance.Banks.BankPictures pictures) : IComponent
 {
     private const string Here = "/transfers";
 
     public void Write(ref Html h)
     {
-        h.Use("p/PlannedPage.css");
         var runs = view.Runs.Where(r => r.Plan.Id == plan.Id).ToList();
         var next = runs.FirstOrDefault(r => r.Day >= today && r.Parts.Any(p => p.State == TransferRunPart.Open));
-        var last = runs.LastOrDefault(r => r.Day <= today && r != next);
+        var last = runs.LastOrDefault(r => r != next && (r.Day <= today || r.Parts.Any(p => p.State is TransferRunPart.Met or TransferRunPart.Pending)));
         var missing = runs.Where(r => r.Day <= today.AddDays(-TransferOutlook.MissingAfter)).SelectMany(r => r.Parts.Where(p => p.State == TransferRunPart.Open && p.Amount != 0).Select(p => (Run: r, Part: p))).ToList();
 
-        h.Open(Tag.Section); h.Class("pv-tray"u8);
-        new BlockTitle(new Text(plan.Name)).Write(ref h);
-        h.Open(Tag.P); h.Text(TransferWords.Sentence(h, plan, view.Names, view.Contracts)); h.Close(Tag.P);
-        h.Open(Tag.P); h.Class("muted"u8); h.Text(TransferWords.Name(h, view.Names, plan.From) + " · ");
-        if (!plan.Active) h.T("transfer.is_paused");
-        else if (next is not null) h.T("transfer.next", "day", PlanText.Day(next.Day));
-        else h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.no_salary" : "transfer.no_run");
-        h.Close(Tag.P);
-        if (plan.Keep > 0) { h.Open(Tag.P); h.Class("muted"u8); h.T("transfer.keeps", "amount", PlanText.Money(h, plan.Keep, plan.Currency)); h.Close(Tag.P); }
+        List<IComponent> flow = [Row(AccountSign.Of(view.Accounts.GetValueOrDefault(plan.From), pictures), Name(plan.From), new T("transfer.from_row"), null)];
+        foreach (var part in plan.Parts) flow.Add(Target(part, next, last, missing));
+        var amounts = next?.Parts.Select(p => p.Amount).ToList();
+        decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : plan.Keep > 0 ? plan.Keep : null;
+        if (stays is { } rest)
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T(rest < 0 ? "transfer.short_row" : "transfer.stays_row"), null, Money(Math.Abs(rest))));
 
-        if (next is not null) PartRow.Tray(ref h, next.Parts.Select(p => Row(next, p, false)));
-        if (last is not null)
-        {
-            h.Open(Tag.P); h.Class("muted"u8); h.T("transfer.last", "day", PlanText.Day(last.Day)); h.Close(Tag.P);
-            PartRow.Tray(ref h, last.Parts.Where(p => p.Amount != 0 || p.State != TransferRunPart.Open).Select(p => Row(last, p, true)));
-            if (write) foreach (var p in last.Parts) Undoing(ref h, last, p);
-        }
-        foreach (var (run, part) in missing)
-        {
-            new Notice("warn", new Say("transfer.missing", ("name", TransferWords.Name(h, view.Names, part.To)), ("day", PlanText.Day(run.Day)))).Write(ref h);
-            if (!write) continue;
-            var key = TransferOutlook.Key(plan.Id, run.Day, part.To);
-            new HintAnswerKeys(new HintKey("transfer.is_done", Ic.Check, Here, [("do", "done"), ("key", key)]), new HintKey("transfer.not_this_time", Ic.X, Here, [("do", "skip"), ("key", key)])).Write(ref h);
-        }
-
-        if (write)
-        {
-            h.Use("c/DialogHost.js");
-            h.Open(Tag.Div); h.Class("cluster"u8);
-            new LinkButton(TransferWords.Edit(plan.Id), "common.edit", ButtonKind.Neutral) { IconName = Ic.Edit, Dialog = true }.Write(ref h);
-            Key(ref h, plan.Active ? "pause" : "resume", plan.Active ? "transfer.pause" : "transfer.resume", plan.Active ? Ic.Clock : Ic.Repeat, ButtonKind.Neutral);
-            Key(ref h, "delete", "common.delete", Ic.Trash, ButtonKind.QuietDanger);
-            h.Close(Tag.Div);
-        }
-        h.Close(Tag.Section);
+        var head = new ListRow(new Lead(plan.Active ? Ic.Repeat : Ic.Pause), new Text(plan.Name), new Piece((ref Html w) => When(ref w, next)), write ? [new RowEnd(Keys())] : []);
+        new Card(null, new RowList([head]), PartRow.Rows(flow)).Write(ref h);
     }
 
-    private void Key(ref Html h, string what, string label, string icon, ButtonKind kind) =>
-        new Form(Here, new HiddenField("do", what), new HiddenField("id", plan.Id.ToString("D")), new Button(label, kind) { IconName = icon }) { Layout = "" }.Write(ref h);
+    /// <summary>When it runs, and the next day in words.</summary>
+    private void When(ref Html h, TransferRun? next)
+    {
+        h.Text(TransferWords.When(h, plan, view.Contracts));
+        h.Text(" · ");
+        if (!plan.Active) h.T("transfer.is_paused");
+        else if (next is null) h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.no_salary" : "transfer.no_run");
+        else h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.expected" : "transfer.next", "day", ForecastText.Day(h, next.Day, next.Day.Year != today.Year));
+    }
 
-    /// <summary>The way back of what settled a part: the booked transfer is not it after all, or the answer is taken back.</summary>
-    private void Undoing(ref Html h, TransferRun run, TransferRunPart p)
+    private Menu Keys()
+    {
+        var id = ("id", plan.Id.ToString("D"));
+        return new Menu("transfer.menu",
+            MenuItem.Link("common.edit", TransferWords.Edit(plan.Id), Ic.Edit, dialog: true),
+            MenuItem.Post(plan.Active ? "transfer.pause" : "transfer.resume", Here, plan.Active ? Ic.Pause : Ic.Repeat, false, ("do", plan.Active ? "pause" : "resume"), id),
+            MenuItem.Post("common.delete", Here, Ic.Trash, true, ("do", "delete"), id))
+        { RowName = plan.Name };
+    }
+
+    private IComponent Name(Guid account) => view.Accounts.TryGetValue(account, out var a) ? new Text(a.Name) : new T("transfer.gone");
+
+    private Piece Money(decimal? amount) => new((ref Html w) => w.Text(amount is { } a ? PlanText.Money(w, a, plan.Currency) : "–"));
+
+    // a paused plan is quiet
+    private ListRow Row(IComponent sign, IComponent name, IComponent? sub, IComponent? amount) =>
+        new(sign, name, sub, amount is null ? [] : [new RowAmount(amount)]) { State = plan.Active ? RowState.None : RowState.Past };
+
+    /// <summary>One target: who, by which rule, what the next run moves, and quietly what became of the last one.</summary>
+    private IComponent Target(TransferPart part, TransferRun? next, TransferRun? last, List<(TransferRun Run, TransferRunPart Part)> missing)
+    {
+        static TransferRunPart? Of(TransferRun? run, TransferPart part) => run?.Parts.FirstOrDefault(p => p.Sort == part.Sort && p.To == part.To);
+        var coming = Of(next, part);
+        // what the next run already has counts before what became of the last one
+        var (run, state) = coming is { State: not TransferRunPart.Open } ? (next, coming) : (last, Of(last, part));
+        var late = missing.Where(m => m.Part.Sort == part.Sort && m.Part.To == part.To).ToList();
+        var sub = new Piece((ref Html w) =>
+        {
+            w.Text(TransferWords.Rule(w, plan, part));
+            if (state is not null && !(state.State == TransferRunPart.Open && (late.Count > 0 || state.Amount == 0))) State(ref w, run!, state);
+            foreach (var (missed, _) in late)
+            {
+                w.Text(" · ");
+                w.T("transfer.missing", "day", ForecastText.Day(w, missed.Day, missed.Day.Year != today.Year));
+            }
+        });
+        var amount = coming is null ? Money(part.Amount) : Money(coming.Actual ?? coming.Amount);
+        List<IComponent> extra = [];
+        if (write)
+            foreach (var (missed, open) in late)
+            {
+                var key = TransferOutlook.Key(plan.Id, missed.Day, open.To);
+                extra.Add(new HintAnswerKeys(new HintKey("transfer.is_done", Ic.Check, Here, [("do", "done"), ("key", key)]), new HintKey("transfer.not_this_time", Ic.X, Here, [("do", "skip"), ("key", key)])));
+            }
+        var back = write && state is not null ? Undoing(run!, state) : null;
+        var account = view.Accounts.GetValueOrDefault(part.To);
+        return new ListRow(AccountSign.Of(account, pictures), Name(part.To), sub, new RowAmount(amount))
+        {
+            State = plan.Active ? RowState.None : RowState.Past, Extra = extra.Count > 0 ? extra : null, Fold = back is null ? null : [back],
+        };
+    }
+
+    private void State(ref Html w, TransferRun run, TransferRunPart p)
+    {
+        w.Text(" · ");
+        if (p.State == TransferRunPart.Met)
+        {
+            w.T("transfer.state.recognised", "day", ForecastText.Day(w, p.MetOn!.Value, p.MetOn.Value.Year != today.Year));
+            if (p.Amount is { } planned && p.Actual is { } actual && actual != planned)
+            {
+                w.Text(" · ");
+                w.T(actual > planned ? "transfer.more" : "transfer.less", "amount", PlanText.Money(w, Math.Abs(actual - planned), run.Plan.Currency));
+            }
+        }
+        else if (p.State == TransferRunPart.Pending) w.T("transfer.state.pending", "day", ForecastText.Day(w, p.MetOn!.Value, p.MetOn.Value.Year != today.Year));
+        else if (p.State == TransferRunPart.Done) w.T("transfer.state.done");
+        else if (p.State == TransferRunPart.Skipped) w.T("transfer.state.skipped");
+        else if (p.Reason is not null) w.T("transfer.no_balance");
+        else w.T("transfer.state.open");
+    }
+
+    /// <summary>The way back of what settled a part: the booked transfer is not it after all, or the answer is taken back. It folds open under the target.</summary>
+    private Form? Undoing(TransferRun run, TransferRunPart p)
     {
         var (what, key, label) = p.State switch
         {
@@ -164,32 +204,6 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
             TransferRunPart.Done or TransferRunPart.Skipped => ("unmark", TransferOutlook.Key(plan.Id, run.Day, p.To), "transfer.ask_again"),
             _ => ("", "", ""),
         };
-        if (what.Length == 0) return;
-        new Form(Here, new HiddenField("do", what), new HiddenField("key", key), new Button(label, ButtonKind.Quiet) { IconName = Ic.Undo, Words = [("name", view.Names.GetValueOrDefault(p.To, ""))] }) { Layout = "" }.Write(ref h);
-    }
-
-    private PartRow Row(TransferRun run, TransferRunPart p, bool past)
-    {
-        var name = new Piece((ref Html w) => w.Text(TransferWords.Name(w, view.Names, p.To)));
-        var sub = new Piece((ref Html w) =>
-        {
-            if (p.State == TransferRunPart.Met)
-            {
-                w.T("transfer.state.met", "day", PlanText.Day(p.MetOn!.Value));
-                if (p.Amount is { } planned && p.Actual is { } actual && actual != planned)
-                {
-                    w.Text(" · ");
-                    w.T(actual > planned ? "transfer.more" : "transfer.less", "amount", PlanText.Money(w, Math.Abs(actual - planned), run.Plan.Currency));
-                }
-            }
-            else if (p.State == TransferRunPart.Done) w.T("transfer.state.done");
-            else if (p.State == TransferRunPart.Skipped) w.T("transfer.state.skipped");
-            else if (p.Reason is not null) w.T("transfer.no_balance");
-            else if (past) w.T("transfer.state.open");
-            else w.T("transfer.on", "day", PlanText.Day(run.Day));
-        });
-        var amount = p.Actual ?? p.Amount;
-        return new PartRow(PartRow.Tile(p.State == TransferRunPart.Met ? Ic.Check : Ic.Repeat, 1), name, sub,
-            new Piece((ref Html w) => w.Text(amount is { } a ? PlanText.Money(w, a, run.Plan.Currency) : "–"))) { Quiet = p.State == TransferRunPart.Skipped };
+        return what.Length == 0 ? null : new Form(Here, new HiddenField("do", what), new HiddenField("key", key), new Button(label, ButtonKind.Quiet) { IconName = Ic.Undo, Words = [("name", view.Accounts.GetValueOrDefault(p.To)?.Name ?? "")] }) { Layout = "" };
     }
 }

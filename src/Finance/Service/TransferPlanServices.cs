@@ -1,5 +1,9 @@
+using System.Globalization;
 using Base.Core;
 using Base.Service;
+using Base.Ui;
+using Base.Web.Notifications;
+using Finance.Accounts;
 using Finance.Expected;
 using Finance.Forecast;
 using Finance.Logic;
@@ -10,7 +14,17 @@ namespace Finance.Services;
 // Geplante Umbuchungen (ARCHITECTURE 14.17): how money moves between a person's own accounts. The app never moves money. Every statement names the person (DATA-03).
 
 /// <summary>What the page of the planned transfers shows: the plans with their runs, and the names of the accounts and salary contracts they point at.</summary>
-public sealed record TransferPlansView(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferRun> Runs, IReadOnlyDictionary<Guid, string> Names, IReadOnlyDictionary<Guid, string> Contracts);
+public sealed record TransferPlansView(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferRun> Runs, IReadOnlyDictionary<Guid, TransferAccount> Accounts, IReadOnlyDictionary<Guid, string> Contracts);
+
+/// <summary>An account as a plan names it: by itself (<c>AccountStore.Alone</c>), with the bank and kind of its sign.</summary>
+public sealed record TransferAccount(string Name, string Bank, string Kind)
+{
+    internal static Dictionary<Guid, TransferAccount> Of(IReadOnlyList<Account> all)
+    {
+        var alone = AccountStore.Alone(all);
+        return all.ToDictionary(a => a.Id, a => new TransferAccount(alone(a), a.Institution.Trim(), a.Kind));
+    }
+}
 
 [NoTool("feeds the page; the warnings about a missing transfer are in read_hints")]
 public sealed class ReadTransferPlans(ForecastService forecast, TimeProvider time) : Service<None, TransferPlansView>
@@ -22,17 +36,17 @@ public sealed class ReadTransferPlans(ForecastService forecast, TimeProvider tim
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         // a year and a few days ahead, so a single transfer planned for next year has its next run
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(370), null, null, null, "day", null), c.Ct);
-        return new TransferPlansView(plan.Transfers.Data.Plans, plan.Transfers.Runs, plan.All.ToDictionary(a => a.Id, a => a.Name), plan.Contracts.ToDictionary(x => x.Id, x => x.Name));
+        return new TransferPlansView(plan.Transfers.Data.Plans, plan.Transfers.Runs, TransferAccount.Of(plan.All), plan.Contracts.ToDictionary(x => x.Id, x => x.Name));
     }
 }
 
 public sealed record TransferFormQuery(Guid? Id = null);
 
 /// <summary>What the window of a plan offers to choose from, and the stored plan it changes.</summary>
-public sealed record TransferFormView(IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Incomes, TransferPlan? Stored);
+public sealed record TransferFormView(IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Incomes, TransferPlan? Stored, IReadOnlyDictionary<Guid, TransferAccount> Named);
 
 [NoTool("only feeds the form of a page")]
-public sealed class ReadTransferForm(ExpectedStore expected, TimeProvider time) : Service<TransferFormQuery, TransferFormView>
+public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, TimeProvider time) : Service<TransferFormQuery, TransferFormView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -51,7 +65,7 @@ public sealed class ReadTransferForm(ExpectedStore expected, TimeProvider time) 
             stored = plans!().Plans.FirstOrDefault(p => p.Id == id);
             if (stored is null) return Error.NotFound();
         }
-        return new TransferFormView(accounts.Items, incomes.Items, stored);
+        return new TransferFormView(accounts.Items, incomes.Items, stored, TransferAccount.Of(await all.AllAsync(c.UserId, c.Ct)));
     }
 }
 
@@ -101,7 +115,7 @@ public sealed record TransferPlanSave(Guid? Id, TransferPlanRequest Plan);
 public sealed record TransferPlanSwitch(Guid Id, bool On);
 
 [NoTool("a plan is made in its window")]
-public sealed class SaveTransferPlan(TimeProvider time) : Service<TransferPlanSave, Guid>
+public sealed class SaveTransferPlan(PersonTexts texts, TimeProvider time) : Service<TransferPlanSave, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -117,8 +131,28 @@ public sealed class SaveTransferPlan(TimeProvider time) : Service<TransferPlanSa
             if (found.Count == 0) return Error.NotFound();
             stored = new(id, "", default, "", TransferPlan.Once, null, 0, null, null, found[0].Once, found[0].Starts, null, 0, true, today, []);
         }
-        if (TransferPlanInput.Read(c.In.Plan, today, stored, out var error) is not { } fields) return error!;
+        var plan = c.In.Plan;
+        // a name that was left empty is made by the app, in the person's language
+        if (string.IsNullOrWhiteSpace(plan.Name)) plan = plan with { Name = TransferNames.Made(await texts.ForAsync(c.UserId, c.Ct), plan) };
+        if (TransferPlanInput.Read(plan, today, stored, out var error) is not { } fields) return error!;
         return await TransferPlanStore.SaveAsync(db, time, c.UserId, c.In.Id, fields, c.Ct);
+    }
+}
+
+/// <summary>The name of a plan the person gave none: "Gehalt verteilen", "Jeden 1. im Monat".</summary>
+public static class TransferNames
+{
+    public static string Made(TextSet texts, TransferPlanRequest plan)
+    {
+        var kind = TransferPlan.Kinds.Contains(plan.Kind) ? plan.Kind! : TransferPlan.AfterIncome;
+        var day = kind switch
+        {
+            TransferPlan.Monthly => (plan.DayOfMonth ?? 1).ToString(CultureInfo.InvariantCulture),
+            TransferPlan.Weekly => PersonTexts.Plain(texts, "transfer.weekday." + (plan.Weekday is >= 1 and <= 7 ? plan.Weekday.Value : 1).ToString(CultureInfo.InvariantCulture)),
+            TransferPlan.Once => plan.OnceOn?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "",
+            _ => "",
+        };
+        return PersonTexts.Plain(texts, "transfer.made." + kind, ("day", day));
     }
 }
 

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Planned transfers are quicker to set up and to read: one target to start with, the rest offered once, the preview beside the form with a bar for every target, the name made by the app, and a card a plan that shows the way of the money account by account. A transfer the bank still has as pending no longer counts twice, and the forecast of an account that is short offers to plan the money to it
 - A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it
 - "Reicht nicht" leads to the forecast of this one account: whose it is, what is on it, from which day how much is missing, and what goes off and comes in until then; "Alle Konten" leads back
 - Settings, Warnings & notifications: says on top whether this device gets notifications and switches them on there; Start has a quiet line while the device gets none

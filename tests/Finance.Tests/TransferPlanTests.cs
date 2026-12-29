@@ -227,4 +227,144 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
         Assert.Contains("987,50", await edit.Content.ReadAsStringAsync(None));
     }
+
+    private async Task<string> PageAsync(Person p, string url)
+    {
+        var r = await p.RawGetAsync(url, withCookie: true);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(None));
+    }
+
+    private static (string, string)[] Form(Guid from, string kind, params (string, string)[] more) => [("rows", "1"), ("fromId", from.ToString()), ("kind", kind), ("name", ""), .. more];
+
+    private async Task SentAsync(Person p, (string, string)[] fields) => Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/transfers/new", fields)).Status);
+
+    [Fact]
+    public async Task The_window_starts_with_one_target_sends_each_way_of_when_and_makes_the_name_left_empty()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        var page = await PageAsync(p, "/transfers/new");
+        Assert.Contains("name=\"to0\"", page);
+        Assert.DoesNotContain("name=\"to1\"", page);
+        Assert.DoesNotContain("value=\"remove0\"", page);
+        (string, string)[] target = [("to0", saving.ToString()), ("what0", "fixed"), ("value0", "300")];
+
+        // the key "Speichern" sends no "do", Enter sends the hidden key's
+        await SentAsync(p, Form(main, "after_income", [.. target, ("delay", "2")]));
+        await SentAsync(p, Form(main, "day", [.. target, ("day", "1"), ("do", "save")]));
+        await SentAsync(p, Form(main, "weekly", [.. target, ("weekday", "1")]));
+        await SentAsync(p, Form(main, "once", [.. target, ("onceOn", Day(3))]));
+        var plans = (await ViewAsync(p)).Plans;
+        Assert.Equal(["Gehalt verteilen", "Jeden 1. im Monat", "Jeden Montag", "Einmal am " + Today.AddDays(3).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)], plans.Select(x => x.Name));
+        Assert.Equal((2, 1, 1), (plans[0].DelayDays, plans[1].DayOfMonth!.Value, plans[2].Weekday!.Value));
+        Assert.All(plans, x => Assert.Equal(300m, Assert.Single(x.Parts).Amount));
+    }
+
+    [Fact]
+    public async Task The_rest_is_offered_once_and_a_removed_target_takes_its_fields_along()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        var shared = await AccountAsync(p, "Gemeinschaft Beispiel", 0);
+        var fields = Form(main, "once", ("onceOn", Day(3)), ("to0", saving.ToString()), ("what0", "rest"));
+        var more = await PostAsync(p, "/transfers/new", [.. fields, ("do", "more")]);
+        Assert.Contains("name=\"what0\" value=\"rest\"", more.Html);
+        Assert.Contains("name=\"what1\" value=\"percent\"", more.Html);
+        Assert.DoesNotContain("name=\"what1\" value=\"rest\"", more.Html);
+
+        var removed = await PostAsync(p, "/transfers/new", [.. Form(main, "once", ("onceOn", Day(3)), ("to0", saving.ToString()), ("what0", "fixed"), ("value0", "11,11"), ("to1", shared.ToString()), ("what1", "fixed"), ("value1", "22,22")).Select(x => x.Item1 == "rows" ? ("rows", "2") : x), ("do", "remove0")]);
+        Assert.Contains("22,22", removed.Html);
+        Assert.DoesNotContain("11,11", removed.Html);
+        Assert.DoesNotContain("name=\"to1\"", removed.Html);
+
+        // without script a second rest can be chosen: it is refused, at the target
+        var twice = await PostAsync(p, "/transfers/new", [("rows", "2"), ("fromId", main.ToString()), ("kind", "once"), ("onceOn", Day(3)), ("to0", saving.ToString()), ("what0", "rest"), ("to1", shared.ToString()), ("what1", "rest")]);
+        Assert.Contains("Den Rest kann nur ein Ziel bekommen.", WebUtility.HtmlDecode(twice.Html));
+        Assert.Empty((await ViewAsync(p)).Plans);
+    }
+
+    [Fact]
+    public async Task The_preview_of_the_salary_adds_up_to_the_cent()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        var shared = await AccountAsync(p, "Gemeinschaft Beispiel", 0);
+        await p.OkAsync(p.Post("/api/contracts", new { direction = "income", name = "Gehalt Beispiel", amount = 2480.01m, currency = "EUR", cycle = "monthly", interval = 1, anchorOn = Day(10), accountId = main }));
+        var request = new TransferPlanRequest("-", main, "after_income", Parts: [new(saving, "percent", Percent: 33.33m), new(shared, "fixed", 300)]);
+        var preview = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request)).Value;
+        Assert.Equal(2480.01m, preview.Parts.Sum(x => x.Amount!.Value) + preview.Stays!.Value);
+
+        var page = WebUtility.HtmlDecode((await PostAsync(p, "/transfers/new", [("rows", "2"), ("fromId", main.ToString()), ("kind", "after_income"), ("to0", saving.ToString()), ("what0", "percent"), ("percent0", "33,33"),
+            ("to1", shared.ToString()), ("what1", "fixed"), ("value1", "300"), ("do", "preview")])).Html);
+        foreach (var figure in new[] { "2.480,01", "826,59", "300,00", "1.353,42" }) Assert.Contains(figure, page);
+    }
+
+    [Fact]
+    public async Task A_pending_transfer_settles_the_part_until_the_row_ends()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        await SaveAsync(p, Once(main, saving, 120, 0));
+        Assert.Equal(880m, await EndAsync(p, main.ToString()));
+        // another amount is something else
+        var other = await p.BookingAsync(main, Day(0), -119.99m, "Kauf Beispiel");
+        await app.Db.ExecAsync("update bookings set status = 'pending' where id = $1", None, other);
+        Assert.Equal(TransferRunPart.Open, (await ViewAsync(p)).Runs.Single().Parts[0].State);
+        await app.Db.ExecAsync("update bookings set ended_at = now() where id = $1", None, other);
+        var pending = await p.BookingAsync(main, Day(0), -120m, "Umbuchung Beispiel");
+        await app.Db.ExecAsync("update bookings set status = 'pending' where id = $1", None, pending);
+
+        var part = (await ViewAsync(p)).Runs.Single().Parts[0];
+        Assert.Equal((TransferRunPart.Pending, Today), (part.State, part.MetOn!.Value));
+        // counted once: by the pending row, not by the plan as well
+        Assert.DoesNotContain((await RunAsync<ReadBookings, BookingsQuery, BookingsView>(p, new(AccountId: main))).Value.Plan!, r => r.Source == "transfer");
+        Assert.Contains("bei der Bank vorgemerkt am", await PageAsync(p, "/transfers"));
+
+        await app.Db.ExecAsync("update bookings set ended_at = now() where id = $1", None, pending);
+        Assert.Equal(TransferRunPart.Open, (await ViewAsync(p)).Runs.Single().Parts[0].State);
+        Assert.Equal(880m, await EndAsync(p, main.ToString()));
+    }
+
+    [Fact]
+    public async Task The_list_says_where_the_money_goes_what_is_missing_and_what_is_paused()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        Assert.Contains("Noch keine Umbuchung eingeplant", await PageAsync(p, "/transfers"));
+        var id = await SaveAsync(p, new("Sparen Beispiel", main, "day", DayOfMonth: Today.AddDays(-5).Day, Parts: [new(saving, "fixed", 40)]));
+        await BackdateAsync(id);
+        var page = await PageAsync(p, "/transfers");
+        foreach (var words in new[] { "Sparen Beispiel", "Von diesem Konto", "Tagesgeld Beispiel", "40,00", "fehlt noch", "Ist erledigt", "Diesmal nicht", "nächstes Mal am", "Pausieren" }) Assert.Contains(words, page);
+        Assert.True((await RunAsync<PauseTransferPlan, TransferPlanSwitch, None>(p, new(id, false))).Ok);
+        var paused = await PageAsync(p, "/transfers");
+        Assert.Contains("Pausiert", paused);
+        Assert.Contains("is-past", paused);
+        Assert.DoesNotContain("fehlt noch", paused);
+    }
+
+    [Fact]
+    public async Task The_forecast_of_a_short_account_leads_to_a_plan_with_it_as_the_target()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var short_ = await AccountAsync(p, "Gemeinschaft Beispiel", 50);
+        await p.OkAsync(p.Post("/api/contracts", new { direction = "expense", name = "Reise Beispiel", amount = 200m, currency = "EUR", cycle = "monthly", interval = 1, anchorOn = Day(5), accountId = short_ }));
+        var href = "/transfers/new?to=" + short_.ToString("D");
+        Assert.Contains(href, await PageAsync(p, new Finance.Forecast.ForecastAddress(30, Accounts: [short_]).Href()));
+        Assert.DoesNotContain("/transfers/new?to=", await PageAsync(p, new Finance.Forecast.ForecastAddress(30, Accounts: [main]).Href()));
+        var window = await PageAsync(p, href);
+        Assert.Contains("name=\"to0\" value=\"" + short_.ToString("D"), window);
+    }
 }
