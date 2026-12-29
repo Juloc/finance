@@ -48,6 +48,10 @@ public sealed class PriceConfig(SettingsStore settings, bool development)
     public async Task<string> BaseUrlAsync(CancellationToken ct) =>
         development && (await settings.GetInstanceAsync(ct)).TryGetValue(PriceSettings.BaseUrl, out var json) && JsonSerializer.Deserialize<string>(json) is { Length: > 0 } own ? own : PriceSettings.YahooHost;
 
+    /// <summary>The index fund the person compares their depots with; null when none is chosen.</summary>
+    public async Task<IndexFund?> IndexFundAsync(Guid userId, CancellationToken ct) =>
+        (await settings.GetAllAsync(userId, ct)).TryGetValue(IndexFunds.Setting, out var json) ? IndexFunds.Find(JsonSerializer.Deserialize<string>(json)) : null;
+
     public async Task<bool> PersonWantsAsync(Guid userId, CancellationToken ct) =>
         !(await settings.GetAllAsync(userId, ct)).TryGetValue(PriceSettings.Person, out var json) || JsonSerializer.Deserialize<bool>(json);
 }
