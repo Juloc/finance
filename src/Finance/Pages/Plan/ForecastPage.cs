@@ -45,7 +45,7 @@ internal static class ForecastText
 // the plan is read in two trips (what the person has, then the rows the budgets count, the past days and the rates) and a third for a currency other than EUR: 5 with the shell; 150 ms and 150 kB for a person with years of data (decision 7)
 [Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
-public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Page
+public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan, Finance.Banks.BankPictures pictures) : Page
 {
     private const string Shown = "shown", Switch = "on-";
     private ForecastSheet _sheet = null!;
@@ -97,10 +97,13 @@ public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Pag
             page.Add(new Card(null, new EmptyState(Ic.Clock, "forecast.empty.title", "forecast.empty.text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
+        if (_sheet.Ahead is { } one) page.Add(new ForecastAccountHead(one, _sheet.Today, pictures.AddressOf(one.Bank)));
         page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet, _write)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
-        page.Add(new ActionBar(null, null,
-            new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }));
+        List<IComponent> keys = [new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }];
+        // the one key back from the forecast of one account
+        if (_sheet.Ahead is not null) keys.Insert(1, new LinkButton((a with { Accounts = null, Open = "" }).Href(), "forecast.all_accounts", ButtonKind.Quiet) { IconName = Ic.Undo });
+        page.Add(new ActionBar(null, null, [.. keys]));
     }
 
     public static string Choose(string what, ForecastAddress a, string more = "") => "/forecast/choose/" + what + (a.Segment() is { Length: > 0 } q ? "?q=" + Uri.EscapeDataString(q) + (more.Length > 0 ? "&" + more : "") : more.Length > 0 ? "?" + more : "");
@@ -144,6 +147,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-next"u8); h.Close(Tag.I); h.T(s.Picture.Monthly ? "forecast.next_months" : "forecast.next"); h.Close(Tag.Span);
         if (s.Before is not null) { h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-before"u8); h.Close(Tag.I); h.T("forecast.before"); h.Close(Tag.Span); }
         h.Close(Tag.Div);
+        if (s.Ahead is { } one) new ForecastAccountLines(one, s.Today).Write(ref h);
         h.Close(Tag.Section);
     }
 

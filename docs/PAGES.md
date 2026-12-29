@@ -525,6 +525,7 @@ Decided anew 2026-12-23 (the picture is the page); what stood here before (chips
 - **Planned payments** stand under "Einmalige Zahlungen" with "geplant" and open with a tap; one that is only played through has "Merken" under it, which stores it as a planned payment.
 - **Keys of the page:** "Einmalige Zahlung" (what, amount, when, in or out) and "Konten wählen".
 - **What is left out** is said in one quiet line each: an account without a balance, a currency without a rate, a late salary, bookings the bank has dropped.
+- **One account** (an address with one account; where "… reicht nicht" leads): on top whose forecast it is (the bank's plate, name, digits, what is on it) and, when the warning is given, from which day how much is missing; directly under the picture what goes off and comes in until the money must reach (the day before the next salary, at least two weeks), each with what is left after it, the line that takes it below zero marked. Same rows and rule as the warning (`ShortAccounts`); what is played through is not in the list. "Alle Konten" leads back.
 - **Empty:** without a counted account or a balance, `emptyState` "Für eine Prognose braucht Finanzen den Stand eines Kontos" with "Konten". The dashed line that used to be on Vermögen is gone.
 
 ### Start (`#/`)
