@@ -44,6 +44,7 @@ public static class BookingsFilterRead
         Guid[]? on = q.AccountId is { } one ? [one] : q.AccountIds is { Length: > 0 } several ? several : null;
         var all = OverviewRead.FilterOf(q);
         var open = all with { Direction = null, From = null, To = null, CategoryIds = null, Uncategorised = false, AccountIds = null, Min = null, Max = null };
+        var repaid = OverviewRepaid.CanHold(q) ? await OverviewRepaid.LoadAsync(sql, userId, q.From, q.To, ct) : OverviewRepaid.None;
         var batch = sql.Batch();
         var accounts = batch.Add(
             "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, kind, is_active, institution, iban_last4 from accounts where user_id = $1 and kind <> 'depot' order by is_active desc, lower(name), id limit 300",
@@ -55,7 +56,7 @@ public static class BookingsFilterRead
             [.. BookingStore.Arguments(userId, null, null, null, 1, open), on, q.Direction, q.From, q.To, q.CategoryIds, q.Uncategorised, q.Min, q.Max]);
         // "like in the analysis" counts lines and refunds its own way: the number and the sum come from the statement the overview of that figure uses
         var counted = q.Counted ? batch.Add($"{OverviewRead.Sums} select currency, sum(amt), count(*) from s group by currency order by count(*) desc, currency", r => (Currency: r.GetString(0), Sum: r.GetDecimal(1), Count: r.GetInt64(2)),
-            BookingStore.Arguments(userId, on is { Length: 1 } ? on[0] : null, null, null, 1, all with { AccountIds = on is { Length: > 1 } ? on : null })) : null;
+            OverviewRead.WithRepaid(BookingStore.Arguments(userId, on is { Length: 1 } ? on[0] : null, null, null, 1, all with { AccountIds = on is { Length: > 1 } ? on : null }), repaid)) : null;
         var oldest = batch.Add("select min(day) from bookings where user_id = $1", r => r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), userId);
         await batch.RunAsync(ct);
 

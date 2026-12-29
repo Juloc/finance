@@ -64,6 +64,10 @@ public sealed record BookingDto(
     [System.Text.Json.Serialization.JsonIgnore]
     public decimal Value { get; init; }
 
+    /// <summary>Of a loan payment among counted rows: the principal that <see cref="Value"/> leaves out, because it is saving and no spending (ARCHITECTURE 15.12); else null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? Repaid { get; init; }
+
     /// <summary>What the person chose to show instead of the bank's day and purpose (Doppelte of an import): null when nothing; the bank's own values stay in <see cref="Day"/> and <see cref="Purpose"/>, and every sum and sort uses the bank's day.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateOnly? ShownDay { get; init; }
