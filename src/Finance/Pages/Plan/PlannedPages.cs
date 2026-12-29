@@ -32,7 +32,7 @@ internal static class PlannedWords
 /// person was and its message takes it back.
 /// </summary>
 [Page("/planned/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment answer, DropPlannedPayment drop, UnlinkPlannedPayment unlink, TimeProvider time) : Page
+public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment answer, DropPlannedPayment drop, UnlinkPlannedPayment unlink, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private PlannedPageView _view = null!;
     private bool _write;
@@ -118,7 +118,7 @@ public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment an
         if (_write && keys.Count > 0) ask.Add(new El(Tag.Div, [.. keys]).Class("cluster"));
         // a payment nobody asks about has its own quiet key under the facts
         var drop = _write && p.Status == "open" && _view.Asked is null ? new PostKey(here, "drop", "planned.drop", Ic.XCircle) : null;
-        var body = new PlannedScreen(_view, today, ask, drop);
+        var body = new PlannedScreen(_view, today, ask, drop) { Pictures = pictures };
 
         var leave = Leave(p);
         List<IComponent> first = [], last = [];
@@ -133,7 +133,7 @@ public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment an
         page.TitleOf(p.Name).AddDialog(new DialogCard("planned.title_of", leave, [body], [.. first], [.. last]) { TitleValues = [("name", p.Name)] });
 
         IComponent Row(PlannedBooking b) => new ListRow(new Avatar(b.Counterparty) { IconName = Ic.List, Cat = 0, Square = true }, new Text(b.Counterparty.Length > 0 ? b.Counterparty : "–"),
-            new Piece((ref Html h) => { if (b.Day is { } day) { h.Text(ContractWords.Near(h, day, today)); h.Text(" · "); } h.Text(b.Account); }), new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Num(b.Amount), b.Currency, plusSign: true))) { Href = "/bookings/" + b.Id.ToString("D") };
+            new Piece((ref Html h) => { if (b.Day is { } day) { h.Text(ContractWords.Near(h, day, today)); h.Text(" · "); } AccountMark.Line(ref h, b.Face, b.Account, pictures); }), new Piece((ref Html h) => MoneyText.Write(ref h, PlanText.Num(b.Amount), b.Currency, plusSign: true))) { Href = "/bookings/" + b.Id.ToString("D") };
     }
 
     private static string Leave(PlannedView p) => p.ContractId is { } contract ? "/contracts/" + contract.ToString("D") : "/bookings";
@@ -150,6 +150,8 @@ public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment an
 /// </summary>
 internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadOnlyList<IComponent> ask, IComponent? drop) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     public void Write(ref Html h)
     {
         var p = view.Payment;
@@ -178,7 +180,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
             h.Open(Tag.Section); h.Class("pv-tray"u8);
             h.Open(Tag.Div); h.Class("bp-facts"u8);
             if (counts is { } on) BookingScreen.Fact(ref h, "planned.counts_on", ContractWords.Long(h, on), Ic.Calendar, 5, null);
-            if (view.Account is { } account) BookingScreen.Fact(ref h, "contract.account", account, "bank", 0, p.AccountId is { } a ? "/accounts/" + a.ToString("D") : null);
+            if (view.Account is { } account) BookingScreen.Fact(ref h, "contract.account", account, "bank", 0, p.AccountId is { } a ? "/accounts/" + a.ToString("D") : null, shown: view.Face is { } face ? new AccountMark(face, Pictures) { Named = true } : null);
             if (view.Category is { } category) BookingScreen.Fact(ref h, "contract.category", category, "tag", 3, null);
             if (view.Contract is { } contract) BookingScreen.Fact(ref h, "planned.contract", contract, "clock", 6, "/contracts/" + p.ContractId!.Value.ToString("D"));
             if (p.Note.Length > 0) BookingScreen.Fact(ref h, "contract.note", p.Note, "file", 9, null);

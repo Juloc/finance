@@ -150,7 +150,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 8)]    // the tips about this contract (the report currency's reads and one batch); and before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
 public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
-    UndoPriceAnswer unprice, ReadTips tips, TimeProvider time) : Page
+    UndoPriceAnswer unprice, ReadTips tips, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private IReadOnlyList<Finance.Tips.Tip> _tips = [];
     private ContractDetail _detail = null!;
@@ -215,7 +215,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         var here = "/contracts/" + row.Id;
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.TitleOf(row.Name).Back("/contracts").HeadUnseen();
-        page.Add(new ContractScreen(_detail, _choices, _loan, _write, today) { Tips = _tips });
+        page.Add(new ContractScreen(_detail, _choices, _loan, _write, today) { Tips = _tips, Pictures = pictures });
         if (!_write) return;
         // "Gekündigt" and "Läuft doch weiter" stand once, in the page's own part about the end of the contract
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }];

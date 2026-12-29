@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// Annehmen sends the mode the card showed; when the owner changed it meanwhile the answer is one quiet toast and the page reads the invitation again with the new mode. One trip for the page (<see cref="ReadShares"/>).
 /// </summary>
 [Page("/settings/sharing", FinanzenHost.Perm.Read, MaxBody = 4096)]
-public sealed class SharingPage(ReadShares read, AcceptShare accept, LeaveShare leave, RaiseShare raise, LowerShare lower) : Page
+public sealed class SharingPage(ReadShares read, AcceptShare accept, LeaveShare leave, RaiseShare raise, LowerShare lower, Finance.Banks.BankPictures pictures) : Page
 {
     private SharesView _view = new([], [], []);
     private bool _write;
@@ -67,7 +67,7 @@ public sealed class SharingPage(ReadShares read, AcceptShare accept, LeaveShare 
             new PostButton("/settings/sharing", "share.decline") { IconName = Ic.X, Fields = [("do", "decline"), ("account", i.AccountId.ToString())] }.Write(ref h);
         }) : null) { Keys = true };
 
-    private PartRow Given(ShareDto s) => new(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Account),
+    private PartRow Given(ShareDto s) => new(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Piece((ref Html h) => AccountMark.Line(ref h, _view.Faces.GetValueOrDefault(s.AccountId), s.Account, pictures)),
         new Piece((ref Html h) => { h.Text(s.Person); h.Text(" · "); h.T("share.mode." + s.Mode); if (s.State == "invited") { h.Text(" · "); h.T("share.invited_state"); } }),
         _write ? new Piece((ref Html h) => ShareRows.Actions(ref h, "/settings/sharing", s, "/settings/sharing")) : null) { Keys = true };
 

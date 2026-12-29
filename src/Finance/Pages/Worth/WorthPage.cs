@@ -31,7 +31,7 @@ internal static class WorthWords
 // one call (the bookings, the lines, the accounts and the categories in one trip, the rates) with the shell; the report currency reads on connections of its own
 [Page(WorthWords.Href, FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 8, Kb = 250)]
-public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
+public sealed class WorthPage(ReadWorth read, RateBooking rate, Finance.Banks.BankPictures pictures) : Page
 {
     private const string Part = "worth";
     private const int MostKept = 60;
@@ -182,5 +182,5 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
 
     /// <summary>The rows; <paramref name="after"/> says what the address is after an answer of a row.</summary>
     private RowList Rows(IEnumerable<WorthItem> items, Func<WorthItem, Shown> after) =>
-        new(items.Select(x => (IComponent)new WorthRow(x, _view.Today, _write ? after(x).Address : null, Part))) { Variant = ListVariant.Tray, Two = true };
+        new(items.Select(x => (IComponent)new WorthRow(x, _view.Today, _write ? after(x).Address : null, Part) { Pictures = pictures })) { Variant = ListVariant.Tray, Two = true };
 }

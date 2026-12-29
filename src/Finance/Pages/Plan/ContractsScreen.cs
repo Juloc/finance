@@ -328,7 +328,8 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         {
             var first = true;
             PlanText.Dot(ref h, ref first); h.Text(rhythm);
-            if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(AccountMark.NameOf(account)); if (!account.Twin && account.Bank.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(account.Bank); } }
+            if (account is not null) { PlanText.Dot(ref h, ref first); new AccountMark(account, pictures) { Named = true }.Write(ref h); }
+            if (category is not null) { PlanText.Dot(ref h, ref first); h.Text(category); }
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); h.Class("vt-wide"u8);

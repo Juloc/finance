@@ -158,8 +158,9 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         {
             h.Open(Tag.Div);
             h.Open(Tag.B); h.Text(AccountCards.Sum(ref h, s.Booked, s.Currency)); h.Close(Tag.B);
-            h.Open(Tag.P); h.T("accounts.free", "sum", AccountCards.Sum(ref h, s.Free, s.Currency));
-            if (s.NotedCount > 0) { h.Text(" · "); h.T("accounts.noted", "sum", AccountCards.Noted(ref h, s)); }
+            var line = h.Plain("accounts.free").Replace("{sum}", AccountCards.Sum(ref h, s.Free, s.Currency), StringComparison.Ordinal);
+            if (s.NotedCount > 0) line += " · " + h.Plain("accounts.noted").Replace("{sum}", AccountCards.Noted(ref h, s), StringComparison.Ordinal);
+            h.Open(Tag.P); h.Text(PlanText.Together(line));
             h.Close(Tag.P);
             h.Close(Tag.Div);
         }

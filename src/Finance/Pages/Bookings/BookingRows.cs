@@ -81,6 +81,16 @@ public static class BookingRows
         }
         // the mark of a noted row comes first: the line is cut at its end, never the mark
         if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); h.Text(" "); first = true; }     // the tag is a mark of its own: no dot after it
+        // on a narrow screen the account stands here (the wide one has its column); its dot belongs to it, so none leads the line where it is not shown
+        if (r.ShowAccount && r.Mark is { } account)
+        {
+            h.Open(Tag.Span); h.Class("day-sub-low"u8);
+            if (!first) h.Text(" · ");
+            account.Write(ref h);
+            if (HasOwnText(r)) h.Text(" · ");
+            h.Close(Tag.Span);
+            first = true;
+        }
         // a loan payment whose amount here is not the booking's says why, ahead of the purpose so it is not cut off
         if (b.Repaid is { } repaid) { Dot(ref h, ref first); h.T("booking.repaid", "principal", PlanText.Money(h, repaid, b.Currency)); }
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
@@ -105,17 +115,19 @@ public static class BookingRows
     private static string? AccountOf(BRow r) => r.ShowAccount && (r.Plan is null || r.Plan.AccountId is not null) ? r.B.Names?.Account : null;
 
     /// <summary>Whether the line under the title holds something before the category (so the category needs its dot).</summary>
-    private static bool SubHasText(BRow r)
+    private static bool SubHasText(BRow r) => r.Plan is not null || r.B.Status == "pending" || (r.ShowAccount && r.Mark is not null) || HasOwnText(r);
+
+    /// <summary>Whether the line holds words of the booking itself, after its mark and account.</summary>
+    private static bool HasOwnText(BRow r)
     {
         var b = r.B;
-        if (r.Plan is not null) return true;
         if (b.Names?.ViaProvider == true) return true;
         if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)
         {
             var (card, _, text) = CounterpartyName.Purpose(b.PurposeShown, Name(b));
             if (card || text.Length > 0) return true;
         }
-        return b.Repaid is not null || b.ShownDay is not null || b.Status == "pending" || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
+        return b.Repaid is not null || b.ShownDay is not null || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
     }
 
     /// <summary>The category in the line under the title; a wide screen has a column of its own and hides this copy.</summary>

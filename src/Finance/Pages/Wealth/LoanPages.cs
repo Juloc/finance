@@ -145,7 +145,7 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
 /// </summary>
 [Page("/wealth/loans/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingCounts counts, PlanPayment plan, TimeProvider time) : Page
+public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingCounts counts, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private LoanView _view = null!;
 
@@ -175,7 +175,7 @@ public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingC
         }
         _view = new LoanView(l, a.Value, overview, today, c.Allows(FinanzenHost.Perm.Write))
         {
-            ExtraText = extraText, ExtraOn = extraOn, ExtraWrong = wrong, Effect = effect, Year = int.TryParse(c.Query("year"), out var year) ? year : null,
+            Pictures = pictures, ExtraText = extraText, ExtraOn = extraOn, ExtraWrong = wrong, Effect = effect, Year = int.TryParse(c.Query("year"), out var year) ? year : null,
         };
     }
 

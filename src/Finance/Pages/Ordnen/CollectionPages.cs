@@ -77,7 +77,7 @@ public sealed class CollectionsPage(ReadCollections read) : Page
 /// <summary>One collection, to read: what it cost and brought in, what it was spent on, its latest bookings; adding bookings and its form are in the bar.</summary>
 [Page("/collections/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 6, Trips = 14)]    // the converted sums and what it was spent on are read on their own connections (the report currency, the rows, the rates)
-public sealed class CollectionPage(ReadCollections read, ConvertCollections convert, ReadCollectionParts parts, ReadCategories categories, ReadBookings bookings) : Page
+public sealed class CollectionPage(ReadCollections read, ConvertCollections convert, ReadCollectionParts parts, ReadCategories categories, ReadBookings bookings, Finance.Banks.BankPictures pictures) : Page
 {
     private CollectionRow _row = null!;
     private CollectionConverted? _converted;
@@ -117,7 +117,7 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
         if (_row.Note.Length > 0) left.Add(new ResultPart("collection.note", new Text(_row.Note)));
         left.AddRange(Spent());
         if (_row.Sums.Count > 1) left.Add(new ResultPart("collection.numbers", new SumsCard(_row.Sums)));
-        List<IComponent> right = [ThingParts.Bookings(_bookings, new BookingsQuery(CollectionId: _row.Id))];
+        List<IComponent> right = [ThingParts.Bookings(_bookings, new BookingsQuery(CollectionId: _row.Id), pictures)];
         if (_row.Pending > 0) right.Add(new Muted(new Say("collection.pending." + (_row.Pending == 1 ? "one" : "other"), ("n", _row.Pending.ToString(CultureInfo.InvariantCulture)))));
         page.Add(new ResultScreen(head, [.. left], [.. right]));
         if (_write)

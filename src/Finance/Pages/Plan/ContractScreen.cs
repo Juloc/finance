@@ -13,6 +13,8 @@ namespace Finance.Pages;
 /// </summary>
 internal sealed class ContractScreen(ContractDetail detail, BookingChoices choices, Finance.Loans.LoanRow? loan, bool write, DateOnly today) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     public const int PaymentsOfYearShown = 8, PaymentsInCourse = 12;
 
     private readonly ContractRow _row = detail.Contract;
@@ -94,7 +96,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
     private void Head(ref Html h)
     {
         var category = choices.Categories.FirstOrDefault(x => x.Id == _row.CategoryId)?.Name;
-        var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name;
+        var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId);
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-head"u8);
         h.Open(Tag.Div); h.Class("vc-who"u8);
         ContractWords.Sign(ref h, _row, Categories);
@@ -104,7 +106,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         var first = true;
         if (category is not null) { PlanText.Dot(ref h, ref first); h.Text(category); }
         PlanText.Dot(ref h, ref first); h.Text(ContractWords.Rhythm(h, _row.Cycle, _row.Interval));
-        if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(account); }
+        if (account is not null) { PlanText.Dot(ref h, ref first); AccountMark.Of(account, Pictures).Write(ref h); }
         h.Close(Tag.Span);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
@@ -336,7 +338,11 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
             var purpose = CounterpartyName.Display(p.Purpose);
             var first = true;
             if (purpose.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(purpose.Length > 40 ? purpose[..40] + "…" : purpose); }
-            if (p.Account.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(p.Account); }
+            if (p.Account.Length > 0)
+            {
+                PlanText.Dot(ref h, ref first);
+                if (choices.Accounts.FirstOrDefault(x => x.Id == p.AccountId) is { } from) AccountMark.Of(from, Pictures).Write(ref h); else h.Text(p.Account);
+            }
             if (p.Status == "pending") { PlanText.Dot(ref h, ref first); h.T("booking.pending"); }
             h.Close(Tag.Span);
             h.Close(Tag.Span);
@@ -372,9 +378,12 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         if (_row.CancelSentOn is { } sent) Fact(ref h, "contract.sent_on", ContractWords.Long(h, sent));
         if (_row.CancelConfirmedOn is { } confirmed) Fact(ref h, "contract.confirmed_on", ContractWords.Long(h, confirmed));
         // the account with its last digits, as the draft says it; a choice that shares its name carries them already
-        var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId)?.Name;
-        if (account is not null && detail.AccountLast4 is { } digits && !account.EndsWith(digits, StringComparison.Ordinal)) account += " …" + digits;
-        Fact(ref h, "contract.account", account);
+        if (choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId) is { } account)
+        {
+            var name = detail.AccountLast4 is { } digits && !account.Name.EndsWith(digits, StringComparison.Ordinal) ? account.Name + " …" + digits : account.Name;
+            h.Open(Tag.Dt); h.T("contract.account"); h.Close(Tag.Dt);
+            h.Open(Tag.Dd); AccountMark.Of(account with { Name = name }, Pictures).Write(ref h); h.Close(Tag.Dd);
+        }
         Fact(ref h, "contract.customer", _row.CustomerNumber);
         Fact(ref h, "contract.contact", _row.Contact);
         Fact(ref h, "contracts.fact.text", _row.MatchText);

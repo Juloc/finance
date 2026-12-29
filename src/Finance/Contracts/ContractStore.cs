@@ -65,7 +65,10 @@ public sealed record ContractChangeRow(Guid Id, string Kind, DateOnly Day, strin
 }
 
 /// <summary>A past payment of a proposal, as its page lists it: the day, the signed amount, the account's name and the bank's own text.</summary>
-public sealed record ProposalPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Account, string Counterparty, string Purpose);
+public sealed record ProposalPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Account, string Counterparty, string Purpose)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? AccountId { get; init; }
+}
 
 public sealed record PriceChangeRow(Guid Id, Guid ContractId, string ContractName, string Currency, string OldAmount, string NewAmount, decimal Percent, DateOnly DetectedOn, Guid? EvidenceId);
 
@@ -133,6 +136,8 @@ public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnly
 
 public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? AccountId { get; init; }
+
     /// <summary>The account's name and the bank's purpose text, for the row on the contract's page (only <see cref="ContractDetail.ThisYear"/> has them).</summary>
     [JsonIgnore] public string Account { get; init; } = "";
 
@@ -484,9 +489,9 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetString(3), MoneyJson.Text(r.GetDecimal(4)), MoneyJson.Text(r.GetDecimal(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetInt32(7), r.GetBoolean(8), r.GetString(10)), userId, id);
         var year = batch.Add(
             """
-            select b.id, b.day, b.amount, b.currency, b.status, a.name, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            select b.id, b.day, b.amount, b.currency, b.status, a.name, b.purpose, b.account_id from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.contract_id = $2 and not b.is_ignored and b.ended_at is null and b.day >= $3 and b.day <= $4 order by b.day desc, b.id desc limit 200
-            """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6) }, userId, id, new DateOnly(today.Year, 1, 1), today);
+            """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6), AccountId = r.GetGuid(7) }, userId, id, new DateOnly(today.Year, 1, 1), today);
         var course = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and status = 'booked' and day is not null and {Paid("bookings")} order by day desc, id desc limit {CourseShown}",
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var digits = batch.Add("select a.iban_last4 from contracts c join accounts a on a.user_id = c.user_id and a.id = c.account_id where c.user_id = $1 and c.id = $2 and a.iban_last4 is not null",
@@ -715,11 +720,11 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         if (norms.Length == 0) return [];
         var rows = await sql.QueryAsync(
             $"""
-            select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose, b.account_id from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.refund_of_id is null and {Paid("b")}
               and not exists (select 1 from contracts k where k.user_id = b.user_id and k.id = b.contract_id and k.ends_on < $5 and b.day <= k.ends_on)
             order by b.day desc, b.id desc limit 200
-            """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
+            """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)) { AccountId = r.GetGuid(7) },
             ct, userId, norms, currency, today.AddDays(-Lookback(cycle)), today, income);
         var tolerance = income ? ContractDetection.IncomeVariation : ContractDetection.MaxVariation;
         return [.. rows.Where(b => Math.Abs(Math.Abs(b.Amount) - amount) <= amount * tolerance)];

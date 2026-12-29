@@ -74,6 +74,9 @@ public static class PlanText
     /// <summary>The same by the language alone, for a closure (a lambda cannot hold the <c>ref</c> writer).</summary>
     public static string Whole(string language, decimal amount, string currency) => decimal.Round(amount, 0, MidpointRounding.AwayFromZero).ToString("#,##0", language == "de" ? German : English).Replace('-', '−') + " " + MoneyText.Sign(currency);
 
+    /// <summary>A line of amounts set side by side ("Zinsen 2.717 € · Tilgung 3.043 €") that breaks after a "·" only: an amount never parts from its sign or its word.</summary>
+    public static string Together(string line) => line.Replace(' ', '\u00a0').Replace("·\u00a0", "· ", StringComparison.Ordinal);
+
     /// <summary>A period of a budget as a line says it: "01.12. – 31.12.2026".</summary>
     public static string Period(DateOnly from, DateOnly to) => from.ToString("dd.MM.", CultureInfo.InvariantCulture) + " – " + to.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
 

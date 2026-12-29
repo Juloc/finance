@@ -12,9 +12,16 @@ public sealed record OverviewQuery(BookingsQuery Filter, Guid? BookingId = null,
 public sealed record OverviewMonth(DateOnly Month, string Currency, decimal Sum, long Count);
 
 /// <summary>One line of a flow: the name of an account, a category or a counterparty with what it holds of the set.</summary>
-public sealed record FlowItem(string Name, decimal Sum, long Count);
+public sealed record FlowItem(string Name, decimal Sum, long Count)
+{
+    /// <summary>The account of a line of the accounts' flow, for its sign.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? Account { get; init; }
+}
 
 /// <summary>What an overview shows besides its list: the months, the flows, the names the filters carry, and what the set is called.</summary>
 public sealed record OverviewView(
     IReadOnlyList<OverviewMonth> Months, IReadOnlyList<FlowItem> Counterparties, IReadOnlyList<FlowItem> Accounts, IReadOnlyList<FlowItem> Categories,
-    IReadOnlyList<BookingDto> Rows, string? Older, BookingsNames? Named, string? ContractName, bool ByContract);
+    IReadOnlyList<BookingDto> Rows, string? Older, BookingsNames? Named, string? ContractName, bool ByContract)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+}

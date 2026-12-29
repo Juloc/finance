@@ -12,6 +12,8 @@ namespace Finance.Pages;
 /// <param name="postTo">Where a key posts; null: no keys (the person may not write).</param>
 internal sealed class WorthRow(WorthItem item, DateOnly today, string? postTo, string part) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     /// <summary>What fits a line of a 390 px screen.</summary>
     internal const int Line = 38;
 
@@ -28,7 +30,17 @@ internal sealed class WorthRow(WorthItem item, DateOnly today, string? postTo, s
         h.Open(Tag.B); h.Text(PlanText.Money(h, item.Amount, item.Currency)); h.Close(Tag.B);
         h.Text(" · " + ForecastText.Weekday(h, item.Day) + " " + ContractWords.Short(h, item.Day, today) + " · " + Ago(h));
         h.Close(Tag.Span);
-        if (Remember(item, h.Plain("worth.no_category")) is { Length: > 0 } remember) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(remember); h.Close(Tag.Span); }
+        if (Remember(item, h.Plain("worth.no_category")) is { Length: > 0 } remember) {
+            h.Open(Tag.Span); h.Class("rm"u8);
+            // the account, where it fits the line, stands first and wears its sign
+            if (item.Face is { } face && item.Account is { } account && remember.StartsWith(account, StringComparison.Ordinal))
+            {
+                new AccountMark(face, Pictures) { Named = true }.Write(ref h);
+                h.Text(remember[account.Length..]);
+            }
+            else h.Text(remember);
+            h.Close(Tag.Span);
+        }
         h.Close(Tag.Div);
         h.Close(Tag.A);
         if (postTo is not null)

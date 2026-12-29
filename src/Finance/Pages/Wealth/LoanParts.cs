@@ -8,6 +8,7 @@ namespace Finance.Pages;
 /// <summary>What the page of one loan is made of, as read once.</summary>
 internal sealed record LoanView(LoanRow Loan, IReadOnlyList<ChoiceName> Accounts, LoanOverview? Overview, DateOnly Today, bool Write)
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
     public string ExtraText { get; init; } = "";
     public string ExtraOn { get; init; } = "";
     public bool ExtraWrong { get; init; }
@@ -132,7 +133,7 @@ internal static class LoanParts
             var digits = Money.Digits(cur);
             var year = Math.Round(drawn * PlanText.Num(rate) / 100m, digits, MidpointRounding.AwayFromZero);
             h.Open(Tag.Span); h.Class("muted"u8);
-            h.Text(Fill(h.Plain("loan.overdraft_line"), ("month", PlanText.Money(h, Math.Round(year / 12m, digits, MidpointRounding.AwayFromZero), cur)), ("year", PlanText.Money(h, year, cur))));
+            h.Text(PlanText.Together(Fill(h.Plain("loan.overdraft_line"), ("month", PlanText.Money(h, Math.Round(year / 12m, digits, MidpointRounding.AwayFromZero), cur)), ("year", PlanText.Money(h, year, cur)))));
             h.Close(Tag.Span);
         }
         h.Close(Tag.Div);
@@ -237,12 +238,12 @@ internal static class LoanParts
         if (at == years.Count) at = years.Count - 1;
         var shown = v.Year is { } asked && years.Any(y => y.Year == asked) ? asked : years[at].Year;
         var all = o.Payments.Count <= AllFold;
-        string Split(in Html w, decimal interest, decimal principal) => Fill(w.Plain("loan.year_line"), ("interest", PlanText.Money(w, interest, cur)), ("principal", PlanText.Money(w, principal, cur)));
+        string Split(in Html w, decimal interest, decimal principal) => PlanText.Together(Fill(w.Plain("loan.year_line"), ("interest", PlanText.Money(w, interest, cur)), ("principal", PlanText.Money(w, principal, cur))));
         string Rest(in Html w, decimal rest) => Fill(w.Plain("booking.split_rest"), ("amount", PlanText.Whole(w, rest, cur)));
         var rows = new List<PartRow>(years.Count);
         foreach (var y in years)
         {
-            var (sub, rest) = (Fill(h.Plain("loan.year_line"), ("interest", PlanText.Whole(h, y.Interest, cur)), ("principal", PlanText.Whole(h, y.Principal, cur))), Rest(h, y.Left));
+            var (sub, rest) = (PlanText.Together(Fill(h.Plain("loan.year_line"), ("interest", PlanText.Whole(h, y.Interest, cur)), ("principal", PlanText.Whole(h, y.Principal, cur)))), Rest(h, y.Left));
             var open = y.Year == shown;
             IComponent? months = !all && !open ? null : PartRow.Rows(y.Months.Select(p => new PartRow(null, new Text(PlanText.Day(p.Row.Day)),
                 new Piece((ref Html w) => w.Text(Split(w, p.Row.Interest, p.Row.Principal))), new Piece((ref Html w) => w.Text(Rest(w, p.Row.Remaining))))));
@@ -289,7 +290,7 @@ internal static class LoanParts
             ("loan.start_on", Day(l.StartedOn ?? l.BeganOn)),
             ("loan.original", l.OriginalAmount is { } original ? new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(original), cur))) : null),
             ("loan.ends_on", Day(l.EndsOn)),
-            ("loan.account", account is null ? null : new Link("/accounts/" + account.Id.ToString("D"), new Text(account.Name))),
+            ("loan.account", account is null ? null : new Link("/accounts/" + account.Id.ToString("D"), AccountMark.Of(account, v.Pictures))),
             ("loan.contract", l.ContractId is { } contract ? new Link("/contracts/" + contract.ToString("D"), new T("loan.open_contract")) : null),
             ("loan.note", l.Note.Length > 0 ? new Text(l.Note) : null),
         ])) { SubText = string.Join(" · ", said) }.Write(ref h);

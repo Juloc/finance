@@ -14,7 +14,10 @@ public sealed record ShareInvite(Guid AccountId, string? Person, string? Mode);
 public sealed record ShareRef(Guid AccountId, Guid PersonId);
 public sealed record ShareAnswer(Guid AccountId, string? Mode);
 public sealed record SharedPickQuery(Guid? AccountId);
-public sealed record SharesView(IReadOnlyList<ShareDto> Given, IReadOnlyList<ReceivedDto> Received, IReadOnlyList<InvitationDto> Incoming);
+public sealed record SharesView(IReadOnlyList<ShareDto> Given, IReadOnlyList<ReceivedDto> Received, IReadOnlyList<InvitationDto> Incoming)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+}
 
 internal static class ShareChecks
 {
@@ -52,8 +55,9 @@ public sealed class ReadShares(ShareConfig config, TimeProvider time) : Service<
         var given = batch.Add(SharesLogic.GivenSql, SharesLogic.ReadShare, c.UserId);
         var received = batch.Add(SharesLogic.ReceivedSql, SharesLogic.ReadReceived, c.UserId);
         var incoming = batch.Add(SharesLogic.IncomingSql, SharesLogic.ReadInvitation, c.UserId, cut);
+        var faces = Finance.Accounts.AccountFaces.Add(batch, c.UserId);
         await batch.RunAsync(c.Ct);
-        return new SharesView(given.Items, received.Items, incoming.Items);
+        return new SharesView(given.Items, received.Items, incoming.Items) { Faces = faces.Faces };
     }
 }
 

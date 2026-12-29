@@ -69,25 +69,28 @@ internal static class DepotValues
 /// <summary>The latest bookings of a place, the noted ones apart: a row per booking with its mark, name, day and category (or account) and amount; a tap opens it.</summary>
 public sealed class PlaceBookings(LatestBookings latest, string? allHref, bool showAccount) : IComponent
 {
+    public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     public void Write(ref Html h)
     {
         if (latest.Noted.Count > 0)
         {
             // one sum per currency, never added
             var sums = latest.Noted.GroupBy(b => b.Currency, StringComparer.Ordinal).Select(g => (g.Key, Sum: g.Sum(b => b.Value))).ToList();
-            new PlacePart("place.noted", null, Rows(latest.Noted, showAccount))
+            new PlacePart("place.noted", null, Rows(latest.Noted, showAccount, Faces, Pictures))
             {
                 Name = "noted",
                 After = new Piece((ref Html w) => { for (var i = 0; i < sums.Count; i++) { if (i > 0) w.Text(" · "); w.Text(MoneyText.Shown(ref w, sums[i].Sum, sums[i].Key)); } }),
             }.Write(ref h);
         }
-        List<IComponent> body = [latest.Booked.Count > 0 ? Rows(latest.Booked, showAccount) : new Card(null, new Muted(new T("place.none")))];
+        List<IComponent> body = [latest.Booked.Count > 0 ? Rows(latest.Booked, showAccount, Faces, Pictures) : new Card(null, new Muted(new T("place.none")))];
         if (allHref is not null)
             body.Add(new LinkButton(allHref, latest.Count > 1 ? "place.all_n" : "place.all", ButtonKind.Neutral) { IconName = Ic.List, Words = latest.Count > 1 ? [("n", latest.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))] : null });
         new PlacePart("place.latest", null, [.. body]) { Name = "booked" }.Write(ref h);
     }
 
-    public static RowList Rows(IReadOnlyList<BookingDto> rows, bool showAccount) => new(rows.Select(b => new ListRow(
+    public static RowList Rows(IReadOnlyList<BookingDto> rows, bool showAccount, IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace>? faces = null, Finance.Banks.BankPictures? pictures = null) => new(rows.Select(b => new ListRow(
         new Piece((ref Html h) => BookingRows.Lead(ref h, b, square: true)),
         new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-one"u8); BookingRows.Title(ref h, new BRow(b, null, b.Currency, showAccount)); h.Close(Tag.Span); }),
         new Piece((ref Html h) =>
@@ -95,7 +98,7 @@ public sealed class PlaceBookings(LatestBookings latest, string? allHref, bool s
             if (b.Day is { } day) { h.Text(Days.Near(ref h, day)); h.Text(" · "); }
             // the purpose only where there is room for it, as in the draft
             if (b.PurposeShown.Length > 0 && b.Counterparty.Length > 0 && CounterpartyName.Purpose(b.PurposeShown, BookingRows.Name(b)) is { Text: { Length: > 0 } purpose }) { h.Open(Tag.Span); h.Class("ak-purpose"u8); h.Text(purpose); h.Text(" · "); h.Close(Tag.Span); }
-            if (showAccount) h.Text(b.Names?.Account ?? ""); else if (b.IsTransfer) h.T("booking.transfer"); else if (b.Names?.Category is { } category) h.Text(category); else h.T("place.no_category");
+            if (showAccount) AccountMark.Line(ref h, faces?.GetValueOrDefault(b.AccountId), b.Names?.Account ?? "", pictures); else if (b.IsTransfer) h.T("booking.transfer"); else if (b.Names?.Category is { } category) h.Text(category); else h.T("place.no_category");
         }),
         new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency, plusSign: true))) { Href = "/bookings/" + b.Id.ToString() })) { Variant = ListVariant.Tray };
 }

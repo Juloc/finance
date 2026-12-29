@@ -198,7 +198,7 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         // an overdraft: a rate and a balance, no plan; its page shows the interest on the balance
         var dispo = (await p.OkAsync(p.Post("/api/loans", new { name = "Dispo Beispiel", kind = "overdraft", currency = "EUR", amount = 1200m, asOf = Ago(1), interestRate = 12m }))).GetProperty("id").GetGuid();
-        var page = (await GetAsync(p, $"/wealth/loans/{dispo}")).Html;
+        var page = System.Net.WebUtility.HtmlDecode((await GetAsync(p, $"/wealth/loans/{dispo}")).Html).Replace('\u00a0', ' ');
         Assert.Contains("Zinsen im Monat", page);
         Assert.Contains("12,00 €", page);                                           // 1 200 x 12 % / 12
         Assert.Contains("144,00 €", page);                                          // a year

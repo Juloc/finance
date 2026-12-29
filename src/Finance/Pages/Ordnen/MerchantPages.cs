@@ -114,7 +114,7 @@ public sealed class MerchantNewPage(ReadBookingChoices choices, CreateMerchant c
 /// </summary>
 [Page("/merchants/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 12)]    // the months are read on their own connections (the report currency, the cells, the rates)
-public sealed class MerchantPage(ReadMerchant read, ReadThingMonths months, ReadBookings bookings, RemoveMerchantSpelling remove, AnswerMerchantProposal answer, RemoveMerchantPicture removePicture) : Page
+public sealed class MerchantPage(ReadMerchant read, ReadThingMonths months, ReadBookings bookings, RemoveMerchantSpelling remove, AnswerMerchantProposal answer, RemoveMerchantPicture removePicture, Finance.Banks.BankPictures pictures) : Page
 {
     private MerchantDetail _detail = null!;
     private ThingMonths _months = null!;
@@ -169,7 +169,7 @@ public sealed class MerchantPage(ReadMerchant read, ReadThingMonths months, Read
         var head = new ResultHead(new Avatar(m.Name) { Image = MerchantLook.Picture(m), IconName = icon, Cat = m.Color ?? (icon is null ? null : 0) }, m.Name,
             m.CategoryId is { } category && m.CategoryName is { } name ? new Link("/categories/" + category.ToString("D"), new Text(name)) : new T("category.none"), ThingParts.Figures(_months));
         IComponent[] spellings = [Spellings(here), .. _write ? [new Deferred($"/merchants/{m.Id}/proposals", 120, 120)] : Array.Empty<IComponent>()];
-        page.Add(new ResultScreen(head, ThingParts.Course(_months, m.Color ?? 1), [ThingParts.Bookings(_bookings, new BookingsQuery(MerchantId: m.Id))], spellings));
+        page.Add(new ResultScreen(head, ThingParts.Course(_months, m.Color ?? 1), [ThingParts.Bookings(_bookings, new BookingsQuery(MerchantId: m.Id), pictures)], spellings));
         if (!_write) return;
         List<IComponent> actions =
         [

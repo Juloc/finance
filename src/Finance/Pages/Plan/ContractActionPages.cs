@@ -142,10 +142,11 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
 /// as buttons. "Anlegen" and "Nein" answer here and return to the list; "Gekündigt" and "Gehört zu …" open their dialogs. Nothing takes focus, so no keyboard opens on a phone.
 /// </summary>
 [Page("/contracts/proposal/view", FinanzenHost.Perm.Write)]
-public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPayments payments, AcceptProposal accept, DismissProposal dismiss) : Page
+public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPayments payments, AcceptProposal accept, DismissProposal dismiss, Finance.Banks.BankPictures pictures, ReadBookingChoices choices) : Page
 {
     private ProposalDto? _proposal;
     private IReadOnlyList<ProposalPayment> _payments = [];
+    private IReadOnlyList<Finance.Services.ChoiceName> _accounts = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -157,6 +158,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
         if (_proposal is null) { c.Fail(Error.Conflict("contract.proposal_gone", "This proposal is not there any more.")); return; }
         var list = await c.Run(payments, new ProposalRequest(_proposal.ProviderKey, _proposal.Currency, _proposal.Direction, _proposal.Cycle, _proposal.Interval, PlanText.Num(_proposal.Amount)));
         if (list.Ok) _payments = list.Value;
+        if (await c.Run(choices, new ChoiceQuery()) is { Ok: true } known) _accounts = known.Value.Accounts;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -188,7 +190,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             ? new Muted("contract.view_no_payments")
             : (IComponent)new RowList(_payments.Select(b => new ListRow(null,
                 new Piece((ref Html w) => w.Text(PlanText.Day(b.Day ?? DateOnly.MinValue))),
-                new Piece((ref Html w) => { w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
+                new Piece((ref Html w) => { if (_accounts.FirstOrDefault(x => x.Id == b.AccountId) is { } from) AccountMark.Of(from, pictures).Write(ref w); else w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
                 new Piece((ref Html w) => MoneyText.Write(ref w, b.Amount, b.Currency, plusSign: true))))) { Variant = ListVariant.Tray };
         var answers = new Piece((ref Html w) =>
         {

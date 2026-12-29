@@ -173,7 +173,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
 
 /// <summary>The details of a row of "Frühere Dateien": the runs of one upload, one per account of its file, each with its counts and its own "Zurücknehmen" (taking back is per run).</summary>
 [Page("/settings/import/files/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 4096)]
-public sealed class ImportFilePage(ReadUploadRuns read) : Page
+public sealed class ImportFilePage(ReadUploadRuns read, Finance.Banks.BankPictures pictures) : Page
 {
     private UploadRun[] _runs = [];
     private string _back = "/settings";
@@ -198,7 +198,7 @@ public sealed class ImportFilePage(ReadUploadRuns read) : Page
         List<MenuItem> what = [];
         if (r.Run.AccountId is not null && r.Run.State is "applied" or "rolled_back") what.Add(MenuItem.Link("menu.bookings", "/accounts/" + r.Run.AccountId, Ic.List));
         if (r.Run.State == "applied") what.Add(MenuItem.Link("import.rollback", "/settings/import/runs/" + r.Run.Id + "/rollback?back=" + Uri.EscapeDataString(_back), "undo", danger: true, dialog: true));
-        return new(PartRow.Tile("bank", r.Run.State == "rolled_back" ? 9 : 5), new Text(r.Account), new Piece((ref Html h) =>
+        return new(PartRow.Tile("bank", r.Run.State == "rolled_back" ? 9 : 5), new Piece((ref Html h) => AccountMark.Line(ref h, r.Face, r.Account, pictures)), new Piece((ref Html h) =>
         {
             h.T("import.run_counts", ("n", r.Run.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Run.Counts.Enriched.ToString(CultureInfo.InvariantCulture)));
             if (r.Run.State == "rolled_back") { h.Text(" · "); h.T("import.rolled_back"); }

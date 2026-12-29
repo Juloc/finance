@@ -253,10 +253,9 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         h.Open(Tag.A); h.Class("bg-row"u8); h.SetUrl(Attr.Href, "/budgets/", b.Id);
         BudgetPieces.Sign(ref h, b.Name, b.Id, sign);
         h.Open(Tag.Span); h.Class("bg-name"u8);
-        h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(b.Name); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(b.Name); new AccountMarks(b.Scope.Accounts, view.Look!.Faces, pictures).Write(ref h); h.Close(Tag.Span);
         BudgetPieces.State(ref h, b.State);
         BudgetPieces.Notes(ref h, b);
-        new AccountMarks(b.Scope.Accounts, view.Look!.Faces, pictures).Write(ref h);
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("bg-rest"u8);
         h.Open(Tag.B); if (left < 0) h.Class("bg-red"u8);

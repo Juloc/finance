@@ -58,8 +58,9 @@ public partial class AccountMarkTests(FinanceApp app) : IClassFixture<FinanceApp
         var raw = await (await p.RawGetAsync("/bookings", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.DoesNotContain("<b>Haupt</b>", raw);
         var html = WebUtility.HtmlDecode(raw);
-        Assert.Contains("title=\"<b>Haupt</b> · Nordbank \"Beispiel\"\"", html);     // the tooltip
-        Assert.Contains("aria-label=\"Nordbank \"Beispiel\"\"", html);              // and a screen reader
+        Assert.Contains("title=\"Nordbank \"Beispiel\"\"", html);                  // the tooltip of the sign and name
+        Assert.Contains("<span class=\"sr-only\">, Nordbank \"Beispiel\"</span>", html);   // and a screen reader
+        Assert.Contains("<span class=\"day-sub-low\"><span class=\"sign-name\"", html);    // a phone says the account in the second line
         // the list of one account says it at its head, not on each row
         Assert.DoesNotContain("title=\"Zweitkonto\"", await PageAsync(p, $"/accounts/{second}"));
         Assert.DoesNotContain("Haupt", await PageAsync(await NewAsync("fremd"), "/bookings"));
@@ -74,10 +75,29 @@ public partial class AccountMarkTests(FinanceApp app) : IClassFixture<FinanceApp
         await p.OkAsync(p.Post("/api/contracts", new { name = "Strom Beispiel", amount = 40m, currency = "EUR", cycle = "monthly", anchorOn = "2027-01-02", accountId = account }));
         var html = await PageAsync(p, "/contracts?group=account");
         Assert.Matches(HeadWithSign(), html);
+        // the row of a phone: the rhythm, then the account by its sign and name, and no bank as words
+        Assert.Matches(PhoneRow(), await PageAsync(p, "/contracts"));
     }
 
-    [GeneratedRegex("<h2 class=\"vt-ct\"><span class=\"cluster\" title=\"Fixkonto · Nordbank Beispiel\">")]
+    [GeneratedRegex("<h2 class=\"vt-ct\"><span class=\"sign-name\" title=\"Nordbank Beispiel\">")]
     private static partial Regex HeadWithSign();
+
+    [GeneratedRegex("<div class=\"fold-extra\"><b>300,30")]
+    private static partial Regex BankHead();
+
+    [GeneratedRegex("<span class=\"vt-rm vt-narrow\">monatlich · <span class=\"sign-name\" title=\"Nordbank Beispiel\">")]
+    private static partial Regex PhoneRow();
+
+    [Fact]
+    public async Task A_bank_without_a_picture_shows_its_short_name_in_its_own_colour()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await NewAsync("kurz");
+        await AtAsync(p, "Extra Beispiel", "DKB", 5m);
+        var html = await PageAsync(p, "/accounts/counting");
+        Assert.Contains("av-own bank-dkb", html);
+        Assert.Contains("<span class=\"av-letters three\">DKB</span>", html);
+    }
 
     [Fact]
     public async Task The_list_is_kept_and_its_bank_sums_add_up_to_the_figure_on_top()
@@ -99,6 +119,11 @@ public partial class AccountMarkTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Contains("300,30", html);                                    // Nordbank
         Assert.Contains("1.000,00", html);                                  // Suedbank without the account that does not count
         Assert.DoesNotContain("6.000,00", html);
+        // one row: the name is the link over it, the tick at the end, no arrow; the sum of a bank stands at the right of its head
+        Assert.Contains("class=\"ak-over\"", html);
+        Assert.Contains("class=\"ak-key\"", html);
+        Assert.DoesNotContain("icon-only\" href=\"/accounts/", html);
+        Assert.Matches(BankHead(), html);
         Assert.Contains("Ohne Bank", html);
 
         var other = await NewAsync("andere");

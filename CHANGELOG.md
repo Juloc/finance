@@ -4,7 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The bank's small sign stands before the account's name wherever it is named beside other facts, also in bookings on a phone, contracts, budgets and the loan; a bank without a picture shows its short name ("DKB") in its colour
 - Konten as a list on a phone: one line a row (name, balance, tick), the whole row opens the account, the bank's sum stands at its head
+- Lines of amounts such as "Zinsen 2.717 € · Tilgung 3.043 €" break after the dot only
 - Wealth: a tick at every account, depot, thing and loan says whether it counts, the sums follow at once; one "+" for a new thing or loan; accounts show their bank's sign
 - The page of a loan: debt-free month beside what is open, repayment blue and interest amber, chart beside costs and "Pay more" on a wide window, the plan folds the years far off, and "Counts for the wealth" is a row of its own (also on a thing)
 - "What counts where": only the columns that apply, and the bank's sign at its head

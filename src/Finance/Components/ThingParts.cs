@@ -42,7 +42,7 @@ internal static class ThingParts
     }))];
 
     /// <summary>The latest bookings, each a link to its page, and the way to all of them in the list of Buchungen.</summary>
-    public static ResultPart Bookings(BookingsView view, BookingsQuery all)
+    public static ResultPart Bookings(BookingsView view, BookingsQuery all, Finance.Banks.BankPictures pictures)
     {
         if (view.Rows.Count == 0) return new ResultPart("place.part.bookings", new Muted("place.none"));
         return new ResultPart("place.part.bookings",
@@ -50,7 +50,7 @@ internal static class ThingParts
                 new Piece((ref Html h) =>
                 {
                     if (b.Day is { } day) h.Text(Days.Near(ref h, day)); else h.T("bookings.no_day");
-                    if (b.Names?.Account is { Length: > 0 } account) { h.Text(" · "); h.Text(account); }
+                    if (b.Names?.Account is { Length: > 0 } account) { h.Text(" · "); AccountMark.Line(ref h, view.Faces.GetValueOrDefault(b.AccountId), account, pictures); }
                 }),
                 new Piece((ref Html h) => MoneyText.Write(ref h, b.Value, b.Currency, plusSign: true)), "/bookings/" + b.Id.ToString("D")))),
             new KeyRow(new LinkButton(BookingsAddress.Href("/bookings", all), "thing.all_bookings", ButtonKind.Neutral) { IconName = Ic.List })) { Bare = true };

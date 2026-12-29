@@ -56,6 +56,9 @@ internal static class BankLook
     public static string Class(string institution, string kind = "") =>
         Find(institution) is { } k ? "bank-" + k.Key : "cat-" + Tone(institution.Trim().Length > 0 ? institution : kind).ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>For a sign without a picture: the class of a bank the app knows (its colour) and its short name where that has up to three letters.</summary>
+    public static (string? Own, string? Letters) Short(string institution) => Find(institution) is { } k ? ("bank-" + k.Key, k.Sign is { Length: <= 3 } sign ? sign : null) : default;
+
     /// <summary>The bank's key when the app knows where its picture lies, else null: what the picture is kept under.</summary>
     public static string? PictureKey(string institution) => Find(institution) is { } k && Icons.ContainsKey(k.Key) ? k.Key : null;
 

@@ -68,7 +68,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             new PlacePart("place.accounts", null, p.Accounts()) { Name = "accounts" }.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-wide"u8);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-latest"u8);
-            new PlaceBookings(p._view.Bookings, null, true).Write(ref h);
+            new PlaceBookings(p._view.Bookings, null, true) { Faces = Finance.Accounts.AccountFaces.Of(p._view.Accounts.Select(a => (a.Id, new Finance.Accounts.AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4)))), Pictures = p.Pictures }.Write(ref h);
             h.Close(Tag.Div);
             p.Runs().Write(ref h);
             h.Close(Tag.Div);

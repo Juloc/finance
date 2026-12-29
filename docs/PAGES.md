@@ -45,7 +45,11 @@ Takes the place of the two sections below it (group cards, rows, folding), which
 
 ## The bank's sign (2026-12-29)
 
-Wherever an account is shown it says its bank by the bank's sign, drawn by one part (`Components/AccountMark`): the bank's picture, else the first letter of the bank in its colour, without a bank the sign of the kind. A row about the account has the sign at its start; where the account is one fact of a row (Buchungen over several accounts on a wide screen, the column of Verträge, the head of an account's group there) the small sign stands beside the name; a budget shows the signs of its accounts in its row and head (four, then "+2"). Bank and last digits are written only where two accounts would look alike (same name, same bank); the tooltip and a screen reader always have them.
+Wherever an account or a bank is named beside other facts, its small sign stands before the name, drawn by one part (`Components/AccountMark`): the bank's picture, else the bank's short name of up to three letters ("DKB"), else its first letter, in the bank's colour; without a bank the sign of the kind. A row about the account has the sign at its start. Where the account is one fact, the sign stands in the line, as high as the text (`SignName`): bookings (on a phone in the second line, when rows of several accounts are shown), contract rows ("monatlich · [sign] Girokonto · Freizeit") and a contract's page, a booking and a planned payment, the booking lines of a budget and a bank, the pages of a merchant, category and collection, the overview behind a figure, "Was it worth it?", Aufräumen, the learned transfers of the rules, the capital lines of Steuern, the runs of an import, what you share and the loan's account. A budget has the signs behind its name (row) and its period (page), four then "+2". Bank and last digits are written only where two accounts would look alike; the tooltip and a screen reader always have them. Sentences, push messages, choices of a field, filter chips and exports say the name as text.
+
+**Konten as a list:** a head per bank with its sign, name and the sum at the right on the same line; a row per account: sign of the kind, name with the last digits under it, state tags under that, the balance at the right (what is noted under it), the tick at the end. The whole row opens the account.
+
+A line of amounts ("Zinsen 2.717 € · Tilgung 3.043 €") breaks after a "·" only.
 
 ## One account (`/accounts/{id}/details`, decided 2026-12-22)
 

@@ -17,6 +17,9 @@ public sealed record WorthItem(Guid Id, DateOnly Day, string Payee, decimal Amou
     /// <summary>The account as it is named alone (with its bank where the name does not say which); null when the person has only one.</summary>
     public string? Account { get; init; }
 
+    /// <summary>The account's bank and kind, for its sign before the name.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public AccountFace? Face { get; init; }
+
     public string Note { get; init; } = "";
 
     /// <summary>The first of its collections.</summary>
@@ -114,7 +117,8 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
         {
             var category = Named(WorthRules.Category(x.Booking, never));
             return new WorthItem(x.Id, x.Booking.Day!.Value, x.Payee, amount, currency, category.Name, category.Icon, category.Color)
-            { Rating = x.Rating, Account = named.GetValueOrDefault(x.Account), Note = x.Note.Trim(), Collection = x.Collection };
+            { Rating = x.Rating, Account = named.GetValueOrDefault(x.Account),
+              Face = named.TryGetValue(x.Account, out var shown) && accounts.Items.FirstOrDefault(a => a.Id == x.Account) is { } own ? new AccountFace(shown, own.Institution.Trim(), own.Kind, null) : null, Note = x.Note.Trim(), Collection = x.Collection };
         }
 
         var waiting = all.Where(x => x.Rating is null && WorthRules.Waits(x.Booking, never, currency, today)).ToList();

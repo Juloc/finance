@@ -14,7 +14,7 @@ namespace Finance.Pages;
 // the names, sums and rows of the set (one trip; a budget's set takes two more to find its rows, counted money that went out one more for the loan payments) with the shell
 [Page("/overview", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 4)]
-public sealed class OverviewPage(ReadOverview read, TimeProvider time) : Page
+public sealed class OverviewPage(ReadOverview read, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingsQuery _query = new();
     private OverviewView _view = null!;
@@ -39,7 +39,7 @@ public sealed class OverviewPage(ReadOverview read, TimeProvider time) : Page
         page.Add(new Piece((ref Html h) => Says(ref h)));
         var keep = BookingsAddress.Pairs(_query);
         if (_budget is { } budget) keep.Add(("budget", budget.ToString()));
-        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false) { Until = _query.To });
+        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false) { Until = _query.To, Pictures = pictures });
         if (_budget is null) page.Add(new LinkButton(BookingsAddress.Href("/bookings", _query, account: true), "overview.open_list", ButtonKind.Quiet) { IconName = Ic.Right });
     }
 

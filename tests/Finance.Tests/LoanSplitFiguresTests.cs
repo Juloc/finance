@@ -104,7 +104,7 @@ public partial class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<Finan
         var payment = await PaymentAsync(p, account, "2026-10-02", contract);
         var other = await p.BookingAsync(account, "2026-10-03", -12m, "Kiosk Beispiel");
         var split = plan.Of(D("2026-10-02"), -Payment)!;
-        var text = $"davon Zinsen {Shown(split.Interest)} · Tilgung {Shown(split.Principal)}";
+        var text = Finance.Pages.PlanText.Together($"davon Zinsen {Shown(split.Interest)} · Tilgung {Shown(split.Principal)}");
         Assert.Equal(Payment, split.Interest + split.Principal);
         Assert.Contains(text, (await GetAsync(p, $"/bookings/{payment}")).Html);
         Assert.Contains(text, (await GetAsync(p, $"/bookings/{payment}/edit")).Html);
@@ -126,7 +126,7 @@ public partial class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<Finan
         var split = plan.Of(D("2026-10-02"), -Payment)!;
         var seen = await GetAsync(viewer, $"/bookings/{payment}");
         Assert.Equal(HttpStatusCode.OK, seen.Status);
-        Assert.Contains($"davon Zinsen {Shown(split.Interest)} · Tilgung {Shown(split.Principal)}", seen.Html);
+        Assert.Contains(Finance.Pages.PlanText.Together($"davon Zinsen {Shown(split.Interest)} · Tilgung {Shown(split.Principal)}"), seen.Html);
         Assert.DoesNotContain("Kredit Beispiel Bank", (await GetAsync(viewer, "/wealth")).Html);            // the loan itself is the owner's
     }
 

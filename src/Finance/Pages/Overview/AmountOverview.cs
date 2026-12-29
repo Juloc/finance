@@ -16,6 +16,8 @@ namespace Finance.Pages;
 /// <param name="providerFlow">True for one provider's or contract's set: the flow shows accounts and categories; else the counterparties.</param>
 public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList<(string Name, string Value)> keep, bool all, DateOnly today, bool providerFlow) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     private static readonly string[] MonthKeys = ["period.m1", "period.m2", "period.m3", "period.m4", "period.m5", "period.m6", "period.m7", "period.m8", "period.m9", "period.m10", "period.m11", "period.m12"];
 
     /// <summary>Shown in a narrow column (beside a booking): the rows keep their two lines.</summary>
@@ -109,14 +111,15 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
     {
         if (providerFlow)
         {
-            FlowCard(ref h, "overview.flow_accounts", view.Accounts, currency, null);
+            FlowCard(ref h, "overview.flow_accounts", view.Accounts, currency, null, view.Faces, Pictures);
             FlowCard(ref h, "overview.flow_categories", view.Categories, currency, "analysis.no_category");
         }
         else FlowCard(ref h, "overview.flow_counterparties", view.Counterparties, currency, "booking.no_name");
     }
 
     /// <summary>A ranked list with bars: the name, how many bookings, the amount; the bar is the share of the largest.</summary>
-    private static void FlowCard(ref Html h, string titleKey, IReadOnlyList<FlowItem> items, string currency, string? emptyName)
+    private static void FlowCard(ref Html h, string titleKey, IReadOnlyList<FlowItem> items, string currency, string? emptyName,
+        IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace>? faces = null, Finance.Banks.BankPictures? pictures = null)
     {
         if (items.Count == 0 || items.Count == 1 && emptyName is null && items[0].Name.Length == 0) return;
         var top = items.Max(i => Math.Abs(i.Sum));
@@ -124,7 +127,7 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         {
             var share = top == 0 ? 0d : (double)(Math.Abs(i.Sum) / top);
             return new ListRow(null,
-                new Piece((ref Html w) => { if (i.Name.Length > 0) w.Text(Finance.Bookings.CounterpartyName.Shown(null, i.Name)); else if (emptyName is not null) w.T(emptyName); }),
+                new Piece((ref Html w) => { if (i.Account is { } a && faces?.GetValueOrDefault(a) is { } face) new AccountMark(face, pictures) { Named = true }.Write(ref w); else if (i.Name.Length > 0) w.Text(Finance.Bookings.CounterpartyName.Shown(null, i.Name)); else if (emptyName is not null) w.T(emptyName); }),
                 new Piece((ref Html w) => w.Plural("analysis.bookings", (int)Math.Min(i.Count, int.MaxValue))),
                 new Piece((ref Html w) => MoneyText.Write(ref w, i.Sum, currency)))
             { Extra = [new Meter(share, 1.0) { LabelText = i.Name, Bare = true }] };
@@ -135,7 +138,10 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
     {
         h.Open(Tag.Section); h.Class("stack"u8);
         new BlockTitle(new T("overview.bookings")).Write(ref h);
-        var rows = view.Rows.Select(b => new BRow(b, null, b.Currency, true)).ToList();
+        var rows = view.Rows.Select(b => new BRow(b, null, b.Currency, true)
+        {
+            Mark = view.Faces.Count > 1 && view.Faces.TryGetValue(b.AccountId, out var face) ? new AccountMark(face, Pictures) { Named = true } : null,
+        }).ToList();
         var older = view.Older is { } o ? new DayMore(Href(all, o)) : (DayMore?)null;
         BookingRows.List(rows, today, "ov", older, null, false, null, new EmptyState(Ic.List, "overview.empty.title", "overview.empty.text"), dense: !Narrow).Write(ref h);
         h.Close(Tag.Section);

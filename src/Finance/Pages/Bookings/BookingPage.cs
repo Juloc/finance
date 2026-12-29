@@ -16,7 +16,7 @@ namespace Finance.Pages;
 // the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the names 1, the account and the balance 1, the budget 4) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 10)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, RateBooking rate, TimeProvider time) : Page
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, RateBooking rate, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -73,7 +73,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         // the bar of a phone and the tab say who it was, as the draft has it
         if (b.Counterparty.Length > 0) page.TitleOf(BookingRows.Name(b)); else page.Title("booking.title");
         page.Back("/bookings").HeadUnseen();
-        page.Add(new BookingScreen(item, _names, _overview, _around, _today, editor));
+        page.Add(new BookingScreen(item, _names, _overview, _around, _today, editor) { Pictures = pictures });
         if (!editor) return;
         List<IComponent> actions = [new LinkButton(here + "/edit", "booking.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/split", "booking.split_label", ButtonKind.Quiet) { IconName = Ic.Scissors, Dialog = true }];
@@ -97,7 +97,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
 // the booking (1 trip) and the overview (2) with the shell
 [Page("/bookings/{id:guid}/overview", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 3)]
-public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview, TimeProvider time) : Page
+public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingDto _booking = null!;
     private OverviewView? _overview;
@@ -126,7 +126,7 @@ public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview,
         IComponent title = seen.ByContract ? new Say("overview.of_contract", ("name", seen.ContractName ?? "")) : new Say("overview.of_provider", ("name", b.Counterparty.Length > 0 ? BookingRows.Name(b) : b.Purpose));
         page.Title("overview.title").Back("/bookings/" + b.Id);
         page.Add(new El(Tag.H2, title).Class("ct"));
-        page.Add(new AmountOverview(seen, "/bookings/" + b.Id + "/overview", [], _all, _today, true));
+        page.Add(new AmountOverview(seen, "/bookings/" + b.Id + "/overview", [], _all, _today, true) { Pictures = pictures });
     }
 }
 
@@ -138,7 +138,7 @@ public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview,
 // the booking (1 trip), its choices (1) and the budgets it counts toward (2: the budgets, then the rows they count) with the shell
 [Page("/bookings/{id:guid}/edit", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 5)]
-public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category) : Page
+public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices, ReadBookingBudgets budgets, UpdateBooking update, SetBookingNote setNote, SetBookingCategory category, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -219,7 +219,9 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         {
             var collections = _names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name).ToList();
             after.Add(new LinkRow("booking.collections", string.Join(", ", collections), $"/bookings/{b.Id}/collections"));
-            after.Add(new LinkRow("booking.transfer_label", _view.TransferPartner is { } p ? (_names.Accounts.FirstOrDefault(a => a.Id == p.AccountId)?.Name ?? "") : null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none"));
+            var partner = _view.TransferPartner is { } p ? _names.Accounts.FirstOrDefault(a => a.Id == p.AccountId) : null;
+            after.Add(new LinkRow("booking.transfer_label", null, $"/bookings/{b.Id}/transfer", b.IsTransfer ? "booking.transfer.elsewhere" : "booking.transfer.none")
+            { Value = partner is null ? null : AccountMark.Of(partner, pictures) });
             if (amount > 0 || b.RefundOfId is not null) after.Add(new LinkRow("booking.refund_label", _view.RefundOf is { } r ? r.Counterparty : null, $"/bookings/{b.Id}/refund", "booking.refund_none"));
             if (_view.Refunds.Count > 0) after.Add(new Piece((ref Html h) =>
             {
@@ -235,7 +237,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         if (b.Status == "pending" && b.EndedAt is not null) after.Add(new Notice("warn", new T("booking.gone_hint")));
         IEnumerable<IComponent> Fields(BookingView _)
         {
-            yield return new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId)?.Name, amount, _view.Split, field?.Input);
+            yield return new Facts(b, (_names.Accounts.Concat(_names.Shared ?? [])).FirstOrDefault(a => a.Id == b.AccountId) is { } own ? AccountMark.Of(own, pictures) : null, amount, _view.Split, field?.Input);
             if (field is not null) yield return field.Note;
             yield return new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note, b.Note).Hints("off");
             if (!guest) yield return new FormSwitch("isIgnored", "booking.ignore", Form, b.IsIgnored, "booking.ignore_hint");
@@ -259,7 +261,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
     }
 
     /// <summary>The facts at the top of the dialog: the amount in large type, who, what for, which day and account.</summary>
-    internal sealed class Facts(BookingDto b, string? account, decimal amount, Finance.Loans.PaymentSplit? split = null, IComponent? amountField = null) : IComponent
+    internal sealed class Facts(BookingDto b, IComponent? account, decimal amount, Finance.Loans.PaymentSplit? split = null, IComponent? amountField = null) : IComponent
     {
         public void Write(ref Html h) => new RowList(new ListRow(
             new Piece((ref Html w) => BookingRows.Lead(ref w, b)),
@@ -271,7 +273,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         public static void Name(ref Html w, BookingDto b) { if (b.Counterparty.Length > 0) w.Text(BookingRows.Name(b)); else w.T("booking.no_name"); }
 
         /// <summary>The line under the name: how it was paid, what for, which day and account.</summary>
-        public static void Sub(ref Html w, BookingDto b, string? account)
+        public static void Sub(ref Html w, BookingDto b, IComponent? account)
         {
             if (b.Names?.ViaProvider == true) { w.T("booking.via_provider"); w.Text(" · "); }
             if (b.Counterparty.Length > 0 && BookingRows.Name(b) != b.Counterparty) { w.T("booking.bank_text", ("text", b.Counterparty)); w.Text(" · "); }
@@ -289,7 +291,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             // what the person shows instead of the bank's day or purpose: the bank's own stays under it
             if (b.ShownDay is not null || b.ShownPurpose is not null)
             { w.Text(" · "); w.T("booking.bank_original", ("text", (b.Purpose.Length > 0 ? b.Purpose + " · " : "") + (b.Day is { } own ? own.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "–"))); }
-            if (account is not null) { w.Text(" · "); w.Text(account); }
+            if (account is not null) { w.Text(" · "); account.Write(ref w); }
         }
 
         /// <summary>The amount at the right of the head; a loan payment is its interest and its principal (ARCHITECTURE 15.12), shown whatever the switch for the sums says.</summary>
@@ -302,7 +304,7 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
         public static void Split(ref Html w, BookingDto b, Finance.Loans.PaymentSplit split) => new Base.Ui.Money("") { Sub = SplitText(b, split) }.Write(ref w);
 
         private static IComponent SplitText(BookingDto b, Finance.Loans.PaymentSplit split) => new Piece((ref Html w) =>
-            w.T("booking.loan_split", ("interest", MoneyText.Shown(ref w, split.Interest, b.Currency)), ("principal", MoneyText.Shown(ref w, split.Principal, b.Currency))));
+            w.Text(PlanText.Together(w.Plain("booking.loan_split").Replace("{interest}", MoneyText.Shown(ref w, split.Interest, b.Currency), StringComparison.Ordinal).Replace("{principal}", MoneyText.Shown(ref w, split.Principal, b.Currency), StringComparison.Ordinal))));
     }
 }
 
