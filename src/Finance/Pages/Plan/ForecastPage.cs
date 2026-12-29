@@ -28,12 +28,12 @@ internal static class ForecastText
     public static string Symbol(string kind) => kind switch
     {
         ForecastPlay.Noted => Ic.Clock, ForecastPlay.Salary => Sym.Briefcase, ForecastPlay.Contracts => Ic.Repeat, ForecastPlay.Budgets => "gauge", ForecastPlay.Rest => Ic.Calculator, ForecastPlay.Saving => Sym.Piggy,
-        ForecastPlay.Once => Ic.Calendar, _ => Sym.Tag,
+        ForecastPlay.Once => Ic.Calendar, ForecastPlay.Transfers => Ic.Repeat, _ => Sym.Tag,
     };
 
     public static int Colour(string kind) => kind switch
     {
-        ForecastPlay.Noted => 6, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, _ => 7,
+        ForecastPlay.Noted => 6, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, ForecastPlay.Transfers => 1, _ => 7,
     };
 }
 
@@ -98,9 +98,11 @@ public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Pag
             return;
         }
         page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet, _write)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
+        page.Add(TransferLink.Row);
         page.Add(new ActionBar(null, null,
             new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }));
+            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true },
+            new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Quiet) { IconName = Ic.Repeat, Dialog = true }));
     }
 
     public static string Choose(string what, ForecastAddress a, string more = "") => "/forecast/choose/" + what + (a.Segment() is { Length: > 0 } q ? "?q=" + Uri.EscapeDataString(q) + (more.Length > 0 ? "&" + more : "") : more.Length > 0 ? "?" + more : "");
@@ -286,13 +288,13 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
     private void Item(ref Html h, PlayGroup g, PlayItem x)
     {
         var name = x.Name.Length > 0 ? x.Name : ForecastText.Text(h, x.Id is ForecastPlay.Spend or ForecastPlay.Income ? "forecast.item." + x.Id : "forecast.once_payment");
-        var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
+        var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once or ForecastPlay.Transfers && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
         h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8); if (g.Kind == ForecastPlay.Once && !x.Planned && write) h.Class("fc-extra"u8);
         h.Open(Tag.Span); h.Class("fc-name"u8);
         h.Open(Tag.B); if (x.Planned || x.Card) { h.Open(Tag.A); h.Set(Attr.Href, x.Card ? CardWords.Href(Guid.Parse(x.Id)) : "/planned/" + x.Id); h.Text(name); h.Close(Tag.A); } else h.Text(name); h.Close(Tag.B);
         h.Open(Tag.Small); Says(ref h, g, x); h.Close(Tag.Small);
         h.Close(Tag.Span);
-        if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
+        if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once or ForecastPlay.Transfers) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
         else
         {
             h.Use("c/DialogHost.js");
@@ -316,6 +318,7 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
     {
         if (x.Planned) { h.T("booking.planned_mark"); h.Text(" · "); }
         if (x.Card) { h.T("booking.card_mark"); h.Text(" · "); }
+        if (g.Kind == ForecastPlay.Transfers) { h.T("booking.transfer_mark"); h.Text(" · "); }
         if (!x.On) h.T("forecast.not_counted");
         else if (x.Changed) h.T("forecast.else", "sum", ForecastText.Figure(h, x.Was, x.Currency));
         else if (x.Late) h.T("forecast.late");

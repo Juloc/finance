@@ -103,7 +103,7 @@ public static class FinanzenHost
             new("/", "nav.start", "home", Perm.Read, Also: ["/free", "/owed"]),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/history", "/categories", "/rules", "/merchants"]),
-            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
+            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned", "/transfers"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },

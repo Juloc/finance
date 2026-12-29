@@ -72,9 +72,11 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
         page.Title("plan.contracts").HeadUnseen();
         page.Add(new PlanCapsule("contracts"));
         page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today));
+        page.Add(TransferLink.Row);
         if (_write)
             page.Add(new ActionBar(null, null, [new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
                 new LinkButton("/planned/new", "planned.plan", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true },
+                new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Quiet) { IconName = Ic.Repeat, Dialog = true },
                 .. _view.Page.All.Count > 1 || _view.Page.All.Count > 0 && _view.Proposals.Count > 0 ? new IComponent[] { new LinkButton("/contracts/merge", "contract.merge", ButtonKind.Quiet) { IconName = Ic.Link } } : []]));
     }
 }

@@ -1,0 +1,149 @@
+using Base.Core;
+using Base.Service;
+using Finance.Expected;
+using Finance.Forecast;
+using Finance.Logic;
+using Finance.Transfers;
+
+namespace Finance.Services;
+
+// Geplante Umbuchungen (ARCHITECTURE 14.17): how money moves between a person's own accounts. The app never moves money. Every statement names the person (DATA-03).
+
+/// <summary>What the page of the planned transfers shows: the plans with their runs, and the names of the accounts and salary contracts they point at.</summary>
+public sealed record TransferPlansView(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferRun> Runs, IReadOnlyDictionary<Guid, string> Names, IReadOnlyDictionary<Guid, string> Contracts);
+
+[NoTool("feeds the page; the warnings about a missing transfer are in read_hints")]
+public sealed class ReadTransferPlans(ForecastService forecast, TimeProvider time) : Service<None, TransferPlansView>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<TransferPlansView>> Run(Call<None> c)
+    {
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        // a year and a few days ahead, so a single transfer planned for next year has its next run
+        var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(370), null, null, null, "day", null), c.Ct);
+        return new TransferPlansView(plan.Transfers.Data.Plans, plan.Transfers.Runs, plan.All.ToDictionary(a => a.Id, a => a.Name), plan.Contracts.ToDictionary(x => x.Id, x => x.Name));
+    }
+}
+
+public sealed record TransferFormQuery(Guid? Id = null);
+
+/// <summary>What the window of a plan offers to choose from, and the stored plan it changes.</summary>
+public sealed record TransferFormView(IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Incomes, TransferPlan? Stored);
+
+[NoTool("only feeds the form of a page")]
+public sealed class ReadTransferForm(ExpectedStore expected, TimeProvider time) : Service<TransferFormQuery, TransferFormView>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override async ValueTask<Result<TransferFormView>> Run(Call<TransferFormQuery> c)
+    {
+        var batch = c.Sql.Batch();
+        var accounts = batch.Add(
+            $"select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, is_active, currency, institution, kind from accounts where user_id = $1 and kind not in ('depot', 'loan') order by id limit 300",
+            r => new ChoiceName(r.GetGuid(0), r.GetString(1), (r.GetBoolean(2) ? "" : ":hidden"), r.GetString(3)) { Bank = r.IsDBNull(4) ? null : r.GetString(4), Kind = r.GetString(5) }, c.UserId);
+        var incomes = batch.Add("select id, name from contracts where user_id = $1 and direction = 'income' and is_active order by lower(name), id limit 300", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId);
+        var plans = c.In.Id is null ? null : expected.AddTransfers(batch, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        await batch.RunAsync(c.Ct);
+        TransferPlan? stored = null;
+        if (c.In.Id is { } id)
+        {
+            stored = plans!().Plans.FirstOrDefault(p => p.Id == id);
+            if (stored is null) return Error.NotFound();
+        }
+        return new TransferFormView(accounts.Items, incomes.Items, stored);
+    }
+}
+
+/// <summary>
+/// Where the money of a plan that is not stored yet would go: of the last salary (<see cref="Salary"/>, on <see cref="SalaryDay"/>), else of the balance the account has today. <see cref="Stays"/> is what is left on the account.
+/// </summary>
+public sealed record TransferPreview(string Currency, bool Salary, DateOnly? SalaryDay, decimal? Whole, IReadOnlyList<(Guid To, decimal? Amount)> Parts, decimal? Stays);
+
+[NoTool("only feeds the form of a page")]
+public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore expected, TimeProvider time) : Service<TransferPlanRequest, TransferPreview>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
+
+    protected override Error? Validate(TransferPlanRequest input)
+    {
+        TransferPlanInput.Read(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), null, out var error);
+        return error;
+    }
+
+    protected override async ValueTask<Result<TransferPreview>> Run(Call<TransferPlanRequest> c)
+    {
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        // the plan of a single day that has passed can still be looked at
+        var draft = TransferPlanInput.Read(c.In, today, null, out _)!;
+        var batch = c.Sql.Batch();
+        var data = expected.AddTransfers(batch, c.UserId, today, draft.From);
+        await batch.RunAsync(c.Ct);
+        var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(62), null, null, null, "day", null), c.Ct);
+        var accounts = plan.All.ToDictionary(a => a.Id);
+        if (!accounts.TryGetValue(draft.From, out var from) || draft.Parts.Any(p => !accounts.ContainsKey(p.To))) return Error.NotFound();
+        var other = draft.Parts.Where(p => accounts[p.To].Currency != from.Currency).ToDictionary(p => "to" + p.Sort, _ => "transfer.currency");
+        if (other.Count > 0) return Error.Invalid("invalid", "Some fields are not valid.") with { Fields = other };
+        var salary = draft.Kind == TransferPlan.AfterIncome;
+        SalaryDay? pay = null;
+        if (salary)
+        {
+            var all = TransferOutlook.Salaries(draft with { Currency = from.Currency }, data(), plan.Transfers.Expected, today);
+            pay = all.Where(x => x.Day <= today).OrderByDescending(x => x.Day).FirstOrDefault() ?? all.OrderBy(x => x.Day).FirstOrDefault();
+        }
+        var whole = salary ? pay?.Amount : plan.Transfers.Balance(draft.From, today);
+        var amounts = TransferPlanMath.Amounts(draft.Parts, draft.Keep, whole, salary);
+        return new TransferPreview(from.Currency, salary, pay?.Day, whole, [.. draft.Parts.Select((p, i) => (p.To, amounts[i]))], whole is { } w && amounts.All(a => a is not null) ? w - amounts.Sum(a => a!.Value) : null);
+    }
+}
+
+public sealed record TransferPlanSave(Guid? Id, TransferPlanRequest Plan);
+public sealed record TransferPlanSwitch(Guid Id, bool On);
+
+[NoTool("a plan is made in its window")]
+public sealed class SaveTransferPlan(TimeProvider time) : Service<TransferPlanSave, Guid>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<Guid>> Run(Call<TransferPlanSave> c)
+    {
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        TransferPlan? stored = null;
+        var db = new TxDb(c.Tx);
+        if (c.In.Id is { } id)
+        {
+            var found = await db.QueryAsync("select once_on, starts_on from transfer_plans where user_id = $1 and id = $2 and deleted_at is null",
+                r => (Once: r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), Starts: r.GetFieldValue<DateOnly>(1)), c.Ct, c.UserId, id);
+            if (found.Count == 0) return Error.NotFound();
+            stored = new(id, "", default, "", TransferPlan.Once, null, 0, null, null, found[0].Once, found[0].Starts, null, 0, true, today, []);
+        }
+        if (TransferPlanInput.Read(c.In.Plan, today, stored, out var error) is not { } fields) return error!;
+        return await TransferPlanStore.SaveAsync(db, time, c.UserId, c.In.Id, fields, c.Ct);
+    }
+}
+
+/// <summary>Pauses a plan (<c>On</c> false) or lets it run again.</summary>
+[NoTool("a switch of the page")]
+public sealed class PauseTransferPlan(TimeProvider time) : Service<TransferPlanSwitch, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<TransferPlanSwitch> c)
+    {
+        var done = await TransferPlanStore.SetActiveAsync(new TxDb(c.Tx), time, c.UserId, c.In.Id, c.In.On, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>Deletes a plan (<c>On</c> false) or takes that back.</summary>
+[NoTool("a key of the page")]
+public sealed class DeleteTransferPlan(TimeProvider time) : Service<TransferPlanSwitch, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<TransferPlanSwitch> c)
+    {
+        var done = await TransferPlanStore.SetDeletedAsync(new TxDb(c.Tx), time, c.UserId, c.In.Id, !c.In.On, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}

@@ -25,6 +25,8 @@ public sealed record ExpectedContract(Guid Id, string Name, string Direction, de
 public static class ExpectedGenerator
 {
     public const string ContractSource = "contract", BudgetSource = "budget", PendingSource = "pending", PlannedSource = "planned", CardSource = "card";
+    /// <summary>A planned transfer (14.17): only the list of one account shows it, over all accounts it adds up to nothing.</summary>
+    public const string TransferSource = Finance.Transfers.TransferOutlook.Source;
 
     /// <summary>The rows of the contracts from the first late day to <paramref name="to"/>. Nothing before today minus the longest window is asked for.</summary>
     /// <param name="since">A day from which an unmet payment stays in the list however late it is (the month a person looks at); without it a payment is given up after its window.</param>

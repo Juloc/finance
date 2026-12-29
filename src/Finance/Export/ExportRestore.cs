@@ -75,6 +75,8 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         ("tax_candidates", TaxStore.MaxCandidates, "select count(*) from tax_candidates where user_id = $1"),
         ("tax_mappings", TaxStore.MaxMappings, "select count(*) from tax_mappings where user_id = $1"),
         ("planned_payments", Finance.Planned.PlannedInput.MaxPlanned, "select count(*) from planned_payments where user_id = $1"),
+        ("transfer_plans", Finance.Transfers.TransferPlanInput.MaxPlans, "select count(*) from transfer_plans where user_id = $1 and deleted_at is null"),
+        ("transfer_plan_parts", Finance.Transfers.TransferPlanInput.MaxParts, "select coalesce(max(c), 0) from (select count(*) c from transfer_plan_parts where user_id = $1 group by plan_id) x"),
         ("savings_goals", SavingsGoals.MaxPerPerson, "select count(*) from savings_goals where user_id = $1"),
     ];
 
@@ -166,6 +168,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
         private readonly Dictionary<Guid, decimal> _newBookings = [];
         private readonly Dictionary<Guid, decimal> _lineSums = [];
         private readonly HashSet<Guid> _newGoals = [];
+        private readonly HashSet<Guid> _newPlans = [];
         /// <summary>The bookings this restore wrote that name a transfer: their id, the transfer and a label (IMP-1: a leg whose partner is not there loses the link at the end of the kind).</summary>
         private readonly Dictionary<Guid, (Guid Transfer, string Label)> _legs = [];
         /// <summary>Rows that are written and need the person (a rule on an IBAN comes back switched off): counted as <c>needs_action</c> once they went in, not as new (IMP-12).</summary>
@@ -363,7 +366,7 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                     continue;
                 }
                 // the lines and memberships of a booking that is not new here are the person's own (18.4): they stay as they are
-                if (kind.RidesWith is { } ride && Guid.Parse(row[kind.Index(ride)]!) is var head && !(ride == "goal_id" ? _newGoals.Contains(head) : _newBookings.ContainsKey(head))) { counts.Add("same", null, Label(kind, row)); continue; }
+                if (kind.RidesWith is { } ride && Guid.Parse(row[kind.Index(ride)]!) is var head && !(ride == "goal_id" ? _newGoals.Contains(head) : ride == "plan_id" ? _newPlans.Contains(head) : _newBookings.ContainsKey(head))) { counts.Add("same", null, Label(kind, row)); continue; }
                 // the lines of a split are amounts of their booking's currency: no half cents that only cancel out (IMP-4)
                 if (kind.Name == "booking_lines" && !Money.Of(ExportRows.Number(row[kind.Index("amount")])!.Value, _newCurrency[Guid.Parse(row[kind.Index("booking_id")]!)]).Ok)
                 { counts.Add("refused", "money_invalid", Label(kind, row)); continue; }
@@ -397,6 +400,8 @@ public sealed class ExportRestore(NpgsqlDataSource db, BookingWriter writer, App
                 }
             if (kind.Name == "savings_goals")
                 foreach (var row in wentIn) _newGoals.Add(Guid.Parse(row[0]!));
+            if (kind.Name == "transfer_plans")
+                foreach (var row in wentIn) _newPlans.Add(Guid.Parse(row[0]!));
             if (kind.Name == "booking_lines")
                 foreach (var row in wentIn) _lineSums[Guid.Parse(row[kind.Index("booking_id")]!)] = _lineSums.GetValueOrDefault(Guid.Parse(row[kind.Index("booking_id")]!)) + ExportRows.Number(row[kind.Index("amount")])!.Value;
             foreach (var (c, at) in kind.Cols.Select((c, at) => (c, at)).Where(x => x.c.Deferred))

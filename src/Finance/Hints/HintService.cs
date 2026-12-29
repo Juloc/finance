@@ -66,7 +66,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         // one plan for the two that look ahead
         var ahead = plan is not null ? new(() => Task.FromResult<ForecastPlan?>(plan)) : shared is null ? new Lazy<Task<ForecastPlan?>>(async () => await forecast.PlanAsync(userId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), ct)) : new(() => Task.FromResult(shared.Plan));
         var families = await Task.WhenAll(Family("banks", () => BanksAsync(userId, shared, ct)), Family("budgets", () => BudgetsAsync(userId, shared, ct)), Family("contracts", () => ContractsAsync(userId, today, shared, ct)),
-            Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(shared, ahead)), Family("short", () => ShortAsync(ahead)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
+            Family("transfers", () => TransfersAsync(userId, shared, ct)), Family("forecast", () => ForecastAsync(shared, ahead)), Family("short", () => ShortAsync(ahead)), Family("transfer_plans", () => TransferPlansAsync(today, ahead)), Family("spending", () => SpendingAsync(userId, today, shared, ct)),
             Family("data", () => DataAsync(userId, today, shared, ct)), Family("tax", () => TaxAsync(userId, today, shared, ct)), Family("payments", async () => await PaymentsAsync(userId, today, shared, await asked, ct)),
             Family("planned", async () => await PlannedAsync(userId, today, shared, await asked, ct)));
         var answers = await asked;
@@ -134,6 +134,11 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     private static async Task<List<Hint>> ShortAsync(Lazy<Task<ForecastPlan?>> plan) => await plan.Value is not { } p ? [] :
         [.. Finance.Owed.ShortAccounts.Of(p).Select(s => new Hint($"short:{s.AccountId:N}:{s.Day:yyyy-MM}", HintRules.Short, "hint.short",
             HintRules.Args(("name", s.Name), ("day", s.Day.ToString("yyyy-MM-dd")), ("amount", MoneyJson.Text(s.Missing)), ("currency", s.Currency)), new ForecastAddress(30, Accounts: [s.AccountId]).Href()))];
+
+    /// <summary>A planned transfer whose money did not move (14.17): one for each target and run.</summary>
+    private static async Task<List<Hint>> TransferPlansAsync(DateOnly today, Lazy<Task<ForecastPlan?>> plan) => await plan.Value is not { } p ? [] :
+        [.. p.Transfers.Missing(today).Select(m => new Hint(TransferOutlook.Key(m.Run.Plan.Id, m.Run.Day, m.Part.To), HintRules.Transfers, "hint.transfer_missing",
+            HintRules.Args(("name", p.All.FirstOrDefault(a => a.Id == m.Part.To)?.Name ?? m.Run.Plan.Name), ("day", m.Run.Day.ToString("yyyy-MM-dd"))), "/transfers"))];
 
     /// <summary>A category whose spending in the month so far is far above its usual (the median of its last six closed months).</summary>
     private async Task<List<Hint>> SpendingAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
