@@ -12,6 +12,12 @@ public sealed class PlanCapsule(string current) : IComponent
         new Capsule("plan.title", new NavLink("/contracts", "plan.contracts", current == "contracts"), new NavLink("/budgets", "plan.budgets", current == "budgets"), new NavLink("/goals", "plan.goals", current == "goals"), new NavLink("/forecast", "plan.forecast", current == "forecast")).Write(ref h);
 }
 
+/// <summary>The quiet way from the forecast and from Verträge to the planned transfers.</summary>
+internal static class TransferLink
+{
+    public static IComponent Row => PartRow.Rows([new PartRow(PartRow.Tile(Ic.Repeat, 1), new T("transfer.title"), new T("transfer.row_sub")) { Href = "/transfers" }]);
+}
+
 /// <summary>The words and figures the pages of Planung share: a day as the lists write it, a rhythm in words, a mark that sits in the second line of a row.</summary>
 public static class PlanText
 {

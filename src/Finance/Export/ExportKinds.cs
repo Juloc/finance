@@ -100,6 +100,10 @@ public static class ExportKinds
         new("contract_changes_ahead", "contract_changes_ahead", [U("id"), U("contract_id", "contracts"), D("day"), N("amount"), U("account_id", "accounts"), T("created_at"), T("updated_at")], Id),
         new("planned_payments", "planned_payments", [U("id"), S("direction"), M("amount"), S("currency"), B("is_about"), D("planned_on"), D("planned_month"), S("name"), U("account_id", "accounts"), U("category_id", "categories"),
             U("contract_id", "contracts"), S("note"), S("state"), U("booking_id", "bookings"), S("met_source"), T("met_at"), T("created_at"), T("updated_at")], Id),
+        // version 10: how money moves between the person's own accounts (14.17); a target comes back with its plan
+        new("transfer_plans", "transfer_plans", [U("id"), S("name"), U("from_account_id", "accounts"), S("currency"), S("kind"), U("income_contract_id", "contracts"), I("delay_days"), I("day_of_month"), I("weekday"), D("once_on"),
+            D("starts_on"), D("ends_on"), M("keep_amount"), B("is_active"), T("deleted_at"), T("created_at"), T("updated_at")], Id),
+        new("transfer_plan_parts", "transfer_plan_parts", [U("plan_id", "transfer_plans"), I("sort"), U("to_account_id", "accounts"), S("currency"), S("kind"), N("amount"), N("percent")], ["plan_id", "sort"], RidesWith: "plan_id"),
         // version 6: what the statements of a credit card say beside their bookings (14.15); the instalment purchases are made from them again
         new("card_statements", "card_statements", [U("id"), U("account_id", "accounts"), D("starts_on"), D("ends_on"), S("currency"), M("owed_before"), M("owed_after"), D("debit_on"), M("debit_amount"), S("debit_last4"), T("read_at")], Id),
         new("card_statement_rows", "card_statement_rows", [U("statement_id", "card_statements"), I("sort"), S("kind"), S("merchant"), N("amount"), I("paid"), I("months"), D("day"), N("interest")], ["statement_id", "sort"]),
@@ -122,6 +126,8 @@ public static class ExportKinds
         new("assets", "assets", [U("id"), S("kind"), S("name"), S("currency"), N("share_percent"), B("in_net_worth"), D("acquired_on"), M("purchase_price"), J("facts"), S("note"), T("created_at"), T("updated_at")], Id),
         new("asset_valuations", "asset_valuations", [U("id"), U("asset_id", "assets"), N("amount"), D("valued_on"), T("recorded_at"), S("method"), S("note")], Id),
         new("asset_debts", "asset_debts", [U("asset_id", "assets"), U("loan_id", "loans"), N("allocation_percent"), S("relation")], ["asset_id", "loan_id"]),
+        // version 9: which contracts belong to a property (15.13); 8 is the version of a branch that is not merged yet
+        new("asset_contracts", "asset_contracts", [U("asset_id", "assets"), U("contract_id", "contracts"), T("created_at")], ["asset_id", "contract_id"]),
         new("securities", "securities", [U("id"), S("isin"), S("wkn"), S("name"), S("price_symbol"), D("symbol_checked_on"), S("price_error"), T("created_at")], Id,
             Natural: new("coalesce(isin, '~' || wkn)", o => Text(o, "isin") ?? (Text(o, "wkn") is { } w ? "~" + w : null))),
         new("security_prices", "security_prices", [U("security_id", "securities"), D("day"), S("source"), N("price"), S("currency")], ["security_id", "day", "source"]),

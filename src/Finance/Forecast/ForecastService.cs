@@ -7,6 +7,7 @@ using Finance.Budgets;
 using Finance.Expected;
 using Finance.Goals;
 using Finance.Services;
+using Finance.Transfers;
 using Finance.Rates;
 using Finance.Wealth;
 
@@ -36,7 +37,11 @@ public sealed record ForecastShared(IReadOnlyList<Account> Accounts, string Curr
 /// <param name="Contracts">The contracts the future knows (active, counting as fixed costs): what a scenario may leave out.</param>
 /// <param name="AccountsOwned">Whether every account the question names is the person's own (a stranger's account is "not found").</param>
 public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, IReadOnlyList<StartFigure> Starts, IReadOnlyList<Move> Moves, RateBook Book, IReadOnlyList<AssumptionDto> Assumptions,
-    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned, Behaviour? Behaviour = null);
+    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned, Behaviour? Behaviour = null)
+{
+    /// <summary>The person's planned transfers with their runs (14.17); their open moves are among <see cref="Moves"/>.</summary>
+    public TransferOutlook Transfers { get; init; } = TransferOutlook.Empty;
+}
 
 /// <summary>
 /// The forecast (ARCHITECTURE 16.3): the booked balance of the accounts plus what is coming, as the one generator of 14.4 gives it. Nothing here is stored. The starting figure is the <b>booked</b> balance, never an
@@ -114,6 +119,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var needRows = !(shared?.Rows is not null && q.Skip is null);
         var contracts = needRows ? expected.AddContracts(first, userId, today) : null;
         var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
+        var planned = TransferPlanStore.Add(first, userId, today, time.LocalTimeZone);
         if (page is not null) page.GoalRows = SavingsGoals.Add(first, userId);
         await first.RunAsync(ct);
 
@@ -184,9 +190,9 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             // the debit of a card only moves money from one account to the other: with both looked at, the sum stays (14.15)
             if (r.Source == ExpectedGenerator.CardSource && chosenIds.Contains(r.RefId)) continue;
             // a payment the person planned themselves counts as they planned it, a late one too (14.13), and so does the debit of a card
-            var planned = r.Source is ExpectedGenerator.PlannedSource or ExpectedGenerator.CardSource;
-            if (!planned && r.AccountId is null && others && !assumptions.Any(a => a.Code == "unassigned_contracts")) assumptions.Add(new("unassigned_contracts", null));
-            var lateIncome = !planned && r.Late && r.Amount > 0;      // a salary that did not arrive widens the band instead of being trusted
+            var chosenByHand = r.Source is ExpectedGenerator.PlannedSource or ExpectedGenerator.CardSource;
+            if (!chosenByHand && r.AccountId is null && others && !assumptions.Any(a => a.Code == "unassigned_contracts")) assumptions.Add(new("unassigned_contracts", null));
+            var lateIncome = !chosenByHand && r.Late && r.Amount > 0;      // a salary that did not arrive widens the band instead of being trusted
             if (lateIncome) assumptions.Add(new("late_income_not_trusted", r.RefId.ToString()));
             moves.Add(new(r.Source, r.RefId, r.Late ? today : r.Day, r.Label, r.Amount, r.Currency, r.Late, !lateIncome, true, null, r.AccountId));
         }
@@ -207,6 +213,10 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             moves.Add(new(ExpectedGenerator.PendingSource, c.Id, c.Day is { } d && d > today ? d : today, c.Label, c.Amount, c.Currency, false, true, true, null, c.AccountId));
         }
         if (stale > 0) assumptions.Add(new("pending_dropped", null, stale.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        // planned transfers: money that only changes accounts, so over all of them it adds up to nothing. What an account is expected to hold is worked out for every account, whichever are looked at
+        var transfers = planned();
+        var outlook = TransferOutlook.Of(transfers, rows.Contracts, Expecting(today, bookedRows.Items, latestRows.Items, all, rows.Contracts, shared?.Coming ?? comingRows!.Items), today, to);
+        moves.AddRange(outlook.Moves(chosenIds.ToHashSet(), today, to));
         foreach (var (day, amount) in q.Extra ?? [])
             moves.Add(new("extra", Guid.Empty, day, "", amount, currency, false, true, true));
 
@@ -227,7 +237,36 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             foreach (var m in behaviour.Missing) if (!assumptions.Any(a => a.Code == "behaviour_rate" && a.Ref == m)) assumptions.Add(new("behaviour_rate", m));
         }
 
-        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour);
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Transfers = outlook };
+    }
+
+    /// <summary>
+    /// What an account is expected to hold at the end of a day, in its own currency: its booked balance (or the available one) and what is known to go off or come in on it (contracts, planned payments, cards, noted bookings); null without a balance.
+    /// </summary>
+    private static Func<Guid, DateOnly, decimal?> Expecting(DateOnly today, IReadOnlyList<(Balance Balance, decimal Moved, bool Started)> booked, IReadOnlyList<Balance> latestRows, IReadOnlyList<Account> accounts,
+        IReadOnlyList<ExpectedItem> rows, IReadOnlyList<BookingStore.Coming> coming)
+    {
+        var start = new Dictionary<Guid, (decimal Amount, string Currency, bool Available)>();
+        var walked = booked.Where(x => x.Started).ToLookup(x => x.Balance.AccountId);
+        var latest = latestRows.ToLookup(b => b.AccountId);
+        foreach (var a in accounts)
+        {
+            var mine = walked[a.Id].Where(x => x.Balance.Currency == a.Currency).ToList();
+            if (mine.Count > 0)
+            {
+                var anchor = CurrentBalance.Choose(mine.Select(x => x.Balance), a.Currency).Headline!;
+                start[a.Id] = (anchor.AsOf >= today ? anchor.Amount - mine[0].Moved : anchor.Amount + mine[0].Moved, a.Currency, false);
+            }
+            else if (CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency.FirstOrDefault(b => b.Currency == a.Currency) is { } b) start[a.Id] = (b.Amount, a.Currency, true);
+        }
+        return (account, day) =>
+        {
+            if (!start.TryGetValue(account, out var s)) return null;
+            var sum = s.Amount;
+            foreach (var r in rows) if (r.AccountId == account && r.Currency == s.Currency && (r.Late ? today : r.Day) <= day && !(r.Late && r.Amount > 0)) sum += r.Amount;
+            foreach (var c in coming) if (c.AccountId == account && !(c.Pending && (s.Available || ForecastMath.StalePending(c.Day, today))) && (c.Day is { } d && d > today ? d : today) <= day) sum += c.Amount;
+            return sum;
+        };
     }
 
     private static bool InScope(Guid[] scope, Guid[] chosen) => scope.Length == 0 || scope.Any(chosen.Contains);
@@ -241,7 +280,9 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     {
         var page = new ForecastGathered(a);
         var plan = await PlanAsync(sql, userId, new ForecastQuery(null, a.Accounts, null, null, null, null, true), ct, null, page);
-        return plan.AccountsOwned ? ForecastSheet.Make(plan, page, Cap) : null;
+        if (!plan.AccountsOwned) return null;
+        var sheet = ForecastSheet.Make(plan, page, Cap);
+        return a.Accounts is [var one] ? sheet with { Ahead = AccountAhead.Of(plan, page.Rows.Contracts, one) } : sheet;
     }
 
     /// <summary>The rows of the budgets with the amounts a person plays through, for the accounts looked at; the rows of the contracts stay the ones of the plan.</summary>

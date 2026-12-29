@@ -92,10 +92,13 @@ public static class FinanzenHost
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             // the person's own charts of Analyse
             new(Finance.Analysis.OwnCharts.Key, SettingScope.Person, Finance.Analysis.OwnCharts.Normalize),
+            // the tips of /tips the person said are fine
+            new(Finance.Tips.TipsHidden.Key, SettingScope.Person, Finance.Tips.TipsHidden.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
+            new(Finance.Goals.ReserveChoice.Key, SettingScope.Person, Finance.Goals.ReserveChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
-            MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
+            MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, Finance.Depot.IndexFunds.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =
@@ -103,9 +106,9 @@ public static class FinanzenHost
             new("/", "nav.start", "home", Perm.Read, Also: ["/free", "/owed"]),
             new("/accounts", "nav.accounts", "bank", Perm.Read),
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/history", "/categories", "/rules", "/merchants"]),
-            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
+            new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned", "/transfers"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
-            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/worth"]),
+            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/tips", "/worth"]),
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),

@@ -11,7 +11,7 @@ import { frontCookie } from './DeskFront.js';
 import { FrameKeys } from './FrameKeys.js';
 import { programBar } from './ProgramBar.js';
 import { FrameSessions } from './FrameSessions.js';
-import { frameName } from './PhoneBack.js';
+import { frameName, pageStep } from './PhoneBack.js';
 import { dragGesture } from './Drag.js';
 import { frontOf, groupEntries, strokes, resolve, closeTarget, startPlace, keptPlace, keepPlace, keyState, keyMenu, mergeOrder, dropIndex, menuTab, longestPlace } from './DeskModel.js';
 import { DeskGroupsView } from './DeskGroupsView.js';
@@ -123,6 +123,7 @@ class BDesk extends HTMLElement {
   #wid = 0;                     // the counter of the ids of this desk's windows in the taskbar's model
   #lastOpen = new WeakMap();    // window -> the time of its last request for a window (a flood of requests costs nothing more)
   #allKeys = new FrameKeys({ keyboard: navigator.keyboard, tell: (win, message) => this.#tell(win, message) });      // the keys of the program in front in full screen (base.desk.keys)
+  #canBack = new WeakMap();    // window -> what its page last said: whether it has a way back (decision 1135)
   #backs = new WeakMap();      // window -> { said: when its page last spoke of going back, spoke: it ever did, timer: the grey arrow's last wait }
   #frames = new FrameSessions();      // the sessions programs told from their frames (base.desk.session), each bound to its window: only that frame is asked about it
   #groups = null;               // the remote groups of the taskbar (DeskGroupsView.js, decision 969)
@@ -152,6 +153,7 @@ class BDesk extends HTMLElement {
     document.addEventListener('fullscreenchange', this.#fullscreenChange);
     addEventListener('pagehide', this.#leave);
     addEventListener('message', this.#message);
+    this.#watchLook();
     // a phone keeps few programs alive: what is over the cap (the oldest first, the order the server wrote) is let go, never the one in front
     if (matchMedia(PHONE).matches) for (const win of this.#all.filter((w) => !w.classList.contains('focus')).slice(0, Math.max(0, this.#all.length - PHONE_MAX))) win.remove();
     // the program in front is kept for the next load as soon as it changes (decision 1132): the classes are the switcher's (Switch.js), the page is what its frame says
@@ -194,6 +196,7 @@ class BDesk extends HTMLElement {
     document.removeEventListener('fullscreenchange', this.#fullscreenChange);
     removeEventListener('pagehide', this.#leave);
     removeEventListener('message', this.#message);
+    this.#looks?.close();
     this.#allKeys.end();
     this.#watch?.disconnect();
     removeEventListener('resize', this.#resized);
@@ -348,6 +351,8 @@ class BDesk extends HTMLElement {
       this.#allKeys.forget(win); this.#holdKeys(); this.#follow(win, frame); this.#backLoaded(win);
       // decision 996: a desk without zoom asks every program it frames for the same (a pinch in a frame would zoom the whole desk); dock.js of the program checks the sender
       if (document.documentElement.classList.contains('app-touch')) this.#tell(win, { t: 'base.desk.nozoom' });
+      // a page that loaded right after a change may be older than the change: it looks too
+      if (Date.now() - this.#lookAt < 60000) this.#tell(win, { t: 'base.desk.look' });
     });
   }
 
@@ -1154,16 +1159,39 @@ class BDesk extends HTMLElement {
     return marks.some((m) => m !== 'no') ? true : marks.length ? false : null;
   }
 
+  // language, light or dark, density or colour changed at this server (decision 1138): the programs look at what counts for them. Said by the appearance page (AutoSave.js), or seen when this page is loaded again with another look
+  #lookAt = 0;
+  #looks = null;
+
+  #watchLook() {
+    if (typeof BroadcastChannel !== 'undefined') {
+      this.#looks = new BroadcastChannel('base.look');
+      this.#looks.addEventListener('message', () => this.#lookChanged());
+    }
+    const root = document.documentElement;
+    const mine = [root.lang, root.dataset.scheme ?? '', root.dataset.density ?? '', document.querySelector('link[href^="/accent/"]')?.getAttribute('href') ?? ''].join('|');
+    try {
+      const kept = sessionStorage.getItem('base.desk.look');
+      sessionStorage.setItem('base.desk.look', mine);
+      if (kept !== null && kept !== mine) this.#lookChanged();
+    } catch { /* storage is off: only the word of the appearance page */ }
+  }
+
+  #lookChanged() {
+    this.#lookAt = Date.now();
+    for (const win of this.#all) this.#tell(win, { t: 'base.desk.look' });
+  }
+
   #message = (e) => {
     if (this.#appAsk(e)) return;      // on a phone too
     // the page a program shows (decision 1132): a phone keeps it for the next load
     if (e.data?.t === 'base.desk.at') { this.#standsAt(e); return; }
-    if (matchMedia(PHONE).matches) return;      // the phone's desk is for a later round
+    if (matchMedia(PHONE).matches) { this.#phoneSaid(e); return; }      // the phone's desk is for a later round: only its Back is heard
     // the window is found by the source of the message: the frame this desk made, never a name in the message
     const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow && f.contentWindow === e.source; });
     if (!win) return;
     const back = acceptBack(e, this.#frameOf(win).contentWindow, this.#originOf(win));
-    if (back) { this.#backSaid(win, back.can); return; }
+    if (back) { this.#canBack.set(win, back.can); this.#backSaid(win, back.can); return; }
     const ask = acceptAsk(e, this.#frameOf(win).contentWindow, this.#originOf(win), this.#docked(win), location.origin);
     if (!ask) return;
     if (ask.kind !== 'open' && ask.kind !== 'title') { this.#fromProgram(win, ask); return; }      // a session, its front window, the bar: these come right after one another, no pause between them
@@ -1173,6 +1201,20 @@ class BDesk extends HTMLElement {
     if (ask.kind === 'title') this.#retitle(win, ask.title);
     else this.#openUrl(win, ask.url, ask.title);
   };
+
+  #phoneSaid(e) {
+    const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow === e.source; });
+    const back = win && acceptBack(e, this.#frameOf(win).contentWindow, this.#originOf(win));
+    if (back) this.#canBack.set(win, back.can);
+  }
+
+  /** Back of the phone's navigation with <win> in front (decision 1135, PhoneBack.js pageStep): its page goes one level up. False: it has nowhere to go, and the home screen is to show. */
+  stepBack(win) {
+    const step = pageStep({ framed: !!(win && this.#frameOf(win)), can: win ? this.#canBack.get(win) : undefined });
+    if (step === 'ask') this.#tell(win, { t: 'base.desk.back' });
+    else if (step === 'history') history.back();
+    return step !== 'home';
+  }
 
   #standsAt(e) {
     if (!matchMedia(PHONE).matches) return;

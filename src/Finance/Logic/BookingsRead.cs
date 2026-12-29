@@ -4,6 +4,7 @@ using Finance.Accounts;
 using Finance.Budgets;
 using Finance.Expected;
 using Finance.Shares;
+using Finance.Transfers;
 
 namespace Finance.Bookings;
 
@@ -105,6 +106,8 @@ public static class BookingsRead
         // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
         var contracts = ahead is null ? null : expected.AddContracts(batch, userId, today);
         var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
+        // the list of an account also shows what planned transfers will move on it (14.17); over all accounts they add up to nothing
+        var planned = ahead is null || q.AccountId is null && q.AccountIds is not { Length: > 0 } ? null : expected.AddTransfers(batch, userId, today);
         // an expected payment names its category and account like a booked one, so their names travel with the first trip
         var lookCategories = ahead is null ? null : batch.Add("select c.id, c.name, coalesce(c.color, p.color), coalesce(c.icon, p.icon) from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id where c.user_id = $1",
             r => (Id: r.GetGuid(0), Look: new CategoryLook(r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3))), userId);
@@ -158,7 +161,7 @@ public static class BookingsRead
             var keeps = ExpectedStore.Keeps(aheadFilter, expectedRows.Scopes, q.CategoryIds is { } categoryIds ? ExpectedStore.WithChildren(categoryIds, snapshot.Tree) : null);
             var horizon = today.AddDays(364);
             // a late payment stands on today (it is still to come, the forecast counts it today too); nothing before the day filter's start or after its end
-            var items = expectedRows.Contracts.Concat(expectedRows.Budgets).Where(r => r.Day <= horizon && keeps(r) && (q.From is null || r.Day >= q.From) && (q.To is null || r.Day <= q.To))
+            var items = expectedRows.Contracts.Concat(expectedRows.Budgets).Concat(planned is null ? [] : Transfers(planned(), expectedRows.Contracts, q, dayEnds, shown, today)).Where(r => r.Day <= horizon && keeps(r) && (q.From is null || r.Day >= q.From) && (q.To is null || r.Day <= q.To))
                 .Select(r => r.Day < today ? r with { Day = today } : r).ToList();
             var order = items.Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, Item: (ExpectedItem?)r, Booking: (BookingDto?)null))
                 .Concat(shown.Select(b => (Day: b.Day ?? today, Rank: 0, Id: b.Id, Item: (ExpectedItem?)null, Booking: (BookingDto?)b))).OrderBy(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).ToList();
@@ -201,6 +204,19 @@ public static class BookingsRead
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
         var look = lookCategories is null ? null : new PlanLook(lookCategories.Items.ToDictionary(x => x.Id, x => x.Look), lookAccounts!.Items.ToDictionary(x => x.Id, x => x.Name));
         return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look };
+    }
+
+    /// <summary>
+    /// The open planned transfers as rows of the accounts looked at. A share of the balance is only known for the one account of the list, from its balance today and what is coming until the day.
+    /// </summary>
+    private static IEnumerable<ExpectedItem> Transfers(TransferData data, IReadOnlyList<ExpectedItem> rows, BookingsQuery q, IReadOnlyList<DayBalance> dayEnds, IReadOnlyList<BookingDto> ahead, DateOnly today)
+    {
+        var balance = q.AccountId is null ? null : dayEnds.FirstOrDefault(e => e.Day == today)?.Amount;
+        var chosen = (q.AccountIds ?? []).Concat(q.AccountId is { } one ? [one] : []).ToHashSet();
+        decimal? Expecting(Guid account, DateOnly day) => account != q.AccountId || balance is not { } start ? null
+            : start + rows.Where(r => r.AccountId == account && (r.Late ? today : r.Day) <= day).Sum(r => r.Amount) + ahead.Where(b => (b.Day ?? today) <= day).Sum(b => b.Value);
+        return TransferOutlook.Of(data, rows, Expecting, today, today.AddDays(364)).Moves(chosen, today, today.AddDays(364))
+            .Select(m => new ExpectedItem(ExpectedGenerator.TransferSource, m.RefId, m.Day, m.Amount, m.Currency, m.AccountId, null, m.Label, m.Late));
     }
 
     /// <summary>
