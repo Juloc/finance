@@ -130,28 +130,18 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         var device = phone ? "phone" : "pc";
         var here = "/?edit=1&device=" + device;
         var id = c.Query("own") ?? "";
-        var what = OwnCard.Goes.Any(g => g.What == form.Get("what")) ? form.Get("what") : OwnCard.Worth;
         if (id != "new")
         {
             var board = await c.Run(layout, new None());
             if (!board.Ok) return PageResult.Fail(board.Error!);
             if (Card(board.Value, phone, id) is { } simple && OwnPick.Of(simple) is null) return Chooses(simple.Kind) ? await Choices(c, form, apply, board.Value, simple, here) : PageResult.Fail(Base.Core.Error.NotFound());
         }
-        // the list of the parts belongs to what it was made for: after another "Was" everything is chosen
-        IReadOnlyList<string>? ids = form.Get("for") == what ? form.GetAll("ids") : null;
-        var months = int.TryParse(form.Get("months"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var m) && OwnCard.Spans.Contains(m) ? m : 12;
-        var colour = form.Get("colour") is [var digit] && char.IsAsciiDigit(digit) ? digit - '0' : (int?)null;
-        var title = form.Get("title").Trim();
-        var pick = new OwnPick(what, form.Get("how"), form.Get("split") == "apart", ids, months, OwnCard.Comparisons.Contains(form.Get("compare")) ? form.Get("compare") : "none", form.Get("target").Trim(), colour,
-            title.Length > OwnCard.MaxName ? title[..OwnCard.MaxName] : title);
-        var found = await c.Run(preview, pick.Look(ids ?? []));
-        if (!found.Ok) return PageResult.Fail(found.Error!);
-        if (ids is not null && found.Value.Data is { } got) pick = pick with { Ids = OwnPick.Gather(ids, got) };
-        var shape = pick.Shape(found.Value.Data ?? OwnData.None(what));
-        if (apply && found.Value.Data is { } data)
+        var read = await OwnPosted.Read(c, form, preview);
+        if (!read.Ok) return PageResult.Fail(read.Error!);
+        var (pick, look, shape, _) = read.Value;
+        if (apply && look.Data is not null)
         {
-            // a chosen part that is not there is gone (it was on the card) and left out, or was never the person's and is refused
-            var unknown = (ids ?? []).Where(x => data.Parts.All(p => p.Id != x)).ToList();
+            var unknown = read.Value.Unknown;
             if (unknown.Count > 0)
             {
                 var cards = await c.Run(layout, new None());
@@ -159,7 +149,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
                 var before = Card(cards.Value, phone, id) is { Kind: OwnCard.Kind } card ? OwnCard.Parse(card.Settings)?.Ids ?? [] : [];
                 if (unknown.Any(x => !before.Contains(x))) return PageResult.Fail(Base.Core.Error.Invalid("invalid", "A chosen part does not exist."));
             }
-            if (!shape.Nothing && !shape.TooMany)
+            if (read.Value.Holds)
             {
                 var done = await c.Run(edit, new StartLayoutEdit("put", device, id == "new" ? null : id, Title: pick.Title, Settings: shape.Card.Settings()));
                 if (!done.Ok) return done.Error!.Fields?.ContainsKey("cards") == true ? PageResult.Redirect(here, "start.board_full") : PageResult.From(done.Error);
@@ -177,7 +167,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             _phone = phone;
             _hidden = c.Request.Cookies[HiddenCookie] == "1";
         }
-        (_pick, _look) = (pick, found.Value);
+        (_pick, _look) = (pick, look);
         return PageResult.Render();
     }
 

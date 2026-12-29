@@ -109,6 +109,10 @@
 /settings/notices
 /analysis/choose/period
 /analysis/choose/export
+# Analyse › Eigene: the empty page with its suggestions and the window of a new chart
+/analysis/own
+/analysis/own/new
+/analysis/own/new?like=spending
 /settings/banks/fints
 /settings/banks/profile
 /settings/banks/installation

@@ -73,6 +73,13 @@ public sealed record StartAccount(Guid Id, string Kind, string Name, string Inst
 /// <summary>The preview of an own card: the report currency, today and what its source answers.</summary>
 public sealed record OwnLook(string Currency, DateOnly Today, OwnData? Data);
 
+/// <summary>What several own charts are drawn from: the sources of all of them, each read once; a source that could not be worked out is not in <see cref="Own"/>.</summary>
+public sealed record OwnSources(string Currency, DateOnly Today, IReadOnlyDictionary<string, OwnData> Own, bool WorthComputed)
+{
+    /// <summary>The figures as the card's component takes them; nothing else of a start page is in it.</summary>
+    public StartBoard Board() => new(Currency, Today, null, null, [], true, 0, Today, [], [], [], [], [], []) { Own = Own, WorthComputed = WorthComputed };
+}
+
 /// <summary>What the start page shows (ARCHITECTURE 16.4): <see cref="HasAccounts"/> false is the empty state; a tile with nothing to show is null, and <see cref="Failed"/> names a tile that could not be worked out (logged; the others are here). Every figure is the answer of the function that owns it, never a second sum.</summary>
 public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile? Wealth, AvailableTile? Available, MonthTile? ThisMonth, IReadOnlyList<BudgetTile> Budgets, IReadOnlyList<NextTile> Next, IReadOnlyList<string> Failed)
 {
@@ -102,27 +109,34 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
     /// </summary>
     public async Task<OwnLook> OwnAsync(Guid userId, OwnCard choice, CancellationToken ct)
     {
-        var answer = await AnswerAsync(userId, ct, choice, preview: true);
-        return answer.Board is null ? new("EUR", DateOnly.FromDateTime(time.GetLocalNow().DateTime), OwnData.None(choice.What))
-            : new(answer.Board.Currency, answer.Board.Today, answer.Board.Own.GetValueOrDefault(choice.What));
+        var all = await SourcesAsync(userId, [choice], ct);
+        return new(all.Currency, all.Today, all.Own.GetValueOrDefault(choice.What));
     }
 
-    /// <param name="preview">Only the source of <paramref name="asked"/> is read and worked out; the rest of the answer is not to be used.</param>
+    /// <summary>The sources of several choices in the trips of one.</summary>
+    public async Task<OwnSources> SourcesAsync(Guid userId, IReadOnlyList<OwnCard> choices, CancellationToken ct)
+    {
+        var answer = await AnswerAsync(userId, ct, choices, preview: true);
+        return answer.Board is { } board ? new(board.Currency, board.Today, board.Own, board.WorthComputed)
+            : new("EUR", DateOnly.FromDateTime(time.GetLocalNow().DateTime), choices.Select(c => c.What).Distinct().ToDictionary(w => w, OwnData.None), false);
+    }
+
+    /// <param name="preview">Only the sources of <paramref name="asked"/> are read and worked out; the rest of the answer is not to be used.</param>
     /// <param name="every">Every ready card has its figures, also one that is on no board (the store of "Anpassen").</param>
-    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, OwnCard? asked = null, bool preview = false, bool every = false)
+    public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, IReadOnlyList<OwnCard>? asked = null, bool preview = false, bool every = false)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(1 - ChartMonths);
         await using var sql = new SqlScope(data.Read);
-        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.What, preview, every);
+        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.Select(c => c.What).ToHashSet(), preview, every);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
         var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));
         var fill = d.Fill.Items is [{ Count: > 0 } open] ? open : null;
         // the choices of the person's own cards on both devices: they say what else is worked out
         var choices = (preview ? [] : cards.Pc.Concat(cards.Phone)).Where(c => c.Kind == OwnCard.Kind).Select(c => OwnCard.Parse(c.Settings)).OfType<OwnCard>().ToList();
-        if (asked is not null) choices.Add(asked);
+        choices.AddRange(asked ?? []);
         var shows = choices.Select(c => c.What).ToHashSet();
         var all = d.Accounts.Items;
         if (all.Count == 0) return new StartAnswer(false, new([], 0, false), null, null, null, [], [], []) { Cards = cards, Fill = fill };
