@@ -190,8 +190,8 @@ internal sealed class AskPast(string href, AskEntry entry, bool current, ICompon
         h.Use(AskPage.Css);
         h.Open(Tag.Li);
         h.Open(Tag.Div); h.Class("row"u8); h.Class("ask-past"u8);
-        h.Open(Tag.Div); h.Class("g"u8);
-        h.Open(Tag.A); h.Class("rn"u8); h.Class("ask-open"u8); h.Set(Attr.Href, href); if (current) h.Set(Attr.AriaCurrent, "true"); h.Text(entry.Question); h.Close(Tag.A);
+        h.Open(Tag.Div); h.Class("ask-name"u8);
+        h.Open(Tag.A); h.Class("ask-open"u8); h.Set(Attr.Href, href); if (current) h.Set(Attr.AriaCurrent, "true"); h.Text(entry.Question); h.Close(Tag.A);
         h.Close(Tag.Div);
         if (remove is not null) { h.Open(Tag.Div); h.Class("ask-end"u8); remove.Write(ref h); h.Close(Tag.Div); }
         h.Close(Tag.Div);
@@ -258,18 +258,20 @@ internal sealed class AskTurn(AskPage.Shown shown, IComponent? remove) : ICompon
         h.Open(Tag.P); h.Class("card"u8); h.Class("pad"u8); h.Class("ask-said"u8);
         if (shown.Question is { } question) h.Text(question); else h.T("ask.ready." + shown.Ready);
         h.Close(Tag.P);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("ask-reply"u8);
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("ask-reply"u8);
+        h.Open(Tag.Div); h.Class("ask-text"u8);
         if (AskWords.Unanswered(a)) { h.Open(Tag.P); h.T(a.Gone ? "ask.gone" : "ask.cannot"); h.Close(Tag.P); }
         else
         {
             Sentence(ref h, a);
             new Muted(new Text(AskWords.Understood(h, a))).Write(ref h);
         }
+        h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("ask-ways"u8);
         if (!AskWords.Unanswered(a))
         {
-            if (a.Plan.Kind == AskPlan.Contracts) new LinkButton("/contracts", "ask.to_contracts", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
-            if (a.Query is { } query) new LinkButton(BookingsAddress.Href("/overview", query), "ask.all", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
+            if (a.Plan.Kind == AskPlan.Contracts) new MoreLink("/contracts", "ask.to_contracts").Write(ref h);
+            if (a.Query is { } query) new MoreLink(BookingsAddress.Href("/overview", query), "ask.all").Write(ref h);
         }
         if (remove is not null) { h.Open(Tag.Div); h.Class("ask-end"u8); remove.Write(ref h); h.Close(Tag.Div); }
         h.Close(Tag.Div);
@@ -311,7 +313,7 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         }
         var left = new List<IComponent>();
         var right = new List<IComponent>();
-        if (a.Months.Count > 0) left.Add(new ResultPart("ask.months", Columns(h, a)));
+        if (a.Months.Count > 0) left.Add(new ResultPart("ask.months", Columns(h, a, cat)));
         if (a.Contracts.Count > 1)
         {
             var other = new List<(string, IComponent?)>();
@@ -333,9 +335,12 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         var under = Under(h, a);
         var head = new Piece((ref Html w) =>
         {
-            w.Open(Tag.Section); w.Class("card"u8); w.Class("pad"u8); w.Class("stack"u8);
+            w.Use(AskPage.Css);
+            w.Open(Tag.Section); w.Class("card"u8); w.Class("pad"u8); w.Class("ask-answer"u8);
+            w.Open(Tag.Div); w.Class("ask-text"u8);
             w.Open(Tag.H2); w.Text(question); w.Close(Tag.H2);
             new Muted(new Text(AskWords.Understood(w, a))).Write(ref w);
+            w.Close(Tag.Div);
             new FigureHead(icon, cat, w.Plain(label), figure, under).Write(ref w);
             w.Close(Tag.Section);
         });
@@ -377,7 +382,7 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         }
     }
 
-    private Piece Columns(in Html h, AskAnswer a)
+    private Piece Columns(in Html h, AskAnswer a, int cat)
     {
         var points = new BaseChartPoint[a.Months.Count];
         for (var i = 0; i < points.Length; i++)
@@ -387,7 +392,7 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         }
         var language = h.Texts.Language;
         var currency = a.Currency;
-        return new Piece((ref Html w) => new Chart(id, [ChartSeries.Keyed("overview.sum", -1, "neutral")], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref w));
+        return new Piece((ref Html w) => new Chart(id, [ChartSeries.Keyed("overview.sum") with { Cat = cat }], points) { Kind = ChartKind.Bars, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref w));
     }
 }
 

@@ -39,7 +39,7 @@ public sealed class OverviewPage(ReadOverview read, TimeProvider time) : Page
         page.Add(new Piece((ref Html h) => Says(ref h)));
         var keep = BookingsAddress.Pairs(_query);
         if (_budget is { } budget) keep.Add(("budget", budget.ToString()));
-        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false));
+        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false) { Until = _query.To });
         if (_budget is null) page.Add(new LinkButton(BookingsAddress.Href("/bookings", _query, account: true), "overview.open_list", ButtonKind.Quiet) { IconName = Ic.Right });
     }
 
