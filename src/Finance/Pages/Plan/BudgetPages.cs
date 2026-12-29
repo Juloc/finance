@@ -62,7 +62,8 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         if (_write)
             page.Add(new ActionBar(null, null,
                 [new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-                .. _offers.Count > 0 ? [new LinkButton(BudgetOffersPage.Address, "budget.proposals", ButtonKind.Quiet) { IconName = Ic.Spark }] : Array.Empty<IComponent>()]) { Pill = true });
+                .. _offers.Count > 0 ? [new LinkButton(BudgetOffersPage.Address, "budget.proposals", ButtonKind.Quiet) { IconName = Ic.Spark }] : Array.Empty<IComponent>(),
+                .. _view.Items.Any(b => b.IsActive) ? [new LinkButton(BudgetAccountsPage.Address, "budget.many_accounts", ButtonKind.Quiet) { IconName = "bank", InMenu = true, Dialog = true }] : Array.Empty<IComponent>()]) { Pill = true });
     }
 }
 
@@ -108,13 +109,18 @@ public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo) : Pag
     }
 }
 
-/// <summary>What a budget counts, one kind at a time: check boxes of what the person made (up to 500 of one kind). A category that is ticked counts with its subcategories; what was ticked before keeps its way of counting.</summary>
+/// <summary>
+/// What a budget counts, one kind at a time. Categories and accounts have the field of the budget's window (<see cref="BudgetScopeFields"/>); merchants and collections check boxes of what the person made (up to 500 of one kind).
+/// </summary>
 [Page("/budgets/{id:guid}/scope/{kind}", FinanzenHost.Perm.Write)]
-public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, UpdateBudget update) : Page
+public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, ReadBudgetForm offer, UpdateBudget update) : Page
 {
     private BudgetScopeChoices _choices = new(BudgetScope.Everything, []);
+    private BudgetFormChoices _offer = new([], [], null, []);
     private string _kind = "categories";
     private Guid _id;
+
+    private bool Field => _kind is BudgetScopeFields.Categories or BudgetScopeFields.Accounts;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -123,6 +129,10 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Upd
         var r = await c.Run(read, new BudgetScopeQuery(_id, _kind));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
+        if (!Field) return;
+        var o = await c.Run(offer, new None());
+        if (!o.Ok) { c.Fail(o.Error!); return; }
+        _offer = o.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -132,17 +142,23 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Upd
         var shown = await c.Run(read, new BudgetScopeQuery(id, _kind));
         var row = await c.Run(budget, new BudgetQuery(id));
         if (!shown.Ok || !row.Ok) return PageResult.Fail((shown.Error ?? row.Error)!);
-        var allowed = shown.Value.Choices.Select(x => new CheckRow(x.Id.ToString(), null, false, x.Name)).ToArray();
-        var ticked = CheckList.Read(form, "ids", allowed).Select(Guid.Parse).ToArray();
         var s = row.Value.Scope;
-        var scope = _kind switch
+        List<(string Field, string Code)> wrong = [];
+        if (Field)
         {
-            "categories" => s with { Categories = [.. ticked.Select(t => new ScopeCategory(t, s.Categories.FirstOrDefault(x => x.Id == t)?.IncludeChildren ?? true))] },
-            "accounts" => s with { Accounts = ticked },
-            "merchants" => s with { Merchants = ticked },
-            _ => s with { Collections = ticked },
-        };
-        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Of(row.Value, scope)));
+            var o = await c.Run(offer, new None());
+            if (!o.Ok) return PageResult.Fail(o.Error!);
+            s = _kind == BudgetScopeFields.Categories ? s with { Categories = BudgetScopeFields.ReadCategories(form, o.Value.Categories, s.Categories, wrong) }
+                : s with { Accounts = BudgetScopeFields.ReadAccounts(form, o.Value.Accounts, s.Accounts, wrong) };
+        }
+        else
+        {
+            var allowed = shown.Value.Choices.Select(x => new CheckRow(x.Id.ToString(), null, false, x.Name)).ToArray();
+            var ticked = CheckList.Read(form, "ids", allowed).Select(Guid.Parse).ToArray();
+            s = _kind == "merchants" ? s with { Merchants = ticked } : s with { Collections = ticked };
+        }
+        if (wrong.Count > 0) return PageResult.From(BudgetForm.Named(null, row.Value.Period, wrong));
+        var done = await c.Run(update, new BudgetChange(id, BudgetForm.Of(row.Value, s)));
         return done.Ok ? PageResult.Redirect("/budgets/" + id, "budget.saved") : PageResult.From(done.Error!);
     }
 
@@ -150,12 +166,68 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Upd
     {
         const string id = "dialog-form";
         var s = _choices.Scope;
-        var on = _kind switch { "categories" => s.Categories.Select(x => x.Id).ToHashSet(), "accounts" => s.Accounts.ToHashSet(), "merchants" => s.Merchants.ToHashSet(), _ => s.Collections.ToHashSet() };
         var back = "/budgets/" + _id;
-        var rows = _choices.Choices.Select(x => new CheckRow(x.Id.ToString(), null, on.Contains(x.Id), x.Name)).ToArray();
+        IComponent field;
+        if (_kind == BudgetScopeFields.Categories) field = BudgetScopeFields.CategoryField(Form, _offer.Categories, s.Categories);
+        else if (_kind == BudgetScopeFields.Accounts) field = BudgetScopeFields.AccountField(Form, _offer.Accounts, s.Accounts, s.Accounts);
+        else
+        {
+            var on = (_kind == "merchants" ? s.Merchants : s.Collections).ToHashSet();
+            field = new CheckList("ids", "budget.scope." + _kind, Form, [.. _choices.Choices.Select(x => new CheckRow(x.Id.ToString(), null, on.Contains(x.Id), x.Name))]);
+        }
         page.Title("budget.scope").AddDialog(new DialogCard("budget.scope." + _kind, back, [new Notice("", new T("budget.scope_hint")),
-            new Form(back + "/scope/" + _kind, new CheckList("ids", "budget.scope." + _kind, Form, rows)) { Id = id }], [],
+            new Form(back + "/scope/" + _kind, field) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
+    }
+}
+
+/// <summary>"Konten für mehrere Budgets": the active budgets to tick (all of them at first) and one choice of accounts for all of them; the message takes it back.</summary>
+[Page(Address, FinanzenHost.Perm.Write)]
+public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, SetBudgetAccounts set, UndoBudgetAccounts undo) : Page
+{
+    public const string Address = "/budgets/accounts";
+    private const string Ticks = "budgets", FormId = "dialog-form";
+
+    private IReadOnlyList<BudgetRow> _budgets = [];
+    private BudgetFormChoices _offer = new([], [], null, []);
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new BudgetsQuery());
+        var o = await c.Run(offer, new None());
+        if (!r.Ok || !o.Ok) { c.Fail((r.Error ?? o.Error)!); return; }
+        (_budgets, _offer) = ([.. r.Value.Items.Where(b => b.IsActive)], o.Value);
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        if (c.Query("undo") is { } made)
+        {
+            var back = await c.Run(undo, new BudgetsMade(long.TryParse(made, NumberStyles.None, CultureInfo.InvariantCulture, out var at) ? at : 0));
+            return back.Ok || back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect("/budgets", back.Ok ? "budget.accounts_undone" : "budget.accounts_undone_gone") : PageResult.Fail(back.Error);
+        }
+        var o = await c.Run(offer, new None());
+        if (!o.Ok) return PageResult.Fail(o.Error!);
+        List<(string Field, string Code)> wrong = [];
+        var accounts = BudgetScopeFields.ReadAccounts(form, o.Value.Accounts, [], wrong);
+        var sent = form.GetAll(Ticks);
+        var budgets = sent.Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct().ToArray();
+        if (sent.Count == 0) wrong.Add((Ticks, Validator.Required));
+        if (wrong.Count > 0) return PageResult.From(Error.Invalid("invalid", "The request is not valid.") with { Fields = wrong.ToDictionary(x => x.Field, x => x.Code) });
+        var done = await c.Run(set, new BudgetAccountsRequest(budgets, accounts));
+        return done.Ok
+            ? PageResult.Redirect("/budgets", budgets.Length == 1 ? "budget.saved" : "budget.accounts_saved", [("n", budgets.Length)], new HintAction(Address + "?undo=" + done.Value.ToString(CultureInfo.InvariantCulture), "common.undo", Post: true))
+            : PageResult.From(done.Error!);
+    }
+
+    public override void Define(PageBody page)
+    {
+        var names = _offer.Accounts.ToDictionary(a => a.Id, a => a.Name);
+        var rows = _budgets.Select(b => new CheckRow(b.Id.ToString(), null, true, b.Name,
+            b.Scope.Accounts.Count == 0 ? null : string.Join(", ", b.Scope.Accounts.Select(a => names.GetValueOrDefault(a)).Where(n => n is not null)))).ToArray();
+        page.Title("budget.many_accounts").AddDialog(new DialogCard("budget.many_accounts", "/budgets",
+            [new Form(Address, BudgetScopeFields.AccountField(Form, _offer.Accounts, _offer.UsualAccounts, []), new CheckList(Ticks, "plan.budgets", Form, rows)) { Id = FormId }], [],
+            [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'm'));
     }
 }
 

@@ -4,6 +4,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The window of a budget has its categories and accounts; a new one starts with the accounts most budgets have, and "Accounts for several budgets" changes many at once, with an undo
+- Accounts are chosen with the same rows everywhere: bank and last digits under the name, the balance at the end; the accounts of Analysis are one field
 - A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it
 - "Reicht nicht" leads to the forecast of this one account: whose it is, what is on it, from which day how much is missing, and what goes off and comes in until then; "Alle Konten" leads back
 - Settings, Warnings & notifications: says on top whether this device gets notifications and switches them on there; Start has a quiet line while the device gets none

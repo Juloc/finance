@@ -201,17 +201,17 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
-        var cats = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).Take(2).ToArray();
+        var cats = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().Where(c => !c.TryGetProperty("parentId", out var up) || up.ValueKind == System.Text.Json.JsonValueKind.Null).Select(c => c.GetProperty("id").GetGuid()).Take(2).ToArray();
         var (archived, other) = (cats[0], cats[1]);
         var made = await PostAsync(p, "/budgets/new", ("name", "Archiv Seite"), ("amount", "100"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "none"), ("carryStart", "first"), ("isActive", "on"));
         var id = Guid.Parse(made.Location!.Split('/')[^1]);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", archived.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("categories", archived.ToString()))).Status);
         await app.Db.ExecAsync("update categories set archived_at = now() where user_id = $1 and id = $2", None, p.Id, archived);
 
         // the archived category is still shown (ticked) so that a save which adds another one keeps it
         var form = await GetAsync(p, $"/budgets/{id}/scope/categories");
         Assert.Contains(archived.ToString(), form.Html);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", archived.ToString()), ("ids", other.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("categories", archived.ToString()), ("categories", other.ToString()))).Status);
 
         var counted = await app.Db.QueryAsync("select category_id from budget_categories where user_id = $1 and budget_id = $2", r => r.GetGuid(0), None, p.Id, id);
         Assert.Equal(new[] { archived, other }.Order(), counted.Order());
@@ -246,7 +246,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var scope = await GetAsync(p, $"/budgets/{id}/scope/categories");
         Assert.Equal(HttpStatusCode.OK, scope.Status);
         Assert.Contains(food.ToString(), scope.Html);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("ids", food.ToString()))).Status);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/budgets/{id}/scope/categories", ("categories", food.ToString()))).Status);
         Assert.Contains(System.Net.WebUtility.HtmlEncode(foodName), (await GetAsync(p, $"/budgets/{id}")).Html);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(p, $"/budgets/{id}/scope/bogus")).Status);
         var edit = await PostAsync(p, $"/budgets/{id}/edit", ("name", ""), ("amount", "x"), ("currency", "EUR"), ("kind", "monthly"), ("rest", "none"), ("carryStart", "first"));
@@ -410,7 +410,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         async Task<string> New(string name, string parent) => (await PostAsync(p, "/categories/new", ("name", name), ("parentId", parent))).Location!.Split("made=")[1].Split('&')[0];
         var top = await New("Beispielgarten", "");
         var under = await New("Beispielbeet", top);
-        var (status, html) = await GetAsync(p, "/budgets/new");
+        var (status, html) = await GetAsync(p, "/contracts/new");
         Assert.Equal(HttpStatusCode.OK, status);
         foreach (var id in new[] { top, under })
         {
@@ -421,7 +421,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(fold.IndexOf($"value=\"{under}\"", StringComparison.Ordinal) < fold.IndexOf($"/categories/new?parent={top}\"", StringComparison.Ordinal));   // the last row of what it holds
         // the deepest level takes none under it
         var deep = await New("Beispielreihe", await New("Beispielreihen", under));
-        Assert.DoesNotContain($"/categories/new?parent={deep}\"", (await GetAsync(p, "/budgets/new")).Html);
+        Assert.DoesNotContain($"/categories/new?parent={deep}\"", (await GetAsync(p, "/contracts/new")).Html);
     }
 
     [Fact]

@@ -159,6 +159,30 @@ public sealed class UndoBudgets(BudgetStore budgets) : Service<BudgetsMade, int>
     protected override async ValueTask<Result<int>> Run(Call<BudgetsMade> c) => await budgets.UndoManyAsync(new TxDb(c.Tx), c.UserId, c.In.Made, c.Ct) is > 0 and var n ? n : Error.NotFound();
 }
 
+/// <summary>Several budgets and the accounts they are all to count from (none: all accounts).</summary>
+public sealed record BudgetAccountsRequest(Guid[] Budgets, Guid[] Accounts);
+
+/// <summary>Gives several budgets the same accounts at once. Gives what <see cref="UndoBudgetAccounts"/> takes it back with.</summary>
+[NoTool("the page's way to change several at once; a tool changes them one by one with update_budget")]
+public sealed class SetBudgetAccounts(BudgetStore budgets) : Service<BudgetAccountsRequest, long>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(BudgetAccountsRequest input) =>
+        input.Budgets is null or { Length: 0 } || input.Budgets.Length > BudgetStore.MaxBudgets || input.Accounts is null || input.Accounts.Length > 50 ? Error.Invalid("invalid", "The request is not valid.") : null;
+
+    protected override async ValueTask<Result<long>> Run(Call<BudgetAccountsRequest> c) => await budgets.SetAccountsAsync(new TxDb(c.Tx), c.UserId, c.In.Budgets, c.In.Accounts, c.Ct);
+}
+
+/// <summary>Takes back the accounts one press gave; a budget that was changed since stays. "Not found" when none is left.</summary>
+[NoTool("the undo key of the page's message")]
+public sealed class UndoBudgetAccounts(BudgetStore budgets) : Service<BudgetsMade, int>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<int>> Run(Call<BudgetsMade> c) => await budgets.UndoAccountsAsync(new TxDb(c.Tx), c.UserId, c.In.Made, c.Ct) is > 0 and var n ? n : Error.NotFound();
+}
+
 public sealed record BudgetProposalAnswer(Guid CategoryId);
 
 /// <summary>"Nein" to the proposal of a category: remembered per person, so it is not offered again.</summary>
