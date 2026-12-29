@@ -174,7 +174,7 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(HttpStatusCode.OK, page.Status);
         Assert.Contains("loan-years", page.Html);
         Assert.Contains("Geliehen", page.Html);
-        Assert.Matches("noch [0-9]+ Raten", page.Html);
+        Assert.Matches("Raten übrig</dt><dd>[0-9]+<", System.Net.WebUtility.HtmlDecode(page.Html));
         // a mortgage has hundreds of payments: one year has its months in the page, another is asked for by its address
         var next = Today.Year + 2;
         Assert.Contains($"?year={next}#plan", page.Html);

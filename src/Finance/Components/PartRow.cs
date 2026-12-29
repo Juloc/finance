@@ -25,6 +25,9 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     /// <summary>A quiet line under the figure.</summary>
     public IComponent? EndSub { get; init; }
 
+    /// <summary>A key after the figure (a tick), for a row whose name is the link to the thing.</summary>
+    public IComponent? Tick { get; init; }
+
     /// <summary>From where to where the bar goes, in per cent of the scale, and its colour.</summary>
     public (double From, double To, int Cat)? Bar { get; init; }
 
@@ -42,7 +45,8 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     {
         if (end is null) return [];
         if (Keys) return [new RowEnd(end)];
-        return [new RowAmount(Quiet ? new El(Tag.Span, end).Class("muted") : end, EndSub)];
+        var amount = new RowAmount(Quiet ? new El(Tag.Span, end).Class("muted") : end, EndSub);
+        return Tick is null ? [amount] : [amount, Tick];
     }
 
     // drawn with attributes, never a style (SEC-02)

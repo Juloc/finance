@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 using Base.Ui;
+using Finance.Accounts;
+using Finance.Banks;
 using Finance.Loans;
 using Finance.Rates;
 using Finance.Services;
@@ -58,16 +60,37 @@ internal static class WealthText
     }
 }
 
-/// <summary>One thing of Vermögen in its list: an account, a depot, a thing of value or a loan.</summary>
-internal sealed record WealthLine(string Name, IComponent Lead, Piece? Sub, decimal? Amount, Piece End, string Href)
+/// <summary>What the tick of a row switches: an account (a depot is one), a thing of value or a loan, and how it stands now.</summary>
+internal sealed record WealthTick(string Kind, Guid Id, bool On)
 {
+    public const string Field = "thing", Account = "account";
+}
+
+/// <summary>One thing of Vermögen in its list: an account, a depot, a thing of value or a loan.</summary>
+internal sealed record WealthLine(string Name, IComponent Lead, Piece? Sub, decimal? Amount, Piece End, string Href, WealthTick Tick)
+{
+    /// <summary>The value of the thing itself, which orders the rows: the same whether it counts or not, so a tick never moves a row.</summary>
+    public decimal Size { get; init; }
+
     /// <summary>It is in the total; else it only stands here, quieter.</summary>
     public bool Counts { get; init; } = true;
 
     /// <summary>A loan: how much of it is paid off, in per cent.</summary>
     public double? Paid { get; init; }
 
-    public PartRow Row((double From, double To, int Cat)? bar = null) => new(Lead, new Text(Name), Sub, End) { Href = Href, Quiet = !Counts, Bar = bar };
+    /// <summary>With <paramref name="range"/> (a person who may write) the row has its tick and its name is the link, stretched over the row; else the row is the link.</summary>
+    public PartRow Row(string? range, (double From, double To, int Cat)? bar = null)
+    {
+        if (range is null) return new(Lead, new Text(Name), Sub, End) { Href = Href, Quiet = !Counts, Bar = bar };
+        var name = new Piece((ref Html h) => { h.Use(AccountCards.Css); h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, Href); h.Text(Name); h.Close(Tag.A); });
+        var tick = new Piece((ref Html h) =>
+        {
+            h.Open(Tag.Span); h.Class("ak-key"u8);
+            TickButton.Write(ref h, "/wealth", Tick.On, "wealth.counts", null, [("name", Name)], [(WealthTick.Field, Tick.Kind), ("id", Tick.Id.ToString("D")), (WealthCourse.Field, range)], WealthSide.Parts);
+            h.Close(Tag.Span);
+        });
+        return new(Lead, name, Sub, End) { Tick = tick, Quiet = !Counts, Bar = bar };
+    }
 }
 
 /// <summary>One of the four groups Vermögen is made of, with its sum and its things, the largest first.</summary>
@@ -80,52 +103,62 @@ internal sealed record WealthGroup(string Key, decimal Sum, TotalDto? Total, IRe
     public int Cat => Key switch { Accounts => 3, Depots => 7, Assets => 5, _ => 0 };
     public IComponent Sign => PartRow.Tile(Icon, Cat);
 
+    /// <summary>The sum of the group, a part of the page that a tick swaps.</summary>
+    public Piece Figure(string currency) => WealthSide.Part("s-" + Key, (ref Html h) => h.Text(PlanText.Whole(h, Sum, currency)));
+
     /// <summary>The number of things, and what the sum leaves out.</summary>
-    public Piece Count => new((ref Html h) =>
+    public Piece Count => WealthSide.Part("c-" + Key, (ref Html h) =>
     {
         h.Plural("wealth.n." + Key, Lines.Count);
         if (Total is { Complete: false } total) { h.Text(" · "); h.T("wealth.without", "what", WealthText.Missing(h.Texts, total.Missing)); }
     });
 
-    public static IReadOnlyList<WealthGroup> Of(WealthView view)
+    public static IReadOnlyList<WealthGroup> Of(WealthView view, BankPictures pictures)
     {
         var (today, items) = (view.Today, view.Today.Items.ToLookup(i => i.Group));
         var lines = new Dictionary<string, List<WealthLine>>
         {
-            [Accounts] = [.. items[Accounts].Select(i => Place(i, today.Currency, "bank", "/accounts/"))],
-            [Depots] = [.. items[Depots].Select(i => Place(i, today.Currency, Sym.Chart, "/wealth/depots/"))],
+            [Accounts] = [.. items[Accounts].Select(i => Place(view, pictures, i, "/accounts/"))],
+            [Depots] = [.. items[Depots].Select(i => Place(view, pictures, i, "/wealth/depots/"))],
             [Assets] = [.. view.Assets.Select(a => Thing(a, items[Assets].FirstOrDefault(i => i.Id == a.Id), today.Currency))],
             // a loan on an account of its own counts as that account; what is left are loan accounts without a loan
-            [Debts] = [.. view.Loans.Select(l => Loan(l, items[Debts].FirstOrDefault(i => i.Id == (l.AccountId ?? l.Id)), today.Currency)),
-                .. items[Debts].Where(i => !view.Loans.Any(l => (l.AccountId ?? l.Id) == i.Id)).Select(i => Place(i, today.Currency, Sym.Debt, "/accounts/"))],
+            [Debts] = [.. view.Loans.Select(l => Loan(view, l, items[Debts].FirstOrDefault(i => i.Id == (l.AccountId ?? l.Id)), today.Currency)),
+                .. items[Debts].Where(i => !view.Loans.Any(l => (l.AccountId ?? l.Id) == i.Id)).Select(i => Place(view, pictures, i, "/accounts/"))],
         };
         // what was left out stands with its group, quietly; a loan on such an account is its row already
         foreach (var left in view.Outside.Where(s => s.AccountId is { } id && !view.Loans.Any(l => l.AccountId == id)).GroupBy(s => s.AccountId!.Value))
         {
             var first = left.First();
-            var (icon, path) = first.Group switch { Depots => (Sym.Chart, "/wealth/depots/"), Debts => (Sym.Debt, "/accounts/"), _ => ("bank", "/accounts/") };
-            lines[first.Group].Add(Outside(left.Key, [.. left], icon, path));
+            lines[first.Group].Add(Outside(view, pictures, left.Key, [.. left], first.Group == Depots ? "/wealth/depots/" : "/accounts/"));
         }
         return [.. NetWorth.Groups.Where(g => lines[g].Count > 0).Select(g =>
         {
             var part = today.Parts.FirstOrDefault(p => p.Group == g);
-            return new WealthGroup(g, part is null ? 0 : PlanText.Num(part.Total.Amount), part?.Total, [.. lines[g].OrderByDescending(l => l.Counts).ThenByDescending(l => Math.Abs(l.Amount ?? 0))]);
+            return new WealthGroup(g, part is null ? 0 : PlanText.Num(part.Total.Amount), part?.Total, [.. lines[g].OrderByDescending(l => l.Size).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(l => l.Tick.Id)]);
         })];
     }
 
     private static Piece Amount(decimal? value, string currency) => new((ref Html h) => { if (value is { } v) h.Text(PlanText.Whole(h, v, currency)); else h.T("depot.no_price"); });
 
-    private static WealthLine Place(WealthItem i, string currency, string icon, string path) => new(i.Name,
-        new Avatar(i.Name) { IconName = icon, Cat = i.Bank.Length > 0 ? BankLook.Tone(i.Bank) : AccountRows.Colour(i.Id), Square = true },
-        i.Bank.Length > 0 && i.Bank != i.Name ? new Piece((ref Html h) => h.Text(i.Bank)) : null, i.Amount, Amount(i.Amount, currency), path + i.Id.ToString("D"));
-
-    private static WealthLine Outside(Guid id, IReadOnlyList<SourceValue> values, string icon, string path)
+    // an account says its bank by the bank's sign; the bank and the digits are written only where two would look alike
+    private static (AccountMark Mark, string Name) Face(WealthView view, BankPictures pictures, Guid id, string name, string bank)
     {
-        var (name, bank) = (values[0].Name, values[0].Bank);
+        var face = view.Faces.TryGetValue(id, out var known) ? known : new AccountFace(name, bank, "", null);
+        return (new AccountMark(face, pictures), AccountMark.NameOf(face));
+    }
+
+    private static WealthLine Place(WealthView view, BankPictures pictures, WealthItem i, string path)
+    {
+        var (mark, name) = Face(view, pictures, i.Id, i.Name, i.Bank);
+        return new(name, mark, null, i.Amount, Amount(i.Amount, view.Today.Currency), path + i.Id.ToString("D"), new(WealthTick.Account, i.Id, true)) { Size = Math.Abs(i.Amount ?? 0) };
+    }
+
+    private static WealthLine Outside(WealthView view, BankPictures pictures, Guid id, IReadOnlyList<SourceValue> values, string path)
+    {
+        var (mark, name) = Face(view, pictures, id, values[0].Name, values[0].Bank);
         var own = values.GroupBy(v => v.Currency).Select(g => (Currency: g.Key, Amount: g.Any(v => v.Amount is null) ? (decimal?)null : g.Sum(v => v.Amount!.Value))).ToList();
-        return new(name, new Avatar(name) { IconName = icon, Cat = bank.Length > 0 ? BankLook.Tone(bank) : AccountRows.Colour(id), Square = true },
-            new Piece((ref Html h) => { if (bank.Length > 0 && bank != name) { h.Text(bank); h.Text(" · "); } h.T("wealth.not_counted"); }), null,
-            new Piece((ref Html h) => h.Text(string.Join(" · ", Texts(h, own)))), path + id.ToString("D")) { Counts = false };
+        return new(name, mark, new Piece((ref Html h) => h.T("wealth.not_counted")), null,
+            new Piece((ref Html h) => h.Text(string.Join(" · ", Texts(h, own)))), path + id.ToString("D"), new(WealthTick.Account, id, false)) { Counts = false, Size = Math.Abs(own.Sum(o => o.Amount ?? 0)) };
 
         static List<string> Texts(in Html h, List<(string Currency, decimal? Amount)> own)
         {
@@ -143,10 +176,13 @@ internal sealed record WealthGroup(string Key, decimal Sum, TotalDto? Total, IRe
         if (v.Stale) { h.Text(" · "); h.T("asset.stale"); }
         if (a.SharePercent != "100") { h.Text(" · "); h.Text(a.SharePercent.Replace('.', h.Texts.Language == "de" ? ',' : '.')); h.Text(" %"); }
         if (item is null) { h.Text(" · "); h.T("wealth.not_counted"); }
-    }), item?.Amount, item is not null ? Amount(item.Amount, currency) : Own(a.Value?.Counted, a.Currency), "/wealth/assets/" + a.Id.ToString("D")) { Counts = item is not null };
+    }), item?.Amount, item is not null ? Amount(item.Amount, currency) : Own(a.Value?.Counted, a.Currency), "/wealth/assets/" + a.Id.ToString("D"),
+        new(SetThingCounts.Asset, a.Id, a.InNetWorth)) { Counts = item is not null, Size = a.Value is { } worth ? Math.Abs(PlanText.Num(worth.Counted)) : 0 };
 
-    private static WealthLine Loan(LoanRow l, WealthItem? item, string currency)
+    private static WealthLine Loan(WealthView view, LoanRow l, WealthItem? item, string currency)
     {
+        // a loan on a loan account is that account: left out there, it does not count, whatever the loan says
+        var counts = l.InNetWorth && !(l.AccountId is { } own && view.Outside.Any(s => s.AccountId == own));
         double? paid = l.Debt is { } debt && l.OriginalAmount is { } original && PlanText.Num(original) > 0 ? (double)Math.Clamp(100 - PlanText.Num(debt.Amount) * 100 / PlanText.Num(original), 0, 100) : null;
         return new(l.Name, new Avatar(l.Name) { IconName = Sym.Debt, Cat = 0, Square = true }, new Piece((ref Html h) =>
         {
@@ -158,7 +194,8 @@ internal sealed record WealthGroup(string Key, decimal Sum, TotalDto? Total, IRe
             else h.T("loan.kind." + l.Kind);
             if (paid is { } p) { h.Text(" · "); h.T("wealth.paid", "n", Math.Floor(p).ToString(CultureInfo.InvariantCulture)); }
             if (item is null) { h.Text(" · "); h.T("wealth.not_counted"); }
-        }), item?.Amount, item is not null ? Amount(item.Amount, currency) : Own(l.Debt?.Amount, l.Currency), "/wealth/loans/" + l.Id.ToString("D")) { Counts = item is not null, Paid = paid };
+        }), item?.Amount, item is not null ? Amount(item.Amount, currency) : Own(l.Debt?.Amount, l.Currency), "/wealth/loans/" + l.Id.ToString("D"), new(SetThingCounts.Loan, l.Id, counts))
+        { Counts = item is not null, Paid = paid, Size = l.Debt is { } owed ? Math.Abs(PlanText.Num(owed.Amount)) : 0 };
     }
 
     // what does not count is shown in its own currency
@@ -206,7 +243,7 @@ internal sealed class WealthCourse(WealthView view) : IComponent
         new FigureHead("coins", 6, h.Plain("wealth.net_worth"), PlanText.Whole(h, figures.Total, view.Today.Currency), Change(h, figures)).Write(ref h);
         figures.Notes(ref h);
         h.Close(Tag.Div);
-        new RangeKeys("/wealth", Field, "wealth.range_label", [.. ReadWealth.Ranges.Select(r => (r, "wealth.range." + r))], view.Range, [Part]).Write(ref h);
+        new RangeKeys("/wealth", Field, "wealth.range_label", [.. ReadWealth.Ranges.Select(r => (r, "wealth.range." + r))], view.Range, WealthSide.Parts).Write(ref h);
         h.Close(Tag.Div);
         var points = view.History.Points.Select(p => new ChartPoint(p.Day, p.Total is { } t ? (double)PlanText.Num(t) : null, null, !p.Measured)).ToArray();
         new PlanChart(points, int.MaxValue, points.Length > 0 ? points[0].Day : view.From, null, view.History.Currency, "wealth.history", false, Words) { Cat = 6 }.Write(ref h);
@@ -233,6 +270,8 @@ internal sealed class RangeKeys(string address, string field, string labelKey, I
 /// <summary>What explains the picture and is seldom asked for, folded: what is missing in the line, where it is only calculated, and the amounts in their own currencies.</summary>
 internal sealed class WealthMore(WealthView view) : IComponent
 {
+    public const string Part = "wealth-more";
+
     public void Write(ref Html h)
     {
         List<PartRow> rows = [];
@@ -270,33 +309,41 @@ internal sealed class WealthMore(WealthView view) : IComponent
 /// <summary>A side or a group with its sum over its rows, as the sides of Frei.</summary>
 internal static class WealthSide
 {
-    public static void Write(ref Html h, string titleKey, decimal sum, string currency, IEnumerable<IComponent> rows)
+    /// <summary>Everything a tick can change: the figure and its line, each side's sum, each group's sum, count and rows (a group folded open stays open), and the notes.</summary>
+    public static readonly string[] Parts = [WealthCourse.Part, "t-have", "t-debts", "s-accounts", "s-depots", "s-assets", "c-accounts", "c-depots", "c-assets", "g-accounts", "g-depots", "g-assets", "g-debts", WealthMore.Part];
+
+    /// <summary>Words inside a line that a tick swaps.</summary>
+    public static Piece Part(string name, WriteTo words) => new((ref Html h) => { h.Open(Tag.Span); h.Set(Swap.PartAttr, name); words(ref h); h.Close(Tag.Span); });
+
+    public static void Write(ref Html h, string titleKey, string totalPart, decimal sum, string currency, IComponent rows)
     {
-        h.Open(Tag.Section); h.Class("we-side"u8);
-        h.Open(Tag.H2); h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span); h.Open(Tag.B); h.Text(PlanText.Whole(h, sum, currency)); h.Close(Tag.B); h.Close(Tag.H2);
-        PartRow.Tray(ref h, rows);
+        h.Open(Tag.Section); h.Class("we-side"u8); h.Class("stack"u8); h.Class("s"u8);
+        h.Open(Tag.H2); h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span); h.Open(Tag.B); h.Set(Swap.PartAttr, totalPart); h.Text(PlanText.Whole(h, sum, currency)); h.Close(Tag.B); h.Close(Tag.H2);
+        rows.Write(ref h);
         h.Close(Tag.Section);
     }
 
     /// <summary>A group as a row that folds open to its things.</summary>
-    public static PartRow Fold(WealthGroup g, string currency) => new(g.Sign, new T(g.Title), g.Count, new Piece((ref Html w) => w.Text(PlanText.Whole(w, g.Sum, currency))))
-        { Body = new Piece((ref Html w) => PartRow.Tray(ref w, g.Lines.Select(l => l.Row()))) };
+    public static PartRow Fold(WealthGroup g, string currency, string? range) => new(g.Sign, new T(g.Title), g.Count, g.Figure(currency))
+        { Body = new SwapPart("g-" + g.Key, new Piece((ref Html w) => PartRow.Tray(ref w, g.Lines.Select(l => l.Row(range))))) };
 
     /// <summary>A loan with how much of it is paid off.</summary>
-    public static PartRow Debt(WealthLine l) => l.Row(l.Paid is { } paid ? (0, paid, 2) : null);
+    public static PartRow Debt(WealthLine l, string? range) => l.Row(range, l.Paid is { } paid ? (0, paid, 2) : null);
 }
 
 /// <summary>The figure over its line in one card, then two sides, what is owned (each group folds open) against what is owed (each loan with what is paid off).</summary>
-internal sealed class WealthSides(WealthView view, IReadOnlyList<WealthGroup> groups) : IComponent
+internal sealed class WealthSides(WealthView view, IReadOnlyList<WealthGroup> groups, bool write) : IComponent
 {
     public void Write(ref Html h)
     {
         var currency = view.Today.Currency;
+        var range = write ? view.Range : null;
         new SwapPart(WealthCourse.Part, new WealthCourse(view)).Write(ref h);
         var have = groups.Where(g => g.Key != WealthGroup.Debts).ToList();
         h.Open(Tag.Div); h.Class("we-sides"u8);
-        if (have.Count > 0) WealthSide.Write(ref h, "wealth.have", have.Sum(g => g.Sum), currency, have.Select(g => WealthSide.Fold(g, currency)));
-        if (groups.FirstOrDefault(g => g.Key == WealthGroup.Debts) is { } debts) WealthSide.Write(ref h, debts.Title, debts.Sum, currency, debts.Lines.Select(WealthSide.Debt));
+        if (have.Count > 0) WealthSide.Write(ref h, "wealth.have", "t-have", have.Sum(g => g.Sum), currency, PartRow.Rows(have.Select(g => WealthSide.Fold(g, currency, range))));
+        if (groups.FirstOrDefault(g => g.Key == WealthGroup.Debts) is { } debts)
+            WealthSide.Write(ref h, debts.Title, "t-debts", debts.Sum, currency, new SwapPart("g-debts", PartRow.Rows(debts.Lines.Select(l => WealthSide.Debt(l, range)))));
         h.Close(Tag.Div);
     }
 }

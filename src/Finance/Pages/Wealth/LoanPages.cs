@@ -140,8 +140,8 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
 }
 
 /// <summary>
-/// One loan, to read (PAGES.md): the head (what is open, when it is over, how much is paid off, the payment), interest and repayment per year, what it costs, "Mehr zahlen" (computed, and planned as a payment with one press), the plan by years
-/// with its months, and what was entered, folded. "Bearbeiten" opens the form as a window (<see cref="LoanEditPage"/>).
+/// One loan, to read (PAGES.md): the head (what is open, when it is over, how much is paid off, the payment), interest and repayment per year with what it costs, "Mehr zahlen" (computed, and planned as a payment with one press), the plan by years
+/// with its months, the switch "Zählt zum Vermögen", and what was entered, folded. "Bearbeiten" opens the form as a window (<see cref="LoanEditPage"/>).
 /// </summary>
 [Page("/wealth/loans/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections

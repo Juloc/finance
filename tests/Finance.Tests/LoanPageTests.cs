@@ -35,8 +35,8 @@ public class LoanPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var page = await HtmlAsync(p, $"/wealth/loans/{id}");
         Assert.Contains("1.000 € offen", page);
         Assert.Contains("200 € von 1.200 € getilgt", page);
-        Assert.Contains("noch 11 Raten", page);
-        Assert.Contains("schuldenfrei im ", page);
+        Assert.Matches("Raten übrig</dt><dd>11<", page);
+        Assert.Contains("Schuldenfrei im", page);
         Assert.Contains("id=\"plan\"", page);
         Assert.Contains("loan-years", page);
 
@@ -76,7 +76,7 @@ public class LoanPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var page = await HtmlAsync(p, $"/wealth/loans/{overdraft}");
         Assert.Contains("1.200 € offen", page);
         Assert.Contains("Zinsen im Monat 10,00 € · im Jahr 120,00 €", page);
-        foreach (var absent in new[] { "schuldenfrei", "getilgt", "loan-years", "Mehr zahlen", "id=\"plan\"", "Was er kostet" }) Assert.DoesNotContain(absent, page);
+        foreach (var absent in new[] { "Schuldenfrei", "getilgt", "loan-years", "Mehr zahlen", "id=\"plan\"", "Was er kostet" }) Assert.DoesNotContain(absent, page);
 
         var paid = await NormalAsync(p);
         await p.OkAsync(p.Post($"/api/loans/{paid}/balances", new { amount = 0m, asOf = Iso(Today) }));
@@ -84,6 +84,34 @@ public class LoanPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("0 € offen", page);
         Assert.Contains("abbezahlt", page);
         Assert.Contains("1.200 € von 1.200 € getilgt", page);
-        foreach (var absent in new[] { "nächste Rate", "Mehr zahlen", "schuldenfrei" }) Assert.DoesNotContain(absent, page);
+        foreach (var absent in new[] { "Nächste Rate", "Mehr zahlen", "Schuldenfrei" }) Assert.DoesNotContain(absent, page);
+    }
+
+    // 30 years of payments from last year on: a year before, the running one, four next and the rest
+    [Fact]
+    public async Task A_long_plan_folds_the_years_far_off_under_one_row_that_opens_in_place_and_the_switch_stands_above_the_details()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await NewAsync();
+        var first = new DateOnly(Today.Year - 1, 1, 1);
+        var id = await IdAsync(p.OkAsync(p.Post("/api/loans", new
+        {
+            name = "Baukredit Beispiel", kind = "mortgage", currency = "EUR", amount = 80000m, asOf = Iso(first.AddDays(-1)), interestRate = 3.5m, payment = 480m, cycle = "monthly", firstPaymentOn = Iso(first),
+        })));
+        var page = await HtmlAsync(p, $"/wealth/loans/{id}");
+        Assert.Contains("1 früheres Jahr", page);
+        Assert.Matches(@"\d+ weitere Jahre", page);
+        Assert.Contains("Rest 0 €", page);
+        Assert.DoesNotContain("?year=" + Today.Year, page);                                                          // the running year is open, its months are there
+        Assert.Contains("?year=" + (Today.Year + 1) + "#plan", page);
+        Assert.Matches(@"Zinsen \d\.\d{3} € · Tilgung \d\.\d{3} €", page);                                          // a year in whole money
+        Assert.Matches(@"Zinsen \d+,\d{2} € · Tilgung \d+,\d{2} €", page);                                              // a month to the cent
+        var later = await HtmlAsync(p, $"/wealth/loans/{id}?year={Today.Year + 10}");
+        Assert.Contains($".{Today.Year + 10}", later);
+
+        // the switch is a row of its own before the folded details, which do not say it again
+        var (row, details) = (page.IndexOf("role=\"switch\"", StringComparison.Ordinal), page.IndexOf(">Angaben<", StringComparison.Ordinal));
+        Assert.True(row > 0 && details > row);
+        Assert.DoesNotContain("zählt zum Vermögen", page);
     }
 }

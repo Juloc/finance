@@ -48,6 +48,17 @@ public class WealthCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static Task<HttpResponseMessage> ThingBoxAsync(Person p, string kind, Guid id, bool on) =>
         PostAsync(p, "/accounts/counting", on ? [("thing", kind), ("id", id.ToString()), ("figure", "worth")] : [("thing", kind), ("id", id.ToString())]);
 
+    // the tick of a row on Vermögen
+    private static Task<HttpResponseMessage> TickAsync(Person p, string kind, Guid id, bool on) =>
+        PostAsync(p, "/wealth", ("thing", kind), ("id", id.ToString()), ("done", on ? "true" : "false"), ("range", "3m"));
+
+    /// <summary>The names of the things as they stand on Vermögen, in order.</summary>
+    private static async Task<string> OrderAsync(Person p)
+    {
+        var page = await HtmlAsync(p, "/wealth");
+        return string.Join(",", new[] { "Alltag Beispiel", "Depot Beispiel", "Uhr Beispiel", "Privatkredit Beispiel" }.OrderBy(n => page.IndexOf(">" + n + "</a>", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task Each_kind_is_left_out_of_the_sum_and_the_course_and_counted_again()
     {
@@ -67,7 +78,12 @@ public class WealthCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
             (on => ThingBoxAsync(p, "loan", loan, on), 3500m, "Privatkredit Beispiel"),
             (on => PostAsync(p, $"/wealth/assets/{asset}", ("active", on ? "1" : "0")), 1200m, "Uhr Beispiel"),
             (on => PostAsync(p, $"/wealth/loans/{loan}", ("active", on ? "1" : "0")), 3500m, "Privatkredit Beispiel"),
+            (on => TickAsync(p, "account", account, on), 2200m, "Alltag Beispiel"),
+            (on => TickAsync(p, "account", depot, on), 2700m, "Depot Beispiel"),
+            (on => TickAsync(p, "asset", asset, on), 1200m, "Uhr Beispiel"),
+            (on => TickAsync(p, "loan", loan, on), 3500m, "Privatkredit Beispiel"),
         };
+        var order = await OrderAsync(p);
         Assert.DoesNotContain("zählt nicht mit", await HtmlAsync(p, "/wealth"));
         foreach (var (set, without, name) in cases)
         {
@@ -77,6 +93,7 @@ public class WealthCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
             var page = await HtmlAsync(p, "/wealth");
             Assert.Contains(name, page);
             Assert.Contains("zählt nicht mit", page);
+            Assert.Equal(order, await OrderAsync(p));                                  // what is left out stays in its place
             Assert.Equal(HttpStatusCode.SeeOther, (await set(true)).StatusCode);      // the way back is the same key
             Assert.Equal(3200m, await TotalAsync(p));
             Assert.Equal((3200m, 3200m), await CourseAsync(p));
@@ -88,12 +105,18 @@ public class WealthCountingTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var (mine, other) = (await NewAsync(), await NewAsync());
+        var account = await AccountAsync(mine, "Alltag Beispiel", "current", 100m);
         var asset = await IdAsync(mine.OkAsync(mine.Post("/api/assets", new { name = "Uhr Beispiel", kind = "collectible", currency = "EUR", amount = 2000m, valuedOn = Ago(10) })));
         var loan = await IdAsync(mine.OkAsync(mine.Post("/api/loans", new { name = "Privatkredit Beispiel", kind = "private", currency = "EUR", amount = 300m, asOf = Ago(10) })));
-        foreach (var answer in new[] { await ThingBoxAsync(other, "asset", asset, false), await ThingBoxAsync(other, "loan", loan, false), await PostAsync(other, $"/wealth/assets/{asset}", ("active", "0")), await PostAsync(other, $"/wealth/loans/{loan}", ("active", "0")) })
+        foreach (var answer in new[] { await ThingBoxAsync(other, "asset", asset, false), await ThingBoxAsync(other, "loan", loan, false), await PostAsync(other, $"/wealth/assets/{asset}", ("active", "0")), await PostAsync(other, $"/wealth/loans/{loan}", ("active", "0")),
+            await TickAsync(other, "asset", asset, false), await TickAsync(other, "loan", loan, false), await TickAsync(other, "account", account, false) })
             Assert.NotEqual(HttpStatusCode.SeeOther, answer.StatusCode);
         Assert.Equal((true, true), (await app.Db.ScalarAsync<bool>("select in_net_worth from assets where id = $1", None, asset), await app.Db.ScalarAsync<bool>("select in_net_worth from loans where id = $1", None, loan)));
+        Assert.True(await app.Db.ScalarAsync<bool>("select in_net_worth from accounts where id = $1", None, account));
         Assert.DoesNotContain("Uhr Beispiel", await HtmlAsync(other, "/accounts/counting"));
+        // things of value and loans have the one column that applies to them: no dashes
+        var counting = await HtmlAsync(mine, "/accounts/counting");
+        Assert.DoesNotContain("cn-no", counting[counting.IndexOf("Sachwerte", StringComparison.Ordinal)..]);
 
         await ThingBoxAsync(mine, "asset", asset, false);
         await ThingBoxAsync(mine, "loan", loan, false);

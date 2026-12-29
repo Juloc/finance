@@ -86,9 +86,15 @@ Reached from "Verbindungen" on Konten, and from the page of an account. It is th
 
 Which account counts in which figure: Frei, Prognose, Ausgaben, Vermögen, Summe. A small table per bank, the figures as columns right beside the names; each box saves at once (chosen by the owner, 2026-12-28). On a wide window the banks stand in two columns, the largest first, each as high as its accounts need and stacked without gaps.
 
-Under the banks, a card **Sachwerte** and a card **Kredite** (running loans), a row each with the tick for Vermögen; the other columns show "–". A loan on a loan account counts as that account and says so in place of a tick. The head of a bank shows the bank's plate (with its picture). This is the one place for what counts, with the switch "Zählt zum Vermögen" on the page of a thing and of a loan; the edit windows have none. The page's menu of Vermögen leads here and back.
+A column that applies to nobody in a table is left empty, without a head or dashes. Under the banks, a card **Sachwerte** and a card **Kredite** (running loans), a row each with the tick for Vermögen, the only column there. A loan on a loan account counts as that account and says so in place of a tick. The head of a bank shows the bank's square sign (with its picture). What counts is also switched where one looks: a tick at every row of Vermögen, and the row "Zählt zum Vermögen" with its switch on the page of a thing and of a loan, above the details; the edit windows have none. The page's menu of Vermögen leads here and back.
 
 An account that is not in the wealth counts neither for "Frei" nor in the forecast: those two stand pale then, and what was chosen for them stays. A figure that does not fit a kind of account (a depot is no money to spend) is not offered. The account's own form does not ask any of this.
+
+## Vermögen and the page of a loan (2026-12-29)
+
+**Vermögen:** every row that is one thing (account, depot, thing of value, loan) has a tick: it counts or not, saved at once, the figure, the course and the sums follow in place and an open group stays open. A press on the rest of the row opens the thing. What is left out keeps its place, quiet. Accounts carry the bank's sign. One "+" ("Neu") asks what is new: a kind of thing of value or a loan; "Kurse" and "Was zählt wo" are in the menu.
+
+**One loan:** the head has the sign and kind, what is open and beside it (under it on a phone) "Schuldenfrei im …", the bar with what is paid off, and rate, next payment and payments left. Repayment is blue, interest amber. On a wide window the chart, beside it "Was er kostet" over "Mehr zahlen"; below over the whole width the plan: the running year open, the next four closed in two columns, the years before and after folded under one row each; years in whole money, months to the cent. Then the row "Zählt zum Vermögen" and the folded details.
 
 ## Konten, earlier (decided 2026-11-27, replaced 2026-12-22)
 
