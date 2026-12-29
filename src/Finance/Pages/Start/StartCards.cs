@@ -35,12 +35,33 @@ internal static class StartFrame
     {
         h.Open(Tag.Section); h.Class("sp-card"u8); if (cls is not null) h.Class(cls);
         if ((title ?? h.Plain(key)).Length > 18) h.Class("sp-longtitle"u8);
-        if (keys is not null) { h.Open(Tag.Div); h.Class("sp-head"u8); }
+        if (keys is not null) { h.Open(Tag.Div); h.Class("sp-title-row"u8); }
         h.Open(Tag.H2); h.Class("sp-title"u8); if (title is null) h.T(key); else h.Text(title); h.Close(Tag.H2);
         if (keys is not null) { keys.Write(ref h); h.Close(Tag.Div); }
     }
 
     public static void Close(ref Html h) => h.Close(Tag.Section);
+
+    /// <summary>
+    /// A picture on a card: as high as is usual, or, on a card with a height of its own (<paramref name="cells"/> steps of 40 px), all the room there is, more or less than usual. <paramref name="draw"/> gets the least height of
+    /// the plot (what stands around it takes up to 290 px). A picture with a target line keeps that height (its names are placed by it); every other one fills the room.
+    /// </summary>
+    public static void Plot(ref Html h, int usual, int? cells, bool target, PlotOf draw)
+    {
+        h.Open(Tag.Div); h.Class("sp-plot"u8); if (usual > 230) h.Class("sp-plot-l"u8);
+        // so low that the names of the colours would leave no picture: pointing at it still names them
+        if (cells <= Low + 1) h.Class("sp-own-one"u8);
+        draw(ref h, cells is { } n ? Math.Clamp(n * 40 - 290, 100, 400) : target ? usual : 100);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>A quiet line under a picture; a low card leaves it away.</summary>
+    public static void Note(ref Html h, string text) { h.Open(Tag.P); h.Class("muted"u8); h.Class("sp-note"u8); h.Text(text); h.Close(Tag.P); }
+
+    /// <summary>Up to this many steps a card is low: the picture has the room of the names of its colours and of the link.</summary>
+    public const int Low = 6;
+
+    public delegate void PlotOf(ref Html h, int height);
 
     /// <summary>The rows of a card, each raised, in one tray.</summary>
     public static void Tray(ref Html h, IReadOnlyList<IComponent> rows)
@@ -109,6 +130,9 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
 /// </summary>
 internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amounts amounts, int rows, string? title) : IComponent
 {
+    /// <summary>The line about notifications on this device (<see cref="StartDeviceLine"/>); null for none.</summary>
+    public bool? DeviceLine { get; init; }
+
     private sealed record Line(string Icon, int Colour, string Href, Draw Title, Draw? Sub, Draw? End);
 
     private delegate void Draw(ref Html h);
@@ -131,6 +155,7 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
             StartFrame.Tray(ref h, list);
         }
         if (answer.Hints.Incomplete) new Muted("start.hints_incomplete").Write(ref h);
+        if (items.Count > 0 && DeviceLine is { } shown) new StartDeviceLine(shown).Write(ref h);
         StartFrame.Close(ref h);
     }
 
@@ -318,7 +343,7 @@ internal sealed class StartCategories(StartBoard board, Amounts amounts, int row
 /// Income and spending of twelve months in one chart (the base's columns in grooves), above it what is left of this month and, in red words, the newest earlier month that spent more than came in.
 /// With the amounts hidden the chart draws shares of its highest column and its axis has no numbers.
 /// </summary>
-internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title, string id) : IComponent
+internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title, string id, int? cells = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -335,19 +360,19 @@ internal sealed class StartFlow(StartBoard board, Amounts amounts, string? title
             h.Open(Tag.Span); h.T(left < 0 ? "start.flow_minus" : "start.flow_left", "month", StartFrame.Month(h, now.Month)); h.Close(Tag.Span);
             if (months.SkipLast(1).LastOrDefault(m => m.Spending > m.Income) is { } red)
             {
-                h.Open(Tag.Span); h.Class("sp-minus"u8); h.T("start.flow_over", ("month", StartFrame.Month(h, red.Month)), ("amount", amounts.Whole(h, red.Spending - red.Income, board.Currency))); h.Close(Tag.Span);
+                h.Open(Tag.Span); h.Class("sp-minus"u8); h.Class("sp-flow-more"u8); h.T("start.flow_over", ("month", StartFrame.Month(h, red.Month)), ("amount", amounts.Whole(h, red.Spending - red.Income, board.Currency))); h.Close(Tag.Span);
             }
             h.Close(Tag.P);
-            new MonthsChart(id, [.. months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], board.Currency, amounts).Write(ref h);
+            StartFrame.Plot(ref h, 190, cells, false, (ref Html w, int high) => new MonthsChart(id, [.. months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], board.Currency, amounts) { Height = high }.Write(ref w));
         }
-        StartFrame.More(ref h, "/analysis", "start.analysis");
+        if (cells is null or > StartFrame.Low) StartFrame.More(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Div);
         StartFrame.Close(ref h);
     }
 }
 
 /// <summary>The net worth over twelve months as a plate. With the amounts hidden it draws shares and its axis has no numbers.</summary>
-internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? title, string id) : IComponent
+internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? title, string id, int? cells = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -366,14 +391,14 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
                 points[i] = new(BudgetPieces.ShortMonth(h, from[i].Month), [from[i].Total is { } total ? Math.Max(0, amounts.Hidden ? (double)Math.Round(total / top * 100, 0) : (double)total) : double.NaN]);
             var german = h.Texts.Language == "de";
             var hidden = amounts.Hidden;
-            new Chart(id, [ChartSeries.Keyed("nav.wealth") with { Cat = 6 }], points)
+            StartFrame.Plot(ref h, 270, cells, false, (ref Html w, int high) => new Chart(id, [ChartSeries.Keyed("nav.wealth") with { Cat = 6 }], points)
             {
-                Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = 270, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
-            }.Write(ref h);
-            if (board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
-            if (board.PriceOf is { } old) { h.Open(Tag.P); h.Class("muted"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
+                Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = high, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
+            }.Write(ref w));
+            if (board.WorthComputed) StartFrame.Note(ref h, h.Plain("start.worth_computed"));
+            if (board.PriceOf is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h.Texts, old));
         }
-        StartFrame.More(ref h, "/wealth", "nav.wealth");
+        if (cells is null or > StartFrame.Low) StartFrame.More(ref h, "/wealth", "nav.wealth");
         h.Close(Tag.Div);
         StartFrame.Close(ref h);
     }

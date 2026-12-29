@@ -21,6 +21,11 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
     /// <summary>Shown in a narrow column (beside a booking): the rows keep their two lines.</summary>
     public bool Narrow { get; init; }
 
+    /// <summary>The last day the address asks for; null: no end. A period that is over ends the months and is what the average is over, not today.</summary>
+    public DateOnly? Until { get; init; }
+
+    private DateOnly End => Until < today ? Until.Value : today;
+
     private string Href(bool wholeRange, string? after = null)
     {
         var pairs = keep.Select(p => p.Name + "=" + Uri.EscapeDataString(p.Value)).ToList();
@@ -47,7 +52,8 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         Figures(ref h, math, currency);
         if (other > 0) { new Muted(new Piece((ref Html mw) => { mw.Plural("overview.other_currencies", (int)Math.Min(other, int.MaxValue)); })).Write(ref h); }
         Months(ref h, math, currency);
-        Comparison(ref h, math, currency);
+        // this month beside the others: only where this month is part of what is shown
+        if (End.Year == today.Year && End.Month == today.Month) Comparison(ref h, math, currency);
         Flow(ref h, currency);
         Rows(ref h);
         h.Close(Tag.Div);
@@ -57,13 +63,13 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         new NumberStrip("overview.numbers",
             new NumberBox("chart", PlanText.Money(h, math.Total, currency), "overview.total"),
             new NumberBox("list", (int)Math.Min(math.Count, int.MaxValue), "overview.count"),
-            new NumberBox("clock", PlanText.Money(h, math.AveragePerMonth(today), currency), "overview.average")).Write(ref h);
+            new NumberBox("clock", PlanText.Money(h, math.AveragePerMonth(End), currency), "overview.average")).Write(ref h);
 
     private void Months(ref Html h, OverviewMath math, string currency)
     {
         var names = new string[MonthKeys.Length];
         for (var i = 0; i < names.Length; i++) names[i] = h.Plain(MonthKeys[i]);
-        var bars = math.Bars(today, all);
+        var bars = math.Bars(End, all);
         // a bar is how much money moved in the month: the amount without its sign (spending is a negative sum)
         var points = bars.Select(b =>
         {

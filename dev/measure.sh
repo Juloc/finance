@@ -124,9 +124,11 @@ acc_make() {
 }
 code=$("${compose[@]}" logs app 2>/dev/null | grep -io 'setup code[^A-Za-z0-9]*[A-Za-z0-9-]*' | tail -1 | grep -o '[A-Za-z0-9-]*$')
 password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
-[ "$(form /setup --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode "password=$password")" = 200 ] || { echo "FAIL  setup"; exit 1; }
+# the account step of the setup page: a name and a password; where the installation asks for a second factor its first code follows (the secret stands on the answer once)
+done_as=$(form /setup --data-urlencode step=account --data-urlencode way=password --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode "password=$password")
 secret=$(python3 -c 'import re, sys; m = re.search(r"<code class=\"secret[^\"]*\">([^<]+)</code>", open(sys.argv[1], encoding="utf-8").read()); print(m.group(1).replace(" ", "") if m else "")' "$work/page")
-[ "$(form /setup --data-urlencode step=2 --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode saved=1 --data-urlencode "totp=$(totp "$secret")")" = 303 ] || { echo "FAIL  setup: the first code"; exit 1; }
+if [ "$done_as" = 200 ] && [ -n "$secret" ]; then done_as=$(form /setup --data-urlencode step=totp --data-urlencode "code=$code" --data-urlencode user=measure --data-urlencode saved=1 --data-urlencode "totp=$(totp "$secret")"); fi
+[ "$done_as" = 200 ] || [ "$done_as" = 303 ] || { echo "FAIL  setup: HTTP $done_as"; exit 1; }
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$work/jar" "$base/accounts")" = 200 ] || { echo "FAIL  not signed in"; exit 1; }
 # nothing real is ever called by a script: the runner's first tick is a minute after the start, so the two outbound sources are switched off before it (a script that wants them points them at the fake bank)
 "${compose[@]}" exec -T db psql -U postgres -qAt -c "insert into instance_settings (key, value) values ('rates.enabled', 'false'), ('depot.price_source', '\"none\"') on conflict (key) do update set value = excluded.value" >/dev/null

@@ -64,7 +64,7 @@ public class ExportTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(8, zip.Lines("data/bookings.ndjson").Length);
         Assert.Equal(9, zip.Lines("csv/bookings.csv").Length);
         foreach (var kind in new[] { "accounts", "account_groups", "categories", "merchants", "category_rules", "collections", "contracts", "budgets", "budget_rests", "budget_accounts", "budget_categories", "loans", "loan_balances", "assets", "asset_valuations",
-                     "asset_debts", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows", "securities", "security_prices", "depot_trades", "net_worth_parts", "booking_lines", "booking_collections", "transfer_rules", "balances", "merchant_pictures", "merchant_spellings", "savings_goals", "savings_goal_steps" })
+                     "asset_debts", "asset_contracts", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows", "securities", "security_prices", "depot_trades", "net_worth_parts", "booking_lines", "booking_collections", "transfer_rules", "balances", "merchant_pictures", "merchant_spellings", "savings_goals", "savings_goal_steps" })
             Assert.NotEmpty(zip.Lines($"data/{kind}.ndjson"));
         Assert.Single(zip.Keys, k => k.StartsWith("pictures/"));
         Assert.Contains("README.txt", zip.Keys);

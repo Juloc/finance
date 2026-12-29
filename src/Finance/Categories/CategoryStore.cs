@@ -30,7 +30,7 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
     /// </summary>
     public async Task EnsureSeededAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
-        var language = (await db.QueryAsync("select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", r => r.IsDBNull(0) ? null : r.GetString(0), ct, userId)).FirstOrDefault();
+        var language = (await db.QueryAsync("select value #>> '{}' from person_settings where user_id = $1 and key = 'lang'", r => r.IsDBNull(0) ? null : r.GetString(0), ct, userId)).FirstOrDefault();
         var de = !string.Equals(language, "en", StringComparison.Ordinal);
         var now = time.GetUtcNow();
         if (await db.ExecAsync("insert into category_seeds (user_id, seeded_at, language) values ($1, $2, $3) on conflict (user_id) do nothing", ct, userId, now, de ? "de" : "en") == 0) return;

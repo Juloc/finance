@@ -1,8 +1,12 @@
+using Finance.Accounts;
 using Finance.Expected;
 using Finance.Forecast;
 using Finance.Transfers;
 
 namespace Finance.Owed;
+
+/// <summary>One thing that goes off or comes in on an account, with its amount and what is left after it, both in the account's currency; null when a currency has no rate (from there on nothing is known).</summary>
+public sealed record AheadLine(Finance.Forecast.Move Move, decimal? Amount, decimal? Left);
 
 /// <summary>An account that will not hold what goes off it: the first day it falls below zero and the most that is missing by the end of the look ahead, in its own currency.</summary>
 public sealed record ShortAccount(Guid AccountId, string Name, string Currency, DateOnly Day, decimal Missing);
@@ -28,33 +32,38 @@ public static class ShortAccounts
         return Finance.Free.FreeMoney.NextSalary(plan) is { } pay && pay.AddDays(-1) > least ? pay.AddDays(-1) : least;
     }
 
+    /// <summary>
+    /// What goes off and comes in on an account from today until <paramref name="end"/>, what has no day of its own left out; of one day what comes in stands first, so that the day counts as a whole (a salary and a
+    /// rent of one day do not run against one another). The one source of <see cref="Of"/> and of the page of one account.
+    /// </summary>
+    public static List<AheadLine> Lines(ForecastPlan plan, Guid accountId, StartFigure start, DateOnly end)
+    {
+        var lines = new List<AheadLine>();
+        decimal? left = start.Amount;
+        foreach (var (m, amount) in plan.Moves.Where(m => m.AccountId == accountId && m.InPlan && m.SpreadFrom is null && m.Source != ExpectedGenerator.BudgetSource && m.Day >= plan.Today && m.Day <= end)
+                     .Select(m => (m, Amount: plan.Book.Convert(m.Amount, m.Currency, start.Currency, plan.Today).Value is { } v ? decimal.Round(v.Amount, 2, MidpointRounding.AwayFromZero) : (decimal?)null))
+                     .OrderBy(x => x.m.Day).ThenByDescending(x => x.m.Amount > 0).ThenBy(x => x.m.Amount))
+        {
+            left += amount;
+            lines.Add(new(m, amount, left));
+        }
+        return lines;
+    }
+
     public static List<ShortAccount> Of(ForecastPlan plan)
     {
         var found = new List<ShortAccount>();
         var end = End(plan);
+        var named = AccountStore.Alone(plan.All);
         foreach (var a in plan.All.Where(a => a.Kind == "current" && ForecastService.Liquid(a) && !PaymentProviders.IsProviderAccount(a.Name, a.Institution)))
         {
             // an account in two currencies has no one figure to run out of
             if (plan.Starts.Where(s => s.AccountId == a.Id).ToList() is not [var start]) continue;
             if (start.AsOf is { } asOf && asOf < plan.Today.AddDays(-BalanceDays)) continue;
             if (start.Amount < 0) continue;                                          // overdrawn already: the person sees that, and it says nothing about what is to come
-            var known = true;
-            decimal Worth(Move m)
-            {
-                if (plan.Book.Convert(m.Amount, m.Currency, start.Currency, plan.Today).Value is { } v) return decimal.Round(v.Amount, 2, MidpointRounding.AwayFromZero);
-                known = false;
-                return 0;
-            }
-            var (running, lowest, first) = (start.Amount, 0m, (DateOnly?)null);
-            // the day as a whole: a salary and a rent of one day do not run against one another
-            foreach (var day in plan.Moves.Where(m => m.AccountId == a.Id && m.InPlan && m.SpreadFrom is null && m.Source != ExpectedGenerator.BudgetSource && m.Day >= plan.Today && m.Day <= end).GroupBy(m => m.Day).OrderBy(g => g.Key))
-            {
-                running += day.Sum(Worth);
-                if (running >= 0) continue;
-                first ??= day.Key;
-                if (running < lowest) lowest = running;
-            }
-            if (known && first is { } on) found.Add(new(a.Id, a.Name, start.Currency, on, -lowest));
+            var lines = Lines(plan, a.Id, start, end);
+            if (lines.Exists(l => l.Left is null) || lines.FirstOrDefault(l => l.Left < 0) is not { } first) continue;
+            found.Add(new(a.Id, named(a), start.Currency, first.Move.Day, -lines.Min(l => l.Left!.Value)));
         }
         return [.. found.OrderBy(s => s.Day).ThenBy(s => s.AccountId)];
     }

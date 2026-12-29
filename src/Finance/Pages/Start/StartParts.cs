@@ -26,11 +26,6 @@ internal static class StartText
     {
         new MoreLink(href, key, icon ?? Ic.Right).Write(ref h);
     }
-
-    public static void Open(ref Html h, string? cls = null)
-    {
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); if (cls is not null) h.Class(cls);
-    }
 }
 
 /// <summary>"Verfügbar": the money that is available now as one big figure, under it what is expected by the end of the month and the net worth, and the net worth of 90 days as a line. The whole card opens the forecast (or the wealth page when there is no forecast).</summary>
@@ -73,9 +68,13 @@ internal sealed class StartHero(StartAnswer a, Amounts amounts) : IComponent
 /// <summary>The hints as a row of chips under the hero: the sentence of the hint with its words filled in, a mark by its rank, and the link to where it is handled. A chip wraps to a second line and is never cut.</summary>
 internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amounts, int rows = 5) : IComponent
 {
+    /// <summary>The line about notifications on this device (<see cref="StartDeviceLine"/>); null for none.</summary>
+    public bool? DeviceLine { get; init; }
+
     public void Write(ref Html h)
     {
         StartWindows.Use(ref h, hints);
+        h.Open(Tag.Div); h.Class("sp-hints"u8);
         if (hints.Items.Count > 0)
         {
             // no swipe: a hint is read, and a strip cut its words off at the edge of a phone
@@ -89,6 +88,8 @@ internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amo
             new Chips("start.hints", [.. chips]) { Wrap = true }.Write(ref h);
         }
         if (hints.Incomplete) { new Muted("start.hints_incomplete").Write(ref h); }
+        if (hints.Items.Count > 0 && DeviceLine is { } shown) new StartDeviceLine(shown).Write(ref h);
+        h.Close(Tag.Div);
     }
 }
 
@@ -99,11 +100,11 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, Amounts amounts,
     {
         if (a.ThisMonth is not { } month) return;
         var f = month.Figures;
-        StartText.Open(ref h, "start-month");
+        StartFrame.Open(ref h, title ?? h.Plain("start.month_to_date").Replace("{month}", h.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture)), StringComparison.Ordinal), "start.month_to_date");
+        h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("start-month"u8);
         var (income, spending) = (PlanText.Num(f.Income.Amount), PlanText.Num(f.Spending.Amount));
         // three long figures do not stand side by side in a narrow card
         if (amounts.Whole(h, income, f.Income.Currency).Length > 8 || amounts.Whole(h, spending, f.Spending.Currency).Length > 8) h.Class("sp-figlong"u8);
-        new BlockTitle(new Piece((ref Html mw) => { if (title is not null) mw.Text(title); else mw.T("start.month_to_date", "month", mw.Plain("day.mon." + today.Month.ToString(CultureInfo.InvariantCulture))); })).Write(ref h);
         if (income > 0)
         {
             new Meter((double)Math.Min(100m, spending / income * 100m), 100)
@@ -133,7 +134,8 @@ internal sealed class StartMonth(StartAnswer a, DateOnly today, Amounts amounts,
         }
         if (a.Budgets.Count > 0) new RowList(a.Budgets.Select(b => Budget(b, amounts))).Write(ref h);
         StartText.Link(ref h, "/analysis", "start.analysis");
-        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+        StartFrame.Close(ref h);
     }
 
     private static string MonthRows(PeriodDto period, string direction, bool notSavings) =>
@@ -166,12 +168,21 @@ internal sealed class StartNext(StartAnswer a, DateOnly today, Amounts amounts, 
         StartFrame.Close(ref h);
     }
 
+    /// <summary>The day in two short lines, always as wide: which day it is (today, tomorrow, else the weekday) over its date, so every sign after it stands under the one before.</summary>
+    private void Day(ref Html h, DateOnly day)
+    {
+        h.Open(Tag.Span); h.Class("sn-day"u8);
+        h.Open(Tag.B); h.T((day.DayNumber - today.DayNumber) switch { 0 => "contracts.today", 1 => "contracts.tomorrow", -1 => "start.day_yesterday", _ => "wdays." + (day.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)day.DayOfWeek).ToString(CultureInfo.InvariantCulture) }); h.Close(Tag.B);
+        h.Open(Tag.Span); h.Text(BudgetPieces.Day(h, day)); h.Close(Tag.Span);
+        h.Close(Tag.Span);
+    }
+
     private IComponent Row(NextTile n)
     {
         var href = (n.Source == ExpectedGenerator.BudgetSource ? "/budgets/" : n.Source == ExpectedGenerator.PendingSource ? "/bookings/" : n.Source == ExpectedGenerator.PlannedSource ? "/planned/" : n.Source == ExpectedGenerator.CardSource ? "/accounts/" : "/contracts/") + n.RefId + (n.Source == ExpectedGenerator.CardSource ? CardWords.Part : "");
         var lead = new Piece((ref Html h) =>
         {
-            new DayLead(n.Day, today).Write(ref h);
+            Day(ref h, n.Day);
             new Lead(n.Source == ExpectedGenerator.BudgetSource ? "cart" : Ic.Clock).Write(ref h);
         });
         var sub = new Piece((ref Html h) =>

@@ -11,7 +11,7 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Planung › Verträge as the accepted draft "Verträge A" draws it (PAGES.md): at the right of a computer (on top of a phone) the fixed costs, at the left what needs the person, then the search, the order, the filters and the list in groups,
-/// the income and the folded ended ones. Everything is in the address and works without script; with script (<c>ContractsPage.js</c>) it changes in place. Every figure is a figure of the services.
+/// the income and the folded ended ones. Everything is in the address and works without script; a choice, a filter and the search load the page with that address (his rule 43). Every figure is a figure of the services.
 /// </summary>
 internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, bool allNeeds, bool write, DateOnly today) : IComponent
 {
@@ -54,7 +54,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Open(Tag.H2); h.Class("vt-ct"u8); h.T("contracts.needs"); h.Open(Tag.Span); h.Class("vt-count"u8); h.Number(hints.Count); h.Close(Tag.Span); h.Close(Tag.H2);
         if (hints.Count > NeedsShown)
         {
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("ghost"u8); h.Set(Attr.Data("vt"), "1"); h.Set(Attr.Href, ContractsAddress.Href(query, !allNeeds));
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Class("ghost"u8); h.Set(Attr.Href, ContractsAddress.Href(query, !allNeeds));
             h.T(allNeeds ? "contracts.needs_less" : "contracts.needs_all");
             Icon.WriteSmall(ref h, allNeeds ? Ic.Up : Ic.Down);
             h.Close(Tag.A);
@@ -151,7 +151,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             h.Open(Tag.Li);
             if (s.Category is { } key)
             {
-                h.Open(Tag.A); h.Class("vt-cat"u8); h.Class("cat-" + (colour % 10).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.Data("vt"), "1");
+                h.Open(Tag.A); h.Class("vt-cat"u8); h.Class("cat-" + (colour % 10).ToString(CultureInfo.InvariantCulture));
                 if (pressed) h.Set(Attr.Of("aria-current"), "true");
                 h.Set(Attr.Href, ContractsAddress.Href(query with { CategoryIds = pressed ? null : key.ToString("D") }, allNeeds));
             }
@@ -208,7 +208,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
             else
             {
                 h.Open(Tag.P); h.Class("vt-none"u8); h.T("contract.none_here");
-                h.Text(" "); h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Data("vt"), "1"); h.Set(Attr.Href, ContractsAddress.Path); h.T("contracts.reset"); h.Close(Tag.A);
+                h.Text(" "); h.Open(Tag.A); h.Class("btn"u8); h.Class("sm"u8); h.Set(Attr.Href, ContractsAddress.Path); h.T("contracts.reset"); h.Close(Tag.A);
                 h.Close(Tag.P);
             }
         }
@@ -414,7 +414,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Open(Tag.Div); h.Class("vt-bar"u8); bar.Write(ref h); h.Close(Tag.Div);
         if (bar.Filtered)
         {
-            h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("vt-reset"u8); h.Set(Attr.Data("vt"), "1"); h.Set(Attr.Href, bar.ResetHref);
+            h.Open(Tag.A); h.Class("btn"u8); h.Class("ghost"u8); h.Class("icon-only"u8); h.Class("vt-reset"u8); h.Set(Attr.Href, bar.ResetHref);
             h.AttrT(Attr.AriaLabel, "contracts.reset_filters"); h.AttrT(Attr.Title, "contracts.reset_filters"); Icon.WriteSmall(ref h, Ic.X);
             h.Close(Tag.A);
         }

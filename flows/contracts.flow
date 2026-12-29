@@ -1,4 +1,4 @@
-# Verträge: a hint is answered and the answer taken back; the search narrows the list in place and says so in the address; the page of a contract opens.
+# Verträge: a hint is answered and the answer taken back; the search goes on Enter and says so in the address; the page of a contract opens.
 open /contracts
 expect text Cancel Fitness Beispiel?
 press Keeps running
@@ -9,6 +9,7 @@ expect text Cancel Fitness Beispiel?
 press Show all
 expect text Show less
 fill Search contracts = Internet
+press key Enter
 expect no text Haftpflicht Beispiel
 expect text Internet Beispiel
 open /contracts?group=category
