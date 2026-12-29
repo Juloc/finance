@@ -182,6 +182,7 @@ if [ -z "$shard" ] && [ ${#failed[@]} -eq 0 ]; then
     warn_lines "$logs/index-stale.txt"
     step "sync guard" scripts/test-sync-guard.sh
     step "lift apps" scripts/test-lift-apps.sh
+    step "check-gh script" scripts/test-check-gh.sh
     # --part guards: the workflow runs it in its own job (new-app)
     [ "$part" = guards ] || step "new app" scripts/test-new-app.sh
     step "migration" scripts/test-migrate.sh
