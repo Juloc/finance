@@ -3788,6 +3788,7 @@ notice.bank = A bank connection needs you
 notice.bank_n = {n} bank connections need you
 notice.bank_sub = Until then no new bookings arrive.
 booking.loan_split = of which interest {interest} · principal {principal}
+booking.repaid = Interest only; {principal} repaid counts as set aside
 analysis.debt_paid = Debt paid down
 analysis.what = What for
 analysis.left = left over

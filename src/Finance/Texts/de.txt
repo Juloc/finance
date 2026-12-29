@@ -3788,6 +3788,7 @@ notice.bank = Eine Bankverbindung braucht dich
 notice.bank_n = {n} Bankverbindungen brauchen dich
 notice.bank_sub = Bis dahin kommen keine neuen Buchungen.
 booking.loan_split = davon Zinsen {interest} · Tilgung {principal}
+booking.repaid = Nur Zinsen; {principal} Tilgung gelten als zurückgelegt
 analysis.debt_paid = Schulden abgebaut
 analysis.what = Wofür
 analysis.left = übrig

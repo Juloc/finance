@@ -49,7 +49,8 @@ public sealed class AnswerAsk(AskAnswers answers) : Service<AskPlans, AskAnswer[
     protected override async ValueTask<Result<AskAnswer[]>> Run(Call<AskPlans> c)
     {
         var list = new AskAnswer[c.In.Plans.Length];
-        for (var i = 0; i < list.Length; i++) list[i] = await answers.OfAsync(c.Sql, c.UserId, c.In.Plans[i], c.Ct);
+        var repaid = await AskAnswers.RepaidAsync(c.Sql, c.UserId, c.In.Plans, c.Ct);
+        for (var i = 0; i < list.Length; i++) list[i] = await answers.OfAsync(c.Sql, c.UserId, c.In.Plans[i], repaid, c.Ct);
         return list;
     }
 }

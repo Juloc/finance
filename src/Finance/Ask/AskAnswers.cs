@@ -10,7 +10,11 @@ using Base.Core;
 namespace Finance.Ask;
 
 /// <summary>A booking an answer shows, with the amount it counts.</summary>
-public sealed record AskBooking(Guid Id, DateOnly? Day, string Who, decimal Amount, string Currency);
+public sealed record AskBooking(Guid Id, DateOnly? Day, string Who, decimal Amount, string Currency)
+{
+    /// <summary>The principal of a loan payment that <see cref="Amount"/> leaves out (ARCHITECTURE 15.12); else null.</summary>
+    public decimal? Repaid { get; init; }
+}
 
 /// <summary>
 /// The answer to a plan. <see cref="Figure"/> is null when there is nothing to show (no such booking). <see cref="Query"/> is the filter of the page that lists exactly the bookings behind the figure, <see cref="Total"/> is that page's total.
@@ -39,7 +43,7 @@ public sealed record AskAnswer(AskPlan Plan)
 }
 
 /// <summary>
-/// Runs a plan through the reads the pages have: the bookings behind a figure (<see cref="OverviewRead"/> with the analysis' counted rows, so transfers, refunds, split bookings and savings count as there) and the fixed costs of
+/// Runs a plan through the reads the pages have: the bookings behind a figure (<see cref="OverviewRead"/> with the analysis' counted rows, so transfers, refunds, split bookings, savings and loan payments count as there) and the fixed costs of
 /// Verträge. Every statement names the person. The figure is the one of the page the answer links to, because it is read by that page's own read with that page's own filter.
 /// </summary>
 public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, SharedPlanning shared, TimeProvider time)
@@ -49,7 +53,11 @@ public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, Sha
     public static BookingsQuery QueryOf(AskPlan p, DateOnly? from, DateOnly? to) => new(Q: p.Text, Direction: p.Direction, From: from, To: to, CategoryIds: p.Categories, NoFuture: true, Counted: true,
         NotSavings: p.Direction == "out" && p.Categories is null, Min: p.Min, Max: p.Max);
 
-    public async Task<AskAnswer> OfAsync(SqlScope sql, Guid userId, AskPlan plan, CancellationToken ct)
+    /// <summary>What the loan payments repay, read once for all the plans of a page; nothing when none of them asks for money that went out.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, decimal>> RepaidAsync(SqlScope sql, Guid userId, IReadOnlyList<AskPlan> plans, CancellationToken ct) =>
+        plans.Any(p => p.Direction == "out" && p.Kind is not (AskPlan.Nothing or AskPlan.Contracts)) ? await OverviewRepaid.LoadAsync(sql, userId, null, null, ct) : OverviewRepaid.None;
+
+    public async Task<AskAnswer> OfAsync(SqlScope sql, Guid userId, AskPlan plan, IReadOnlyDictionary<Guid, decimal> repaid, CancellationToken ct)
     {
         var answer = new AskAnswer(plan);
         if (plan.Kind == AskPlan.Nothing) return answer;
@@ -57,7 +65,7 @@ public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, Sha
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var query = QueryOf(plan, plan.From, plan.To);
         var byAmount = plan.Kind == AskPlan.Largest;
-        if (await OverviewRead.LoadAsync(sql, budgets, userId, new OverviewQuery(query) { ByAmount = byAmount }, ct) is not { Ok: true, Value: var view }) return answer with { Gone = true };
+        if (await OverviewRead.LoadAsync(sql, budgets, userId, new OverviewQuery(query) { ByAmount = byAmount }, ct, repaid) is not { Ok: true, Value: var view }) return answer with { Gone = true };
         var booked = view.Rows.Where(b => b.Status == "booked" && b.Day is not null).ToList();
         var currency = OverviewMath.MainCurrency(view);
         var math = new OverviewMath(view.Months, currency);
@@ -80,7 +88,7 @@ public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, Sha
         if (plan.Kind == AskPlan.Compare)
         {
             var earlier = QueryOf(plan, plan.CompareFrom, plan.CompareTo);
-            if (await OverviewRead.LoadAsync(sql, budgets, userId, new OverviewQuery(earlier), ct) is not { Ok: true, Value: var then }) return answer with { Gone = true };
+            if (await OverviewRead.LoadAsync(sql, budgets, userId, new OverviewQuery(earlier), ct, repaid) is not { Ok: true, Value: var then }) return answer with { Gone = true };
             var other = new OverviewMath(then.Months, math.Any ? currency : OverviewMath.MainCurrency(then));
             return answer with
             {
@@ -102,7 +110,7 @@ public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, Sha
         return all.Count < 2 ? [] : [.. all.TakeLast(MostMonths).Select(b => (b.Month, b.Sum))];
     }
 
-    private static AskBooking Booking(BookingDto b) => new(b.Id, b.Day, CounterpartyName.Shown(b.Names?.Merchant, b.Counterparty is { Length: > 0 } who ? who : b.PurposeShown), b.Value, b.Currency);
+    private static AskBooking Booking(BookingDto b) => new(b.Id, b.Day, CounterpartyName.Shown(b.Names?.Merchant, b.Counterparty is { Length: > 0 } who ? who : b.PurposeShown), b.Value, b.Currency) { Repaid = b.Repaid };
 
     private async Task<AskAnswer> ContractsAsync(SqlScope sql, Guid userId, AskAnswer answer, CancellationToken ct)
     {

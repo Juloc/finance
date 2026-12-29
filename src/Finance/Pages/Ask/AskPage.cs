@@ -201,7 +201,7 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         if (a.Bookings.Count > 0)
         {
             var rows = new List<ResultRow>();
-            foreach (var x in a.Bookings) rows.Add(new ResultRow(null, new Text(x.Who), x.Day is { } day ? new Text(PlanText.Day(day)) : null, new Text(PlanText.Money(h, x.Amount, x.Currency)), "/bookings/" + x.Id.ToString("D")));
+            foreach (var x in a.Bookings) rows.Add(new ResultRow(null, new Text(x.Who), When(h, x), new Text(PlanText.Money(h, x.Amount, x.Currency)), "/bookings/" + x.Id.ToString("D")));
             facts.Add(new ResultPart(a.Plan.Kind == AskPlan.Largest ? "ask.bookings.largest" : "ask.bookings", new ResultRows(rows)) { Bare = true });
         }
         if (a.Plan.Kind == AskPlan.Contracts) links.Add(new LinkButton("/contracts", "ask.to_contracts", ButtonKind.Quiet) { IconName = Ic.Right });
@@ -214,6 +214,14 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
             var others = (int)Math.Min(a.Others, int.MaxValue);
             new Muted(new Piece((ref Html w) => w.Plural("overview.other_currencies", others))).Write(ref h);
         }
+    }
+
+    private static IComponent? When(in Html h, AskBooking x)
+    {
+        var day = x.Day is { } d ? PlanText.Day(d) : "";
+        if (x.Repaid is not { } repaid) return day.Length == 0 ? null : new Text(day);
+        var why = h.Plain("booking.repaid").Replace("{principal}", PlanText.Money(h, repaid, x.Currency), StringComparison.Ordinal);
+        return new Text(day.Length == 0 ? why : day + " · " + why);
     }
 
     private static ResultFigure[] Figures(in Html h, AskAnswer a)

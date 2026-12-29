@@ -18,11 +18,14 @@ public static class OverviewRead
 
     /// <summary>
     /// What the <i>counted</i> rows of the analysis keep of each booking (a split booking counts its lines, a refund counts against the category it refunds), per booking, read ONCE for the set: the filters of the address on the rows
-    /// themselves, as <see cref="BookingStore.Conditions"/> says them. Empty (a constant false) when the set is not the counted one.
+    /// themselves, as <see cref="BookingStore.Conditions"/> says them. Empty (a constant false) when the set is not the counted one. A loan payment counts without what it repays (<c>$28</c> its booking, <c>$29</c> the principal; <see cref="OverviewRepaid"/>),
+    /// as in the analysis: not for a payment split into lines, nor in a savings category.
     /// </summary>
     private const string Kept =
         """
-        cr as materialized (select cr.booking_id, sum(cr.amount) as amt from counted_rows cr
+        cr as materialized (select cr.booking_id, sum(cr.amount + coalesce(l.principal, 0)) as amt from counted_rows cr
+                            left join unnest($28::uuid[], $29::numeric[]) as l(booking_id, principal) on l.booking_id = cr.booking_id and cr.line_id is null and cr.original_account_id is null
+                              and (cr.category_id is null or cr.category_id not in (select id from savings))
                             where $19 and cr.user_id = $1 and cr.status = 'booked'
                               and ($8::date is null or cr.day >= $8) and ($9::date is null or cr.day <= $9)   -- the period first: the view is costly over all the years
                               and ($10::uuid[] is null or cr.category_id in (select id from wanted))
@@ -63,7 +66,11 @@ public static class OverviewRead
     /// <summary>The filter of the set an address names: all of it, with the future and the pending rows (no split between the past and the future).</summary>
     public static BookingFilter FilterOf(BookingsQuery q) => q.Filter(DateOnly.MinValue) with { Part = null, Today = null };
 
-    public static async Task<Result<OverviewView>> LoadAsync(SqlScope sql, Finance.Budgets.BudgetStore budgets, Guid userId, OverviewQuery query, CancellationToken ct)
+    /// <summary>The arguments of the statements that read <see cref="Sums"/> or the rows: those of the list, then what the loan payments repay.</summary>
+    internal static object?[] WithRepaid(object?[] args, IReadOnlyDictionary<Guid, decimal> repaid) => [.. args, repaid.Keys.ToArray(), repaid.Values.ToArray()];
+
+    /// <param name="repaid">What the loan payments repay, when the caller has read it for several sets; null: read here when the set can hold them.</param>
+    public static async Task<Result<OverviewView>> LoadAsync(SqlScope sql, Finance.Budgets.BudgetStore budgets, Guid userId, OverviewQuery query, CancellationToken ct, IReadOnlyDictionary<Guid, decimal>? repaid = null)
     {
         var q = query.Filter;
         if (q.Check() is { } wrong) return wrong;
@@ -94,6 +101,8 @@ public static class OverviewRead
             if (await budgets.BookingIdsAsync(sql, userId, budget, null, ct) is not { } counted) return Error.NotFound();
             filter = filter with { Ids = counted, Counted = true };
         }
+        // a budget counts a payment whole, so its set does too
+        var loans = query.BudgetId is not null || !OverviewRepaid.CanHold(q) ? OverviewRepaid.None : repaid ?? await OverviewRepaid.LoadAsync(sql, userId, q.From, q.To, ct);
         var (afterDay, afterId) = BookingCursor.Parse(query.After);
         var batch = sql.Batch();
         var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select id, name from categories where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, c) : null;
@@ -102,7 +111,7 @@ public static class OverviewRead
         var merchant = q.MerchantId is { } m ? batch.Add("select 1 from merchants where user_id = $1 and id = $2", r => r.GetInt32(0), userId, m) : null;
         var collection = q.CollectionId is { } col ? batch.Add("select name from collections where user_id = $1 and id = $2", r => r.GetString(0), userId, col) : null;
         var contractAsked = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
-        object?[] Args(int limit, Guid? id = null, DateOnly? day = null) => BookingStore.Arguments(userId, q.AccountId, id, day, limit, filter);
+        object?[] Args(int limit, Guid? id = null, DateOnly? day = null) => WithRepaid(BookingStore.Arguments(userId, q.AccountId, id, day, limit, filter), loans);
         var figures = batch.Add(Figures, r => (Kind: r.GetString(0), Name: r.GetString(1), Month: r.IsDBNull(2) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(2), Currency: r.GetString(3), Sum: r.GetDecimal(4), Count: r.GetInt64(5)), Args(1));
         // the largest first: what is spent is the most negative, what came in the most positive
         var largest = q.Direction == "in" ? "desc" : "asc";
@@ -115,7 +124,12 @@ public static class OverviewRead
                page as (select {BookingStore.Columns}, case when $19 then coalesce(k.amt, 0) else amount end as camt, {number} as n from bookings left join cr k on k.booking_id = bookings.id where {BookingStore.Conditions} and {BookingsRead.CursorOlder}
                order by {inner} limit $5)
              {BookingsRead.Joined} order by {outer}
-             """, r => BookingsRead.ReadRowAt(r, 28) with { Value = r.GetDecimal(26) }, Args(PageRows + 1, afterId, afterDay));
+             """, r =>
+             {
+                 var row = BookingsRead.ReadRowAt(r, 28);
+                 var counted = r.GetDecimal(26);
+                 return row with { Value = counted, Repaid = loans.TryGetValue(row.Id, out var p) && counted == row.Value + p ? p : null };
+             }, Args(PageRows + 1, afterId, afterDay));
         await batch.RunAsync(ct);
 
         // a category, account, merchant, collection or contract that is not the person's own is "not found", never an empty overview (DATA-03)
