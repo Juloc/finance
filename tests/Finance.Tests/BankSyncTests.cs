@@ -274,15 +274,16 @@ public class BankSyncTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_cancelled_payment_is_no_fault_but_a_row_that_cannot_be_read_leaves_the_read_incomplete()
     {
         FinanceApp.SkipIfMissing();
+        var recent = DateOnly.FromDateTime(DateTime.Now).AddDays(-2).ToString("yyyy-MM-dd");     // a row that is long gone is let go of even then (PendingStaysTests)
         var link = await LinkedAsync(app);
-        Rows(app, Tx("ER-P", "2026-11-21", -9m, "Kino Beispiel", "PDNG"));
+        Rows(app, Tx("ER-P", recent, -9m, "Kino Beispiel", "PDNG"));
         await SyncAsync(app, link);
 
         Rows(app, Tx("ER-C", "2026-11-20", -3m, status: "CNCL"));
         var cancelled = await SyncAsync(app, link);
         Assert.Equal(("success", 1, 1), (cancelled.Result, Count(cancelled, "resolved"), cancelled.Counts.GetProperty("refused").GetProperty(Finance.Banks.EnableBanking.EbRows.StatusRefused).GetInt32()));
 
-        Rows(app, Tx("ER-Q", "2026-11-21", -9m, "Kino Beispiel", "PDNG"));         // another key: the first is remembered as one the bank dropped
+        Rows(app, Tx("ER-Q", recent, -9m, "Kino Beispiel", "PDNG"));         // another key: the first is remembered as one the bank dropped
         await SyncAsync(app, link);
         var unreadable = Tx("ER-X", "2026-11-20", -3m);
         unreadable["transaction_amount"]!["amount"] = "viel";
@@ -537,9 +538,10 @@ public class BankSyncTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task A_key_twice_in_one_read_across_pages_leaves_the_read_incomplete_and_resolves_nothing()
     {
         FinanceApp.SkipIfMissing();
+        var recent = DateOnly.FromDateTime(DateTime.Now).AddDays(-2).ToString("yyyy-MM-dd");     // a row that is long gone is let go of even then (PendingStaysTests)
         var link = await LinkedAsync(app);
         app.Bank.PageSize = 1;
-        Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-P", "2026-11-21", -9m, "Kino Beispiel", "PDNG"));
+        Rows(app, Tx("ER-1", "2026-11-20", -12.5m), Tx("ER-P", recent, -9m, "Kino Beispiel", "PDNG"));
         await SyncAsync(app, link);
 
         // the bank repeats a reference on its third page and no longer reports the pending row: that cannot be told from a row it did not reach

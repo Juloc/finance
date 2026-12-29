@@ -70,7 +70,7 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
             $"""
              select b.id, w.rating, coalesce(m.name, ''), b.counterparty, b.purpose, b.status, b.amount, b.currency, b.day, b.contract_id is not null, b.is_transfer or b.transfer_id is not null,
                     b.is_ignored, b.refund_of_id is not null, b.category_id, a.in_spending,
-                    coalesce((select sum(r.amount) from bookings r where r.user_id = $1 and r.refund_of_id = b.id and r.currency = b.currency and r.status = 'booked' and not r.is_ignored and not r.is_transfer), 0),
+                    coalesce((select sum(k.amount) from bookings r join counted_rows k on k.user_id = $1 and k.booking_id = r.id where r.user_id = $1 and r.refund_of_id = b.id and r.currency = b.currency and r.status = 'booked'), 0),
                     b.account_id, b.note,
                     (select c.name from booking_collections m join collections c on c.user_id = $1 and c.id = m.collection_id where m.user_id = $1 and m.booking_id = b.id order by c.name limit 1)
              from {answers}

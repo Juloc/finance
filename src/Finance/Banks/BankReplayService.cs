@@ -51,7 +51,7 @@ public sealed class BankReplayService(BankSyncStore store, SourceStore dumps, Ib
         {
             counts.Add("pages");
             // every answer is its own read: the same row in two answers is the same booking, not a bank that repeats itself
-            var read = new BankIngest.ReadState();
+            var read = new BankIngest.ReadState { Past = true };
             IReadOnlyList<KeyedRow> rows;
             IReadOnlyDictionary<string, int> refused;
             if (fints) (rows, refused) = FinTsRows.Read(FinTsResponseParser.TransactionsOfRaw(answer.Body), target.AccountId.ToString(), tokens, read);

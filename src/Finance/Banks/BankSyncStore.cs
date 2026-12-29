@@ -250,24 +250,45 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
 
     // ---- after a read
 
+    /// <summary>How far back a bank is asked about a row that is still pending (days). No bank holds a payment longer, and few give more.</summary>
+    public const int OldestAsked = 90;
+
+    /// <summary>How old a pending row is before a read that could not read every row may let go of it (days).</summary>
+    public const int SurelyGone = 14;
+
+    /// <summary>The day of a pending row; one the bank gave no day has the day it was first seen.</summary>
+    private const string PendingDay = "coalesce(b.day, b.first_seen_at::date)";
+
+    /// <summary>
+    /// From when a read has to ask so that every open pending row is inside its window: <paramref name="from"/>, or the day of the oldest one when that is
+    /// earlier, at most <see cref="OldestAsked"/> days back. Without this a row that stays pending longer than the overlap was never asked about again.
+    /// </summary>
+    public async Task<DateOnly?> WindowAsync(Guid userId, Guid accountId, DateOnly? from, DateOnly today, CancellationToken ct)
+    {
+        if (from is not { } usual) return null;
+        var oldest = await db.ScalarAsync<DateOnly?>($"select min({PendingDay}) from bookings b where b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_at is null and {PendingDay} >= $3", ct, userId, accountId, today.AddDays(-OldestAsked));
+        return oldest is { } day && day < usual ? day : usual;
+    }
+
     /// <summary>
     /// After a <b>complete</b> read (ARCHITECTURE 6.6, step 2): the pending rows of the account that the read did not see and that lie inside its window
-    /// (<paramref name="from"/>: no window means every pending row; a row with no day is outside a window) are resolved. One nobody touched is deleted and
-    /// remembered by its key; one a person worked on stays and is marked <c>ended_at</c>.
+    /// (<paramref name="from"/>: no window means every pending row) are resolved, and those too old for any bank to answer for (<see cref="OldestAsked"/>).
+    /// A row the bank gave no day has the day it was first seen. After a read that reached the end but had rows it could not read, only the ones before
+    /// <paramref name="until"/> go. One nobody touched is deleted and remembered by its key; one a person worked on stays and is marked <c>ended_at</c>.
     /// </summary>
-    public Task<(int Resolved, int Ended)> ResolvePendingAsync(Guid userId, Guid accountId, IReadOnlyCollection<string> seen, DateOnly? from, CancellationToken ct) =>
+    public Task<(int Resolved, int Ended)> ResolvePendingAsync(Guid userId, Guid accountId, IReadOnlyCollection<string> seen, DateOnly? from, DateOnly today, DateOnly? until, CancellationToken ct) =>
         db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
             var now = time.GetUtcNow();
-            const string Dropped = "b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null and b.key <> all($3) and ($4::date is null or b.day >= $4)";
+            const string Dropped = "b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null and b.key <> all($3) and ($4::date is null or " + PendingDay + " >= $4 or " + PendingDay + " < $6) and ($7::date is null or " + PendingDay + " < $7)";
             var resolved = (long)(await conn.Cmd(tx,
                 $"""
                  with gone as (delete from bookings b where {Dropped} and {BookingStore.Untouched("b")} returning b.id, b.key),
                  remembered as (insert into booking_successors (user_id, old_id, account_id, old_key, at) select $1, id, $2, key, $5 from gone returning 1)
                  select count(*) from remembered
-                 """, userId, accountId, seen.ToArray(), from, now).ExecuteScalarAsync(ct))!;
-            var ended = await conn.ExecAsync(tx, $"update bookings b set ended_at = $5 where {Dropped} and b.ended_at is null and not ({BookingStore.Untouched("b")})", ct, userId, accountId, seen.ToArray(), from, now);
+                 """, userId, accountId, seen.ToArray(), from, now, today.AddDays(-OldestAsked), until).ExecuteScalarAsync(ct))!;
+            var ended = await conn.ExecAsync(tx, $"update bookings b set ended_at = $5 where {Dropped} and b.ended_at is null and not ({BookingStore.Untouched("b")})", ct, userId, accountId, seen.ToArray(), from, now, today.AddDays(-OldestAsked), until);
             return ((int)resolved, ended);
         }, ct);
 
@@ -282,7 +303,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
             var now = time.GetUtcNow();
             var pending = await QueryAsync(conn, tx,
-                $"select b.id, b.amount, b.currency, b.day, b.counterparty_norm, b.first_seen_at, b.key, {BookingStore.Untouched("b")} from bookings b where b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null and b.day is not null",
+                $"select b.id, b.amount, b.currency, {PendingDay}, b.counterparty_norm, b.first_seen_at, b.key, {BookingStore.Untouched("b")} from bookings b where b.user_id = $1 and b.account_id = $2 and b.status = 'pending' and b.ended_by_id is null",
                 r => (Candidate: new PendingCandidate(r.GetGuid(0), r.GetDecimal(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetString(4), r.Time(5)), Key: r.GetString(6), Untouched: r.GetBoolean(7)), userId, accountId);
             if (pending.Count == 0) return (0, 0);
             var booked = await QueryAsync(conn, tx,

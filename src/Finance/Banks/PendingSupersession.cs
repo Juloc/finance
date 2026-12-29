@@ -16,7 +16,7 @@ public sealed record BookedCandidate(Guid Id, decimal Amount, string Currency, D
 /// midnight, and card payments are booked a few days late), never further;</item>
 /// <item>the same counterparty: the first word of the normalised name, at least three letters; empty means "unclear" and never matches;</item>
 /// <item>the booking was <b>not</b> first seen before the pending row: a booking that was there already cannot be the end of a pending row that came
-/// later (yesterday's coffee and today's).</item>
+/// later (yesterday's coffee and today's). The rows of one read are written page by page, so a few minutes count as the same moment.</item>
 /// </list>
 /// A booking replaces at most one pending row. The oldest pending row chooses first and takes the nearest booking, each with the id as the last
 /// criterion, so two runs decide the same.
@@ -24,6 +24,7 @@ public sealed record BookedCandidate(Guid Id, decimal Amount, string Currency, D
 public static class PendingSupersession
 {
     private const int DaysBefore = 1, DaysAfter = 10, MinimumWordLength = 3;
+    private static readonly TimeSpan SameRead = TimeSpan.FromMinutes(10);
 
     public static IReadOnlyList<(Guid PendingId, Guid BookedId)> Pair(IReadOnlyList<PendingCandidate> pending, IReadOnlyList<BookedCandidate> booked)
     {
@@ -44,7 +45,7 @@ public static class PendingSupersession
     {
         if (pending.Amount != booked.Amount || !string.Equals(pending.Currency, booked.Currency, StringComparison.OrdinalIgnoreCase)) return false;
         var distance = booked.Date.DayNumber - pending.Date.DayNumber;
-        if (distance < -DaysBefore || distance > DaysAfter || booked.FirstSeenAt < pending.FirstSeenAt) return false;
+        if (distance < -DaysBefore || distance > DaysAfter || booked.FirstSeenAt < pending.FirstSeenAt - SameRead) return false;
         return FirstWord(pending.Counterparty) is { } word && string.Equals(word, FirstWord(booked.Counterparty), StringComparison.Ordinal);
     }
 

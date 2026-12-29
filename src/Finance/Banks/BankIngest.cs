@@ -40,7 +40,10 @@ public static class BankIngest
     {
         private readonly Dictionary<string, int> _seen = new(StringComparer.Ordinal);
         public int Next(string material) => _seen[material] = _seen.GetValueOrDefault(material) + 1;
-        public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
+        /// <summary>Every key planned so far, and whether its payment came as booked.</summary>
+        public Dictionary<string, bool> Keys { get; } = new(StringComparer.Ordinal);
+        /// <summary>The rows come from a kept answer of the past: what was pending then says nothing about today, so it adds no row and unbooks none.</summary>
+        public bool Past { get; init; }
         public HashSet<string> UnreferencedMaterials { get; } = new(StringComparer.Ordinal);
     }
 
@@ -72,16 +75,24 @@ public static class BankIngest
     /// What happens to each row, against the stored rows named by key (the page's keys and alternative keys) and the pending keys a booking replaced
     /// in the last 90 days: <b>same</b> (nothing differs, so nothing is written), <b>update</b> (the bank's fields differ, or the row has a copy to
     /// merge), <b>upgrade</b> (an <c>er:</c> row whose <c>fp:</c> row is stored and no row has the <c>er:</c> key: the row is re-keyed in place and the
-    /// id stays), <b>skip</b> (a pending key a booking replaced), <b>duplicate</b> (a key twice in one read, on one page or on two), else <b>insert</b>.
+    /// id stays), <b>skip</b> (a pending key a booking replaced, or a row still listed as pending whose booking is in the same read), <b>duplicate</b> (a
+    /// key twice in one read with the same status, on one page or on two), else <b>insert</b>. A key that was pending on an earlier page and is booked on
+    /// this one is the booking of that row.
     /// </summary>
     public static IReadOnlyList<BankPlanItem> Plan(IReadOnlyList<KeyedRow> rows, IReadOnlyDictionary<string, StoredBankRow> stored, IReadOnlySet<string> remembered, ReadState read)
     {
         var claimed = new HashSet<Guid>();
         var items = new List<BankPlanItem>(rows.Count);
-        for (var i = 0; i < rows.Count; i++)
+        // the booked ones first: a bank may list one payment as pending and as booked in the same read, under one reference, and then it is booked
+        foreach (var i in Enumerable.Range(0, rows.Count).OrderBy(i => rows[i].Row.Row.Status == Candidate.Booked ? 0 : 1))
         {
             var (row, key, alt) = rows[i];
-            if (!read.Keys.Add(key)) items.Add(new(i, Duplicate, null, false, null));
+            var booked = row.Row.Status == Candidate.Booked;
+            var again = read.Keys.TryGetValue(key, out var before);
+            read.Keys[key] = before || booked;
+            if (again && before && !booked) items.Add(new(i, Skip, null, false, null));
+            else if (again && before == booked) items.Add(new(i, Duplicate, null, false, null));
+            else if (read.Past && !booked && !(stored.TryGetValue(key, out var kept) && kept.Status == Candidate.Pending)) items.Add(new(i, Skip, null, false, null));
             else if (stored.TryGetValue(key, out var found))
             {
                 claimed.Add(found.Id);
@@ -95,7 +106,7 @@ public static class BankIngest
                 items.Add(new(i, Upgrade, old, old.HasLines && (old.Amount != row.Row.Money.Amount || old.Currency != row.Row.Money.Currency), null));
             else items.Add(new(i, row.Row.Status == Candidate.Pending && remembered.Contains(key) ? Skip : Insert, null, false, null));
         }
-        return items;
+        return [.. items.OrderBy(x => x.Row)];
     }
 
     /// <summary>
