@@ -2302,6 +2302,10 @@ The card stands in a tray of a fixed height at the left, so nothing under it mov
 - **"Frei" does not depend on the forecast's choice:** it asks for a plan over all accounts money can lie on (`ForecastQuery.AllLiquid`). An account that is not in the net worth is in neither.
 - **The kind of a bank's or a file's account can be set by the person** (`kind_set`), because banks call savings accounts current ones; from then on a sync leaves it alone. A depot and a loan stay what they are.
 
+### 16.14 "Hat es sich gelohnt?" (2026-12-29)
+
+`booking_ratings` (migration 080) holds one answer (`yes`, `so`, `no`) for a person's own booking, with a foreign key to `(bookings.id, user_id)` on delete cascade. `Worth/WorthRules` (pure) decides which bookings are asked about and what a booking cost: the split lines outside the categories that are never asked, at most what is left after the booked refunds; a booking without such a line (answered on its own page) counts whole. `ReadWorth` works it out when asked (nothing is stored beside the answer): the year's sums are the answered bookings of the calendar year that count in spending, other currencies converted at the day's rate. `RateBooking` sets, changes or takes away and gives back what was there, for "Rückgängig". Both are AI tools, as the answers to a hint are. A pending booking that the bank books keeps its answer; the export (version 8) carries it.
+
 ## 17. Milestone 8: sharing
 
 Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.
