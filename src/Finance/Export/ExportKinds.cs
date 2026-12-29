@@ -122,6 +122,8 @@ public static class ExportKinds
         new("assets", "assets", [U("id"), S("kind"), S("name"), S("currency"), N("share_percent"), B("in_net_worth"), D("acquired_on"), M("purchase_price"), J("facts"), S("note"), T("created_at"), T("updated_at")], Id),
         new("asset_valuations", "asset_valuations", [U("id"), U("asset_id", "assets"), N("amount"), D("valued_on"), T("recorded_at"), S("method"), S("note")], Id),
         new("asset_debts", "asset_debts", [U("asset_id", "assets"), U("loan_id", "loans"), N("allocation_percent"), S("relation")], ["asset_id", "loan_id"]),
+        // version 9: which contracts belong to a property (15.13); 8 is the version of a branch that is not merged yet
+        new("asset_contracts", "asset_contracts", [U("asset_id", "assets"), U("contract_id", "contracts"), T("created_at")], ["asset_id", "contract_id"]),
         new("securities", "securities", [U("id"), S("isin"), S("wkn"), S("name"), S("price_symbol"), D("symbol_checked_on"), S("price_error"), T("created_at")], Id,
             Natural: new("coalesce(isin, '~' || wkn)", o => Text(o, "isin") ?? (Text(o, "wkn") is { } w ? "~" + w : null))),
         new("security_prices", "security_prices", [U("security_id", "securities"), D("day"), S("source"), N("price"), S("currency")], ["security_id", "day", "source"]),

@@ -90,7 +90,7 @@ internal static class ExportKit
     public static async Task EraseAsync(this FinanceApp app, Guid id)
     {
         foreach (var table in new[] { "budgets", "accounts", "securities", "contracts", "loans", "assets", "category_rules", "categories", "merchants", "collections", "account_groups", "category_seeds", "transfer_rules",
-                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows" })
+                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows", "asset_contracts" })
             await app.Db.ExecAsync($"delete from {table} where user_id = $1", CancellationToken.None, id);
     }
 
@@ -140,6 +140,7 @@ internal static class ExportKit
         await db.ExecAsync("insert into assets (id, user_id, kind, name, currency, facts, created_at, updated_at) values ($1, $2, 'vehicle', 'Auto Beispiel', 'EUR', '{\"plate\": \"X 1\"}', now(), now())", ct, asset, p.Id);
         await db.ExecAsync("insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method) values (gen_random_uuid(), $1, $2, 9000, '2026-10-01', now(), 'manual')", ct, p.Id, asset);
         await db.ExecAsync("insert into asset_debts (user_id, asset_id, loan_id) values ($1, $2, $3)", ct, p.Id, asset, loan);
+        await db.ExecAsync("insert into asset_contracts (user_id, asset_id, contract_id) values ($1, $2, $3)", ct, p.Id, asset, contract);
         var depot = await db.ScalarAsync<Guid>("insert into accounts (id, user_id, kind, name, currency, source, created_at, updated_at) values (gen_random_uuid(), $1, 'depot', 'Depot Beispiel', 'EUR', 'manual', now(), now()) returning id", ct, p.Id);
         var security = Guid.NewGuid();
         await db.ExecAsync("insert into securities (id, user_id, isin, name, created_at) values ($1, $2, 'DE0000000001', 'Wert Beispiel', now())", ct, security, p.Id);
