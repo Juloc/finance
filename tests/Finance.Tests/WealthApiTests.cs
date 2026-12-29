@@ -206,7 +206,7 @@ public class WealthApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var (currency, days) in new[] { ("EUR", 30), ("USD", 10) })
             await p.OkAsync(p.Post($"/api/accounts/{joins}/balances", new { amount = 10m, currency, asOf = Ago(days) }));
         var history = await p.OkAsync(p.Get($"/api/wealth/history?from={Ago(100)}&currency=EUR"));
-        Assert.Equal(["Extra-Konto …1111", "Extra-Konto …2222"], history.GetProperty("gaps").GetProperty("noBalance").EnumerateArray().Select(n => n.GetString()!).Order());
+        Assert.Equal(["Extra-Konto · …1111", "Extra-Konto · …2222"], history.GetProperty("gaps").GetProperty("noBalance").EnumerateArray().Select(n => n.GetString()!).Order());
         var start = Assert.Single(history.GetProperty("starts").EnumerateArray().ToList());
         Assert.Equal(("Reisekonto", Ago(30)), (Text(start, "name"), Text(start, "day")));
     }

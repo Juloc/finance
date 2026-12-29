@@ -182,7 +182,7 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         // an account has "no balance" when nothing of it counts toward the net worth: a depot valued by its positions has one though it has no entered figure
         var valued = (shared?.Sources ?? await sources.TodayAsync(userId, ct)).Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).ToHashSet();
         var all = shared?.Accounts ?? await accounts.AllAsync(userId, ct);
-        var named = AccountStore.Named(all);
+        var named = AccountStore.Alone(all);
         foreach (var a in all.Where(WealthSources.Counts).Where(a => !valued.Contains(a.Id)))
             hints.Add(new($"balance:{a.Id:N}", HintRules.Data, "hint.balance",
                 HintRules.Args(("name", named(a))), "/accounts"));

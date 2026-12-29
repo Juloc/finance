@@ -71,28 +71,28 @@ internal sealed class StartData
     public SqlBatch.Rows<GoalStep> Steps { get; private set; } = null!;
 
     // the same for a card a person put together, by what it shows; a choice that is only being looked at (a window's preview) counts as one
-    private static string Own(string what, string? asked) => what == asked ? " true"
+    private static string Own(string what, IReadOnlySet<string>? asked) => asked?.Contains(what) == true ? " true"
         : $" exists (select 1 from user_settings s where s.user_id = $1 and s.key = '{BoardLayout.Key}' and s.value @? '$.*[*] ? (@.kind == \"{OwnCard.Kind}\" && @.settings.what == \"{what}\")')";
 
     /// <summary>The parts that could not be read.</summary>
     public HashSet<string> Broken { get; } = [];
 
     /// <param name="from">The first day of the months the page shows (the first of the month eleven before this one).</param>
-    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, string? asked = null, bool preview = false, bool every = false)
+    public static async Task<StartData> ReadAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, ILogger log, CancellationToken ct, IReadOnlySet<string>? asked = null, bool preview = false, bool every = false)
     {
         var d = new StartData();
         var parts = d.Statements(userId, today, from, zone, transfers, asked, every);
         if (preview && asked is not null)
         {
-            // a window's preview reads only what its source needs: the other statements go into a batch that is never run, so their rows stay empty
-            string[] needs = asked switch
+            // a preview reads only what its sources need: the other statements go into a batch that is never run, so their rows stay empty
+            var needs = asked.SelectMany<string, string>(what => what switch
             {
                 OwnCard.Accounts or OwnCard.Worth or OwnCard.Depot => ["base", "latest", "loans", "wealth"],
                 OwnCard.InOut or OwnCard.Spending or OwnCard.Income => ["base", "latest", "loans", "month"],
                 OwnCard.Budgets => ["base", "latest", "loans", "budgets", "month"],
                 OwnCard.Contracts => ["base", "latest", "contracts", "paid", "month"],
                 _ => ["base", "latest", "goals"],
-            };
+            }).ToHashSet();
             var unread = sql.Batch();
             foreach (var part in parts.Where(p => !needs.Contains(p.Tag))) part.Add(unread);
             parts = [.. parts.Where(p => needs.Contains(p.Tag))];
@@ -117,7 +117,7 @@ internal sealed class StartData
         return d;
     }
 
-    private (string Tag, string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, string? asked, bool every) =>
+    private (string Tag, string Name, Action<SqlBatch> Add)[] Statements(Guid userId, DateOnly today, DateOnly from, TimeZoneInfo zone, TransferService transfers, IReadOnlySet<string>? asked, bool every) =>
     [
         ("base", "base", batch =>
         {

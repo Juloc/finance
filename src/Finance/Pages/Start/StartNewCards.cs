@@ -6,7 +6,7 @@ using Finance.Start;
 namespace Finance.Pages;
 
 /// <summary>"Ausgegeben seit Monatsanfang": what was spent from the first to each day, this month against the one before. With the amounts hidden the chart draws shares and its axis has no numbers.</summary>
-internal sealed class StartSoFar(StartBoard board, Amounts amounts, string? title, string id) : IComponent
+internal sealed class StartSoFar(StartBoard board, Amounts amounts, string? title, string id, int? cells = null) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -23,12 +23,12 @@ internal sealed class StartSoFar(StartBoard board, Amounts amounts, string? titl
             var german = h.Texts.Language == "de";
             var hidden = amounts.Hidden;
             var first = new DateOnly(board.Today.Year, board.Today.Month, 1);
-            new Chart(id, [ChartSeries.Keyed("day.mon." + first.AddMonths(-1).Month.ToString(CultureInfo.InvariantCulture)) with { Cat = 9 }, ChartSeries.Keyed("day.mon." + first.Month.ToString(CultureInfo.InvariantCulture)) with { Cat = 0 }], points)
+            StartFrame.Plot(ref h, 260, cells, false, (ref Html w, int high) => new Chart(id, [ChartSeries.Keyed("day.mon." + first.AddMonths(-1).Month.ToString(CultureInfo.InvariantCulture)) with { Cat = 9 }, ChartSeries.Keyed("day.mon." + first.Month.ToString(CultureInfo.InvariantCulture)) with { Cat = 0 }], points)
             {
-                Kind = ChartKind.Lines, Height = 260, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
-            }.Write(ref h);
+                Kind = ChartKind.Lines, Height = high, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
+            }.Write(ref w));
         }
-        StartFrame.More(ref h, "/analysis", "start.analysis");
+        if (cells is null or > StartFrame.Low) StartFrame.More(ref h, "/analysis", "start.analysis");
         h.Close(Tag.Div);
         StartFrame.Close(ref h);
     }

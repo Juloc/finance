@@ -34,6 +34,9 @@ public sealed record PictureEvent(DateOnly Day, string Kind, string Id, string L
 public sealed record ForecastSheet(ForecastAddress Address, string Currency, DateOnly Today, DateOnly To, decimal Start, decimal End, ForecastPicture Picture, ForecastPicture? Before, decimal? EndBefore, IReadOnlyList<PlayGroup> Groups,
     IReadOnlyList<PictureEvent> Events, DateOnly? Salary, bool Band, IReadOnlyList<string> Missing, IReadOnlyList<AssumptionDto> Assumptions, IReadOnlyList<ForecastAccount> Accounts, bool Empty)
 {
+    /// <summary>Set when the address names exactly one account.</summary>
+    public AccountAhead? Ahead { get; init; }
+
     /// <summary>The sheet from the plan and what was read beside it, pure.</summary>
     internal static ForecastSheet Make(ForecastPlan plan, ForecastGathered page, DateOnly cap)
     {
@@ -50,11 +53,12 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
         var monthly = past.Count + (to.DayNumber - today.DayNumber + 1) > ForecastPicture.DayLimit;
         ForecastPicture Draw(SeriesResult r) => new(Days(a.Hides("past") ? [] : past, r), today, monthly);
         var played = Run(counted);
+        var alone = Finance.Accounts.AccountStore.Alone(plan.All);
         var before = a.Changed ? Run(plan.Moves) : null;
         var end = played.Points[^1].Plan;
         return new(a, currency, today, to, played.Start, end, Draw(played), before is null ? null : Draw(before), before?.Points[^1].Plan,
             ForecastPlay.Groups(a, Items(plan, page, goals, today), moves, today, to, book, currency, played.Start, end), Payments(page, counted, book, currency, today, to), page.Salary, plan.Behaviour is { Any: true } && counted.Any(m => m.Source == ForecastSeries.BehaviourSource),
-            [.. played.Missing], plan.Assumptions, [.. plan.All.Select(x => new ForecastAccount(x.Id, x.Name, x.Kind, AccountCounting.InForecast(x), x.IsActive))], plan.Starts.Count == 0);
+            [.. played.Missing], plan.Assumptions, [.. plan.All.Select(x => new ForecastAccount(x.Id, alone(x), x.Kind, AccountCounting.InForecast(x), x.IsActive))], plan.Starts.Count == 0);
     }
 
     /// <summary>The days of the picture: the past, today with the figure the accounts have, and the days to come. What the forecast counts today (a noted booking, a late payment) has not happened yet, so it moves the line from tomorrow on.</summary>

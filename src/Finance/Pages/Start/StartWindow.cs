@@ -6,11 +6,14 @@ namespace Finance.Pages;
 
 /// <summary>
 /// "Karte zusammenstellen": the card as the choices make it, drawn by the card's own component from the person's figures, and the choices (<see cref="CardFields"/>), the way it is drawn on top.
-/// It is one form. "Vorschau" (only without script) shows the choice as a page; with script <c>StartPage.js</c> posts the same after every choice and takes over only the picture and the fields whose choices are others now.
+/// Analyse › Eigene opens the same window for its charts, under its own <see cref="Title"/>.
+/// It is one form. "Vorschau" (only without script) shows the choice as a page; with script <c>StartWindow.js</c> posts the same after every choice and takes over only the picture and the fields whose choices are others now.
 /// </summary>
 internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, string action, string back) : IComponent
 {
     public const string FormId = "sp-make";
+
+    public string Title { get; init; } = "start.own.title";
 
     private OwnData Data => look.Data ?? OwnData.None(pick.What);
 
@@ -21,7 +24,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         var fields = new CardFields(pick, Data, shape, amounts, look.Currency);
         var picture = new CardPicture(new Piece((ref Html w) => Picture(ref w, Data, shape)));
         var body = new Piece((ref Html w) => Columns(ref w, fields.How(), [picture, fields.Course()], [fields.What(), fields.Which(), fields.Name()]));
-        new DialogCard("start.own.title", back, [Frame(action, body, new HiddenField("for", pick.What))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, apply], 'l') { Over = true }.Write(ref h);
+        new DialogCard(Title, back, [Frame(action, body, new HiddenField("for", pick.What))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, apply], 'l') { Over = true }.Write(ref h);
     }
 
     /// <summary>The form of the window; <paramref name="hidden"/> stands first in it.</summary>
@@ -30,6 +33,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
 
     internal static void Columns(ref Html h, IComponent? top, params IComponent[][] columns)
     {
+        h.Use("p/StartWindow.js");
         h.Open(Tag.Div); h.Class("sp-make"u8);
         if (top is not null) { h.Open(Tag.Div); h.Class("sp-top"u8); top.Write(ref h); h.Close(Tag.Div); }
         foreach (var column in columns)
@@ -54,8 +58,7 @@ internal sealed class StartWindow(OwnPick pick, OwnLook look, Amounts amounts, s
         var title = string.IsNullOrWhiteSpace(pick.Title) ? null : pick.Title.Trim();
         var item = new BoardItem("preview", OwnCard.Kind, 2, title, shape.Card.Settings());
         var own = look.Data is null ? new Dictionary<string, OwnData>() : new Dictionary<string, OwnData> { [pick.What] = look.Data };
-        var board = new StartBoard(look.Currency, look.Today, null, null, [], true, 0, look.Today, [], [], [], [], [], []) { Own = own };
-        new StartOwn(item, board, amounts, "start-own-preview").Write(ref h);
+        new StartOwn(item, new OwnSources(look.Currency, look.Today, own, false).Board(), amounts, "start-own-preview").Write(ref h);
     }
 }
 

@@ -1,7 +1,7 @@
 /* A figure as a tile, everywhere the same (FigureTile): tokens only; the class names start with fg-. Every tile is laid out by its own width */
 .fg { display: grid; min-width: 0; container: fg / inline-size; }
 .fg > div { grid-template-columns: minmax(0, 1fr); }
-.fg > div > .has-icon { grid-column: 1; }
+.fg > div > .has-icon { grid-column: 1; align-content: center; }
 /* the name above the figure */
 .fg > div > .has-icon > b { grid-row: 2; align-self: center; min-width: 0; font-size: clamp(16px, 12.5cqi, 22px); font-weight: 700; overflow-wrap: normal; white-space: nowrap; }
 .fg > div > .has-icon > .number-name { grid-column: 2 / 4; grid-row: 1; align-self: end; font-weight: 400; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
@@ -10,7 +10,7 @@
 .fg.fg-long > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 84px) / 6.6), 22px); }
 .fg.fg-huge > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 84px) / 8.6), 22px); }
 @container fg (max-width: 229px) {
-  .fg > div > .has-icon { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: var(--s1); }
+  .fg > div > .has-icon { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); }
   .fg > div > .has-icon > :is(b, .number-name, .number-sub) { grid-column: 1; }
   .fg > div > .has-icon > .number-top > .dot { grid-column: 1; grid-row: 1; justify-self: start; }
   .fg > div > .has-icon > .number-name { grid-row: 2; margin-top: var(--s2); }
@@ -53,3 +53,15 @@
 .fg-list > li > :first-child { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; }
 .fg-list > li > span:nth-child(2) { align-self: end; font-size: var(--text-s); color: var(--text-2); overflow-wrap: anywhere; }
 .fg-list > li > b { align-self: start; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* on a card of Start: in the middle of the height it has, and large where a person made it high (only there the tile knows its height) */
+.gr-card .fg, .gr-card .fg > div { height: 100%; }
+@container fg (height >= 230px) {
+  .fg > div > .has-icon { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: var(--s2); text-align: center; }
+  .fg > div > .has-icon > :is(b, .number-name, .number-sub) { grid-column: 1; }
+  .fg > div > .has-icon > .number-top > .dot { grid-column: 1; grid-row: 1; justify-self: center; }
+  .fg > div > .has-icon > .number-name { grid-row: 2; }
+  .fg > div > .has-icon > b { grid-row: 3; font-size: clamp(20px, 13cqi, 40px); }
+  .fg > div > .has-icon > .number-sub { grid-row: 4; }
+  .fg.fg-long > div > .has-icon > b { font-size: clamp(16px, calc((100cqi - 2 * var(--s3)) / 6.6), 40px); }
+  .fg.fg-huge > div > .has-icon > b { font-size: clamp(13px, calc((100cqi - 2 * var(--s3)) / 8.6), 40px); }
+}

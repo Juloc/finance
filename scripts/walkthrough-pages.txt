@@ -109,6 +109,10 @@
 /settings/notices
 /analysis/choose/period
 /analysis/choose/export
+# Analyse › Eigene: the empty page with its suggestions and the window of a new chart
+/analysis/own
+/analysis/own/new
+/analysis/own/new?like=spending
 /settings/banks/fints
 /settings/banks/profile
 /settings/banks/installation
@@ -137,6 +141,7 @@
 /start/add
 /accounts/00000000-0000-7000-8000-000000000201/share
 /tax/2026
+/tax/2026/capital
 /tax/mappings
 /tax/case/00000000-0000-7000-8000-000000000f52
 /tax/2026/add
@@ -150,6 +155,7 @@
 /wealth/prices
 /wealth/assets/new
 /wealth/assets/00000000-0000-7000-8000-000000000f41
+/wealth/assets/00000000-0000-7000-8000-000000000f41/contracts
 /wealth/assets/00000000-0000-7000-8000-000000000f41/value
 /wealth/assets/00000000-0000-7000-8000-000000000f41/debts
 /wealth/assets/00000000-0000-7000-8000-000000000f41/delete

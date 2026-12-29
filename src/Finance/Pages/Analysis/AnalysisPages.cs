@@ -10,11 +10,11 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>Analyse is one place with four pages: Auswertung, Geldfluss, Sammlungen and Steuern. The capsule on top of each says which one this is (the draft, M6 of docs/MOVE-1.0.md). Steuern is always in it; the page itself says when the assistant is off.</summary>
+/// <summary>Analyse is one place with five pages: Auswertung, Geldfluss, Sammlungen, Steuern and Eigene. The capsule on top of each says which one this is (the draft, M6 of docs/MOVE-1.0.md). Steuern is always in it; the page itself says when the assistant is off.</summary>
 public sealed class AnalysisCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>
-        new Capsule("analysis.title", new NavLink("/analysis", "analysis.tab", current == "analysis"), new NavLink(AnalysisAddress.FlowPage, "flow.title", current == "flow"), new NavLink("/collections", "collections.title", current == "collections"), new NavLink("/tax", "tax.title", current == "tax")).Write(ref h);
+        new Capsule("analysis.title", new NavLink("/analysis", "analysis.tab", current == "analysis"), new NavLink(AnalysisAddress.FlowPage, "flow.title", current == "flow"), new NavLink("/collections", "collections.title", current == "collections"), new NavLink("/tax", "tax.title", current == "tax"), new NavLink(OwnChartsScreen.Address, "analysis.own.tab", current == "own")).Write(ref h);
 }
 
 /// <summary>

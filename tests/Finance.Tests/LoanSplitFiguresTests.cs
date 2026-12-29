@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Finance.Loans;
 
 namespace Finance.Tests;
@@ -9,7 +10,7 @@ namespace Finance.Tests;
 /// A loan payment as interest and principal, on a real PostgreSQL (ARCHITECTURE 15.12): the switch "Kreditraten aufteilen" and its page, the details of the booking (always, also with the switch off, also for a reader of a shared
 /// account), the analysis (the interest is spending in the booking's category, the principal is "Schulden abgebaut", off as before) and the month of Start. Invented loans and days only (SEC-06).
 /// </summary>
-public class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
+public partial class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
     private static DateOnly D(string s) => DateOnly.Parse(s);
@@ -205,5 +206,94 @@ public class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
         var off = (await p.OkAsync(p.Get("/api/start"))).GetProperty("thisMonth").GetProperty("figures");
         Assert.Equal(Payment, Num(off.GetProperty("spending")));
         Assert.Equal(Math.Round((2000m - Payment) / 2000m, 4), decimal.Parse(off.GetProperty("savingsRate").GetString()!, CultureInfo.InvariantCulture));
+    }
+
+    [GeneratedRegex("href=\"(/overview\\?[^\"]*)\"")]
+    private static partial Regex Listed();
+
+    /// <summary>The "Summe" of an overview page, without its sign.</summary>
+    private static async Task<decimal> TotalAsync(Person p, string url)
+    {
+        var (status, html) = await GetAsync(p, url);
+        Assert.Equal(HttpStatusCode.OK, status);
+        html = WebUtility.HtmlDecode(html);
+        if (html.Contains("Zu dieser Auswahl gibt es keine Buchungen.")) return 0m;
+        var at = html.IndexOf("Kennzahlen der Buchungen", StringComparison.Ordinal);
+        var found = Regex.Match(html[at..], @"([\d.]+,\d\d)\s€");
+        return decimal.Parse(found.Groups[1].Value, NumberStyles.Number, De);
+    }
+
+    private static JsonElement? Node(JsonElement nodes, string[] ids)
+    {
+        foreach (var n in nodes.EnumerateArray())
+        {
+            var id = n.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            if (ids.Contains(id)) return n;
+            if (n.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array && Node(children, ids) is { } below) return below;
+        }
+        return null;
+    }
+
+    /// <summary>Every link of the analysis page leads to an overview whose total is the figure of the analysis it stands beside.</summary>
+    private static async Task<int> LinksAgreeAsync(Person p, string segment, string query)
+    {
+        var analysis = await p.OkAsync(p.Get($"/api/analysis?{query}&compare=0"));
+        var figures = analysis.GetProperty("figures");
+        var html = (await GetAsync(p, "/analysis" + segment)).Html;
+        var links = Listed().Matches(html).Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
+        foreach (var link in links)
+        {
+            var parts = link[(link.IndexOf('?') + 1)..].Split('&').Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => Uri.UnescapeDataString(x[1]));
+            var expected = parts["direction"] == "in" ? Num(figures.GetProperty("income"))
+                : parts.ContainsKey("categoryIds") || parts.ContainsKey("uncategorised")
+                    ? Num(Node(analysis.GetProperty("categories"), parts.TryGetValue("categoryIds", out var ids) ? ids.Split(',') : [""])!.Value.GetProperty("total"))
+                    : Num(figures.GetProperty("spending"));
+            Assert.True(expected == await TotalAsync(p, link), $"{link}: {await TotalAsync(p, link)} instead of {expected}");
+        }
+        return links.Count;
+    }
+
+    [Fact]
+    public async Task The_total_of_every_link_of_the_analysis_is_the_figure_it_stands_beside_and_a_row_says_what_it_leaves_out()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, other) = (await PersonAsync(), await PersonAsync());
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var month = new DateOnly(today.Year, today.Month, 1);
+        var last = month.AddMonths(-1);
+        var account = await p.AccountAsync("Giro");
+        var tree = await TreeAsync(p);
+        var (contract, plan) = await LoanAsync(p, month.AddMonths(-5), month.AddMonths(-4));
+        foreach (var day in new[] { last, month }) await PaymentAsync(p, account, day.ToString("yyyy-MM-dd"), contract, tree["leisure"]);
+        var single = await p.BookingAsync(account, month.ToString("yyyy-MM-dd"), -100m, "Markt Beispiel");
+        await p.OkAsync(p.Put($"/api/bookings/{single}/category", new { categoryId = tree["food"] }));
+        await p.BookingAsync(account, last.ToString("yyyy-MM-dd"), -40m, "Kiosk Beispiel");
+        await p.BookingAsync(account, month.ToString("yyyy-MM-dd"), 2000m, "Gehalt Beispiel");
+        // somebody else's loan and payments are theirs alone
+        var theirs = await other.AccountAsync("Fremd");
+        var (their, _) = await LoanAsync(other, month.AddMonths(-5), month.AddMonths(-4));
+        await PaymentAsync(other, theirs, month.ToString("yyyy-MM-dd"), their);
+        var split = plan.Of(month, -Payment)!;
+
+        (string Segment, string Query)[] periods =
+        [
+            ("", "period=month"),
+            ($"/p%3Dmonth%26at%3D{last:yyyy-MM-dd}", $"period=month&at={last:yyyy-MM-dd}"),
+            ("/p%3Dyear", "period=year"),
+        ];
+        foreach (var on in new[] { true, false })
+        {
+            await SwitchAsync(p, on);
+            foreach (var (segment, query) in periods) Assert.True(await LinksAgreeAsync(p, segment, query) >= 2);
+            var spent = Num((await p.OkAsync(p.Get("/api/analysis?period=month&compare=0"))).GetProperty("figures").GetProperty("spending"));
+            Assert.Equal(100m + (on ? split.Interest : Payment), spent);
+            var url = $"/overview?direction=out&from={month:yyyy-MM-dd}&to={today:yyyy-MM-dd}&counted=1&notSavings=1";
+            Assert.Equal(spent, await TotalAsync(p, url));
+            var list = WebUtility.HtmlDecode((await GetAsync(p, url)).Html);
+            var words = $"Nur Zinsen; {Shown(split.Principal)} Tilgung gelten als zurückgelegt";
+            if (on) Assert.Contains(words, list); else Assert.DoesNotContain("Nur Zinsen", list);
+            // the list without "counted" shows the payment whole
+            Assert.DoesNotContain("Nur Zinsen", (await GetAsync(p, $"/overview?contractId={contract}")).Html);
+        }
     }
 }

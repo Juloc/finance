@@ -33,6 +33,10 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     public Task<List<Trade>> AllOfPersonAsync(Guid userId, CancellationToken ct = default) =>
         db.QueryAsync($"select {Columns} from depot_trades where user_id = $1 order by day, created_at, id", Read, ct, userId);
 
+    /// <summary><see cref="AllOfPersonAsync"/> as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<Trade> AddAllOfPerson(SqlBatch batch, Guid userId) =>
+        batch.Add($"select {Columns} from depot_trades where user_id = $1 order by day, created_at, id", Read, userId);
+
     /// <summary>The ledger newest day first, page after page; the cursor is the day and the id of the last row.</summary>
     public async Task<Page<Trade>> ListAsync(Guid userId, Guid accountId, PageRequest page, CancellationToken ct = default)
     {

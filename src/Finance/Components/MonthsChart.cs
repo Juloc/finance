@@ -15,6 +15,8 @@ internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, st
     /// <summary>A line across the columns with this amount, or none.</summary>
     public decimal? Target { get; init; }
 
+    public int Height { get; init; } = 190;
+
     public void Write(ref Html h)
     {
         var hidden = amounts?.Hidden == true;
@@ -31,7 +33,7 @@ internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, st
         }
         new Chart(id, [ChartSeries.Keyed("start.t.spending") with { Cat = 5 }, ChartSeries.Keyed("start.t.left", -1, "ok"), ChartSeries.Keyed("start.flow_more", -1, "danger")], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 190,
+            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = Height,
             Targets = Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }
