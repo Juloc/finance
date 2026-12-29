@@ -30,18 +30,15 @@ public class ReserveSumTests
     }
 
     [Fact]
-    public void All_spending_is_the_average_of_the_months_and_the_largest_leave_a_rest()
+    public void All_spending_is_the_average_of_the_months_largest_first()
     {
         var categories = Enumerable.Range(1, 6).Select(n => ((Guid?)Guid.NewGuid(), n * 100m)).ToList();
         var need = Reserve.Spending("EUR", 2, 2100m, categories, []);
         Assert.Equal(1050m, need.PerMonth);
-        var (largest, rest) = Reserve.Largest(need, 4);
-        Assert.Equal([300m, 250m, 200m, 150m], largest.Select(p => p.PerMonth));
-        Assert.Equal(150m, rest);
-        // what pays a loan back is no spending, but it falls due: it is in the month and a part of its own, not in the rest
+        Assert.Equal([300m, 250m, 200m, 150m, 100m, 50m], need.Parts.Select(p => p.PerMonth));
+        // what pays a loan back is no spending, but it falls due: it is in the month and a part of its own
         var owing = Reserve.Spending("EUR", 2, 2100m, categories, [], repaid: 500m);
         Assert.Equal((1300m, 250m), (owing.PerMonth, owing.Repaid));
-        Assert.Equal(150m, Reserve.Largest(owing, 4).Left);
         Assert.Null(Reserve.Spending("EUR", 0, 0m, [], []).PerMonth);
         Assert.Null(Reserve.Spending("EUR", 6, 100m, [], ["CHF"]).PerMonth);
     }
@@ -104,6 +101,71 @@ public class ReserveSumTests
         Assert.Equal(["CHF"], foreign.MissingRates);
     }
 
+    [Fact]
+    public void The_shown_parts_accounts_goals_and_what_is_missing_add_up_to_the_unit()
+    {
+        var need = Reserve.Spending("EUR", 3, 3000.10m, [(Guid.NewGuid(), 1000.40m), (Guid.NewGuid(), 1000.35m), (null, 999.35m)], [], repaid: 1200.50m);
+        ReserveGoal trip = new(Guid.NewGuid(), "Urlaub", 2000m, 500.50m, "EUR");
+        var r = Reserve.Of(new(Months: 12), "EUR", [Account(6000.40m), Account(3800.45m), Account(0.45m)], [trip], need, [], RateBook.Empty, Today);
+
+        var (costs, rest) = r.MonthRows();
+        Assert.Equal(0m, rest);
+        Assert.Equal(Reserve.Whole(need.PerMonth!.Value), costs.Sum(c => c.Amount));
+        Assert.True(costs[0].Repaid);       // largest first, what is paid back among them
+        Assert.All(costs, c => Assert.Equal(decimal.Truncate(c.Amount), c.Amount));
+
+        var (holdings, over) = r.HeldRows();
+        Assert.Equal(0m, over);
+        Assert.Equal(Reserve.Whole(r.Held!.Value), holdings.Sum(x => x.Amount));
+        Assert.Equal(Reserve.Whole(r.Aim!.Value), Reserve.Whole(r.Held.Value) + r.Lacking);
+    }
+
+    [Fact]
+    public void A_refund_and_goals_over_the_accounts_have_a_row_of_their_own_so_the_sum_holds()
+    {
+        // a category that got back more than it cost is no part, the month is still less by it
+        var need = Reserve.Spending("EUR", 1, 900m, [(Guid.NewGuid(), 1000m), (Guid.NewGuid(), -100m)], []);
+        var r = Of(100m, need, goals: [new(Guid.NewGuid(), "Urlaub", 2000m, 500m, "EUR")]);
+        var (costs, refunds) = r.MonthRows();
+        Assert.Equal(900m, costs.Sum(c => c.Amount) + refunds);
+        Assert.Equal(-100m, refunds);
+        var (holdings, over) = r.HeldRows();
+        Assert.Equal(0m, holdings.Sum(x => x.Amount) + over);
+        Assert.Equal(400m, over);
+    }
+
+    [Fact]
+    public void Another_currency_counts_at_its_rate_and_without_one_no_row_is_made_up()
+    {
+        var book = new RateBook([(Today, "CHF", 0.9m)]);
+        var r = Reserve.Of(ReserveChoice.Usual, "EUR", [Account(1000m), Account(100m, "CHF")], [], Month(500m), [], book, Today);
+        var (holdings, rest) = r.HeldRows();
+        Assert.Equal(0m, rest);
+        Assert.Equal(Reserve.Whole(r.Held!.Value), holdings.Sum(x => x.Amount));
+        Assert.Equal(Reserve.Whole(r.Aim!.Value), Reserve.Whole(r.Held.Value) + r.Lacking);
+
+        var without = Reserve.Of(ReserveChoice.Usual, "EUR", [Account(1000m), Account(100m, "CHF")], [], Month(500m), [], RateBook.Empty, Today);
+        Assert.Equal([1000m, null], without.HeldRows().Rows.Select(x => x.Amount));
+        Assert.Null(without.Lacking);
+    }
+
+    [Fact]
+    public void Aim_reached_nothing_saved_and_no_costs()
+    {
+        var reached = Of(7000m, Month(1000m));
+        Assert.Equal((0m, 0m), (reached.Missing, reached.Lacking));
+        Assert.True(reached.Covered > reached.Choice.Months);
+        var empty = Of(0m, Month(1000m));
+        Assert.Equal((0m, 3000m), (empty.Covered, empty.Lacking));
+        var free = Of(500m, Month(0m));
+        Assert.Null(free.Covered);      // nothing to divide by
+        Assert.Empty(free.MonthRows().Rows);
+        var unknown = Of(500m, ReserveNeed.NoMonth);
+        Assert.Null(unknown.Lacking);
+        Assert.Empty(unknown.MonthRows().Rows);
+        Assert.Equal(500m, unknown.HeldRows().Rows.Sum(x => x.Amount));
+    }
+
     [Theory]
     [InlineData("""{"months":13}""")]
     [InlineData("""{"months":0}""")]
@@ -152,24 +214,35 @@ public class ReservePageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var lastMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
         await mine.BookingAsync(current, lastMonth.ToString("yyyy-MM-dd"), -1000m);
 
-        foreach (var look in new[] { "", "?look=b", "?look=c", "?look=zzz" })
-        {
-            var html = await HtmlAsync(mine, "/goals/reserve" + look);
-            Assert.Contains("3.210", html.Replace("3,210", "3.210", StringComparison.Ordinal));
-            Assert.DoesNotContain("Fremdes Konto", html);
-            Assert.DoesNotContain("98.765", html.Replace("98,765", "98.765", StringComparison.Ordinal));
-        }
-        Assert.Contains("3.2", (await HtmlAsync(mine, "/goals/reserve")).Replace("3,2", "3.2", StringComparison.Ordinal));
+        var html = (await HtmlAsync(mine, "/goals/reserve")).Replace("3,210", "3.210", StringComparison.Ordinal);
+        Assert.Contains("3.210", html);
+        Assert.Contains("Ruecklage Eins", html);
+        Assert.Contains("/goals/reserve/edit", html);
+        Assert.DoesNotContain("Fremdes Konto", html);
+        Assert.DoesNotContain("98.765", html.Replace("98,765", "98.765", StringComparison.Ordinal));
         Assert.Contains("/goals/reserve", await HtmlAsync(mine, "/goals"));
 
         var forged = await PostAsync(mine, "/goals/reserve/edit", ("months", "4"), ("basis", "all"), ("account", foreign.ToString()));
         Assert.NotEqual(HttpStatusCode.SeeOther, forged.StatusCode);
-        var saved = await PostAsync(mine, "/goals/reserve/edit?look=c", ("months", "6"), ("basis", "all"), ("account", account.ToString()));
+        var saved = await PostAsync(mine, "/goals/reserve/edit", ("months", "6"), ("basis", "all"), ("account", account.ToString()));
         Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
-        Assert.Equal("/goals/reserve?look=c", saved.Headers.Location?.OriginalString);
+        Assert.Equal("/goals/reserve", saved.Headers.Location?.OriginalString);
         Assert.Contains("name=\"months\"", await HtmlAsync(mine, "/goals/reserve/edit"));
         Assert.Contains("value=\"6\"", await HtmlAsync(mine, "/goals/reserve/edit"));
         Assert.Contains("value=\"3\"", await HtmlAsync(other, "/goals/reserve/edit"));
+    }
+
+    [Fact]
+    public async Task Without_costs_the_page_says_so_in_words()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("reserve-new");
+        await SavingsAsync(p, "Ruecklage Zwei", 500m);
+        var response = await p.RawGetAsync("/goals/reserve", withCookie: true);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync(None);
+        Assert.Contains("href=\"/goals/reserve/edit\"", html);
+        Assert.DoesNotContain("rv-segments", html);
     }
 
     [Fact]

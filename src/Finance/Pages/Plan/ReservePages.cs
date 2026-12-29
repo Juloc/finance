@@ -2,20 +2,17 @@ using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
+using Finance.Banks;
 using Finance.Goals;
 using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>The addresses and words of the "Notgroschen" (PAGES.md). Which look is shown stands in the address alone (<c>?look=a|b|c</c>).</summary>
+/// <summary>The addresses and words of the "Notgroschen" (PAGES.md).</summary>
 internal static class ReserveWords
 {
     public const string Href = "/goals/reserve", Edit = "/goals/reserve/edit";
     public const string Css = "p/ReservePage.css";
-
-    public static string Look(string? look) => look is "b" or "c" ? look : "a";
-
-    public static string At(string address, string look) => look == "a" ? address : address + "?look=" + look;
 
     public static string Money(in Html h, decimal? value, string currency) => value is { } v ? PlanText.Whole(h, v, currency) : "–";
 
@@ -31,10 +28,20 @@ internal static class ReserveWords
     public static string Basis(in Html h, Reserve r) => r.Choice.Basis == ReserveChoice.Fixed ? h.Plain("reserve.basis_fixed_sub")
         : h.Plain(r.Need.Months == 1 ? "reserve.average_one" : "reserve.average").Replace("{n}", r.Need.Months.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-    /// <summary>When the aim is reached, or that it is; empty when nothing can be said.</summary>
+    /// <summary>"Ein Monat kostet 2.200 €": a text with its amount in it.</summary>
+    public static string WithAmount(in Html h, string key, decimal? value, string currency) => h.Plain(key).Replace("{amount}", Money(h, value, currency), StringComparison.Ordinal);
+
+    /// <summary>"9.300 € da · 3.900 € fehlen", or that the aim is reached.</summary>
+    public static string Standing(in Html h, Reserve r)
+    {
+        var there = WithAmount(h, "reserve.there", r.Held, r.Currency);
+        if (r.Missing is 0) return there + " · " + h.Plain("reserve.reached");
+        return r.Lacking is > 0 ? there + " · " + WithAmount(h, "reserve.missing", r.Lacking, r.Currency) : there;
+    }
+
+    /// <summary>When the aim is reached at what is put aside; empty when it is reached or nothing can be said.</summary>
     public static string Reached(in Html h, Reserve r)
     {
-        if (r.Missing is 0) return h.Plain("reserve.reached");
         if (r.ReachedIn is not { } month) return r.Missing is > 0 && r.Saving is not > 0 ? h.Plain("reserve.no_saving") : "";
         return h.Plain("reserve.reached_in").Replace("{month}", BudgetPieces.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
             .Replace("{amount}", Money(h, r.Saving, r.Currency), StringComparison.Ordinal);
@@ -42,21 +49,18 @@ internal static class ReserveWords
 }
 
 /// <summary>
-/// <c>/goals/reserve</c>: how long the savings would last, what is missing to the aim and the aim itself. Three looks of the same figures, chosen by the address for the owner to choose from.
+/// <c>/goals/reserve</c>: how long the savings would last. Everything that matters stands in one card on top; what a month costs and what is there are folded under it, open beside each other on a wide window.
 /// </summary>
 [Page(ReserveWords.Href, FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 14)]
-public sealed class ReservePage(ReadReserve read) : Page
+public sealed class ReservePage(ReadReserve read, BankPictures pictures) : Page
 {
-    private const int CostsShown = 4;
     private ReserveView _view = null!;
-    private string _look = "a";
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _look = ReserveWords.Look(c.Query("look"));
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -74,116 +78,105 @@ public sealed class ReservePage(ReadReserve read) : Page
         }
         if (r.MissingRates.Count > 0)
             page.Add(new Notice("warn", new Say("reserve.no_rate", ("currency", string.Join(", ", r.MissingRates)))));
-        var edit = ReserveWords.At(ReserveWords.Edit, _look);
         if (r.Need.PerMonth is null && r.Need.Missing.Count == 0)
-            page.Add(new Card(null, new EmptyState("piggy", "reserve.no_month", "reserve.no_month_text", _write ? edit : null, "reserve.edit")));
+            page.Add(new Card(null, new EmptyState("piggy", "reserve.no_month", "reserve.no_month_text", _write ? ReserveWords.Edit : null, "reserve.edit")));
         else if (r.Need.PerMonth is 0)
             page.Add(new Card(null, r.Choice.Basis == ReserveChoice.Fixed
                 ? new EmptyState("piggy", "reserve.no_fixed", "reserve.no_fixed_text", "/contracts", "reserve.contracts", Ic.Right)
                 : new EmptyState("piggy", "reserve.no_spending", "reserve.no_spending_text", "/bookings", "nav.bookings", Ic.Right)));
         else
-            page.Add(new Piece((ref Html h) => { if (_look == "b") Months(ref h, r); else if (_look == "c") Columns(ref h, r); else Plain(ref h, r); }));
-        if (_write) page.Add(new ActionBar(null, null, [new LinkButton(edit, "reserve.edit", ButtonKind.Primary) { IconName = Ic.Sliders, Dialog = true }]) { Pill = true });
+        {
+            page.Add(new Piece((ref Html h) => Head(ref h, r)));
+            List<IComponent> there = [Folded(there: true)];
+            if (r.Need.PerMonth is not null) there.Insert(0, Folded(there: false));
+            page.Add(there.Count == 2 ? new CardColumns(new CardColumn(there[0]), new CardColumn(there[1])) : there[0]);
+        }
     }
 
     private static IComponent Words(string text) => new Piece((ref Html h) => h.Text(text));
 
-    private static PartRow Row(string icon, int cat, IComponent name, string? sub, string end) =>
-        new(PartRow.Tile(icon, cat), name, string.IsNullOrEmpty(sub) ? null : Words(sub), Words(end));
+    private static LinkButton Key(string textKey) => new(ReserveWords.Edit, textKey, ButtonKind.Quiet) { IconName = Ic.Sliders, Dialog = true };
 
-    /// <summary>The head of looks a and c; <paramref name="when"/>: the line under it also says when the aim is reached (a look without a part that says it).</summary>
-    private static ResultHead Head(in Html h, Reserve r, bool when, params ResultFigure[] figures)
+    /// <summary>How long, the aim, a segment for every month of it, and what is there and missing.</summary>
+    private void Head(ref Html h, Reserve r)
     {
-        var name = h.Plain("reserve.title");
-        if (when && ReserveWords.Reached(h, r) is { Length: > 0 } reached) name += " · " + reached;
-        return new(new Avatar(h.Plain("reserve.title")) { IconName = "piggy", Cat = 1 }, ReserveWords.Lasts(h, r), Words(name), figures);
-    }
-
-    private static ResultFigure AimFigure(in Html h, Reserve r) => new("reserve.aim", Words(ReserveWords.Money(h, r.Aim, r.Currency)), Words(ReserveWords.Months(h, r.Choice.Months)));
-
-    /// <summary>Look a: the head, the bar to the aim and beside it how it is worked out.</summary>
-    private static void Plain(ref Html h, Reserve r)
-    {
-        var c = r.Currency;
-        List<IComponent> progress = [];
-        if (r.Held is { } held && r.Aim is > 0 and var aim)
-        {
-            var percent = Math.Floor(Math.Min(held, aim) * 100 / aim).ToString("0", CultureInfo.InvariantCulture);
-            progress.Add(new Meter((double)Math.Min(held, aim), (double)aim) { Cat = 1, LabelKey = "reserve.held", Text = percent + " %" });
-        }
-        if (r.Missing is > 0) progress.Add(new ResultFacts([("reserve.missing", Words(ReserveWords.Money(h, r.Missing, c)))]));
-        if (ReserveWords.Reached(h, r) is { Length: > 0 } reached) progress.Add(new Muted(new Piece((ref Html w) => w.Text(reached))));
-
-        List<IComponent> rows =
-        [
-            Row("receipt", 3, new T("reserve.per_month"), ReserveWords.Basis(h, r), ReserveWords.Money(h, r.Need.PerMonth, c)),
-            Row("calendar", 4, new T("reserve.aim"), ReserveWords.Months(h, r.Choice.Months) + " × " + ReserveWords.Money(h, r.Need.PerMonth, c), ReserveWords.Money(h, r.Aim, c)),
-            Row("bank", 5, new T("reserve.on_accounts"), null, ReserveWords.Money(h, r.OnAccounts, c)),
-            Row("coins", 1, new T("reserve.held"), null, ReserveWords.Money(h, r.Held, c)),
-        ];
-        if (r.InGoals is not 0) rows.Insert(3, Row("piggy", 6, new T("reserve.in_goals"), string.Join(", ", r.TakenByGoals.Select(g => g.Name)), ReserveWords.Money(h, -r.InGoals, c)));
-        if (r.Saving is > 0 and var saving) rows.Add(Row("arrows", 2, new T("reserve.saving"), h.Plain("reserve.saving_sub"), ReserveWords.Money(h, saving, c)));
-
-        new ResultScreen(Head(h, r, false, new ResultFigure("reserve.held", Words(ReserveWords.Money(h, r.Held, c))), AimFigure(h, r)),
-            [new ResultPart("reserve.to_aim", [.. progress])],
-            [new ResultPart("reserve.how", PartRow.Rows(rows)) { Bare = true }]).Write(ref h);
-    }
-
-    /// <summary>Look b: a segment for every month of the aim, the covered ones filled, and the figures under them.</summary>
-    private static void Months(ref Html h, Reserve r)
-    {
-        var (c, months) = (r.Currency, r.Choice.Months);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("rv-months"u8);
-        h.Open(Tag.H2); h.Text(ReserveWords.Lasts(h, r)); h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("muted"u8); h.T("reserve.aim_line", ("months", ReserveWords.Months(h, months)), ("amount", ReserveWords.Money(h, r.Aim, c))); h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("rv-segments"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, ReserveWords.Lasts(h, r));
-        // how far a month is covered: the one the savings end in is filled in part
+        var (months, lasts) = (r.Choice.Months, ReserveWords.Lasts(h, r));
+        h.Use("c/ShareBar.css");
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8);
+        h.Open(Tag.Div); h.Class("stack"u8);
+        // the base's large total with what stands beside it
+        h.Open(Tag.Div); h.Class("share-total"u8);
+        h.Open(Tag.B); h.Text(lasts); h.Close(Tag.B);
+        h.Open(Tag.Span); h.T("reserve.aim_line", ("months", ReserveWords.Months(h, months))); h.Close(Tag.Span);
+        if (_write) Key("reserve.change").Write(ref h);
+        h.Close(Tag.Div);
+        h.Open(Tag.Div); h.Class("rv-segments"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, lasts);
+        // how far a month is covered: the one the savings end in is filled in part, more than the aim fills all
         for (var i = 0; i < months; i++) new El(Tag.Div, new Meter((double)Math.Clamp((r.Covered ?? 0) - i, 0, 1), 1.0) { Cat = 1, Bare = true, MinPercent = 0 }).Write(ref h);
         h.Close(Tag.Div);
-        if (ReserveWords.Reached(h, r) is { Length: > 0 } reached) { h.Open(Tag.Span); h.Text(reached); h.Close(Tag.Span); }
+        h.Open(Tag.Strong); h.Text(ReserveWords.Standing(h, r)); h.Close(Tag.Strong);
+        if (ReserveWords.Reached(h, r) is { Length: > 0 } reached) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(reached); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
         h.Close(Tag.Section);
-        new FigureTiles(
-            new FigureTile("coins", 1, h.Plain("reserve.held"), ReserveWords.Money(h, r.Held, c)),
-            new FigureTile("receipt", 3, h.Plain("reserve.per_month"), ReserveWords.Money(h, r.Need.PerMonth, c), ReserveWords.Basis(h, r)),
-            new FigureTile("flag", 4, h.Plain("reserve.missing"), ReserveWords.Money(h, r.Missing, c))).Write(ref h);
     }
 
-    /// <summary>Look c: under the result what is there beside what a month costs.</summary>
-    private void Columns(ref Html h, Reserve r)
+    /// <summary>One of the two folds with its sum in the closed line; open beside the other on a wide window (WideOpen.css).</summary>
+    private IComponent Folded(bool there) => new Piece((ref Html h) =>
     {
-        var c = r.Currency;
-        List<IComponent> have = [];
-        foreach (var a in r.Accounts.Where(a => a.Counts))
-            have.Add(Row("bank", 5, Words(a.Name), null, a.HasBalance ? ReserveWords.Money(h, a.Amount, c) : h.Plain("reserve.no_balance")));
-        foreach (var (name, amount) in r.TakenByGoals)
-            have.Add(Row("piggy", 6, Words(name), h.Plain("reserve.goal"), ReserveWords.Money(h, -amount, c)));
+        var r = _view.Reserve;
+        h.Use("p/WideOpen.css");
+        List<IComponent> body = [PartRow.Rows(there ? There(h, r) : Month(h, r))];
+        if (there && _write) body.Add(Key("reserve.choose"));
+        var fold = new FoldCard("", [.. body])
+        {
+            TitleText = there ? ReserveWords.WithAmount(h, "reserve.held", r.Held, r.Currency) : ReserveWords.WithAmount(h, "reserve.per_month", r.Need.PerMonth, r.Currency),
+            SubText = there ? null : ReserveWords.Basis(h, r),
+            Id = there ? "there" : "month",
+        };
+        new El(Tag.Div, fold).Class("wide-open").Write(ref h);
+    });
 
-        List<IComponent> cost = [];
-        var (largest, rest) = Reserve.Largest(r.Need, CostsShown);
+    private List<IComponent> Month(in Html h, Reserve r)
+    {
+        var (costs, rest) = r.MonthRows();
+        List<IComponent> rows = [];
         var at = 0;
-        foreach (var p in largest)
-            cost.Add(Row("tag", GoalsScreen.Colours[at++ % GoalsScreen.Colours.Length], p.Category is { } id && _view.Categories.TryGetValue(id, out var name) ? Words(name) : new T("reserve.no_category"), null, ReserveWords.Money(h, p.PerMonth, c)));
-        if (r.Need.Repaid > 0) cost.Add(Row(Sym.Debt, 0, new T("reserve.repaid"), null, ReserveWords.Money(h, r.Need.Repaid, c)));
-        if (rest > 0) cost.Add(Row("list", 8, new T("reserve.rest"), null, ReserveWords.Money(h, rest, c)));
+        foreach (var cost in costs)
+        {
+            IComponent name = cost.Repaid ? new T("reserve.repaid") : cost.Category is { } id && _view.Categories.TryGetValue(id, out var category) ? Words(category) : new T("reserve.no_category");
+            rows.Add(new PartRow(cost.Repaid ? PartRow.Tile(Sym.Debt, 0) : PartRow.Tile("tag", GoalsScreen.Colours[at++ % GoalsScreen.Colours.Length]), name, null, Words(ReserveWords.Money(h, cost.Amount, r.Currency))));
+        }
+        if (rest != 0) rows.Add(new PartRow(PartRow.Tile("list", 8), new T(rest > 0 ? "reserve.rest" : "reserve.refunds"), null, Words(ReserveWords.Money(h, rest, r.Currency))));
+        return rows;
+    }
 
-        new ResultScreen(Head(h, r, true, AimFigure(h, r), new ResultFigure("reserve.missing", Words(ReserveWords.Money(h, r.Missing, c)))),
-            [new ResultPart("reserve.held", PartRow.Rows(have)) { Bare = true, Right = Words(ReserveWords.Money(h, r.Held, c)) }],
-            [new ResultPart("reserve.per_month", PartRow.Rows(cost)) { Bare = true, Right = Words(ReserveWords.Money(h, r.Need.PerMonth, c)) }]).Write(ref h);
+    private List<IComponent> There(in Html h, Reserve r)
+    {
+        var (holdings, rest) = r.HeldRows();
+        List<IComponent> rows = [];
+        foreach (var x in holdings)
+        {
+            if (x.Account is { } a)
+                rows.Add(new PartRow(a.Bank.Length > 0 ? new BankPlate(a.Bank, true, pictures.AddressOf(a.Bank)) : PartRow.Tile("bank", 5), Words(a.Name), null,
+                    Words(a.HasBalance ? ReserveWords.Money(h, x.Amount, r.Currency) : h.Plain("reserve.no_balance"))));
+            else
+                rows.Add(new PartRow(PartRow.Tile("piggy", 6), Words(x.Goal!), new T("reserve.goal"), Words(ReserveWords.Money(h, x.Amount, r.Currency))));
+        }
+        if (rest != 0) rows.Add(new PartRow(PartRow.Tile("list", 8), new T(rest > 0 ? "reserve.over_goals" : "reserve.rest"), null, Words(ReserveWords.Money(h, rest, r.Currency))));
+        return rows;
     }
 }
 
-/// <summary>The aim as a window: how many months, what a month costs and which accounts count. Saving leads back to the look it was opened from.</summary>
+/// <summary>The aim as a window: how many months, what a month costs and which accounts count. Saving leads back to the page.</summary>
 [Page(ReserveWords.Edit, FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 [Budget(Calls = 2, Trips = 16)]
 public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
 {
     private const string MonthsField = "months", BasisField = "basis", AccountField = "account", GoalField = "goal", FormId = "dialog-form";
     private ReserveView _view = null!;
-    private string _look = "a";
 
     public override async ValueTask Load(PageContext c)
     {
-        _look = ReserveWords.Look(c.Query("look"));
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -202,12 +195,12 @@ public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
         var goals = _view.Reserve.Goals;
         if (!CheckList.TryRead(form, GoalField, [.. goals.Select(g => new CheckRow(g.Id.ToString("D"), null))], out var reserve)) return PageResult.From(FormAmount.Refused(GoalField));
         var done = await c.Run(save, new ReserveChoice(months, form.Get(BasisField), off.Count == 0 ? null : [.. off.TakeLast(ReserveChoice.MostOff)]) { Goals = goals.Count == 0 ? _view.Reserve.Choice.Goals : [.. reserve.Select(Guid.Parse)] });
-        return done.Ok ? PageResult.Redirect(ReserveWords.At(ReserveWords.Href, _look), "reserve.saved") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect(ReserveWords.Href, "reserve.saved") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        var (r, back) = (_view.Reserve, ReserveWords.At(ReserveWords.Href, _look));
+        var (r, back) = (_view.Reserve, ReserveWords.Href);
         page.Title("reserve.edit_title");
         var rows = new Piece((ref Html h) =>
         {
@@ -224,7 +217,7 @@ public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
             new FormSegmented(BasisField, "reserve.basis", Form, [new(ReserveChoice.All, "reserve.basis_all"), new(ReserveChoice.Fixed, "reserve.basis_fixed")], r.Choice.Basis),
             rows,
         ];
-        page.AddDialog(new DialogCard("reserve.edit_title", back, [new Form(ReserveWords.At(ReserveWords.Edit, _look), fields) { Id = FormId }], [],
+        page.AddDialog(new DialogCard("reserve.edit_title", back, [new Form(ReserveWords.Edit, fields) { Id = FormId }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 's'));
     }
 }

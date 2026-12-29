@@ -1,5 +1,3 @@
-/* The months of the "Notgroschen" (look b): a bar for every month of the aim side by side. Tokens only. */
-.rv-months { display: grid; gap: var(--s3); grid-template-columns: minmax(0, 1fr); margin: 0; }
-.rv-months h2 { margin: 0; font-size: 32px; letter-spacing: -.02em; line-height: 1.15; }
+/* The months of the "Notgroschen": a bar for every month of the aim side by side. Tokens only. */
 .rv-segments { display: flex; gap: var(--s2); }
 .rv-segments > * { flex: 1 1 0; min-width: 0; }

@@ -4,7 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
-- Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there (three looks to choose from)
+- Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there; one card on top with a bar for every month, what a month costs and what is there folded under it
 - Base 2.0.1-dev.164
 - Planned transfers are quicker to set up and to read: one target to start with, the rest offered once, the preview beside the form with a bar for every target, the name made by the app, and a card a plan that shows the way of the money account by account. A transfer the bank still has as pending no longer counts twice, and the forecast of an account that is short offers to plan the money to it
 - A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it

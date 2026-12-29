@@ -33,14 +33,14 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
         var noted = batch.Add(PlacesRead.NotedOf(savings), Standing.ReadNoted, c.UserId);
         // accounts of one name carry their last digits, as in every picker
         var accounts = batch.Add(
-            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, currency from accounts where user_id = $1 and kind = 'savings' and is_active order by lower(name), id",
-            r => (Id: r.GetGuid(0), Name: r.GetString(1), Currency: r.GetString(2).Trim()), c.UserId);
+            "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, currency, institution from accounts where user_id = $1 and kind = 'savings' and is_active order by lower(name), id",
+            r => (Id: r.GetGuid(0), Name: r.GetString(1), Currency: r.GetString(2).Trim(), Bank: r.IsDBNull(3) ? "" : r.GetString(3).Trim()), c.UserId);
         await batch.RunAsync(c.Ct);
 
         var choice = ReserveChoice.Read((await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(ReserveChoice.Key));
         var currency = await report.ResolveAsync(c.UserId, null, c.Ct);
         List<ReserveAccount> own = [.. accounts.Items.Select(a => new ReserveAccount(a.Id, a.Name,
-            [.. Standing.Of(balances.Items.Where(b => b.AccountId == a.Id), a.Currency, noted.Items.Where(n => n.AccountId == a.Id)).Select(s => (s.Currency, s.Free))]))];
+            [.. Standing.Of(balances.Items.Where(b => b.AccountId == a.Id), a.Currency, noted.Items.Where(n => n.AccountId == a.Id)).Select(s => (s.Currency, s.Free))]) { Bank = a.Bank })];
         List<ReserveGoal> held = [.. goals.Items.Select(g => new ReserveGoal(g.Id, g.Name, g.Target, g.Saved, g.Currency))];
         var put = SavingsAccounts.Of(saved.Items, today);
 
