@@ -37,7 +37,7 @@ internal sealed class RuleSentence(RuleRecord rule, IReadOnlyDictionary<Guid, st
 
 /// <summary>Regeln (PAGES.md): the person's own in the order they apply, what "Immer so zuordnen" taught, and what confirmed transfers taught. A row is one sentence; its menu holds what changes it. Two calls.</summary>
 [Page("/rules", FinanzenHost.Perm.Read)]
-public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRuleEnabled enable, MoveRule move) : Page
+public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRuleEnabled enable, MoveRule move, Finance.Banks.BankPictures pictures) : Page
 {
     private RulesRead _rules = new([], [], new Dictionary<Guid, string>());
     private BookingChoices _choices = new([], [], [], []);
@@ -91,8 +91,12 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
         if (_rules.Memory.Count > 0)
         {
             var accounts = _choices.Accounts.ToDictionary(x => x.Id, x => x.Name);
+            var listed = _choices.Accounts.ToDictionary(x => x.Id);
             page.Add(new OrderCard(_rules.Memory.Count, true, new OrderRows([.. _rules.Memory.Select(m => new OrderRow(null, $"{accounts.GetValueOrDefault(m.AccountId, "?")} · „{m.CounterpartyNorm}“ · {(m.Direction == "in" ? "+" : "−")}", null, Sym.Arrows, 0, null,
-                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : ""))) { Href = _write ? $"/rules/memory/{m.Id}/delete" : null })]) { Wide = true }) { TitleKey = "rules.memory" });
+                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : ""))) {
+                    Href = _write ? $"/rules/memory/{m.Id}/delete" : null,
+                    TitleBody = listed.GetValueOrDefault(m.AccountId) is { } own ? new Piece((ref Html h) => { AccountMark.Of(own, pictures).Write(ref h); h.Text($" · „{m.CounterpartyNorm}“ · {(m.Direction == "in" ? "+" : "−")}"); }) : null,
+                })]) { Wide = true }) { TitleKey = "rules.memory" });
         }
         if (_write)
             page.Add(new ActionBar(null, null, new LinkButton("/rules/new", "rule.new", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/rules/reapply", "rules.reapply", ButtonKind.Quiet) { IconName = Ic.Refresh }));

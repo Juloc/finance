@@ -1,5 +1,6 @@
 using Base.Core;
 using Base.Service;
+using Finance.Accounts;
 using Finance.Banks;
 using Finance.Loans;
 using Finance.Rates;
@@ -43,12 +44,19 @@ public sealed class ReadNetWorthHistory(WealthService wealth, TimeProvider time)
 }
 
 /// <summary>Everything the page Vermögen shows, in one call: the net worth, its history over the chosen range, the assets and the loans (decision 7: a heavy page computes it for the request and shows it at once).</summary>
-public sealed record WealthView(string Range, DateOnly From, WealthToday Today, HistoryAnswer History, IReadOnlyList<AssetRow> Assets, IReadOnlyList<LoanRow> Loans);
+public sealed record WealthView(string Range, DateOnly From, WealthToday Today, HistoryAnswer History, IReadOnlyList<AssetRow> Assets, IReadOnlyList<LoanRow> Loans)
+{
+    /// <summary>The accounts and depots left out of the wealth, with what stands on them.</summary>
+    public IReadOnlyList<SourceValue> Outside { get; init; } = [];
+
+    /// <summary>The person's accounts as the app marks them (bank, digits), by id.</summary>
+    public IReadOnlyDictionary<Guid, AccountFace> Faces { get; init; } = AccountFaces.None;
+}
 
 /// <summary>The page Vermögen as one read: the sources are read once and shared by the figure of today and the last point of the history, so the headline and the end of the line are one number.</summary>
 // stopgap (move to base 1.0): see ReadNetWorth
 [NoTool("feeds the page; the tools read the net worth, its history, the assets and the loans one by one")]
-public sealed class ReadWealth(WealthService wealth, WealthSources sources, AssetService assets, LoanStore loans, TimeProvider time) : StoreRead<WealthQuery, WealthView>
+public sealed class ReadWealth(WealthService wealth, WealthSources sources, AccountStore accounts, AssetService assets, LoanStore loans, TimeProvider time) : StoreRead<WealthQuery, WealthView>
 {
     public static readonly string[] Ranges = ["3m", "6m", "1y", "5y", "all"];
 
@@ -71,7 +79,10 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Asse
         var live = await sources.TodayAsync(c.UserId, c.Ct);
         var now = await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct, live);
         var history = await wealth.HistoryAsync(c.UserId, from, today, null, now.Currency, false, c.Ct, live);
-        return new WealthView(range, from, now, history, await assets.ListAsync(c.UserId, c.Ct), await loans.ListAsync(c.UserId, c.Ct));
+        return new WealthView(range, from, now, history, await assets.ListAsync(c.UserId, c.Ct), await loans.ListAsync(c.UserId, c.Ct)) {
+            Outside = await sources.OutsideAsync(c.UserId, c.Ct),
+            Faces = AccountFaces.Of((await accounts.AllAsync(c.UserId, c.Ct)).Select(a => (a.Id, new AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4)))),
+        };
     }
 }
 

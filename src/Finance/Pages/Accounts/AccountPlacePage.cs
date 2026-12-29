@@ -119,7 +119,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         h.Close(Tag.B);
         h.Open(Tag.Span); h.Class("ak-line"u8);
         if (a.Depot is { } value) { if (value.Day is { } day && day != _today) h.T("accounts.depot_day", "day", PlanText.Day(day)); else h.T("accounts.depot_today"); }
-        else if (stand is { NotedCount: > 0 }) h.T("place.balance_noted", ("stand", AccountCards.Sum(ref h, stand.Booked, stand.Currency)), ("sum", AccountCards.Noted(ref h, stand)));
+        else if (stand is { NotedCount: > 0 }) h.Text(PlanText.Together(h.Plain("place.balance_noted").Replace("{stand}", AccountCards.Sum(ref h, stand.Booked, stand.Currency), StringComparison.Ordinal).Replace("{sum}", AccountCards.Noted(ref h, stand), StringComparison.Ordinal)));
         else if (stand is not null) h.T("place.nothing_noted");
         foreach (var more in a.Standings.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Free, more.Currency)); }
         h.Close(Tag.Span);

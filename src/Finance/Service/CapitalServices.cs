@@ -11,6 +11,8 @@ public sealed record CapitalQuery(int Year);
 /// <summary>The capital income of a year with the names its rows say. <see cref="HasDepot"/>: the person has a depot account.</summary>
 public sealed record CapitalView(int Year, IReadOnlyList<int> Years, bool HasDepot, CapitalReport Report, IReadOnlyDictionary<Guid, string> Accounts, IReadOnlyDictionary<Guid, string> Securities)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+
     /// <summary>Whether the year's page has anything to say about capital.</summary>
     public bool Shown => HasDepot || Report.Interest.Count > 0;
 }
@@ -46,6 +48,7 @@ public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Serv
             where s.user_id = $1 and s.as_of <= $2
               and exists (select 1 from depot_trades t where t.user_id = $1 and t.account_id = s.account_id and t.security_id = p.security_id and t.type in ('sell', 'transfer_out'))
             """, r => new BankPieces(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), user, new DateOnly(year, 12, 31));
+        var faces = Finance.Accounts.AccountFaces.Add(batch, user);
         await batch.RunAsync(c.Ct);
         if (off.Items.Count > 0) return Error.NotFound(TaxInput.Disabled, "The tax assistant is switched off.");
 
@@ -55,6 +58,6 @@ public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Serv
         var book = await rates.LoadAsync(c.Sql, currencies, oldest < last ? oldest : last, last, c.Ct);
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         return new CapitalView(year, TaxInput.Settings(TaxSettings.Default, today).Years, accounts.Items.Any(a => a.Kind == "depot"), CapitalIncome.Of(year, trades.Items, bookings.Items, book, shown.Items),
-            accounts.Items.ToDictionary(a => a.Id, a => a.Name), securities.Items.ToDictionary(s => s.Id, s => SecurityName.Readable(s.Name)));
+            accounts.Items.ToDictionary(a => a.Id, a => a.Name), securities.Items.ToDictionary(s => s.Id, s => SecurityName.Readable(s.Name))) { Faces = faces.Faces };
     }
 }

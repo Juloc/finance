@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// The form of a budget (PAGES.md): the time over the whole width, because it decides what the form asks for; under it at the left what the budget is and what it counts (name, amount, categories, accounts), at the right what happens at its end.
 /// Merchants and collections are chosen on pages of their own, and saving the window keeps them.
 /// </summary>
-internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, string action) : IComponent
+internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, string action, Finance.Banks.BankPictures pictures) : IComponent
 {
     public const string FormId = "dialog-form";
 
@@ -67,7 +67,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     private IComponent Categories() => BudgetScopeFields.CategoryField(state, choices.Categories, (row?.Scope ?? BudgetScope.Everything).Categories);
 
-    private IComponent AccountList() => BudgetScopeFields.AccountField(state, choices.Accounts, row?.Scope.Accounts ?? choices.UsualAccounts, row?.Scope.Accounts ?? []);
+    private IComponent AccountList() => BudgetScopeFields.AccountField(state, choices.Accounts, row?.Scope.Accounts ?? choices.UsualAccounts, row?.Scope.Accounts ?? [], pictures);
 
     private FormSegmented Kinds() => new("kind", "budget.kind", state,
     [
@@ -197,7 +197,7 @@ internal sealed class BudgetGround(string? key, params IComponent[] parts) : ICo
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time) : Page
+public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BudgetFormChoices _choices = new([], [], null, []);
 
@@ -211,13 +211,13 @@ public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time) : 
     protected ValueTask<Result<BudgetFormChoices>> Offer(PageContext c) => c.Run(offer, new None());
 
     private protected DialogCard Window(string titleKey, string action, string back, BudgetRow? row) => new(titleKey, back,
-        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action)], [],
+        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action, pictures)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = BudgetForm.FormId }], 'l');
 }
 
 /// <summary>A budget by hand: what it is and the categories and accounts it counts; merchants and collections have pages of their own.</summary>
 [Page("/budgets/new", FinanzenHost.Perm.Write)]
-public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, TimeProvider time) : BudgetFormPage(offer, time)
+public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, time, pictures)
 {
     public override ValueTask Load(PageContext c) => Begin(c);
 
@@ -238,7 +238,7 @@ public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, Tim
 // the budget (2 trips) and what the form offers
 [Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
 [Budget(Calls = 3, Trips = 5)]
-public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, TimeProvider time) : BudgetFormPage(offer, time)
+public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, time, pictures)
 {
     private BudgetRow _row = null!;
 

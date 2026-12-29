@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// "Frei bis zum Gehalt" (PAGES.md): the figure, the bar with its parts and the kinds as cards. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
 /// </summary>
 [Page(FreeWords.Href, FinanzenHost.Perm.Read)]
-public sealed class FreePage(ReadFree read) : Page
+public sealed class FreePage(ReadFree read, Finance.Banks.BankPictures pictures) : Page
 {
     private FreeMoney? _free;
     private bool _write;
@@ -39,7 +39,7 @@ public sealed class FreePage(ReadFree read) : Page
             var amounts = new Amounts(false);
             foreach (var (kind, text) in FreeWords.Notes(h, f, amounts)) new Notice(kind, new Piece((ref Html w) => w.Text(text))).Write(ref h);
         }));
-        page.Add(new FreeOverview(f));
+        page.Add(new FreeOverview(f, pictures));
         if (_write) page.Add(new ActionBar(null, null, [new LinkButton(FreeWords.Edit, "free.edit", ButtonKind.Primary) { IconName = Ic.Sliders, Dialog = true }]) { Pill = true });
     }
 }
@@ -47,7 +47,7 @@ public sealed class FreePage(ReadFree read) : Page
 /// <summary>"Anpassen": until when it looks, what stays untouched, which accounts count and what is taken off, by kind and line by line.</summary>
 [Page(FreeWords.Edit, FinanzenHost.Perm.Write, MaxBody = 128 * 1024)]
 [Budget(Calls = 3, Trips = 7)]
-public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) : Page
+public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save, Finance.Banks.BankPictures pictures) : Page
 {
     private const string FormId = "free-form", UntilField = "until", DayField = "day", KeepField = "keep", AccountField = "account", KindField = "kind", LineField = "line", ShownField = "shown";
     private FreeView _view = null!;
@@ -120,8 +120,8 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 
-    private static List<PickRow> Accounts(in Html h, FreeMoney f) =>
-        Picks.Accounts(in h, [.. f.Accounts.Select(a => new ChoiceName(a.Id, a.Name, null, f.Currency) { Bank = a.Bank, Kind = a.Kind, Digits = a.Digits, Balance = a.Amount, BalanceCurrency = f.Currency })], noBalance: "free.no_balance");
+    private List<PickRow> Accounts(in Html h, FreeMoney f) =>
+        Picks.Accounts(in h, [.. f.Accounts.Select(a => new ChoiceName(a.Id, a.Name, null, f.Currency) { Bank = a.Bank, Kind = a.Kind, Digits = a.Digits, Balance = a.Amount, BalanceCurrency = f.Currency })], noBalance: "free.no_balance", pictures: pictures);
 
     /// <summary>Some kinds with their lines, each with the sign of its category or its own; one without shows the sign of the kind.</summary>
     private CheckTree Kinds(in Html h, FreeMoney f, FreeChoice choice, string labelKey, IReadOnlyList<string> kinds)

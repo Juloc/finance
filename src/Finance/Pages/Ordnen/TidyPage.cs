@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// On a wide window the payees stand beside the open one; on a narrow one each is a tile with its two likely categories, and several can be ticked and get one category together.
 /// </summary>
 [Page("/tidy", FinanzenHost.Perm.Read, MaxBody = 128 * 1024, Window = PageWindow.Never)]
-public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob) : Page
+public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob, Finance.Banks.BankPictures pictures) : Page
 {
     private TidyPageView _view = null!;
     private bool _write, _asked;
@@ -149,7 +149,7 @@ public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers
         }
         var at = _view.Groups.TakeWhile(g => g.Key != open.Group.Key).Count();
         var next = _view.Groups.Count > 1 ? _view.Groups[(at + 1) % _view.Groups.Count] : null;
-        page.Add(new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key)), new SplitPane(new TidyAsk(words, open, next, _write))) { Narrow = _asked ? null : new TidyCards(words, _write) });
+        page.Add(new SplitView(new SplitPane(new TidyPayees(words, open.Group.Key)), new SplitPane(new TidyAsk(words, open, next, _write) { Pictures = pictures })) { Narrow = _asked ? null : new TidyCards(words, _write) });
         if (!_write) return;
         page.Add(new Form(here) { Layout = "", Id = TidyCards.FormId });
         page.Add(TidyShell.Bar(null, "tidyup.ai", (TidyCards.FormId, [new Piece((ref Html h) => TidyWords.More(ref h, "tidyup.ask", TidyCards.FormId))])));
@@ -286,6 +286,8 @@ internal sealed class TidyPayees(TidyWords words, string current) : IComponent
 /// <summary>One payee: the categories as keys (one press orders everything that is chosen below), the window with all others, the rule for later bookings, and the bookings, all chosen at first.</summary>
 internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, bool write) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("tu-ask"u8);
@@ -330,7 +332,7 @@ internal sealed class TidyAsk(TidyWords words, TidyOpen open, TidyGroup? next, b
             if (write) { h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "ids"); h.Set(Attr.FormId, "tidy-form"); h.Set(Attr.Value, b.Id.ToString("D")); h.Flag(Attr.Checked); }
             h.Open(Tag.Span); h.Class("tu-what"u8);
             h.Open(Tag.B); h.Text(b.Purpose.Length > 0 ? b.Purpose : b.Counterparty); h.Close(Tag.B);
-            h.Open(Tag.Small); if (b.Day is { } day) { h.Text(ContractWords.Long(h, day)); h.Text(" · "); } h.Text(b.Account); h.Close(Tag.Small);
+            h.Open(Tag.Small); if (b.Day is { } day) { h.Text(ContractWords.Long(h, day)); h.Text(" · "); } AccountMark.Line(ref h, b.Face, b.Account, Pictures); h.Close(Tag.Small);
             h.Close(Tag.Span);
             MoneyText.Write(ref h, b.Amount, b.Currency, plusSign: true);
             h.Close(Tag.Label); h.Close(Tag.Li);

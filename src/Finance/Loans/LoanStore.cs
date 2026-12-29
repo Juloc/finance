@@ -37,7 +37,9 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
     public static readonly string[] Kinds = ["installment", "mortgage", "private", "other", "overdraft", "zero"], Cycles = ["weekly", "monthly", "quarterly", "yearly"];
 
     // the last one is the purchase days of the things the loan is a debt of: one of the ways its beginning is known
-    private const string Columns = "id, name, kind, currency, account_id, contract_id, in_net_worth, interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, started_on, original_amount, "
+    // a loan on a loan account counts as that account: its word on the wealth is the account's (one place to decide)
+    private const string Columns = "id, name, kind, currency, account_id, contract_id, "
+        + "coalesce((select a.in_net_worth from accounts a where a.id = loans.account_id and a.user_id = loans.user_id), in_net_worth), interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, started_on, original_amount, "
         + "array(select a.acquired_on from asset_debts d join assets a on a.id = d.asset_id and a.user_id = d.user_id where d.loan_id = loans.id and d.user_id = loans.user_id and a.acquired_on is not null)";
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);

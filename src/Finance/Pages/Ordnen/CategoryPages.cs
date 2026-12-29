@@ -412,7 +412,7 @@ public sealed class CategoryNewPage(ReadBookingChoices choices, CreateCategory c
 /// </summary>
 [Page("/categories/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 12)]    // the months are read on their own connections (the report currency, the cells, the rates)
-public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, ReadBookings bookings) : Page
+public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, ReadBookings bookings, Finance.Banks.BankPictures pictures) : Page
 {
     private Category _category = null!;
     private Dictionary<Guid, Category> _all = [];
@@ -455,7 +455,7 @@ public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, Re
         page.TitleOf(_category.Name).Back("/categories").HeadUnseen();
         IComponent under = Parent(_category) is { } up ? new Link("/categories/" + up.Id.ToString("D"), new Text(up.Name)) : new T("category.root");
         page.Add(new ResultScreen(new ResultHead(Sign(_category), _category.Name, under, ThingParts.Figures(_months)),
-            [.. ThingParts.Course(_months, Colour(_category)), .. Below()], [ThingParts.Bookings(_bookings, new BookingsQuery(CategoryIds: _tree))]));
+            [.. ThingParts.Course(_months, Colour(_category)), .. Below()], [ThingParts.Bookings(_bookings, new BookingsQuery(CategoryIds: _tree), pictures)]));
         if (_write) page.Add(new ActionBar(null, null, [
             new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton("/categories/new?parent=" + _category.Id.ToString("D"), "category.add_child", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },

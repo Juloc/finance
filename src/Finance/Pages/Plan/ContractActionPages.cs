@@ -83,7 +83,7 @@ public sealed class ContractProposalPage(ReadContracts read, AcceptProposalEnded
 /// to edit it or take it out.
 /// </summary>
 [Page("/contracts/{id:guid}/change", FinanzenHost.Perm.Write)]
-public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time) : Page
+public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -130,7 +130,7 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
             [new El(Tag.Div, new Muted("contract.change_text"),
              new Form(back + "/change" + (_ahead is null ? "" : "?ahead=" + _ahead.Id.ToString("D")),
                 new AmountField("amount", "contract.amount", Form, _row.Currency, FormAmount.Show(amount, _row.Currency)),
-                Picks.Account("accountId", "contract.account", Form, _choices.Accounts, usual, "contract.change_keep_account"),
+                Picks.Account("accountId", "contract.account", Form, _choices.Accounts, usual, "contract.change_keep_account", pictures: pictures),
                 new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: (_ahead?.Day ?? today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }).Class("stack")],
             _ahead is null ? [] : [new Button("contract.ahead_remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, FormId = id, Name = "do", Value = "remove" }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));
@@ -142,10 +142,11 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
 /// as buttons. "Anlegen" and "Nein" answer here and return to the list; "Gekündigt" and "Gehört zu …" open their dialogs. Nothing takes focus, so no keyboard opens on a phone.
 /// </summary>
 [Page("/contracts/proposal/view", FinanzenHost.Perm.Write)]
-public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPayments payments, AcceptProposal accept, DismissProposal dismiss) : Page
+public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPayments payments, AcceptProposal accept, DismissProposal dismiss, Finance.Banks.BankPictures pictures, ReadBookingChoices choices) : Page
 {
     private ProposalDto? _proposal;
     private IReadOnlyList<ProposalPayment> _payments = [];
+    private IReadOnlyList<Finance.Services.ChoiceName> _accounts = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -157,6 +158,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
         if (_proposal is null) { c.Fail(Error.Conflict("contract.proposal_gone", "This proposal is not there any more.")); return; }
         var list = await c.Run(payments, new ProposalRequest(_proposal.ProviderKey, _proposal.Currency, _proposal.Direction, _proposal.Cycle, _proposal.Interval, PlanText.Num(_proposal.Amount)));
         if (list.Ok) _payments = list.Value;
+        if (await c.Run(choices, new ChoiceQuery()) is { Ok: true } known) _accounts = known.Value.Accounts;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -188,7 +190,7 @@ public sealed class ContractProposalViewPage(ReadContracts read, ReadProposalPay
             ? new Muted("contract.view_no_payments")
             : (IComponent)new RowList(_payments.Select(b => new ListRow(null,
                 new Piece((ref Html w) => w.Text(PlanText.Day(b.Day ?? DateOnly.MinValue))),
-                new Piece((ref Html w) => { w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
+                new Piece((ref Html w) => { if (_accounts.FirstOrDefault(x => x.Id == b.AccountId) is { } from) AccountMark.Of(from, pictures).Write(ref w); else w.Text(b.Account); var text = CounterpartyName.Display(b.Counterparty.Length > 0 ? b.Counterparty : b.Purpose); if (text.Length > 0) { w.Text(" · "); w.Text(text.Length > 40 ? text[..40] + "…" : text); } }),
                 new Piece((ref Html w) => MoneyText.Write(ref w, b.Amount, b.Currency, plusSign: true))))) { Variant = ListVariant.Tray };
         var answers = new Piece((ref Html w) =>
         {

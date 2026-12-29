@@ -26,7 +26,10 @@ public sealed record TidyGroup(string Key, string Name, bool In, int Count, deci
     public bool ByAi { get; init; }
 }
 
-public sealed record TidyBooking(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Purpose, string Counterparty, string Account);
+public sealed record TidyBooking(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Purpose, string Counterparty, string Account)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public AccountFace? Face { get; init; }
+}
 
 /// <summary>The payee that is open, with its newest bookings (at most <see cref="ReadTidyPage.MostBookings"/>).</summary>
 public sealed record TidyOpen(TidyGroup Group, IReadOnlyList<TidyBooking> Bookings);
@@ -83,9 +86,10 @@ public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
             """, r => (Id: r.GetGuid(0), In: r.GetBoolean(1)), c.UserId);
         var bookings = next.Add(
             $"""
-             select b.id, b.day, b.amount, b.currency, b.purpose, b.counterparty, a.name from bookings b join accounts a on a.user_id = $1 and a.id = b.account_id
+             select b.id, b.day, b.amount, b.currency, b.purpose, b.counterparty, a.name, a.institution, a.kind, a.iban_last4 from bookings b join accounts a on a.user_id = $1 and a.id = b.account_id
              where {TidyWaits.Sql(what)} and {PayeeKey.Sql} = $2 order by b.day desc nulls last, b.id desc limit $3
-             """, r => new TidyBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)), c.UserId, open ?? "", MostBookings);
+             """, r => new TidyBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6))
+             { Face = new(AccountFaces.Bare(r.GetString(6), r.IsDBNull(9) ? null : r.GetString(9)), r.IsDBNull(7) ? "" : r.GetString(7), r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9)) }, c.UserId, open ?? "", MostBookings);
         await next.RunAsync(c.Ct);
 
         var known = seen.Items.Where(s => active.Contains(s.Category)).ToList();

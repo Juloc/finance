@@ -33,8 +33,8 @@ internal static class BudgetScopeFields
 
     /// <param name="chosen">What is ticked before anything was sent.</param>
     /// <param name="has">What the budget names already: offered even when it is not in use.</param>
-    public static IComponent AccountField(FormState state, IReadOnlyList<ChoiceName> all, IReadOnlyCollection<Guid> chosen, IReadOnlyCollection<Guid> has) => new Piece((ref Html h) =>
-        new PickManyField(Accounts, "budget.scope.accounts", state, Picks.Accounts(in h, Offered(all, has), has.ToHashSet())) { Start = [.. chosen.Select(x => x.ToString())], NoneKey = "accounts.all_chosen" }.Write(ref h));
+    public static IComponent AccountField(FormState state, IReadOnlyList<ChoiceName> all, IReadOnlyCollection<Guid> chosen, IReadOnlyCollection<Guid> has, Finance.Banks.BankPictures pictures) => new Piece((ref Html h) =>
+        new PickManyField(Accounts, "budget.scope.accounts", state, Picks.Accounts(in h, Offered(all, has), has.ToHashSet(), pictures: pictures)) { Start = [.. chosen.Select(x => x.ToString())], NoneKey = "accounts.all_chosen" }.Write(ref h));
 
     /// <summary>The accounts that were sent. One that the field did not offer (another person's, or one not in use) is refused.</summary>
     public static Guid[] ReadAccounts(FormData form, IReadOnlyList<ChoiceName> all, IReadOnlyCollection<Guid> has, List<(string Field, string Code)> wrong) =>

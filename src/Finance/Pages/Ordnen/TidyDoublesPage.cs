@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// stands in the history (<see cref="HistoryPage"/>).
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer) : Page
+public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, UndoHint unanswer, Finance.Banks.BankPictures pictures) : Page
 {
     public const string Address = "/tidy/double";
 
@@ -49,7 +49,7 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
     {
         page.Title("tidyup.title").Layout("stack");
         page.Add(TidyShell.Head(Address));
-        var items = _pairs.Select(Item).ToList();
+        var items = _pairs.Select(d => Item(d, pictures)).ToList();
         if (items.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
         else page.Add(new TidyList("tidy-doubles", TidyShell.Waiting(_pairs.Count, TidyPage.Said("tidyup.head_doubles", _pairs.Count)), items, _write));
         if (_write) page.Add(TidyShell.Bar(null, null));
@@ -57,7 +57,7 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
 
     private static string Name(TidyDouble d) => d.Pair.Sides.OrderByDescending(s => s.Kept).Select(s => s.Counterparty).FirstOrDefault(n => n.Length > 0) ?? "–";
 
-    private static TidyItem Item(TidyDouble d)
+    private static TidyItem Item(TidyDouble d, Finance.Banks.BankPictures pictures)
     {
         var both = new Piece((ref Html h) =>
         {
@@ -71,7 +71,7 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerHint answer, Und
             }
             h.Close(Tag.Div);
         });
-        return new TidyItem(new Avatar(Name(d)) { Square = true }, Name(d), new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency), d.Account))), both,
+        return new TidyItem(new Avatar(Name(d)) { Square = true }, Name(d), new Piece((ref Html h) => { h.Text(PlanText.Money(h, PlanText.Num(d.Pair.Sides[0].Amount), d.Pair.Sides[0].Currency)); h.Text(" · "); AccountMark.Line(ref h, d.Face, d.Account, pictures); }), both,
         [
             TidyShell.Key(Address, "same.one", Ic.Check, ButtonKind.Tonal, ("key", d.Pair.Key), ("do", "same")),
             TidyShell.Key(Address, "same.two", Ic.X, ButtonKind.Quiet, ("key", d.Pair.Key), ("do", "two")),

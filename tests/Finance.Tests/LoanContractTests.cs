@@ -165,25 +165,25 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_loan_page_shows_the_chart_the_figures_the_split_per_payment_and_the_special_repayment_without_storing_it()
+    public async Task The_loan_page_shows_the_years_the_costs_the_months_and_the_special_repayment_without_storing_it()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var id = (await p.OkAsync(p.Post("/api/loans", new { name = "Haus Beispiel", kind = "mortgage", currency = "EUR", amount = 100_000m, asOf = Ago(30), interestRate = 3.5m, payment = 600m, cycle = "monthly", firstPaymentOn = Ago(10) }))).GetProperty("id").GetGuid();
         var page = await GetAsync(p, $"/wealth/loans/{id}");
         Assert.Equal(HttpStatusCode.OK, page.Status);
-        Assert.Contains("plan-chart", page.Html);
-        Assert.Contains("Zinsen bisher", page.Html);
-        Assert.Contains("Zinsen noch", page.Html);
-        Assert.Contains("Gesamtkosten", page.Html);
-        Assert.Matches("noch [0-9]+ Raten", page.Html);
-        Assert.Contains("Zinsen ", page.Html);
-        Assert.Contains("Mehr Raten", page.Html);                                   // a mortgage has hundreds of payments: the list is paged
-        var more = await GetAsync(p, $"/wealth/loans/{id}?rows=36");
-        Assert.True(Regex.Matches(more.Html, "Tilgung").Count > Regex.Matches(page.Html, "Tilgung").Count);
+        Assert.Contains("loan-years", page.Html);
+        Assert.Contains("Geliehen", page.Html);
+        Assert.Matches("Raten übrig</dt><dd>[0-9]+<", System.Net.WebUtility.HtmlDecode(page.Html));
+        // a mortgage has hundreds of payments: one year has its months in the page, another is asked for by its address
+        var next = Today.Year + 2;
+        Assert.Contains($"?year={next}#plan", page.Html);
+        var later = await GetAsync(p, $"/wealth/loans/{id}?year={next}");
+        Assert.DoesNotContain($"?year={next}#plan", later.Html);
 
         var extra = await GetAsync(p, $"/wealth/loans/{id}?extra=10000&on={Today:yyyy-MM-dd}");
-        Assert.Contains("Zinsen gespart", extra.Html);
+        Assert.Contains("weniger Zinsen", extra.Html);
+        Assert.Contains("früher fertig", extra.Html);
         Assert.Contains("Nur gerechnet, nichts gespeichert", extra.Html);
         var wrong = await GetAsync(p, $"/wealth/loans/{id}?extra=abc");
         Assert.Contains("Betrag oder Tag stimmen nicht", wrong.Html);
@@ -198,7 +198,7 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         // an overdraft: a rate and a balance, no plan; its page shows the interest on the balance
         var dispo = (await p.OkAsync(p.Post("/api/loans", new { name = "Dispo Beispiel", kind = "overdraft", currency = "EUR", amount = 1200m, asOf = Ago(1), interestRate = 12m }))).GetProperty("id").GetGuid();
-        var page = (await GetAsync(p, $"/wealth/loans/{dispo}")).Html;
+        var page = System.Net.WebUtility.HtmlDecode((await GetAsync(p, $"/wealth/loans/{dispo}")).Html).Replace('\u00a0', ' ');
         Assert.Contains("Zinsen im Monat", page);
         Assert.Contains("12,00 €", page);                                           // 1 200 x 12 % / 12
         Assert.Contains("144,00 €", page);                                          // a year

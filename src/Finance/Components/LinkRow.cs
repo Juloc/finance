@@ -8,9 +8,12 @@ namespace Finance.Pages;
 /// </summary>
 public sealed class LinkRow(string labelKey, string? text, string? href, string? valueKey = null) : IComponent
 {
+    /// <summary>What it is now as a part of its own (an account with its sign); wins over the words.</summary>
+    public IComponent? Value { get; init; }
+
     public void Write(ref Html h)
     {
-        IComponent value = !string.IsNullOrEmpty(text) ? new Text(text) : valueKey is not null ? new T(valueKey) : new T("common.none");
+        IComponent value = Value ?? (!string.IsNullOrEmpty(text) ? new Text(text) : valueKey is not null ? new T(valueKey) : new T("common.none"));
         IComponent[] end = href is null ? [] : [new Piece((ref Html w) => Icon.Write(ref w, Ic.Right, "chev"))];
         new RowList(new ListRow(null, new T(labelKey), value, end) { Href = href }).Write(ref h);
     }

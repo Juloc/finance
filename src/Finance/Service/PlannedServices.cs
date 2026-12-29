@@ -22,10 +22,16 @@ public sealed record PlannedView(Guid Id, string Direction, string Name, string 
 }
 
 /// <summary>A booking beside a planned payment: the one that met it, or the one the app asks about.</summary>
-public sealed record PlannedBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Account);
+public sealed record PlannedBooking(Guid Id, DateOnly? Day, string Amount, string Currency, string Counterparty, string Account)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Finance.Accounts.AccountFace? Face { get; init; }
+}
 
 /// <summary>One planned payment for its page: the names of what it points at, the booking that met it and the one the app asks about.</summary>
-public sealed record PlannedPageView(PlannedView Payment, string? Account, string? Category, string? Contract, PlannedBooking? Booking, bool ByHand, PlannedBooking? Asked);
+public sealed record PlannedPageView(PlannedView Payment, string? Account, string? Category, string? Contract, PlannedBooking? Booking, bool ByHand, PlannedBooking? Asked)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Finance.Accounts.AccountFace? Face { get; init; }
+}
 
 public sealed record PlannedQuery(Guid? ContractId = null, bool? Open = null);
 public sealed record PlannedList(IReadOnlyList<PlannedView> Items);
@@ -65,18 +71,22 @@ public sealed class ReadPlannedPayment(TimeProvider time) : Service<ById, Planne
             select (select name from accounts x where x.user_id = $1 and x.id = p.account_id), (select name from categories x where x.user_id = $1 and x.id = p.category_id), (select name from contracts x where x.user_id = $1 and x.id = p.contract_id)
             from planned_payments p where p.user_id = $1 and p.id = $2
             """, r => (Account: r.IsDBNull(0) ? null : r.GetString(0), Category: r.IsDBNull(1) ? null : r.GetString(1), Contract: r.IsDBNull(2) ? null : r.GetString(2)), c.UserId, c.In.Id);
+        var faces = Finance.Accounts.AccountFaces.Add(batch, c.UserId);
         var met = batch.Add(
             """
-            select b.id, b.day, b.amount, b.currency, b.counterparty, a.name from planned_payments p join bookings b on b.user_id = p.user_id and b.id = p.booking_id join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            select b.id, b.day, b.amount, b.currency, b.counterparty, a.name, a.id from planned_payments p join bookings b on b.user_id = p.user_id and b.id = p.booking_id join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where p.user_id = $1 and p.id = $2
-            """, r => new PlannedBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3), r.GetString(4), r.GetString(5)), c.UserId, c.In.Id);
+            """, r => (Booking: new PlannedBooking(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), MoneyJson.Text(r.GetDecimal(2)), r.GetString(3), r.GetString(4), r.GetString(5)), Account: r.GetGuid(6)), c.UserId, c.In.Id);
         var accounts = batch.Add("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), c.UserId);
         await batch.RunAsync(c.Ct);
         if (one.Items.Count == 0) return Error.NotFound();
         var p = one.Items[0];
         var asked = PlannedRules.Find(open.Items, bookings.Items, refused.Keys()).FirstOrDefault(f => f.Payment.Id == p.Id)?.Booking;
-        return new PlannedPageView(PlannedView.Of(p, DateOnly.FromDateTime(time.GetLocalNow().DateTime)), names.Items[0].Account, names.Items[0].Category, names.Items[0].Contract, met.Items.FirstOrDefault(), p.MetByHand,
-            asked is null ? null : new(asked.Id, asked.Day, MoneyJson.Text(asked.Amount), asked.Currency, asked.Counterparty, accounts.Items.First(a => a.Id == asked.AccountId).Name));
+        var known = faces.Faces;
+        var done = met.Items.Count == 0 ? null : met.Items[0].Booking with { Face = known.GetValueOrDefault(met.Items[0].Account) };
+        return new PlannedPageView(PlannedView.Of(p, DateOnly.FromDateTime(time.GetLocalNow().DateTime)), names.Items[0].Account, names.Items[0].Category, names.Items[0].Contract, done, p.MetByHand,
+            asked is null ? null : new PlannedBooking(asked.Id, asked.Day, MoneyJson.Text(asked.Amount), asked.Currency, asked.Counterparty, accounts.Items.First(a => a.Id == asked.AccountId).Name) { Face = known.GetValueOrDefault(asked.AccountId) })
+        { Face = p.Fields.AccountId is { } own ? known.GetValueOrDefault(own) : null };
     }
 }
 

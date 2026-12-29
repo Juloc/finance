@@ -13,7 +13,7 @@ namespace Finance.Pages;
 // the budgets (2 trips, the shared ones with them) and the proposals (1 trip, only for a person who may write)
 [Page("/budgets", FinanzenHost.Perm.Read)]
 [Budget(Calls = 3, Trips = 4)]
-public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals, DismissBudgetProposal dismiss, CreateBudget create) : Page
+public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals, DismissBudgetProposal dismiss, CreateBudget create, Finance.Banks.BankPictures pictures) : Page
 {
     private BudgetsView _view = new([], []);
     private IReadOnlyList<BudgetOffer> _offers = [];
@@ -58,7 +58,7 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
         page.Title("plan.budgets").HeadUnseen();
         page.Add(new PlanCapsule("budgets"));
         if (_view.Items.Count == 0 && _view.Shared.Count == 0) page.Add(new EmptyState(Ic.Clock, "budgets.empty.title", "budgets.empty.text", !_write ? null : _offers.Count > 0 ? BudgetOffersPage.Address : "/budgets/new", _offers.Count > 0 ? "budget.offers_see" : "budget.new"));
-        if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Any(o => o.Regular))) page.Add(new BudgetsScreen(_view, BudgetProposals.First(_offers), _write));
+        if (_view.Items.Count > 0 || _view.Shared.Count > 0 || (_write && _offers.Any(o => o.Regular))) page.Add(new BudgetsScreen(_view, BudgetProposals.First(_offers), _write, pictures));
         if (_write)
             page.Add(new ActionBar(null, null,
                 [new LinkButton("/budgets/new", "budget.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
@@ -73,7 +73,7 @@ public sealed class BudgetsPage(ReadBudgets read, ReadBudgetProposals proposals,
 // the figures with what the page draws (2 trips and the rates) and one for the bookings it counts
 [Page("/budgets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 3, Trips = 4)]
-public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo) : Page
+public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo, Finance.Banks.BankPictures pictures) : Page
 {
     private BudgetDetail _detail = null!;
     private bool _write;
@@ -99,7 +99,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo) : Pag
     {
         var b = _detail.Row;
         page.TitleOf(b.Name).Back("/budgets").HeadUnseen();
-        page.Add(new BudgetScreen(_detail, _write));
+        page.Add(new BudgetScreen(_detail, _write, pictures));
         if (_write)
             page.Add(new ActionBar(null, null,
                 [new LinkButton($"/budgets/{b.Id}/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
@@ -113,7 +113,7 @@ public sealed class BudgetPage(ReadBudgetDetail read, UndoBudgetRest undo) : Pag
 /// What a budget counts, one kind at a time. Categories and accounts have the field of the budget's window (<see cref="BudgetScopeFields"/>); merchants and collections check boxes of what the person made (up to 500 of one kind).
 /// </summary>
 [Page("/budgets/{id:guid}/scope/{kind}", FinanzenHost.Perm.Write)]
-public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, ReadBudgetForm offer, UpdateBudget update) : Page
+public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, ReadBudgetForm offer, UpdateBudget update, Finance.Banks.BankPictures pictures) : Page
 {
     private BudgetScopeChoices _choices = new(BudgetScope.Everything, []);
     private BudgetFormChoices _offer = new([], [], null, []);
@@ -169,7 +169,7 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Rea
         var back = "/budgets/" + _id;
         IComponent field;
         if (_kind == BudgetScopeFields.Categories) field = BudgetScopeFields.CategoryField(Form, _offer.Categories, s.Categories);
-        else if (_kind == BudgetScopeFields.Accounts) field = BudgetScopeFields.AccountField(Form, _offer.Accounts, s.Accounts, s.Accounts);
+        else if (_kind == BudgetScopeFields.Accounts) field = BudgetScopeFields.AccountField(Form, _offer.Accounts, s.Accounts, s.Accounts, pictures);
         else
         {
             var on = (_kind == "merchants" ? s.Merchants : s.Collections).ToHashSet();
@@ -183,7 +183,7 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Rea
 
 /// <summary>"Konten für mehrere Budgets": the active budgets to tick (none at first), each with the accounts it has now, and one choice of accounts for all the ticked ones; the message takes it back.</summary>
 [Page(Address, FinanzenHost.Perm.Write)]
-public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, SetBudgetAccounts set, UndoBudgetAccounts undo) : Page
+public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, SetBudgetAccounts set, UndoBudgetAccounts undo, Finance.Banks.BankPictures pictures) : Page
 {
     public const string Address = "/budgets/accounts";
     private const string Ticks = "budgets", FormId = "dialog-form";
@@ -239,7 +239,7 @@ public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, S
             new CheckTree(Ticks, "plan.budgets", rows) { State = Form }.Write(ref h);
         });
         page.Title("budget.many_accounts").AddDialog(new DialogCard("budget.many_accounts", "/budgets",
-            [new Form(Address, BudgetScopeFields.AccountField(Form, _offer.Accounts, _offer.UsualAccounts, []), budgets) { Id = FormId }], [],
+            [new Form(Address, BudgetScopeFields.AccountField(Form, _offer.Accounts, _offer.UsualAccounts, [], pictures), budgets) { Id = FormId }], [],
             [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'm'));
     }
 }

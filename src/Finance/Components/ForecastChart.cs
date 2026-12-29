@@ -98,7 +98,7 @@ public sealed class ForecastChart(ForecastSheet s) : IComponent
         var day = d.DayOf(e);
         var name = Name(h, e);
         var amount = ForecastText.Signed(h, e.Amount, s.Currency);
-        h.Open(Tag.Svg); h.Class("fc-sign"u8); h.Class("fc-c" + (e.Color ?? ForecastText.Colour(e.Kind))); if (!onPhone) h.Class("fc-on-wide"u8); if (!onWide) h.Class("fc-on-phone"u8);
+        h.Open(Tag.Svg); h.Class("fc-sign"u8); h.Class("cat-" + (e.Color ?? ForecastText.Colour(e.Kind))); if (!onPhone) h.Class("fc-on-wide"u8); if (!onWide) h.Class("fc-on-phone"u8);
         h.Set(Attr.X, ForecastDrawing.Percent(d.X(day))); h.Set(Attr.Y, ForecastDrawing.Percent(d.Y(p.LineAt(day).Value))); h.Set(Overflow, "visible");
         h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, name + ", " + ForecastText.Day(h, e.Day) + ": " + amount);
         h.Set(Attr.Data("point"), p.PointOf(day).ToString(CultureInfo.InvariantCulture)); h.Set(Attr.Data("name"), Clean(name)); h.Set(Attr.Data("amount"), amount);

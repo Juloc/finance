@@ -4,6 +4,16 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The bank's small sign stands before the account's name wherever it is named beside other facts, also in bookings on a phone, contracts, budgets and the loan; a bank without a picture shows its short name ("DKB") in its colour
+- Konten as a list on a phone: one line a row (name, balance, tick), the whole row opens the account, the bank's sum stands at its head
+- Lines of amounts such as "Zinsen 2.717 € · Tilgung 3.043 €" break after the dot only
+- Wealth: a tick at every account, depot, thing and loan says whether it counts, the sums follow at once; one "+" for a new thing or loan; accounts show their bank's sign
+- The page of a loan: debt-free month beside what is open, repayment blue and interest amber, chart beside costs and "Pay more" on a wide window, the plan folds the years far off, and "Counts for the wealth" is a row of its own (also on a thing)
+- "What counts where": only the columns that apply, and the bank's sign at its head
+- "What counts where" also has the things of value and the loans, each with a tick for the wealth; the page of a thing or a loan has the same as a switch, and what is left out stays on Wealth, quietly. The switch is no longer in the edit windows
+- The page of a loan is new: what is open, when you are debt-free and how much is paid off on top; interest and repayment per year; what it costs; "Pay more" says how many months sooner and how much less interest, and plans it as a payment; the plan by years with its months is on the page
+- Accounts show which bank they are by the bank's own sign: in bookings over several accounts, contracts (also in the head of an account's group), budgets, every choice of accounts, planned transfers, reserve, forecast, "Frei" and Start
+- Konten can be read as a list grouped by bank, with what each bank holds ("Karten | Liste", kept per person)
 - Bookings no longer stay pending after the bank booked them; planned transfers, budgets with accounts, warnings that name the account, reserve, savings tips, ind
 - Fixed: bookings stayed "pending" although the bank had booked them long ago (a pending row older than a week was never asked about again, one the bank listed twice or without a day never went away, and reading kept answers again brought old ones back); rows that are stuck go by themselves with the next read of the bank
 - Choosing accounts and categories on a phone: a long name is no longer broken beside its balance, "Apply" says "All accounts" when nothing is ticked, the chosen account shows its bank, and a long list scrolls
@@ -27,7 +37,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns
 - Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start
-- Base 2.0.1-dev.179: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
+- Base 2.0.1-dev.182: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
 - One place to tidy up: Categories and Merchants are for looking things up; bookings without a category, categories that are there twice and frequent payees without a merchant are put in order under "Tidy up"
 - When the key of the bank application cannot be opened (a backup without the server's own key), the app says so and asks for the key file again
 - Lists that were plain white are raised rows in a tray, the base's own part; the app's rows no longer have a look of their own

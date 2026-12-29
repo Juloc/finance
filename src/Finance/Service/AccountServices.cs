@@ -24,11 +24,16 @@ public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 /// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what the accounts that count hold together, and the accounts shared with the person. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadAccounts(ToolReach reach) : Service<AccountsQuery, AccountsView>
+public sealed class ReadAccounts(ToolReach reach, SettingRules rules) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c)
+    {
+        var view = await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+        var stored = await c.Sql.PersonAsync(rules, c.UserId, c.Ct);
+        return view with { AsList = stored.GetValueOrDefault(AccountsLayout.Key) == "\"" + AccountsLayout.List + "\"" };
+    }
 }
 
 /// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>
@@ -193,14 +198,58 @@ public sealed class SetAccountKeepsIban(TimeProvider time) : Service<AccountKeep
         await AccountNumbers.KeepAsync(new Finance.Logic.TxDb(c.Tx), c.UserId, c.In.Id, c.In.Keep, time.GetUtcNow(), c.Ct) ? new None() : Error.NotFound();
 }
 
-/// <summary>Every account of the person that is not hidden, for "Was zählt wo".</summary>
-[NoTool("only feeds a page; read_accounts has the accounts")]
-public sealed class ReadCounting : Service<None, IReadOnlyList<Account>>
+/// <summary>A thing of value or a loan as "Was zählt wo" shows it: its name, its kind and whether it counts for the wealth. A loan on a loan account counts as that account (<see cref="Account"/> names it).</summary>
+public sealed record CountingThing(Guid Id, string Name, string Kind, bool Counts, string? Account = null);
+
+/// <summary>Everything "Was zählt wo" has a row for.</summary>
+public sealed record CountingView(IReadOnlyList<Account> Accounts, IReadOnlyList<CountingThing> Assets, IReadOnlyList<CountingThing> Loans);
+
+/// <summary>Every account of the person that is not hidden, every thing of value and every running loan, for "Was zählt wo".</summary>
+[NoTool("only feeds a page; read_accounts, read_assets and read_loans have them")]
+public sealed class ReadCounting : Service<None, CountingView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<IReadOnlyList<Account>>> Run(Call<None> c) =>
-        await c.Sql.QueryAsync($"select {AccountStore.Columns} from accounts where user_id = $1 and is_active order by array_position($2, kind), name, id limit {AccountsRead.MaxRows}", AccountStore.Read, c.Ct, c.UserId, AccountStore.Kinds);
+    protected override async ValueTask<Result<CountingView>> Run(Call<None> c)
+    {
+        var batch = c.Sql.Batch();
+        var accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 and is_active order by array_position($2, kind), name, id limit {AccountsRead.MaxRows}", AccountStore.Read, c.UserId, AccountStore.Kinds);
+        var assets = batch.Add("select id, name, kind, in_net_worth from assets where user_id = $1 order by name, id limit 500",
+            r => new CountingThing(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3)), c.UserId);
+        var loans = batch.Add("select l.id, l.name, l.kind, l.in_net_worth, a.name from loans l left join accounts a on a.id = l.account_id and a.user_id = l.user_id where l.user_id = $1 and l.is_active order by l.name, l.id",
+            r => new CountingThing(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.IsDBNull(4) ? null : r.GetString(4)), c.UserId);
+        await batch.RunAsync(c.Ct);
+        return new CountingView(accounts.Items, assets.Items, loans.Items);
+    }
+}
+
+/// <summary>Whether one thing of value (<c>asset</c>) or one loan (<c>loan</c>) counts for the wealth.</summary>
+public sealed record ThingCount(string Kind, Guid Id, bool On);
+
+/// <summary>Counts a thing of value or a loan in the wealth or leaves it out. A loan on a loan account counts as that account, so its switch is the account's. Another person's is "not found".</summary>
+[NoTool("the person sets on the page what their own figures count")]
+public sealed class SetThingCounts(TimeProvider time) : Service<ThingCount, None>
+{
+    public const string Asset = "asset", Loan = "loan";
+
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(ThingCount input)
+    {
+        var v = new Validator();
+        if (input.Kind is not (Asset or Loan)) v.Fail("kind", Validator.NotValid);
+        return v.Error;
+    }
+
+    protected override async ValueTask<Result<None>> Run(Call<ThingCount> c)
+    {
+        var (id, on, now) = (c.In.Id, c.In.On, time.GetUtcNow());
+        var table = c.In.Kind == Asset ? "assets" : "loans";
+        if (await c.Tx.ExecAsync($"update {table} set in_net_worth = $3, updated_at = $4 where user_id = $1 and id = $2", c.Ct, c.UserId, id, on, now) == 0) return Error.NotFound();
+        if (c.In.Kind == Loan)
+            await c.Tx.ExecAsync("update accounts set in_net_worth = $3, updated_at = $4 where user_id = $1 and id = (select account_id from loans where user_id = $1 and id = $2)", c.Ct, c.UserId, id, on, now);
+        return new None();
+    }
 }
 
 /// <summary>Whether these accounts count in these figures; what is not named stays as it is.</summary>

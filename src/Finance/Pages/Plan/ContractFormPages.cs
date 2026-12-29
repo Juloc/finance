@@ -40,7 +40,7 @@ internal static class ContractForm
         return busiest?.Key ?? (shown.Count > 0 ? shown[0] : null);
     }
 
-    public static IComponent[] Fields(FormState state, ContractRow? c, BookingChoices choices, DateOnly today, Guid? usual = null)
+    public static IComponent[] Fields(FormState state, ContractRow? c, BookingChoices choices, DateOnly today, Guid? usual = null, Finance.Banks.BankPictures? pictures = null)
     {
         string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var currency = c?.Currency ?? "EUR";
@@ -72,7 +72,7 @@ internal static class ContractForm
                 new AmountField("amount", "contract.amount", state, currency, c is null ? "" : FormAmount.Show(PlanText.Num(c.Amount), currency)) { Required = true, Currencies = AmountField.Offer(choices.Accounts.Select(a => a.Currency), currency) },
                 new FormSelect("cycle", "contract.cycle", state, [.. Cycles.Select(x => new Choice(x, "contract.rhythm." + x))], c?.Cycle ?? "monthly") { Dropdown = true },
                 new FormControl("anchorOn", "contract.next_payment", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required(),
-                Picks.Account("accountId", "contract.account", state, choices.Accounts, c is null ? usual : c.AccountId, "contract.no_account"),
+                Picks.Account("accountId", "contract.account", state, choices.Accounts, c is null ? usual : c.AccountId, "contract.no_account", pictures: pictures),
                 new Wide(Picks.Category("categoryId", "contract.category", state, choices.Categories, c?.CategoryId, recent: choices.Recent))),
             new FoldCard("form.more", more) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
         ];
@@ -111,7 +111,7 @@ internal static class ContractForm
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
 [Page("/contracts/new", FinanzenHost.Perm.Write)]
-public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, TimeProvider time) : Page
+public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private Guid? _usual;
@@ -138,7 +138,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
     {
         const string id = "dialog-form";
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today, _usual)) { Id = id }], [],
+        page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today, _usual, pictures)) { Id = id }], [],
             [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.create", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }
@@ -150,7 +150,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 8)]    // the tips about this contract (the report currency's reads and one batch); and before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
 public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
-    UndoPriceAnswer unprice, ReadTips tips, TimeProvider time) : Page
+    UndoPriceAnswer unprice, ReadTips tips, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private IReadOnlyList<Finance.Tips.Tip> _tips = [];
     private ContractDetail _detail = null!;
@@ -215,7 +215,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
         var here = "/contracts/" + row.Id;
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.TitleOf(row.Name).Back("/contracts").HeadUnseen();
-        page.Add(new ContractScreen(_detail, _choices, _loan, _write, today) { Tips = _tips });
+        page.Add(new ContractScreen(_detail, _choices, _loan, _write, today) { Tips = _tips, Pictures = pictures });
         if (!_write) return;
         // "Gekündigt" and "Läuft doch weiter" stand once, in the page's own part about the end of the contract
         List<IComponent> actions = [new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }];
@@ -230,7 +230,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
 
 /// <summary>The form of one contract as a dialog page (<c>/contracts/{id}/edit</c>); <c>/contracts/{id}</c> is what is read and "Bearbeiten" leads here.</summary>
 [Page("/contracts/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, TimeProvider time) : Page
+public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -261,7 +261,7 @@ public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choic
         const string id = "dialog-form";
         var back = "/contracts/" + _row.Id;
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-        page.Title("contract.edit_title").AddDialog(new DialogCard("contract.edit_title", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today)) { Id = id }], [],
+        page.Title("contract.edit_title").AddDialog(new DialogCard("contract.edit_title", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today, pictures: pictures)) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
 }

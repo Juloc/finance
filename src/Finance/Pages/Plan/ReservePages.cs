@@ -167,7 +167,7 @@ public sealed class ReservePage(ReadReserve read, BankPictures pictures) : Page
         foreach (var x in holdings)
         {
             if (x.Account is { } a)
-                rows.Add(new PartRow(a.Bank.Length > 0 ? new BankPlate(a.Bank, true, pictures.AddressOf(a.Bank)) : PartRow.Tile("bank", 5), Words(a.Name), null,
+                rows.Add(new PartRow(a.Bank.Length > 0 ? new AccountMark(new(a.Name, a.Bank, "", null), pictures) : PartRow.Tile("bank", 5), Words(a.Name), null,
                     Words(a.HasBalance ? ReserveWords.Money(h, x.Amount, r.Currency) : h.Plain("reserve.no_balance"))));
             else
                 rows.Add(new PartRow(PartRow.Tile("piggy", 6), Words(x.Goal!), new T("reserve.goal"), Words(ReserveWords.Money(h, x.Amount, r.Currency))));

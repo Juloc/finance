@@ -14,7 +14,7 @@ namespace Finance.Pages;
 // the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
 [Page("/bookings", FinanzenHost.Perm.Read)]
 [Budget(Ms = 200)]
-public sealed class BookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
+public sealed class BookingsPage(ReadBookings read, TimeProvider time, Finance.Banks.BankPictures pictures) : BookingsListPage(read, time, pictures)
 {
     protected override Guid? Account(PageContext c) => null;
     protected override string Path(PageContext c) => "/bookings";
@@ -23,7 +23,7 @@ public sealed class BookingsPage(ReadBookings read, TimeProvider time) : Booking
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Kb = 110, Ms = 200)]
-public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time) : BookingsListPage(read, time)
+public sealed class AccountBookingsPage(ReadBookings read, TimeProvider time, Finance.Banks.BankPictures pictures) : BookingsListPage(read, time, pictures)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");
     protected override string Path(PageContext c) => "/accounts/" + c.RouteGuid("id");
@@ -44,7 +44,7 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : Page
+public abstract class BookingsListPage(ReadBookings read, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
@@ -72,6 +72,8 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         _guest = _view.SharedMode is not null;
     }
 
+    private bool OneAccount => _account || _query.AccountIds is { Length: 1 };
+
     /// <summary>The rows of the list: the future days on top (the farthest first), then today and the past.</summary>
     private List<BRow> Rows()
     {
@@ -79,16 +81,16 @@ public abstract class BookingsListPage(ReadBookings read, TimeProvider time) : P
         var expected = (_view.ExpectedEnds ?? []).ToDictionary(e => e.Day);
         var all = new List<BRow>(_view.Ahead.Count + _view.Rows.Count + (_view.Plan?.Count ?? 0));
         // the future: the real rows that are pending or dated after today and what contracts and budgets expect, the farthest day on top and within a day by what it is (pending, contract, budget)
-        var future = _view.Ahead.Select(b => (Day: b.Day ?? DateOnly.MinValue, Rank: 0, Id: b.Id, Row: new BRow(b, null, _view.Currency, !_account, false, null, b.Day is { } d && expected.TryGetValue(d, out var x) ? x : null)))
-            .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !_account, expected.GetValueOrDefault(i.Day), _view.Look?.Names(i.AccountId, i.CategoryId)))))
+        var future = _view.Ahead.Select(b => (Day: b.Day ?? DateOnly.MinValue, Rank: 0, Id: b.Id, Row: new BRow(b, null, _view.Currency, !OneAccount, false, null, b.Day is { } d && expected.TryGetValue(d, out var x) ? x : null)))
+            .Concat((_view.Plan ?? []).Select(i => (i.Day, Rank: Finance.Expected.ExpectedGenerator.Rank(i.Source), Id: i.RefId, Row: BRow.OfPlan(i, !OneAccount, expected.GetValueOrDefault(i.Day), _view.Look?.Names(i.AccountId, i.CategoryId)))))
             .OrderByDescending(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).Select(x => x.Row).ToList();
         // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
         var anchored = _query.After is not null || _query.Before is not null;
-        foreach (var r in future.Concat(_view.Rows.Select(b => new BRow(b, null, _view.Currency, !_account))))
+        foreach (var r in future.Concat(_view.Rows.Select(b => new BRow(b, null, _view.Currency, !OneAccount))))
         {
             var today = !anchored && r.B.Day is { } day && day <= _today;
             anchored |= today;
-            all.Add(r with { Today = today, End = r.Day <= _today && ends.TryGetValue(r.Day, out var e) ? e : null });
+            all.Add(BookingRows.WithAccount(r, _view, pictures) with { Today = today, End = r.Day <= _today && ends.TryGetValue(r.Day, out var e) ? e : null });
         }
         return WarnOnce(all);
     }

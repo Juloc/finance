@@ -51,6 +51,7 @@
 /settings/tax
 # Planung (M5): Verträge with a contract's page and its forms, Budgets with a budget's page, its scope and its suggestion, Prognose with a year, a scenario and the choices
 /contracts
+/contracts?group=account
 /contracts/new
 /contracts/merge
 /contracts/00000000-0000-7000-8000-000000000601
@@ -101,9 +102,9 @@
 /settings/appearance
 /settings/installation
 /base/catalog
-# Loans from contracts: the loan page (chart, costs, what-if), the form prefilled from a contract, the contract's page with its loan line
+# Loans from contracts: the loan page (head, years, costs, what-if, plan, details), the form prefilled from a contract, the contract's page with its loan line
 /wealth/loans/00000000-0000-7000-8000-000000000d11
-/wealth/loans/00000000-0000-7000-8000-000000000d11?extra=10000&rows=36
+/wealth/loans/00000000-0000-7000-8000-000000000d11?extra=10000
 /wealth/loans/00000000-0000-7000-8000-000000000d12
 /wealth/loans/new?contract=00000000-0000-7000-8000-000000000d02
 /contracts/00000000-0000-7000-8000-000000000d01
@@ -173,7 +174,6 @@
 /wealth/depots/00000000-0000-7000-8000-000000000210/trades/00000000-0000-7000-8000-000000000221/delete
 /wealth/loans/new
 /wealth/loans/00000000-0000-7000-8000-000000000d11/figure
-/wealth/loans/00000000-0000-7000-8000-000000000d11/schedule
 /wealth/loans/00000000-0000-7000-8000-000000000d11/contract
 /wealth/loans/00000000-0000-7000-8000-000000000d11/delete
 /planned/new

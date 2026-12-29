@@ -16,6 +16,9 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
 
     public string? Href { get; init; }
 
+    /// <summary>What stands under the second line (<see cref="ListRow.Extra"/>).</summary>
+    public IReadOnlyList<IComponent>? Extra { get; init; }
+
     /// <summary>The figure says something else than a sum that counts: quieter.</summary>
     public bool Quiet { get; init; }
 
@@ -24,6 +27,9 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
 
     /// <summary>A quiet line under the figure.</summary>
     public IComponent? EndSub { get; init; }
+
+    /// <summary>A key after the figure (a tick), for a row whose name is the link to the thing.</summary>
+    public IComponent? Tick { get; init; }
 
     /// <summary>From where to where the bar goes, in per cent of the scale, and its colour.</summary>
     public (double From, double To, int Cat)? Bar { get; init; }
@@ -36,13 +42,14 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     /// <summary>The tray, written into the markup of a part.</summary>
     public static void Tray(ref Html h, IEnumerable<IComponent> rows, bool two = false) => Rows(rows, two).Write(ref h);
 
-    public void Write(ref Html h) => new ListRow(lead, name, sub, End()) { Href = Href, Fold = Body is null ? null : [Body], Open = Open, Slot = Bar is { } bar ? new Piece((ref Html w) => WriteBar(ref w, bar.From, bar.To, bar.Cat)) : null }.Write(ref h);
+    public void Write(ref Html h) => new ListRow(lead, name, sub, End()) { Href = Href, Extra = Extra, Fold = Body is null ? null : [Body], Open = Open, Slot = Bar is { } bar ? new Piece((ref Html w) => WriteBar(ref w, bar.From, bar.To, bar.Cat)) : null }.Write(ref h);
 
     private IComponent[] End()
     {
         if (end is null) return [];
         if (Keys) return [new RowEnd(end)];
-        return [new RowAmount(Quiet ? new El(Tag.Span, end).Class("muted") : end, EndSub)];
+        var amount = new RowAmount(Quiet ? new El(Tag.Span, end).Class("muted") : end, EndSub);
+        return Tick is null ? [amount] : [amount, Tick];
     }
 
     // drawn with attributes, never a style (SEC-02)

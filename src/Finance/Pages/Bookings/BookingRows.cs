@@ -11,6 +11,9 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
     /// <summary>Whether the head of this row's day carries the warning that not every account has a balance: one day of the whole list does.</summary>
     public bool Warn { get; init; }
 
+    /// <summary>The account's small sign and name, when it is one of the person's own.</summary>
+    public AccountMark? Mark { get; init; }
+
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
 
     /// <summary>A row of what contracts and budgets expect: the booking it stands for is drawn from the item (nothing is stored of it), and it opens its contract or budget.</summary>
@@ -74,10 +77,21 @@ public static class BookingRows
             Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.TransferSource ? "booking.transfer_mark" : plan.Source == ExpectedGenerator.CardSource ? "booking.card_mark" : plan.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
             if (plan.About) { Dot(ref h, ref first); h.T("planned.about"); }
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
+            if (AccountOf(r) is not null && r.Mark is { } from) { h.Open(Tag.Span); h.Class("day-sub-low"u8); h.Text(" · "); from.Write(ref h); h.Close(Tag.Span); }
             return;
         }
         // the mark of a noted row comes first: the line is cut at its end, never the mark
         if (b.Status == "pending") { Dot(ref h, ref first); Badge.Write(ref h, b.EndedAt is null ? "booking.pending" : "booking.gone", b.EndedAt is null ? BadgeKind.Wait : BadgeKind.Gone); h.Text(" "); first = true; }     // the tag is a mark of its own: no dot after it
+        // on a narrow screen the account stands here (the wide one has its column); its dot belongs to it, so none leads the line where it is not shown
+        if (r.ShowAccount && r.Mark is { } account)
+        {
+            h.Open(Tag.Span); h.Class("day-sub-low"u8);
+            if (!first) h.Text(" · ");
+            account.Write(ref h);
+            if (HasOwnText(r)) h.Text(" · ");
+            h.Close(Tag.Span);
+            first = true;
+        }
         // a loan payment whose amount here is not the booking's says why, ahead of the purpose so it is not cut off
         if (b.Repaid is { } repaid) { Dot(ref h, ref first); h.T("booking.repaid", "principal", PlanText.Money(h, repaid, b.Currency)); }
         // a bank debit to PayPal named by what the PayPal payment paid for: the name above is that merchant's
@@ -102,17 +116,19 @@ public static class BookingRows
     private static string? AccountOf(BRow r) => r.ShowAccount && (r.Plan is null || r.Plan.AccountId is not null) ? r.B.Names?.Account : null;
 
     /// <summary>Whether the line under the title holds something before the category (so the category needs its dot).</summary>
-    private static bool SubHasText(BRow r)
+    private static bool SubHasText(BRow r) => r.Plan is not null || r.B.Status == "pending" || (r.ShowAccount && r.Mark is not null) || HasOwnText(r);
+
+    /// <summary>Whether the line holds words of the booking itself, after its mark and account.</summary>
+    private static bool HasOwnText(BRow r)
     {
         var b = r.B;
-        if (r.Plan is not null) return true;
         if (b.Names?.ViaProvider == true) return true;
         if (b.Counterparty.Length > 0 && b.PurposeShown.Length > 0)
         {
             var (card, _, text) = CounterpartyName.Purpose(b.PurposeShown, Name(b));
             if (card || text.Length > 0) return true;
         }
-        return b.Repaid is not null || b.ShownDay is not null || b.Status == "pending" || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
+        return b.Repaid is not null || b.ShownDay is not null || b.IsIgnored || b.IsTransfer || b.HasLines || b.RefundOfId is not null || b.IsManual || b.CollectionIds.Count > 0;
     }
 
     /// <summary>The category in the line under the title; a wide screen has a column of its own and hides this copy.</summary>
@@ -132,7 +148,16 @@ public static class BookingRows
     }
 
 
-    private static void AccountCell(ref Html h, BRow r) { if (AccountOf(r) is { } account) new QuietMark(account).Write(ref h); }
+    private static void AccountCell(ref Html h, BRow r)
+    {
+        if (AccountOf(r) is not { } account) return;
+        if (r.Mark is { } mark) mark.Write(ref h); else new QuietMark(account).Write(ref h);
+    }
+
+    /// <summary>The rows with their accounts' signs; the column of the account stands only where more than one account can be in the list.</summary>
+    public static BRow WithAccount(BRow row, BookingsView view, Finance.Banks.BankPictures pictures) =>
+        view.Faces.Count < 2 ? row with { ShowAccount = false }
+        : view.Faces.TryGetValue(row.B.AccountId, out var face) ? row with { Mark = new AccountMark(face, pictures) { Named = true } } : row;
 
     private static void Dot(ref Html h, ref bool first)
     {

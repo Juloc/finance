@@ -1,5 +1,7 @@
 using Base.Service;
 using Base.Ui;
+using Finance.Accounts;
+using Finance.Banks;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -11,7 +13,7 @@ namespace Finance.Pages;
 [Page("/wealth", FinanzenHost.Perm.Read)]
 // the trips are the stopgap: accounts, balances, bookings and the depots are read on their own connections (every one counts); the move of M7 brings it to a handful
 [Budget(Trips = 60, Kb = 120, Ms = 150)]
-public sealed class WealthPage(ReadWealth read) : Page
+public sealed class WealthPage(ReadWealth read, SetAccountCounts setAccount, SetThingCounts setThing, BankPictures pictures) : Page
 {
     private WealthView _view = null!;
     private bool _write;
@@ -24,14 +26,25 @@ public sealed class WealthPage(ReadWealth read) : Page
         _view = r.Value;
     }
 
-    /// <summary>Another range: the answer is its address, and only the parts it changes are put in anew.</summary>
-    public override ValueTask<PageResult> Post(PageContext c, FormData form) =>
-        ValueTask.FromResult(PageResult.Redirect(WealthCourse.Address(form.Get(WealthCourse.Field) is { } range && ReadWealth.Ranges.Contains(range) ? range : "1y")));
+    /// <summary>Another range, or the tick of a row (it counts in the wealth or not, saved at once): the answer is the page's address, and only the parts that change are put in anew.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var range = form.Get(WealthCourse.Field) is { } asked && ReadWealth.Ranges.Contains(asked) ? asked : "1y";
+        if (form.Get(WealthTick.Field) is { Length: > 0 } kind)
+        {
+            var (id, on) = (Guid.TryParse(form.Get("id"), out var parsed) ? parsed : Guid.Empty, TickButton.Wanted(form));
+            var error = kind == WealthTick.Account
+                ? (await c.Run(setAccount, new AccountCounts([new AccountCount(id, AccountCounting.Worth, on)]))).Error
+                : (await c.Run(setThing, new ThingCount(kind, id, on))).Error;
+            if (error is not null) return PageResult.Fail(error);
+        }
+        return PageResult.Redirect(WealthCourse.Address(range));
+    }
 
     public override void Define(PageBody page)
     {
         page.Title("nav.wealth").HeadUnseen().Layout("stack");
-        var groups = WealthGroup.Of(_view);
+        var groups = WealthGroup.Of(_view, pictures);
         if (groups.Count == 0)
         {
             page.Add(new EmptyState(Sym.Chart, "wealth.empty.title", "wealth.empty.text", _write ? "/wealth/assets/new" : null, "asset.new"));
@@ -39,14 +52,16 @@ public sealed class WealthPage(ReadWealth read) : Page
         }
         page.Add(new Piece((ref Html h) =>
         {
-            h.Open(Tag.Div); h.Class("we"u8);
-            new WealthSides(_view, groups).Write(ref h);
-            new WealthMore(_view).Write(ref h);
+            h.Open(Tag.Div); h.Class("stack"u8); h.Class("l"u8);
+            new WealthSides(_view, groups, _write).Write(ref h);
+            new SwapPart(WealthMore.Part, new WealthMore(_view)).Write(ref h);
             h.Close(Tag.Div);
         }));
         List<IComponent> actions = [];
-        if (_write) actions.AddRange([new LinkButton("/wealth/assets/new", "wealth.add_value", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }, new LinkButton("/wealth/loans/new", "wealth.add_loan", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true }]);
-        actions.Add(new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet) { IconName = Ic.Coin });
+        // one "+": what is new is chosen in its window (a thing of value of a kind, or a loan)
+        if (_write) actions.Add(new LinkButton("/wealth/assets/new", "wealth.add", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true });
+        if (_write) actions.Add(new LinkButton(AccountCountingPage.Href + "?back=/wealth", "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders, InMenu = true });
+        actions.Add(new LinkButton("/wealth/rates", "wealth.rates", ButtonKind.Quiet) { IconName = Ic.Coin, InMenu = true });
         page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 }

@@ -9,7 +9,7 @@ namespace Finance.Pages;
 /// One budget to read (draft "Budget A"): what is left and per day, the spending since the period began against an even course, the bookings it counts, the last periods, where the
 /// money went and what counts. A phone shows them in this order, a computer in three columns.
 /// </summary>
-internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
+internal sealed class BudgetScreen(BudgetDetail detail, bool write, Finance.Banks.BankPictures pictures) : IComponent
 {
     private const int Shown = 50;
 
@@ -47,7 +47,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         h.Open(Tag.Span); h.Class("bo-sign"u8); BudgetPieces.Sign(ref h, B.Name, B.Id, Look.Sign); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("bo-who"u8);
         h.Open(Tag.H2); h.Text(B.Name); h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("muted"u8); h.Text(BudgetPieces.Span(h, B.PeriodStart, B.PeriodEnd)); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("muted"u8); h.Text(BudgetPieces.Span(h, B.PeriodStart, B.PeriodEnd)); new AccountMarks(B.Scope.Accounts, Look.Faces, pictures).Write(ref h); h.Close(Tag.Span);
         h.Close(Tag.Div);
         BudgetPieces.State(ref h, B.State);
         h.Close(Tag.Div);
@@ -122,7 +122,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
             new Piece((ref Html w) =>
             {
                 if (c.Booking.Day is { } day) w.Text(BudgetPieces.Day(w, day));
-                if (c.Booking.Names?.Account is { } account) { w.Text(" · "); w.Text(account); }
+                if (c.Booking.Names?.Account is { } account) { w.Text(" · "); AccountMark.Line(ref w, Look.Faces.GetValueOrDefault(c.Booking.AccountId), account, pictures); }
             }),
             [new Piece((ref Html w) => MoneyText.Write(ref w, c.Amount, currency, plusSign: true))]) { Href = "/bookings/" + c.Booking.Id })]).Write(ref h);
         h.Close(Tag.Div);

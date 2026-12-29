@@ -61,7 +61,10 @@ public sealed class UpdateAsset(AssetStore assets) : Service<AssetChange, None>
 
     protected override async ValueTask<Result<None>> Run(Call<AssetChange> c)
     {
-        var done = await assets.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, AssetInput.Update(c.In.Fields, out _)!, c.Ct);
+        var fields = AssetInput.Update(c.In.Fields, out _)!;
+        // a change that does not say whether the thing counts keeps what was decided (the form has no switch)
+        if (c.In.Fields.InNetWorth is null) fields = fields with { InNetWorth = (await c.Tx.QueryAsync("select in_net_worth from assets where user_id = $1 and id = $2", r => r.GetBoolean(0), c.Ct, c.UserId, c.In.Id)).FirstOrDefault() };
+        var done = await assets.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, fields, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }

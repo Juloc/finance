@@ -134,7 +134,7 @@ internal sealed class LimitChart(string id, IReadOnlyList<LimitBar> bars, int he
 /// Budgets (draft "Budgets A"): what is left of all budgets of one period large on top, the months of all monthly ones, a raised row per budget with its last periods, then the offers
 /// and what others shared. Budgets of different periods or currencies are never added up: each group has its own figure and tray.
 /// </summary>
-internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer> offers, bool write) : IComponent
+internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer> offers, bool write, Finance.Banks.BankPictures pictures) : IComponent
 {
     private readonly record struct Group(string Period, string Currency, IReadOnlyList<BudgetRow> Items);
 
@@ -253,7 +253,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         h.Open(Tag.A); h.Class("bg-row"u8); h.SetUrl(Attr.Href, "/budgets/", b.Id);
         BudgetPieces.Sign(ref h, b.Name, b.Id, sign);
         h.Open(Tag.Span); h.Class("bg-name"u8);
-        h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(b.Name); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(b.Name); new AccountMarks(b.Scope.Accounts, view.Look!.Faces, pictures).Write(ref h); h.Close(Tag.Span);
         BudgetPieces.State(ref h, b.State);
         BudgetPieces.Notes(ref h, b);
         h.Close(Tag.Span);

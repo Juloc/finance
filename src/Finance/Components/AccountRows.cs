@@ -8,18 +8,14 @@ namespace Finance.Pages;
 /// <summary>An account as a row of a list: where Konten shows no card of its own for it (the hidden ones), with its round mark, the bank and kind, what is wrong with the bank, and the balance(s).</summary>
 public static class AccountRows
 {
-    /// <summary>One account: the whole row leads to its page.</summary>
-    internal static ListRow Row(AccountDto a, bool twin = false)
+    /// <summary>One account: the whole row leads to its page. The bank says itself by its sign.</summary>
+    internal static ListRow Row(AccountDto a, AccountFace face, BankPictures pictures)
     {
-        IComponent name = twin && a.IbanLast4 is { } digits
-            ? new Piece((ref Html h) => { h.Text(a.Name); h.Text(" "); new QuietMark("…" + digits).Write(ref h); })
-            : new Text(a.Name);
         var sub = new Piece((ref Html h) =>
         {
-            if (a.Institution.Length > 0) { h.Text(a.Institution); h.Text(" · "); }
             h.T("kind." + a.Kind);
-            // the last digits stand once: after the name when the group has twins, else here; when the bank was read is on the page of the bank (the line stays short on a phone)
-            if (!twin && a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
+            // the last digits; when the bank was read is on the page of the bank (the line stays short on a phone)
+            if (a.IbanLast4 is { } last) { h.Text(" · …"); h.Text(last); }
         });
         // what is wrong with the bank that fills the account is a line of its own: the line above wraps on a phone, and a warning must not be cut off
         var concern = new Piece((ref Html h) =>
@@ -38,7 +34,7 @@ public static class AccountRows
             foreach (var b in a.Balances) MoneyText.Write(ref h, b.Value, b.Currency);
             h.Close(Tag.Span);
         });
-        return new ListRow(Mark(a.Id, a.Name, KindIcon(a.Kind)), name, sub, balances) { Href = AccountLinks.Page(a.Id), Extra = [concern] };
+        return new ListRow(new AccountMark(face, pictures), new Text(AccountMark.NameOf(face)), sub, balances) { Href = AccountLinks.Page(a.Id), Extra = [concern] };
     }
 
     /// <summary>The symbol of a kind of account.</summary>
@@ -51,9 +47,13 @@ public static class AccountRows
 }
 
 /// <summary>The hidden accounts at the end of Konten, folded at first (the browser's own <c>details</c>): they keep everything, count in no sum and are shown again from their menu.</summary>
-public sealed class HiddenAccounts(IReadOnlyList<AccountDto> accounts) : IComponent
+public sealed class HiddenAccounts(IReadOnlyList<AccountDto> accounts, BankPictures pictures) : IComponent
 {
-    public void Write(ref Html h) => new FoldCard("accounts.hidden", new RowList(accounts.Select(a => AccountRows.Row(a))) { Variant = ListVariant.Tray }) { SubPlural = ("accounts.count", accounts.Count), Id = "hidden" }.Write(ref h);
+    public void Write(ref Html h)
+    {
+        var faces = AccountFaces.Of(accounts.Select(a => (a.Id, new AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4))));
+        new FoldCard("accounts.hidden", new RowList(accounts.Select(a => AccountRows.Row(a, faces[a.Id], pictures))) { Variant = ListVariant.Tray }) { SubPlural = ("accounts.count", accounts.Count), Id = "hidden" }.Write(ref h);
+    }
 }
 
 /// <summary>The accounts other people shared with the person: listed apart, with who owns them and what the person may do, and never added to anything of their own (ARCHITECTURE 17.2).</summary>

@@ -51,15 +51,15 @@ public static class OverviewRead
     private static readonly string Figures =
         $"""
          {Sums}
-         select 'm', ''::text, date_trunc('month', day)::date, currency, sum(amt), count(*) from s group by 3, 4
+         select 'm', ''::text, date_trunc('month', day)::date, currency, sum(amt), count(*), null::uuid from s group by 3, 4
          union all
-         (select 'w', coalesce(nullif(counterparty, ''), nullif(purpose, ''), ''), null::date, currency, sum(amt), count(*) from s where currency = (select currency from cur)
+         (select 'w', coalesce(nullif(counterparty, ''), nullif(purpose, ''), ''), null::date, currency, sum(amt), count(*), null::uuid from s where currency = (select currency from cur)
           group by 2, 4 order by abs(sum(amt)) desc, 2 limit {FlowRows})
          union all
-         (select 'a', a.name, null::date, s.currency, sum(s.amt), count(*) from s join accounts a on a.user_id = $1 and a.id = s.account_id where s.currency = (select currency from cur)
+         (select 'a', a.name, null::date, s.currency, sum(s.amt), count(*), a.id from s join accounts a on a.user_id = $1 and a.id = s.account_id where s.currency = (select currency from cur)
           group by a.id, a.name, s.currency order by abs(sum(s.amt)) desc, a.name limit {FlowRows})
          union all
-         (select 'c', coalesce(c.name, ''), null::date, s.currency, sum(s.amt), count(*) from s left join categories c on c.user_id = $1 and c.id = s.category_id where s.currency = (select currency from cur)
+         (select 'c', coalesce(c.name, ''), null::date, s.currency, sum(s.amt), count(*), null::uuid from s left join categories c on c.user_id = $1 and c.id = s.category_id where s.currency = (select currency from cur)
           group by c.id, c.name, s.currency order by abs(sum(s.amt)) desc, c.name limit {FlowRows})
          """;
 
@@ -112,7 +112,8 @@ public static class OverviewRead
         var collection = q.CollectionId is { } col ? batch.Add("select name from collections where user_id = $1 and id = $2", r => r.GetString(0), userId, col) : null;
         var contractAsked = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
         object?[] Args(int limit, Guid? id = null, DateOnly? day = null) => WithRepaid(BookingStore.Arguments(userId, q.AccountId, id, day, limit, filter), loans);
-        var figures = batch.Add(Figures, r => (Kind: r.GetString(0), Name: r.GetString(1), Month: r.IsDBNull(2) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(2), Currency: r.GetString(3), Sum: r.GetDecimal(4), Count: r.GetInt64(5)), Args(1));
+        var figures = batch.Add(Figures, r => (Kind: r.GetString(0), Name: r.GetString(1), Month: r.IsDBNull(2) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(2), Currency: r.GetString(3), Sum: r.GetDecimal(4), Count: r.GetInt64(5), Account: r.IsDBNull(6) ? (Guid?)null : r.GetGuid(6)), Args(1));
+        var faces = Finance.Accounts.AccountFaces.Add(batch, userId);
         var rows = batch.Add(
             $"""
              {BookingStore.With}, {Kept},
@@ -137,8 +138,8 @@ public static class OverviewRead
         var older = more && list.Count > 0 ? BookingCursor.Of(list[^1].Day, list[^1].Id) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contractAsked?.Items.FirstOrDefault());
         var all = figures.Items;
-        List<FlowItem> Of(string kind) => [.. all.Where(x => x.Kind == kind).Select(x => new FlowItem(x.Name, x.Sum, x.Count))];
+        List<FlowItem> Of(string kind) => [.. all.Where(x => x.Kind == kind).Select(x => new FlowItem(x.Name, x.Sum, x.Count) { Account = x.Account })];
         var monthRows = all.Where(x => x.Kind == "m").Select(x => new OverviewMonth(x.Month!.Value, x.Currency, x.Sum, x.Count)).ToList();
-        return new OverviewView(monthRows, Of("w"), Of("a"), Of("c"), list, older, named, contractName ?? contractAsked?.Items.FirstOrDefault(), byContract);
+        return new OverviewView(monthRows, Of("w"), Of("a"), Of("c"), list, older, named, contractName ?? contractAsked?.Items.FirstOrDefault(), byContract) { Faces = faces.Faces };
     }
 }

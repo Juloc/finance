@@ -50,7 +50,6 @@ internal static class AssetForm
             fields.Add(new FormControl("valuedOn", "asset.valued_on", state, ControlKind.Date, start: "").Hint("asset.valued_on_hint"));
             fields.Add(new FormSelect("valuedHow", "asset.method", state, [.. AssetStore.Methods.Select(m => new Choice(m, "asset.method." + m))], "manual") { Dropdown = true });
         }
-        fields.Add(new FormSwitch("inNetWorth", "asset.in_net_worth", state, a?.InNetWorth ?? true));
         fields.Add(new FormControl("note", "asset.note", state, ControlKind.Text, 500, a?.Note ?? ""));
         return [.. fields];
     }
@@ -79,14 +78,14 @@ internal static class AssetForm
         bool badShare = false;
         decimal? sharePercent = share.Length == 0 ? 100m : PlainNumber.Rate(share, out badShare);
         if (share.Length > 0 && (badShare || sharePercent is null)) bad ??= "sharePercent";
-        var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, f.Get("inNetWorth") is "on" or "true" or "1", PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
+        var request = new AssetRequest(f.Get("name"), kind, currency, sharePercent, null, PlanText.ReadDay(f.Get("acquiredOn")), Money("purchasePrice"),
             JsonSerializer.SerializeToElement(facts), f.Get("note"), first ? Money("amount") : null, first ? PlanText.ReadDay(f.Get("valuedOn")) : null, first ? f.Get("valuedHow") : null);
         wrongField = bad;
         return request;
     }
 }
 
-/// <summary>A new thing of value. The kind comes first (its facts are different); the form for it follows on the same address.</summary>
+/// <summary>What is new on Vermögen: the kind of a thing of value, or a loan (its own form). For a thing the kind comes first (its facts are different); the form for it follows on the same address.</summary>
 [Page("/wealth/assets/new", FinanzenHost.Perm.Write)]
 public sealed class AssetNewPage(CreateAsset create) : Page
 {
@@ -111,7 +110,9 @@ public sealed class AssetNewPage(CreateAsset create) : Page
     {
         if (_kind is null)
         {
-            page.Title("asset.new").AddDialog(new DialogCard("asset.new", "/wealth", [new RowList([.. AssetFacts.Kinds.Select(k => new ListRow(new Lead(WealthText.KindIcon(k)), new T("asset.kind." + k), null, []) { Href = "/wealth/assets/new?kind=" + k })]) { Variant = ListVariant.Tray, Two = true }], [],
+            var kinds = AssetFacts.Kinds.Select(k => new ListRow(new Lead(WealthText.KindIcon(k)), new T("asset.kind." + k), null, []) { Href = "/wealth/assets/new?kind=" + k });
+            var loan = new ListRow(new Lead(Sym.Debt), new T("asset.new_loan"), null, []) { Href = "/wealth/loans/new" };
+            page.Title("wealth.add_title").AddDialog(new DialogCard("wealth.add_title", "/wealth", [new RowList([.. kinds, loan]) { Variant = ListVariant.Tray, Two = true }], [],
                 [new LinkButton("/wealth", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }], 'm'));
             return;
         }
@@ -127,7 +128,7 @@ public sealed class AssetNewPage(CreateAsset create) : Page
 /// </summary>
 [Page("/wealth/assets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time) : Page
+public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts counts, TimeProvider time) : Page
 {
     private AssetRow _asset = null!;
     private bool _write;
@@ -148,13 +149,21 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
         (_house, _figures) = (h.Value, HouseFigures.Of(_asset, h.Value, _today));
     }
 
+    /// <summary>The switch "Zählt zum Vermögen", a row of its own: it saves at once.</summary>
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var id = c.RouteGuid("id") ?? Guid.Empty;
+        var done = await c.Run(counts, new ThingCount(SetThingCounts.Asset, id, form.Get("active") == "1"));
+        return done.Ok ? PageResult.Redirect("/wealth/assets/" + id, "common.saved") : PageResult.Fail(done.Error!);
+    }
+
     public override void Define(PageBody page)
     {
         var here = "/wealth/assets/" + _asset.Id;
         page.TitleOf(_asset.Name).Back("/wealth").HeadUnseen();
         page.Add(_figures is { } f
-            ? new ResultScreen(Head(), [.. Course(), HouseParts.Own(_asset, f), .. Loans()], [HouseParts.Costs(_asset, f, _house!), .. Earnings(f)], [Facts(), .. History(here)])
-            : new ResultScreen(Head(), [.. Course(), .. Loans()], [.. History(here)], [Facts()]));
+            ? new ResultScreen(Head(), [.. Course(), HouseParts.Own(_asset, f), .. Loans()], [HouseParts.Costs(_asset, f, _house!), .. Earnings(f)], [Counts(), Facts(), .. History(here)])
+            : new ResultScreen(Head(), [.. Course(), .. Loans()], [.. History(here)], [Counts(), Facts()]));
         if (_write) page.Add(new ActionBar(null, null, [
             new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/value", "asset.add_value", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
@@ -225,6 +234,8 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
             new Piece((ref Html w) => w.T("asset.debt_share", "n", PlanText.Number(w.Texts.Language == "de", d.AllocationPercent, "0.##"))),
             d.Debt is { } debt ? Whole(PlanText.Num(debt)) : null, "/wealth/loans/" + d.LoanId.ToString("D"))))) { Bare = true }];
 
+    private CountsRow Counts() => new("/wealth/assets/" + _asset.Id.ToString("D"), _asset.InNetWorth, _write, "asset.in_net_worth");
+
     /// <summary>What was entered: a fact without a value is left out.</summary>
     private ResultPart Facts()
     {
@@ -243,7 +254,6 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time
             facts.Add(("house.per_m2", house.PerSquareMetre is { } m2 ? Whole(m2) : null));
         }
         if (a.SharePercent != "100") facts.Add(("asset.share", new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", PlanText.Num(a.SharePercent), "0.###") + " %"))));
-        facts.Add(("asset.in_net_worth", new T(a.InNetWorth ? "contract.yes" : "contract.no_word")));
         facts.Add(("asset.note", a.Note.Length > 0 ? new Text(a.Note) : null));
         List<IComponent> body = [new ResultFacts(facts)];
         if (_figures is { CostOfBuying: null }) body.Add(new Muted("house.need_cost"));

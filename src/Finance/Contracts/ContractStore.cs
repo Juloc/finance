@@ -65,7 +65,10 @@ public sealed record ContractChangeRow(Guid Id, string Kind, DateOnly Day, strin
 }
 
 /// <summary>A past payment of a proposal, as its page lists it: the day, the signed amount, the account's name and the bank's own text.</summary>
-public sealed record ProposalPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Account, string Counterparty, string Purpose);
+public sealed record ProposalPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Account, string Counterparty, string Purpose)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? AccountId { get; init; }
+}
 
 public sealed record PriceChangeRow(Guid Id, Guid ContractId, string ContractName, string Currency, string OldAmount, string NewAmount, decimal Percent, DateOnly DetectedOn, Guid? EvidenceId);
 
@@ -122,18 +125,19 @@ public sealed record ContractsView(IReadOnlyList<ContractRow> Items, IReadOnlyLi
 }
 
 public sealed record ContractCategory(string Name, Guid? Parent, int? Color, string? Icon);
-public sealed record ContractAccount(string Name, string Institution);
 
 /// <summary>The newest confirmed change of price of a contract: what it was and what it is, and since when.</summary>
 public sealed record ContractPriceMove(decimal Old, decimal New, DateOnly Since);
 
-public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnlyDictionary<Guid, ContractCategory> Categories, IReadOnlyDictionary<Guid, ContractAccount> Accounts, IReadOnlyDictionary<Guid, ContractPriceMove> Moves)
+public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnlyDictionary<Guid, ContractCategory> Categories, IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Accounts, IReadOnlyDictionary<Guid, ContractPriceMove> Moves)
 {
-    public static readonly ContractsPageData Empty = new([], new Dictionary<Guid, ContractCategory>(), new Dictionary<Guid, ContractAccount>(), new Dictionary<Guid, ContractPriceMove>());
+    public static readonly ContractsPageData Empty = new([], new Dictionary<Guid, ContractCategory>(), Finance.Accounts.AccountFaces.None, new Dictionary<Guid, ContractPriceMove>());
 }
 
 public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public Guid? AccountId { get; init; }
+
     /// <summary>The account's name and the bank's purpose text, for the row on the contract's page (only <see cref="ContractDetail.ThisYear"/> has them).</summary>
     [JsonIgnore] public string Account { get; init; } = "";
 
@@ -404,14 +408,14 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var categories = batch.Add("select id, name, parent_id, color, icon from categories where user_id = $1",
             r => (Id: r.GetGuid(0), Category: new ContractCategory(r.GetString(1), Id(r, 2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4))), userId);
         // accounts of one name carry their last digits, as in every picker
-        var accounts = batch.Add("select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, institution from accounts where user_id = $1",
-            r => (Id: r.GetGuid(0), Account: new ContractAccount(r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2))), userId);
+        var accounts = batch.Add("select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, institution, kind, iban_last4 from accounts where user_id = $1",
+            r => (Id: r.GetGuid(0), Face: new Finance.Accounts.AccountFace(r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4))), userId);
         var moves = batch.Add("select distinct on (contract_id) contract_id, old_amount, new_amount, detected_on from contract_price_changes where user_id = $1 and status = 'confirmed' order by contract_id, detected_on desc, id",
             r => (Id: r.GetGuid(0), Move: new ContractPriceMove(r.GetDecimal(1), r.GetDecimal(2), r.GetFieldValue<DateOnly>(3))), userId);
         await batch.RunAsync(ct);
 
         var all = Filtered(standing.Rows(), null);
-        var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Account.Name));
+        var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Face.Name));
         var items = Narrowed(all, filter, names);
         var fields = standing.Raws.ToDictionary(r => r.Id, r => r.Fields);
         // without a state the list shows the ended ones apart, below the running ones: they are in no group
@@ -431,7 +435,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             [.. changes.Items.Where(p => answered.GetValueOrDefault(ContractHints.PriceKey(p.Id)) is null or HintStore.Hidden)])
         {
             Groups = grouped,
-            Page = new(all, categories.Items.ToDictionary(c => c.Id, c => c.Category), accounts.Items.ToDictionary(a => a.Id, a => a.Account), moves.Items.ToDictionary(m => m.Id, m => m.Move)),
+            Page = new(all, categories.Items.ToDictionary(c => c.Id, c => c.Category), Finance.Accounts.AccountFaces.Of(accounts.Items), moves.Items.ToDictionary(m => m.Id, m => m.Move)),
             FixedCosts = FixedCostPlan.Of(summary, running, linked.Items, today),
             Hints = [.. hints.Where(h => h.Answer is null).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)],
             Answered = [.. hints.Where(h => h.Answer is not null).OrderByDescending(h => h.AnsweredAt ?? DateTimeOffset.MinValue).ThenBy(h => h.Key, StringComparer.Ordinal)],
@@ -485,9 +489,9 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetString(3), MoneyJson.Text(r.GetDecimal(4)), MoneyJson.Text(r.GetDecimal(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetInt32(7), r.GetBoolean(8), r.GetString(10)), userId, id);
         var year = batch.Add(
             """
-            select b.id, b.day, b.amount, b.currency, b.status, a.name, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            select b.id, b.day, b.amount, b.currency, b.status, a.name, b.purpose, b.account_id from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.contract_id = $2 and not b.is_ignored and b.ended_at is null and b.day >= $3 and b.day <= $4 order by b.day desc, b.id desc limit 200
-            """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6) }, userId, id, new DateOnly(today.Year, 1, 1), today);
+            """, r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)) { Account = r.GetString(5), Purpose = r.GetString(6), AccountId = r.GetGuid(7) }, userId, id, new DateOnly(today.Year, 1, 1), today);
         var course = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and status = 'booked' and day is not null and {Paid("bookings")} order by day desc, id desc limit {CourseShown}",
             r => new ContractPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
         var digits = batch.Add("select a.iban_last4 from contracts c join accounts a on a.user_id = c.user_id and a.id = c.account_id where c.user_id = $1 and c.id = $2 and a.iban_last4 is not null",
@@ -716,11 +720,11 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         if (norms.Length == 0) return [];
         var rows = await sql.QueryAsync(
             $"""
-            select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
+            select b.id, b.day, b.amount, b.currency, a.name, b.counterparty, b.purpose, b.account_id from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
             where b.user_id = $1 and b.counterparty_norm = any($2) and b.currency = $3 and not b.is_ignored and not b.is_transfer and b.day >= $4 and b.day <= $5 and (b.amount > 0) = $6 and b.refund_of_id is null and {Paid("b")}
               and not exists (select 1 from contracts k where k.user_id = b.user_id and k.id = b.contract_id and k.ends_on < $5 and b.day <= k.ends_on)
             order by b.day desc, b.id desc limit 200
-            """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)),
+            """, r => new ProposalPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6)) { AccountId = r.GetGuid(7) },
             ct, userId, norms, currency, today.AddDays(-Lookback(cycle)), today, income);
         var tolerance = income ? ContractDetection.IncomeVariation : ContractDetection.MaxVariation;
         return [.. rows.Where(b => Math.Abs(Math.Abs(b.Amount) - amount) <= amount * tolerance)];

@@ -18,7 +18,7 @@ internal sealed record PlannedStart(string Direction = "expense", string Name = 
 /// <summary>
 /// The form of a planned payment (PAGES.md): which way the money goes over the whole width; at the left what it is and how much, at the right when; under them the account, the category and the contract it belongs to.
 /// </summary>
-internal sealed class PlannedForm(FormState state, PlannedStart start, BookingChoices choices, DateOnly today, string action) : IComponent
+internal sealed class PlannedForm(FormState state, PlannedStart start, BookingChoices choices, DateOnly today, string action, Finance.Banks.BankPictures pictures) : IComponent
 {
     public const string FormId = "dialog-form";
     private const int Months = 24;
@@ -42,7 +42,7 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
             Direction().Write(ref h);
             new El(Tag.Div, new El(Tag.Div, Name(), Amount(), About()).Class("bf-col"), new BudgetGround(null, time)).Class("bf-cols").Write(ref h);
             new El(Tag.Div,
-                Picks.Account("accountId", "contract.account", state, choices.Accounts, start.AccountId, "contract.no_account"),
+                Picks.Account("accountId", "contract.account", state, choices.Accounts, start.AccountId, "contract.no_account", pictures: pictures),
                 Picks.Category("categoryId", "contract.category", state, choices.Categories, start.CategoryId, recent: choices.Recent),
                 new PickField("contractId", "planned.contract", state, Picks.Contracts(choices.Contracts, choices.Categories)) { Start = start.ContractId?.ToString() ?? "", NoneKey = "planned.no_contract", NoneIcon = Ic.Clock }).Class("bf-three").Write(ref h);
             h.Close(Tag.Div);

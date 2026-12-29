@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/tax/{year:int}/capital", FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 4, Kb = 200, Ms = 150)]
-public sealed class CapitalPage(ReadCapitalIncome read) : Page
+public sealed class CapitalPage(ReadCapitalIncome read, Finance.Banks.BankPictures pictures) : Page
 {
     private CapitalView _view = null!;
     private bool _write;
@@ -41,9 +41,9 @@ public sealed class CapitalPage(ReadCapitalIncome read) : Page
         else
         {
             List<IComponent> left = [], right = [];
-            if (report.Dividends.Count > 0) left.Add(CapitalParts.Dividends(_view, _write));
-            if (report.Interest.Count > 0) left.Add(CapitalParts.Interest(_view, _write));
-            if (report.Sales.Count > 0) right.Add(CapitalParts.Sales(_view, _write));
+            if (report.Dividends.Count > 0) left.Add(CapitalParts.Dividends(_view, _write, pictures));
+            if (report.Interest.Count > 0) left.Add(CapitalParts.Interest(_view, _write, pictures));
+            if (report.Sales.Count > 0) right.Add(CapitalParts.Sales(_view, _write, pictures));
             if (report.Taxes.Count > 0) right.Add(CapitalParts.Taxes(_view, _write));
             page.Add(new ResultScreen(head, [.. left], [.. right]));
         }
@@ -125,6 +125,10 @@ internal static class CapitalParts
 
     private static string Name(IReadOnlyDictionary<Guid, string> names, Guid? id) => id is { } i && names.TryGetValue(i, out var n) ? n : "";
 
+    // an account beside a row's figure: its sign and name
+    private static Piece Account(CapitalView v, Finance.Banks.BankPictures pictures, Guid? id) => new((ref Html h) =>
+        AccountMark.Line(ref h, id is { } i ? v.Faces.GetValueOrDefault(i) : null, Name(v.Accounts, id), pictures));
+
     /// <summary>The first rows, and a line that says how many are not shown.</summary>
     private static List<IComponent> First<T>(IReadOnlyList<T> items, Func<T, IComponent> row)
     {
@@ -149,21 +153,21 @@ internal static class CapitalParts
     private static IComponent Money(Total total) => new Piece((ref Html h) => h.Text(CapitalText.Money(h, total)));
     private static IComponent Words(string key) => new Piece((ref Html h) => h.T(key));
 
-    public static IComponent Dividends(CapitalView v, bool write)
+    public static IComponent Dividends(CapitalView v, bool write, Finance.Banks.BankPictures pictures)
     {
         var groups = v.Report.Dividends.GroupBy(d => d.SecurityId).Select(g => (Id: g.Key, Name: Name(v.Securities, g.Key), Items: g.ToList())).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         return Part("dividends", "tax.capital.dividends_by", v.Report.DividendTotal, First(groups, g =>
-            new PartRow(PartRow.Tile(Sym.Coins, 2), Text(g.Name), new Piece((ref Html h) => h.Plural("tax.capital.payments", g.Items.Count)), Money(CapitalText.Sum(g.Items.Select(d => d.Amount))))
+            new PartRow(PartRow.Tile(Sym.Coins, 2), Account(v, pictures, g.Items[0].AccountId), new Piece((ref Html h) => h.Plural("tax.capital.payments", g.Items.Count)), Money(CapitalText.Sum(g.Items.Select(d => d.Amount))))
             {
-                Body = new RowList([.. First(g.Items, d => new PartRow(null, Text(PlanText.Day(d.Day)), Text(Name(v.Accounts, d.AccountId)), Money(d.Amount)) { Href = CapitalText.Trade(d.AccountId, d.TradeId, write) })]),
+                Body = new RowList([.. First(g.Items, d => new PartRow(null, Text(PlanText.Day(d.Day)), Account(v, pictures, d.AccountId), Money(d.Amount)) { Href = CapitalText.Trade(d.AccountId, d.TradeId, write) })]),
             }));
     }
 
-    public static IComponent Interest(CapitalView v, bool write)
+    public static IComponent Interest(CapitalView v, bool write, Finance.Banks.BankPictures pictures)
     {
         var groups = v.Report.Interest.GroupBy(i => i.AccountId).Select(g => (Name: Name(v.Accounts, g.Key), Items: g.ToList())).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         return Part("interest", "tax.capital.interest_by", v.Report.InterestTotal, First(groups, g =>
-            new PartRow(PartRow.Tile(Sym.Safe, 4), Text(g.Name), new Piece((ref Html h) => h.Plural("tax.capital.payments", g.Items.Count)), Money(CapitalText.Sum(g.Items.Select(i => i.Amount))))
+            new PartRow(PartRow.Tile(Sym.Safe, 4), Account(v, pictures, g.Items[0].AccountId), new Piece((ref Html h) => h.Plural("tax.capital.payments", g.Items.Count)), Money(CapitalText.Sum(g.Items.Select(i => i.Amount))))
             {
                 Body = new RowList([.. First(g.Items, i => new PartRow(null, Text(PlanText.Day(i.Day)), Words(i.BookingId is null ? "tax.capital.in_depot" : "tax.capital.booking"), Money(i.Amount))
                 {
@@ -172,12 +176,12 @@ internal static class CapitalParts
             }));
     }
 
-    public static IComponent Sales(CapitalView v, bool write) =>
+    public static IComponent Sales(CapitalView v, bool write, Finance.Banks.BankPictures pictures) =>
         Part("sales", "tax.capital.sales", v.Report.GainTotal, First(v.Report.Sales, s =>
         {
             List<IComponent> parts =
             [
-                new PartRow(null, Words("tax.capital.proceeds"), Text(Name(v.Accounts, s.AccountId)), Money(s.Proceeds)) { Href = CapitalText.Trade(s.AccountId, s.TradeId, write) },
+                new PartRow(null, Words("tax.capital.proceeds"), Account(v, pictures, s.AccountId), Money(s.Proceeds)) { Href = CapitalText.Trade(s.AccountId, s.TradeId, write) },
                 .. First(s.Purchases, p => new PartRow(null,
                     new Piece((ref Html h) => { if (p.TradeId is null) h.T("tax.capital.no_purchase"); else h.T("tax.capital.bought", "day", PlanText.Day(p.Day)); }),
                     new Piece((ref Html h) => h.T("tax.capital.pieces", "n", CapitalText.Pieces(p.Quantity))),

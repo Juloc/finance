@@ -15,6 +15,8 @@ namespace Finance.Pages;
 /// </summary>
 public sealed class BookingScreen(BookingView item, BookingChoices names, OverviewView? overview, BookingAround? around, DateOnly today, bool editor) : IComponent
 {
+    public Finance.Banks.BankPictures? Pictures { get; init; }
+
     public const string Css = "p/BookingPage.css";
 
     // the booking as read, wearing the names of its category and merchant (the sign, the colour)
@@ -99,12 +101,12 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     private void FactList(ref Html h)
     {
         var b = B;
-        var account = names.Accounts.Concat(names.Shared ?? []).FirstOrDefault(a => a.Id == b.AccountId)?.Name;
+        var account = names.Accounts.Concat(names.Shared ?? []).FirstOrDefault(a => a.Id == b.AccountId);
         var category = names.Categories.FirstOrDefault(x => x.Id == b.CategoryId)?.Name ?? b.Names?.Category;
         var collections = string.Join(", ", names.Collections.Where(x => b.CollectionIds.Contains(x.Id)).Select(x => x.Name));
         h.Open(Tag.Div); h.Class("bp-facts"u8);
         Fact(ref h, "booking.category", category ?? h.Plain("booking.none_f"), b.Names?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : "tag", b.Names?.CategoryColor ?? 0, editor ? Here + "/category" : null);
-        if (account is not null) Fact(ref h, "booking.account", account, "bank", 0, "/accounts/" + b.AccountId, around?.Last4 is { Length: > 0 } last ? "…" + last : null);
+        if (account is not null) Fact(ref h, "booking.account", account.Name, "bank", 0, "/accounts/" + b.AccountId, around?.Last4 is { Length: > 0 } last ? "…" + last : null, AccountMark.Of(account, Pictures));
         Fact(ref h, "booking.purpose_short", b.PurposeShown.Length > 0 ? b.PurposeShown : h.Plain("booking.none_m"), "file", 9, editor && !Guest ? Here + "/edit" : null);
         if (!Guest)
         {
@@ -120,7 +122,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     }
 
     /// <summary>One fact as a tile: the sign, the word over it and the value. The page of a planned payment shows its facts the same way.</summary>
-    internal static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null)
+    internal static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null, IComponent? shown = null)
     {
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);
@@ -128,12 +130,12 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Open(Tag.Span); h.Class("bp-words"u8);
         h.Open(Tag.Span); h.Class("rm"u8); h.T(key); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("rn"u8); h.Class("bp-value"u8);
-        if (number is null) h.Text(value);
+        if (number is null) { if (shown is null) h.Text(value); else shown.Write(ref h); }
         else
         {
             // a long name is cut, the last digits never
             h.Class("bp-numbered"u8);
-            h.Open(Tag.Span); h.Text(value); h.Close(Tag.Span);
+            h.Open(Tag.Span); if (shown is null) h.Text(value); else shown.Write(ref h); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Text(number); h.Close(Tag.Span);
         }
         h.Close(Tag.Span);

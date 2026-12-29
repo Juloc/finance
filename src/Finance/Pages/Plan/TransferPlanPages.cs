@@ -109,7 +109,7 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
         var last = runs.LastOrDefault(r => r != next && (r.Day <= today || r.Parts.Any(p => p.State is TransferRunPart.Met or TransferRunPart.Pending)));
         var missing = runs.Where(r => r.Day <= today.AddDays(-TransferOutlook.MissingAfter)).SelectMany(r => r.Parts.Where(p => p.State == TransferRunPart.Open && p.Amount != 0).Select(p => (Run: r, Part: p))).ToList();
 
-        List<IComponent> flow = [Row(AccountSign.Of(view.Accounts.GetValueOrDefault(plan.From), pictures), Name(plan.From), new T("transfer.from_row"), null)];
+        List<IComponent> flow = [Row(Sign(plan.From), Name(plan.From), new T("transfer.from_row"), null)];
         foreach (var part in plan.Parts) flow.Add(Target(part, next, last, missing));
         var amounts = next?.Parts.Select(p => p.Amount).ToList();
         decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : plan.Keep > 0 ? plan.Keep : null;
@@ -140,7 +140,9 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
         { RowName = plan.Name };
     }
 
-    private IComponent Name(Guid account) => view.Accounts.TryGetValue(account, out var a) ? new Text(a.Name) : new T("transfer.gone");
+    private IComponent Name(Guid account) => view.Accounts.TryGetValue(account, out var a) ? new Text(AccountMark.NameOf(a.Face)) : new T("transfer.gone");
+
+    private IComponent Sign(Guid account) => view.Accounts.TryGetValue(account, out var a) ? new AccountMark(a.Face, pictures) : PartRow.Tile("bank", 0);
 
     private Piece Money(decimal? amount) => new((ref Html w) => w.Text(amount is { } a ? PlanText.Money(w, a, plan.Currency) : "–"));
 
@@ -175,8 +177,7 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
                 extra.Add(new HintAnswerKeys(new HintKey("transfer.is_done", Ic.Check, Here, [("do", "done"), ("key", key)]), new HintKey("transfer.not_this_time", Ic.X, Here, [("do", "skip"), ("key", key)])));
             }
         var back = write && state is not null ? Undoing(run!, state) : null;
-        var account = view.Accounts.GetValueOrDefault(part.To);
-        return new ListRow(AccountSign.Of(account, pictures), Name(part.To), sub, new RowAmount(amount))
+        return new ListRow(Sign(part.To), Name(part.To), sub, new RowAmount(amount))
         {
             State = plan.Active ? RowState.None : RowState.Past, Extra = extra.Count > 0 ? extra : null, Fold = back is null ? null : [back],
         };
