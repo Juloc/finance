@@ -1,0 +1,254 @@
+using System.Globalization;
+using Base.Ui;
+using Finance.Loans;
+using Finance.Services;
+
+namespace Finance.Pages;
+
+/// <summary>What the page of one loan is made of, as read once.</summary>
+internal sealed record LoanView(LoanRow Loan, IReadOnlyList<ChoiceName> Accounts, LoanOverview? Overview, DateOnly Today, bool Write)
+{
+    public string ExtraText { get; init; } = "";
+    public string ExtraOn { get; init; } = "";
+    public bool ExtraWrong { get; init; }
+    public ExtraEffect? Effect { get; init; }
+
+    /// <summary>The year of the plan that is asked for open (<c>?year=</c>).</summary>
+    public int? Year { get; init; }
+
+    public string Here => "/wealth/loans/" + Loan.Id;
+
+    public decimal? Open => Overview?.DebtToday ?? (Loan.Debt is { } d ? PlanText.Num(d.Amount) : null);
+
+    /// <summary>What was borrowed: the original amount when the person gave it, else the first debt that was stated.</summary>
+    public decimal? Borrowed => Loan.OriginalAmount is { } original ? PlanText.Num(original)
+        : Loan.Figures is { Count: > 0 } figures ? PlanText.Num(figures.MinBy(f => f.AsOf)!.Amount) : null;
+
+    /// <summary>The day the sums are counted from when they do not reach back to the beginning; null when they do.</summary>
+    public DateOnly? CountedFrom => Loan.BeganFrom == LoanBegan.Figure ? null : Overview?.SinceOn;
+
+    public bool HasPlan => Loan.Payment is not null && Overview is { PlanRuns: true };
+}
+
+/// <summary>The parts of the page of one loan (PAGES.md), in the order they are read.</summary>
+internal static class LoanParts
+{
+    public const string PlanId = "plan";
+
+    /// <summary>Up to this many payments every year of the plan folds open in the page; a longer plan opens one year at a time, by its address.</summary>
+    private const int AllFold = 120;
+
+    private const int InterestCat = 8, PrincipalCat = 3;
+
+    public static IComponent Screen(LoanView v, FormState state)
+    {
+        List<IComponent> left = [], right = [];
+        if (v.HasPlan && v.Overview!.Payments.Count > 0) left.Add(PerYear(v));
+        if (Cost(v) is { } cost) left.Add(cost);
+        if (v.HasPlan && v.Overview!.PaymentsLeft > 0) right.Add(More(v, state));
+        if (v.HasPlan && v.Overview!.Payments.Count > 0) right.Add(Plan(v));
+        right.Add(Details(v));
+        if (v.Loan is { Kind: "overdraft", Payment: null }) left.Add(new Notice("", new T("loan.overdraft_hint")));
+        return new ResultScreen(Head(v), [.. left], [.. right]);
+    }
+
+    private static string Month(in Html h, DateOnly d) => h.Plain("booking.month." + d.Month.ToString(CultureInfo.InvariantCulture)) + " " + d.Year.ToString(CultureInfo.InvariantCulture);
+
+    private static string Fill(string text, params (string Name, string Value)[] values) => values.Aggregate(text, (t, v) => t.Replace("{" + v.Name + "}", v.Value, StringComparison.Ordinal));
+
+    /// <summary>What is open, when it is over, a bar of what is paid off and one line about the payments: all of it on a phone without scrolling.</summary>
+    private static Piece Head(LoanView v) => new((ref Html h) =>
+    {
+        var (l, o, cur) = (v.Loan, v.Overview, v.Loan.Currency);
+        h.Use(ContractWords.Css); h.Use("c/ShareBar.css");
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8);
+        h.Open(Tag.Div); h.Class("stack"u8);
+        h.Open(Tag.Div); h.Class("vc-who"u8);
+        new Avatar(l.Name) { IconName = Sym.Debt, Cat = 0 }.Write(ref h);
+        h.Open(Tag.Div);
+        h.Open(Tag.H2); h.Text(l.Name); h.Close(Tag.H2);
+        h.Open(Tag.Span); h.Class("vt-rm"u8); h.T("loan.kind." + l.Kind); h.Close(Tag.Span);
+        h.Close(Tag.Div);
+        h.Close(Tag.Div);
+
+        var open = v.Open;
+        h.Open(Tag.Div); h.Class("share-total"u8);
+        h.Open(Tag.B); h.T("loan.open_now", "amount", open is { } debt ? PlanText.Whole(h, debt, cur) : "–"); h.Close(Tag.B);
+        var done = open is 0;
+        var last = o?.Payments.LastOrDefault(p => p.Paid && p.Row.Remaining == 0);
+        if (done) { h.Open(Tag.Span); if (last is null) h.T("loan.free_done"); else h.T("loan.free_done_in", "month", Month(h, last.Row.Day)); h.Close(Tag.Span); }
+        else if (v.HasPlan && o!.PayoffOn is { } end) { h.Open(Tag.Span); h.T("loan.free_in", "month", Month(h, end)); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+
+        // drawn down further than was borrowed (a line of credit) has nothing paid off to show
+        if (l.Kind != "overdraft" && v.Borrowed is { } borrowed and > 0 && open is { } owed && owed <= borrowed)
+        {
+            var paid = borrowed - owed;
+            new Meter((double)paid, (double)borrowed) { Cat = PrincipalCat, Bare = true, MinPercent = 0, LabelKey = "loan.bar_paid" }.Write(ref h);
+            var since = l.OriginalAmount is null ? v.CountedFrom : null;
+            h.Open(Tag.Strong);
+            h.Text(Fill(h.Plain(since is null ? "loan.paid_of" : "loan.paid_of_since"), ("paid", PlanText.Whole(h, paid, cur)), ("borrowed", PlanText.Whole(h, borrowed, cur)), ("day", since is { } s ? PlanText.Day(s) : "")));
+            h.Close(Tag.Strong);
+        }
+
+        List<string> line = [];
+        if (!done && l.Payment is { } payment)
+        {
+            line.Add(PlanText.Money(h, PlanText.Num(payment), cur) + (l.Cycle is { } cycle ? " " + CycleWords(h, cycle, l.Interval) : ""));
+            if (v.HasPlan && o!.Payments.FirstOrDefault(p => !p.Paid) is { } next)
+            {
+                line.Add(Fill(h.Plain("loan.next_on"), ("day", PlanText.Day(next.Row.Day))));
+                line.Add(Fill(h.Plain(o.PaymentsLeft == 1 ? "loan.payments_left_one" : "loan.payments_left_n"), ("n", o.PaymentsLeft.ToString(CultureInfo.InvariantCulture))));
+            }
+        }
+        else if (!done && l is { Kind: "overdraft", Rate: { } rate } && open is { } drawn)
+        {
+            // an overdraft (Dispo, Rahmenkredit) has no plan: the interest on the balance as it stands
+            var digits = Money.Digits(cur);
+            var year = Math.Round(drawn * PlanText.Num(rate) / 100m, digits, MidpointRounding.AwayFromZero);
+            line.Add(Fill(h.Plain("loan.overdraft_line"), ("month", PlanText.Money(h, Math.Round(year / 12m, digits, MidpointRounding.AwayFromZero), cur)), ("year", PlanText.Money(h, year, cur))));
+        }
+        if (line.Count > 0) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(string.Join(" · ", line)); h.Close(Tag.Span); }
+        h.Close(Tag.Div);
+        h.Close(Tag.Section);
+    });
+
+    private static string CycleWords(in Html h, string cycle, int interval)
+    {
+        var words = h.Plain("loan.cycle." + cycle);
+        return interval > 1 ? words + " × " + interval.ToString(CultureInfo.InvariantCulture) : words;
+    }
+
+    /// <summary>The payments of the plan by the year: what of them is interest, what repays, and what is owed at the year's end.</summary>
+    internal static IReadOnlyList<(int Year, decimal Interest, decimal Principal, decimal Left, IReadOnlyList<LoanPaymentRow> Months)> Years(LoanOverview o) =>
+        [.. o.Payments.GroupBy(p => p.Row.Day.Year).OrderBy(g => g.Key)
+            .Select(g => (g.Key, g.Sum(p => p.Row.Interest), g.Sum(p => p.Row.Principal), g.MaxBy(p => p.Row.Day)!.Row.Remaining, (IReadOnlyList<LoanPaymentRow>)[.. g.OrderBy(p => p.Row.Day)]))];
+
+    /// <summary>One column a year, interest and repayment on top of each other; what is owed at the end of a year and whether it is over stand in the column's tip.</summary>
+    private static ResultPart PerYear(LoanView v) => new("loan.years_chart", new Piece((ref Html h) =>
+    {
+        var (cur, german) = (v.Loan.Currency, h.Texts.Language == "de");
+        var years = Years(v.Overview!);
+        var points = new Base.Ui.ChartPoint[years.Count];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var y = years[i];
+            var label = y.Year.ToString(CultureInfo.InvariantCulture);
+            var when = y.Year < v.Today.Year ? "loan.year_done" : y.Year > v.Today.Year ? "loan.year_coming" : "loan.year_running";
+            points[i] = new(label, [(double)y.Interest, (double)y.Principal],
+                label + " (" + h.Plain(when) + ") · " + Fill(h.Plain("loan.year_line"), ("interest", PlanText.Money(h, y.Interest, cur)), ("principal", PlanText.Money(h, y.Principal, cur))) + " · " + Fill(h.Plain("booking.split_rest"), ("amount", PlanText.Whole(h, y.Left, cur))));
+        }
+        new Chart("loan-years", [ChartSeries.Keyed("loan.interest_series") with { Cat = InterestCat }, ChartSeries.Keyed("loan.principal_series") with { Cat = PrincipalCat }], points)
+        {
+            Kind = ChartKind.BarsStacked, Height = 190, Format = value => PlanText.Number(german, (decimal)value, "#,##0"),
+        }.Write(ref h);
+    })) { Bare = true };
+
+    /// <summary>One bar of what was borrowed, what the interest adds and the fees, each amount once; nothing when the loan costs nothing or nothing can be said.</summary>
+    private static ResultPart? Cost(LoanView v)
+    {
+        if (v.Loan.Payment is null || v.Overview is not { PlanRuns: true } o || v.Borrowed is not { } borrowed) return null;
+        var interest = o.InterestPaid + o.InterestLeft;
+        if (interest == 0 && o.Fees == 0) return null;
+        return new ResultPart("loan.costs", new Piece((ref Html h) =>
+        {
+            var cur = v.Loan.Currency;
+            List<Share> shares = [new(h.Plain("loan.borrowed"), (double)borrowed, PlanText.Whole(h, borrowed, cur), PrincipalCat)];
+            if (interest != 0) shares.Add(new(h.Plain("loan.interest_series"), (double)interest, PlanText.Whole(h, interest, cur), InterestCat));
+            if (o.Fees != 0) shares.Add(new(h.Plain("loan.fees"), (double)o.Fees, PlanText.Whole(h, o.Fees, cur), 4));
+            new Base.Ui.ShareBar("loan.costs", [.. shares]).Write(ref h);
+            if (v.CountedFrom is { } from) new Muted(new Say("loan.interest_from", ("day", PlanText.Day(from)))).Write(ref h);
+        }));
+    }
+
+    /// <summary>"Mehr zahlen": an amount and a day, the answer in words and figures, and the key that plans it as a payment.</summary>
+    private static ResultPart More(LoanView v, FormState state)
+    {
+        var cur = v.Loan.Currency;
+        var day = v.ExtraOn.Length > 0 ? v.ExtraOn : v.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        List<IComponent> inner =
+        [
+            new Form(v.Here, [
+                new AmountField("extra", "loan.extra_amount", state, cur, v.ExtraText),
+                new FormControl("on", "loan.extra_on", state, ControlKind.Date, start: day),
+                new Button("loan.extra_show", ButtonKind.Tonal) { IconName = Ic.Refresh },
+            ]) { Get = true },
+        ];
+        if (v.ExtraWrong) inner.Add(new Notice("warn", new T("loan.extra_wrong")));
+        else if (v.Effect is { } e && FormAmount.Read(v.ExtraText, cur, out _) is { } amount)
+        {
+            inner.Add(new Piece((ref Html h) =>
+            {
+                List<string> answer = [];
+                var months = e is { OldPayoffOn: { } old, NewPayoffOn: { } sooner } ? (old.Year - sooner.Year) * 12 + old.Month - sooner.Month : 0;
+                if (e.DebtAfter == 0) answer.Add(h.Plain("loan.extra_at_once"));
+                else if (months > 0) answer.Add(Fill(h.Plain(months == 1 ? "loan.extra_sooner_one" : "loan.extra_sooner_n"), ("n", months.ToString(CultureInfo.InvariantCulture))));
+                answer.Add(Fill(h.Plain("loan.extra_less"), ("saved", PlanText.Money(h, e.InterestSaved, cur))));
+                h.Open(Tag.P); h.Open(Tag.Strong); h.Text(string.Join(", ", answer)); h.Close(Tag.Strong); h.Close(Tag.P);
+            }));
+            inner.Add(new Muted("loan.extra_not_saved"));
+            if (v.Write)
+                inner.Add(new Piece((ref Html h) =>
+                {
+                    var name = Fill(h.Plain("loan.extra_name"), ("name", v.Loan.Name));
+                    new Form(v.Here, [new HiddenField("do", "plan"), new HiddenField("name", name.Length > Finance.Planned.PlannedInput.MaxName ? name[..Finance.Planned.PlannedInput.MaxName] : name),
+                        new HiddenField("amount", FormAmount.Show(amount, cur)), new HiddenField("day", day),
+                        new KeyRow(new Button("loan.extra_plan", ButtonKind.Neutral) { IconName = Ic.Calendar })]).Write(ref h);
+                }));
+        }
+        return new ResultPart("loan.extra", [.. inner]);
+    }
+
+    /// <summary>The plan by years: a row a year that folds open to its months, this year open.</summary>
+    private static ResultPart Plan(LoanView v) => new("loan.schedule", new Piece((ref Html h) =>
+    {
+        var (o, cur) = (v.Overview!, v.Loan.Currency);
+        var years = Years(o);
+        var shown = v.Year is { } asked && years.Any(y => y.Year == asked) ? asked : years.Any(y => y.Year == v.Today.Year) ? v.Today.Year : years[0].Year;
+        var all = o.Payments.Count <= AllFold;
+        string Split(in Html w, decimal interest, decimal principal) => Fill(w.Plain("loan.year_line"), ("interest", PlanText.Money(w, interest, cur)), ("principal", PlanText.Money(w, principal, cur)));
+        string Rest(in Html w, decimal rest) => Fill(w.Plain("booking.split_rest"), ("amount", PlanText.Whole(w, rest, cur)));
+        List<PartRow> rows = [];
+        foreach (var y in years)
+        {
+            var (sub, rest) = (Split(h, y.Interest, y.Principal), Rest(h, y.Left));
+            var open = y.Year == shown;
+            IComponent? months = !all && !open ? null : PartRow.Rows(y.Months.Select(p => new PartRow(null, new Text(PlanText.Day(p.Row.Day)),
+                new Piece((ref Html w) => w.Text(Split(w, p.Row.Interest, p.Row.Principal))), new Piece((ref Html w) => w.Text(Rest(w, p.Row.Remaining))))));
+            rows.Add(new PartRow(PartRow.Tile(Ic.Calendar, y.Year < v.Today.Year ? 9 : PrincipalCat), new Text(y.Year.ToString(CultureInfo.InvariantCulture)), new Text(sub), new Text(rest))
+                { Body = months, Open = open, Href = months is null ? v.Here + "?year=" + y.Year.ToString(CultureInfo.InvariantCulture) + "#" + PlanId : null });
+        }
+        h.Open(Tag.Div); h.Set(Attr.Id, PlanId);
+        PartRow.Tray(ref h, rows);
+        h.Close(Tag.Div);
+    })) { Bare = true };
+
+    /// <summary>What was entered, folded; the closed line says the values. Among them the switch whether the loan counts for the wealth.</summary>
+    private static Piece Details(LoanView v) => new((ref Html h) =>
+    {
+        var (l, cur) = (v.Loan, v.Loan.Currency);
+        var german = h.Texts.Language == "de";
+        var rate = l.Rate is { } r ? PlanText.Number(german, PlanText.Num(r), "0.###") + " %" : null;
+        var account = l.AccountId is { } id ? v.Accounts.FirstOrDefault(a => a.Id == id) : null;
+        List<string> said = [];
+        if (rate is not null) said.Add(Fill(h.Plain("loan.sum_rate"), ("rate", rate)));
+        if (l.FirstPaymentOn is { } first) said.Add(Fill(h.Plain("loan.sum_first"), ("day", PlanText.Day(first))));
+        if ((l.StartedOn ?? l.BeganOn) is { } began) said.Add(Fill(h.Plain("loan.sum_start"), ("day", PlanText.Day(began))));
+        if (l.ContractId is not null) said.Add(h.Plain("loan.sum_contract"));
+        said.Add(h.Plain(l.InNetWorth ? "loan.sum_counts" : "wealth.not_counted"));
+        if (l.Note.Length > 0) said.Add(l.Note);
+        static IComponent? Day(DateOnly? day) => day is { } d ? new Text(PlanText.Day(d)) : null;
+        new FoldCard("contract.details", new ResultFacts(
+        [
+            ("loan.in_net_worth", v.Write ? new PostSwitch(v.Here, l.InNetWorth, "loan.in_net_worth") : new T(l.InNetWorth ? "contract.yes" : "contract.no_word")),
+            ("loan.interest", rate is null ? null : new Text(rate)),
+            ("loan.first_payment", Day(l.FirstPaymentOn)),
+            ("loan.start_on", Day(l.StartedOn ?? l.BeganOn)),
+            ("loan.original", l.OriginalAmount is { } original ? new Piece((ref Html w) => w.Text(PlanText.Money(w, PlanText.Num(original), cur))) : null),
+            ("loan.ends_on", Day(l.EndsOn)),
+            ("loan.account", account is null ? null : new Link("/accounts/" + account.Id.ToString("D"), new Text(account.Name))),
+            ("loan.contract", l.ContractId is { } contract ? new Link("/contracts/" + contract.ToString("D"), new T("loan.open_contract")) : null),
+            ("loan.note", l.Note.Length > 0 ? new Text(l.Note) : null),
+        ])) { SubText = string.Join(" · ", said) }.Write(ref h);
+    });
+}
