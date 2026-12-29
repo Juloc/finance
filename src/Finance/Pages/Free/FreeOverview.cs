@@ -15,10 +15,11 @@ internal sealed record FreePart(string Name, string Key, string Icon, int Cat, d
     public const string There = "there", Keep = "keep";
 
     /// <summary>What is there and what comes in; then what goes off.</summary>
-    public static (List<FreePart> Plus, List<FreePart> Minus) Of(in Html h, FreeMoney f)
+    public static (List<FreePart> Plus, List<FreePart> Minus) Of(in Html h, FreeMoney f, Finance.Banks.BankPictures pictures)
     {
         var accounts = f.Accounts.Where(a => a.On).ToList();
-        List<FreePart> plus = [new(There, "free.there", "bank", 0, f.Held, FreeWords.Count(h, "free.accounts_n", accounts.Count), [.. accounts.Select(a => Account(f, a))])];
+        var faces = Finance.Accounts.AccountFaces.Of(accounts.Select(a => (a.Id, new Finance.Accounts.AccountFace(a.Name, a.Bank, a.Kind, a.Digits))));
+        List<FreePart> plus = [new(There, "free.there", "bank", 0, f.Held, FreeWords.Count(h, "free.accounts_n", accounts.Count), [.. accounts.Select(a => Account(f, a, faces[a.Id], pictures))])];
         List<FreePart> minus = [];
         var (comes, look) = (f.Groups.FirstOrDefault(g => g.Kind == FreeMoney.Income), FreeWords.Look(FreeMoney.Income));
         if (comes is not null || f.Waits.Count > 0)
@@ -44,8 +45,8 @@ internal sealed record FreePart(string Name, string Key, string Icon, int Cat, d
     public static ListRow Waiting(FreeMoney f, FreeWait w) => new(Mark(FreeMoney.Income, w.Name), new Piece((ref Html h) => h.Text(w.Name)), new Piece((ref Html h) => h.Text(Wait(h, f, w))),
         new Piece((ref Html h) => h.Text(PlanText.Money(h, w.Amount, f.Currency)))) { Href = FreeWords.LinkOf(FreeMoney.Income, w.Id), State = RowState.Past };
 
-    private static ListRow Account(FreeMoney f, FreeAccount a) => new(new Avatar(a.Name) { IconName = "bank", Cat = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Square = true }, new Piece((ref Html w) => w.Text(a.Name)),
-        a.Bank.Length > 0 || a.Amount is null ? new Piece((ref Html w) => { w.Text(a.Bank); if (a.Amount is null) { if (a.Bank.Length > 0) w.Text(" · "); w.T("free.no_balance"); } }) : null,
+    private static ListRow Account(FreeMoney f, FreeAccount a, Finance.Accounts.AccountFace face, Finance.Banks.BankPictures pictures) => new(new AccountMark(face, pictures), new Piece((ref Html w) => w.Text(AccountMark.NameOf(face))),
+        a.Amount is null ? new T("free.no_balance") : null,
         new Piece((ref Html w) => { if (a.Amount is { } v) w.Text(PlanText.Money(w, v, f.Currency)); })) { Href = "/accounts/" + a.Id };
 
     private static ListRow Line(FreeMoney f, string kind, FreeLine l) => new(Mark(kind, l.Name), new Piece((ref Html w) => w.Text(l.Name)), new Piece((ref Html w) =>
@@ -64,12 +65,12 @@ internal sealed record FreePart(string Name, string Key, string Icon, int Cat, d
 /// <summary>
 /// The page "Frei": the figure with its bar, then two sides, what is there and comes against what goes off; every part is one row that folds open.
 /// </summary>
-internal sealed class FreeOverview(FreeMoney f) : IComponent
+internal sealed class FreeOverview(FreeMoney f, Finance.Banks.BankPictures pictures) : IComponent
 {
     public void Write(ref Html h)
     {
         var amounts = new Amounts(false);
-        var (plus, minus) = FreePart.Of(h, f);
+        var (plus, minus) = FreePart.Of(h, f, pictures);
         new Card(null, new Piece((ref Html w) =>
         {
             w.Open(Tag.Div); w.Class("fm-top"u8);

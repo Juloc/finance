@@ -8,13 +8,12 @@ using Finance.Owed;
 namespace Finance.Pages;
 
 /// <summary>On top of the forecast of one account: the bank's plate, the name, the digits and what is on it, and under it what is missing by when.</summary>
-internal sealed class ForecastAccountHead(AccountAhead one, DateOnly today, string? picture) : IComponent
+internal sealed class ForecastAccountHead(AccountAhead one, DateOnly today, Finance.Banks.BankPictures pictures) : IComponent
 {
     public void Write(ref Html h)
     {
-        var digits = one.Digits is { Length: > 0 } last ? "…" + last : "";
-        var row = new ListRow(one.Bank.Length > 0 ? new BankPlate(one.Bank, true, picture) : new Lead("bank"), new Text(one.Name),
-            new Text(string.Join(" · ", new[] { one.Bank, digits }.Where(x => x.Length > 0))),
+        // the bank says itself by its sign; no line of text under the name
+        var row = new ListRow(new AccountMark(new(one.Name, one.Bank, "", one.Digits), pictures), new Text(one.Name), null,
             new RowAmount(new Piece((ref Html w) => { if (one.Balance is { } balance) w.Text(PlanText.Money(w, balance, one.Currency)); else w.T("accounts.no_balance"); }),
                 new Piece((ref Html w) =>
                 {

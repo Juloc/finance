@@ -22,11 +22,11 @@ internal static class AccountGroups
 }
 
 /// <summary>Accounts to tick in a list that stands in the page: the rows of every choice of accounts (<see cref="Picks.Accounts"/>), a box that turns a whole bank, and the search.</summary>
-internal sealed class AccountChecks(string name, string labelKey, FormState state, IReadOnlyList<ChoiceName> accounts, IReadOnlySet<Guid> on) : IComponent
+internal sealed class AccountChecks(string name, string labelKey, FormState state, IReadOnlyList<ChoiceName> accounts, IReadOnlySet<Guid> on, Finance.Banks.BankPictures pictures) : IComponent
 {
     /// <summary>False where a heading of the page says it already.</summary>
     public bool Titled { get; init; } = true;
 
     public void Write(ref Html h) =>
-        new CheckTree(name, labelKey, Picks.Accounts(in h, accounts, accounts.Select(a => a.Id).ToHashSet())) { State = state, Selected = [.. on.Select(a => a.ToString("D"))], Titled = Titled }.Write(ref h);
+        new CheckTree(name, labelKey, Picks.Accounts(in h, accounts, accounts.Select(a => a.Id).ToHashSet(), pictures: pictures)) { State = state, Selected = [.. on.Select(a => a.ToString("D"))], Titled = Titled }.Write(ref h);
 }

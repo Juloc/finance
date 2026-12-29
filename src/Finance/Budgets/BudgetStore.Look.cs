@@ -12,7 +12,11 @@ public sealed record BudgetSign(string? Icon, int? Cat);
 public sealed record BudgetMonth(DateOnly Start, decimal Spent, bool Ran);
 
 /// <summary>What Budgets draws beside the figures: per budget its sign and its last periods (the current one last), and the signs of the categories.</summary>
-public sealed record BudgetsLook(IReadOnlyDictionary<Guid, BudgetSign> Signs, IReadOnlyDictionary<Guid, IReadOnlyList<BudgetMonth>> Months, IReadOnlyDictionary<Guid, BudgetSign> Categories);
+public sealed record BudgetsLook(IReadOnlyDictionary<Guid, BudgetSign> Signs, IReadOnlyDictionary<Guid, IReadOnlyList<BudgetMonth>> Months, IReadOnlyDictionary<Guid, BudgetSign> Categories)
+{
+    /// <summary>The faces of the person's accounts, for the signs of a budget's accounts.</summary>
+    public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+}
 
 /// <summary>A booking a budget counts and the part of it that counts, in the budget's currency (negative: spent).</summary>
 public sealed record CountedBooking(BookingDto Booking, decimal Amount);
@@ -21,7 +25,10 @@ public sealed record CountedBooking(BookingDto Booking, decimal Amount);
 /// The current period of one budget as its page draws it: its sign, its last periods, the spending added up day by day (up to today), and the newest bookings it counts
 /// (at most <see cref="BudgetStore.MostBookings"/> of <see cref="Count"/>).
 /// </summary>
-public sealed record BudgetPeriodLook(BudgetSign Sign, IReadOnlyList<BudgetMonth> Months, IReadOnlyList<(DateOnly Day, decimal Spent)> Days, IReadOnlyList<CountedBooking> Bookings, int Count);
+public sealed record BudgetPeriodLook(BudgetSign Sign, IReadOnlyList<BudgetMonth> Months, IReadOnlyList<(DateOnly Day, decimal Spent)> Days, IReadOnlyList<CountedBooking> Bookings, int Count)
+{
+    public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
+}
 
 public sealed partial class BudgetStore
 {

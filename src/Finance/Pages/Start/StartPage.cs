@@ -20,7 +20,7 @@ namespace Finance.Pages;
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 4, Trips = 10, Kb = 100, Ms = 150)]
 public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time,
-    Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env) : Page
+    Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Finance.Banks.BankPictures pictures) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
@@ -352,7 +352,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             "categories" => new StartCategories(board, amounts, Rows(w), w.Title),
             "wealth" => new StartWorthLine(board, amounts, w.Title, "start-worth-" + dom, room),
             "sofar" => new StartSoFar(board, amounts, w.Title, "start-sofar-" + dom, room),
-            "accounts" => new StartAccounts(board, amounts, Rows(w), w.Title),
+            "accounts" => new StartAccounts(board, amounts, Rows(w), w.Title, pictures),
             "goals" => new StartGoals(board, amounts, Rows(w), w.Title),
             "available" => new StartHero(_answer, amounts),
             // the line stands under the first warnings only: under the chips where there is no "Wichtig"

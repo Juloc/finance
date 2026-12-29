@@ -59,7 +59,7 @@ public sealed class ForecastSpanPage(TimeProvider time, ForecastService forecast
 
 /// <summary>The accounts the forecast begins with, to tick in the window: ticked ones are counted; none ticked is "the accounts that are free to use" again, and the window says so.</summary>
 [Page("/forecast/choose/accounts", FinanzenHost.Perm.Read)]
-public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDialogPage
+public sealed class ForecastAccountsPage(ReadForecastChoices read, Finance.Banks.BankPictures pictures) : ForecastDialogPage
 {
     private ForecastChoices _choices = new([], []);
 
@@ -81,7 +81,7 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDia
         var on = Address.Accounts is { } chosen ? chosen.ToHashSet() : _choices.Accounts.Where(a => a.Liquid).Select(a => a.Id).ToHashSet();
         page.Title("forecast.choose_accounts").AddDialog(Dialog("forecast.choose_accounts", "/forecast/choose/accounts", "plan.apply", 'm',
             new Muted("forecast.accounts_hint"),
-            new Piece((ref Html h) => new CheckTree("acc", "budget.scope.accounts", Picks.Accounts(in h, _choices.Rows, on))
+            new Piece((ref Html h) => new CheckTree("acc", "budget.scope.accounts", Picks.Accounts(in h, _choices.Rows, on, pictures: pictures))
             { State = State, Selected = [.. on.Select(x => x.ToString("D"))], Titled = false }.Write(ref h))));
     }
 }

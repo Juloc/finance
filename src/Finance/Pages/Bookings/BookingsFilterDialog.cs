@@ -232,10 +232,12 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         foreach (var a in _view.Accounts)
         {
             var on = _on.Contains(a.Id);
-            // the bank's plate, the name, the last digits under it (they leave the name of a twin, which carries them elsewhere)
+            // the bank's sign, the name, the last digits under it (they leave the name of a twin, which carries them elsewhere)
             var name = a.Digits is { } last && a.Name.EndsWith(" …" + last, StringComparison.Ordinal) ? a.Name[..^(last.Length + 2)] : a.Name;
-            Tile(ref h, To(On(_q, on ? [.. _on.Where(x => x != a.Id)] : [.. _on, a.Id]), "accounts"), name, a.Digits is { } digits ? "…" + digits : null,
-                a.Bank.Length > 0 ? new BankPlate(a.Bank, true, pictures.AddressOf(a.Bank)) : new Avatar { IconName = AccountRows.KindIcon(a.Mark), Cat = BankLook.Tone(a.Mark), Size = AvatarSize.Small }, a.Count, on);
+            // the last digits only where another account would look the same
+            var twin = _view.Accounts.Any(x => x.Id != a.Id && x.Bank == a.Bank && Finance.Accounts.AccountFaces.Bare(x.Name, x.Digits) == name);
+            Tile(ref h, To(On(_q, on ? [.. _on.Where(x => x != a.Id)] : [.. _on, a.Id]), "accounts"), name, twin && a.Digits is { } digits ? "…" + digits : null,
+                new AccountMark(new(name, a.Bank, a.Mark, a.Digits), pictures) { Small = true }, a.Count, on);
         }
         h.Close(Tag.Div);
     }

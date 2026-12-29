@@ -191,7 +191,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider time) : Page
+public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
 
@@ -206,13 +206,13 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider t
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, PlannedStart start) => new(titleKey, back,
-        [new PlannedForm(Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action)], [],
+        [new PlannedForm(Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action, pictures)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = PlannedForm.FormId }], 'l');
 }
 
 /// <summary>A planned payment by hand; the address may name the contract it belongs to.</summary>
 [Page("/planned/new", FinanzenHost.Perm.Write)]
-public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract contract, PlanPayment plan, TimeProvider time) : PlannedFormPage(choices, time)
+public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract contract, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, time, pictures)
 {
     private PlannedStart _start = new();
     private string _back = "/contracts", _query = "";
@@ -244,7 +244,7 @@ public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract cont
 
 /// <summary>The form of one planned payment that is still open.</summary>
 [Page("/planned/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, UpdatePlannedPayment update, TimeProvider time) : PlannedFormPage(choices, time)
+public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, UpdatePlannedPayment update, TimeProvider time, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, time, pictures)
 {
     private PlannedView _payment = null!;
 

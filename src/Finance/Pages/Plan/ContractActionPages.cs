@@ -83,7 +83,7 @@ public sealed class ContractProposalPage(ReadContracts read, AcceptProposalEnded
 /// to edit it or take it out.
 /// </summary>
 [Page("/contracts/{id:guid}/change", FinanzenHost.Perm.Write)]
-public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time) : Page
+public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -130,7 +130,7 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
             [new El(Tag.Div, new Muted("contract.change_text"),
              new Form(back + "/change" + (_ahead is null ? "" : "?ahead=" + _ahead.Id.ToString("D")),
                 new AmountField("amount", "contract.amount", Form, _row.Currency, FormAmount.Show(amount, _row.Currency)),
-                Picks.Account("accountId", "contract.account", Form, _choices.Accounts, usual, "contract.change_keep_account"),
+                Picks.Account("accountId", "contract.account", Form, _choices.Accounts, usual, "contract.change_keep_account", pictures: pictures),
                 new FormControl("from", "contract.change_from_day", Form, ControlKind.Date, start: (_ahead?.Day ?? today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) { Id = id }).Class("stack")],
             _ahead is null ? [] : [new Button("contract.ahead_remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, FormId = id, Name = "do", Value = "remove" }],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's'));

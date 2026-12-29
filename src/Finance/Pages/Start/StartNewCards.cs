@@ -35,7 +35,7 @@ internal sealed class StartSoFar(StartBoard board, Amounts amounts, string? titl
 }
 
 /// <summary>"Konten": each account with its bank and balance.</summary>
-internal sealed class StartAccounts(StartBoard board, Amounts amounts, int rows, string? title) : IComponent
+internal sealed class StartAccounts(StartBoard board, Amounts amounts, int rows, string? title, Finance.Banks.BankPictures pictures) : IComponent
 {
     public void Write(ref Html h)
     {
@@ -44,9 +44,10 @@ internal sealed class StartAccounts(StartBoard board, Amounts amounts, int rows,
         else
         {
             var list = new List<IComponent>();
+            var faces = Finance.Accounts.AccountFaces.Of(board.Accounts.Select(a => (a.Id, new Finance.Accounts.AccountFace(a.Name, a.Institution, a.Kind, null))));
             foreach (var a in board.Accounts.Take(rows))
-                list.Add(new ListRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, new Piece((ref Html w) => w.Text(a.Name)),
-                    a.Institution.Length > 0 || a.PriceOf is not null ? new Piece((ref Html w) => w.Text(a.PriceOf is { } old ? (a.Institution.Length > 0 ? a.Institution + " · " : "") + WealthText.PriceOf(w.Texts, old) : a.Institution)) : null,
+                list.Add(new ListRow(new AccountMark(faces[a.Id], pictures), new Piece((ref Html w) => w.Text(AccountMark.NameOf(faces[a.Id]))),
+                    a.PriceOf is { } old ? new Piece((ref Html w) => w.Text(WealthText.PriceOf(w.Texts, old))) : null,
                     new Piece((ref Html w) => w.Text(a.Balance is { } value ? amounts.Money(w, value, a.Currency) : "–"))) { Href = a.Kind == "depot" ? DepotPage.Address(a.Id) : "/accounts/" + a.Id });
             StartFrame.Tray(ref h, list);
         }

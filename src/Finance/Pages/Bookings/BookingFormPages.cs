@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// goes. A day ahead is offered as a planned payment.
 /// </summary>
 [Page("/bookings/new", FinanzenHost.Perm.Write)]
-public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, CreateTransfer transfer, PlanPayment plan, TimeProvider time) : Page
+public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, CreateTransfer transfer, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private string? _preset;
@@ -87,7 +87,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
         var ahead = form.Value("kind") != "transfer" && PlanText.ReadDay(form.Value("day")) > now;
         page.Title("booking.new");
         if (BookingNewForm.Manual(_choices).Count == 0) { page.AddDialog(new DialogCard("booking.new", "/bookings", [new Notice("", new T("booking.no_manual_account"))], [], [new LinkButton("/accounts/new?kind=cash&back=%2Fbookings", "booking.new_purse", ButtonKind.Primary) { IconName = Ic.Plus }], 's')); return; }
-        page.AddDialog(new DialogCard("booking.new", "/bookings", [new BookingNewForm(form, _choices, _preset, now, ahead)], [],
+        page.AddDialog(new DialogCard("booking.new", "/bookings", [new BookingNewForm(form, _choices, _preset, now, ahead, pictures)], [],
             [new LinkButton("/bookings", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, ahead ? new Button("planned.keep_as", ButtonKind.Primary) { FormId = BookingNewForm.FormId, IconName = Ic.Calendar, Name = "do", Value = "plan" } : new Button("common.save", ButtonKind.Primary) { FormId = BookingNewForm.FormId, IconName = Ic.Check }], 'l'));
     }
 }
@@ -105,7 +105,7 @@ internal sealed class BookingNewForm : IComponent
     /// <summary>The person's own accounts that are shown: a transfer goes between them.</summary>
     public static List<ChoiceName> Own(BookingChoices v) => [.. v.Accounts.Where(a => !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal))];
 
-    public BookingNewForm(FormState form, BookingChoices choices, string? preset, DateOnly today, bool ahead)
+    public BookingNewForm(FormState form, BookingChoices choices, string? preset, DateOnly today, bool ahead, Finance.Banks.BankPictures pictures)
     {
         var (manual, own) = (Manual(choices), Own(choices));
         var start = manual.Where(a => a.Id.ToString() == preset).Concat(manual).First().Id;
@@ -121,12 +121,12 @@ internal sealed class BookingNewForm : IComponent
 
         var plain = new FormGrid(
             new FormControl("counterparty", "booking.counterparty", form, maxLength: BookingLimits.Counterparty).Hints("off"),
-            Picks.Account("accountId", "booking.account", form, manual, start, hintKey: own.Any(a => a.Extra != "manual") ? "booking.account_hint" : null),
+            Picks.Account("accountId", "booking.account", form, manual, start, hintKey: own.Any(a => a.Extra != "manual") ? "booking.account_hint" : null, pictures: pictures),
             new FormWide(Picks.Category("categoryId", "booking.category", form, choices.Categories, null, recent: choices.Recent)));
         IComponent spent = moves ? new ShownWhen(form, "kind", ["expense", "income"], plain) : plain;
         IComponent? moved = !moves ? null : new ShownWhen(form, "kind", ["transfer"], new FormGrid(
-            Picks.Account("fromId", "booking.from", form, own, from),
-            Picks.Account("toId", "booking.to", form, own, null, "tidyup.other_none"),
+            Picks.Account("fromId", "booking.from", form, own, from, pictures: pictures),
+            Picks.Account("toId", "booking.to", form, own, null, "tidyup.other_none", pictures: pictures),
             several ? new AmountField("arrived", "booking.arrived", form, "") { Of = ["toId"], Accounts = currencies, Starts = starts, Unlike = "fromId", HintKey = "booking.arrived_hint" } : new Piece((ref Html h) => { }),
             new FormWide(new Muted(new T("booking.transfer_hint")))));
 

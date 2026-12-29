@@ -9,7 +9,7 @@ namespace Finance.Pages;
 /// One budget to read (draft "Budget A"): what is left and per day, the spending since the period began against an even course, the bookings it counts, the last periods, where the
 /// money went and what counts. A phone shows them in this order, a computer in three columns.
 /// </summary>
-internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
+internal sealed class BudgetScreen(BudgetDetail detail, bool write, Finance.Banks.BankPictures pictures) : IComponent
 {
     private const int Shown = 50;
 
@@ -48,6 +48,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write) : IComponent
         h.Open(Tag.Div); h.Class("bo-who"u8);
         h.Open(Tag.H2); h.Text(B.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8); h.Text(BudgetPieces.Span(h, B.PeriodStart, B.PeriodEnd)); h.Close(Tag.Span);
+        new AccountMarks(B.Scope.Accounts, Look.Faces, pictures).Write(ref h);
         h.Close(Tag.Div);
         BudgetPieces.State(ref h, B.State);
         h.Close(Tag.Div);

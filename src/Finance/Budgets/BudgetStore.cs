@@ -416,9 +416,10 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         var basics = AddBasics(batch, userId, null, false);
         var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         var signs = page ? AddSigns(batch, userId) : null;
+        var faces = page ? Finance.Accounts.AccountFaces.Add(batch, userId) : null;
         await batch.RunAsync(ct);
         var snapshot = await SnapshotOfAsync(sql, userId, basics, day, day, ct, page ? PageHistory : 0);
-        return new(Statuses(snapshot), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct)) { Look = signs is null ? null : LookOf(snapshot, signs.Items) };
+        return new(Statuses(snapshot), await shared.BudgetsAsync(sql, this, verdicts.Items, at, ct)) { Look = signs is null ? null : LookOf(snapshot, signs.Items) with { Faces = faces!.Faces } };
     }
 
     /// <summary><see cref="ViewAsync"/> for a part that has not moved yet (the start page, the hints): the person's own budgets on a scope of their own.</summary>
@@ -449,6 +450,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
             foreach (var (table, column, from) in new[] { ("budget_categories", "category_id", "categories"), ("budget_accounts", "account_id", "accounts"), ("budget_merchants", "merchant_id", "merchants"), ("budget_collections", "collection_id", "collections") })
                 names.Add(batch.Add($"select x.name from {table} b join {from} x on x.user_id = b.user_id and x.id = b.{column} where b.user_id = $1 and b.budget_id = $2 order by lower(x.name), x.id", r => r.GetString(0), userId, id));
         var signs = page ? AddSigns(batch, userId) : null;
+        var faces = page ? Finance.Accounts.AccountFaces.Add(batch, userId) : null;
         var goal = page ? batch.Add("select g.name from budgets b join savings_goals g on g.user_id = b.user_id and g.id = b.rest_goal_id where b.user_id = $1 and b.id = $2", r => r.GetString(0), userId, id) : null;
         var rests = page ? batch.Add("select period_start, amount from budget_rests where user_id = $1 and budget_id = $2 and amount > 0 and goal_id is not null order by period_start desc limit 6", r => new BudgetRest(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1)), userId, id) : null;
         await batch.RunAsync(ct);
@@ -459,7 +461,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         return new(row, withNames ? new(names[0].Items, names[1].Items, names[2].Items, names[3].Items) : new([], [], [], []))
         {
             GoalName = goal?.Items is [var name] ? name : null, Rests = rests?.Items ?? [],
-            Look = signs is null ? null : await PeriodLookAsync(sql, userId, items[0].Raw, items[0].Frame, items[0].Scope, ledger, day, signs.Items, ct),
+            Look = signs is null ? null : await PeriodLookAsync(sql, userId, items[0].Raw, items[0].Frame, items[0].Scope, ledger, day, signs.Items, ct) with { Faces = faces!.Faces },
         };
     }
 
