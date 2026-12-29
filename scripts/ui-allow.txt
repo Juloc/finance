@@ -166,7 +166,6 @@ class	src/Finance/Pages/Overview/AmountOverview.cs	overview
 class	src/Finance/Pages/Overview/OverviewPage.cs	rm
 class	src/Finance/Pages/Plan/BudgetPages.cs	(expression)
 class	src/Finance/Pages/Plan/BudgetPages.cs	badge
-class	src/Finance/Pages/Plan/BudgetPages.cs	budget-figures
 class	src/Finance/Pages/Plan/BudgetPages.cs	budget-spent
 class	src/Finance/Pages/Plan/BudgetPages.cs	budget-spent
 class	src/Finance/Pages/Plan/BudgetPages.cs	budget-total
@@ -181,7 +180,6 @@ class	src/Finance/Pages/Plan/ContractFormPages.cs	row-actions
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
 class	src/Finance/Pages/Plan/ContractPages.cs	row-end
 class	src/Finance/Pages/Plan/ForecastPage.cs	sr-only
-class	src/Finance/Pages/Plan/GoalPages.cs	budget-figures
 class	src/Finance/Pages/Plan/GoalPages.cs	budget-spent
 class	src/Finance/Pages/Plan/GoalPages.cs	muted
 class	src/Finance/Pages/Plan/GoalPages.cs	rm
@@ -242,8 +240,6 @@ css	src/Finance/Assets/app.css	.auth-head > .btile::before
 css	src/Finance/Assets/app.css	.bank-asking
 css	src/Finance/Assets/app.css	.bank-reading
 css	src/Finance/Assets/app.css	.bank-step
-css	src/Finance/Assets/app.css	.budget-figures
-css	src/Finance/Assets/app.css	.budget-spark .spark
 css	src/Finance/Assets/app.css	.budget-spent
 css	src/Finance/Assets/app.css	.budget-total
 css	src/Finance/Assets/app.css	.card.stack.pair-card
@@ -274,7 +270,6 @@ css	src/Finance/Assets/app.css	.pc-cursor
 css	src/Finance/Assets/app.css	.pc-dash
 css	src/Finance/Assets/app.css	.pc-faint
 css	src/Finance/Assets/app.css	.pc-line
-css	src/Finance/Assets/app.css	.pc-sw-band
 css	src/Finance/Assets/app.css	.pc-sw-faint
 css	src/Finance/Assets/app.css	.pc-sw-line
 css	src/Finance/Assets/app.css	.pc-zero
@@ -301,7 +296,6 @@ css	src/Finance/Pages/JobPanel.css	.job .job-error .icon
 css	src/Finance/Pages/JobPanel.css	.job .job-step
 css	src/Finance/Pages/Start/StartPage.css	.start-hero
 css	src/Finance/Pages/Start/StartPage.css	.start-hero .spark
-css	src/Finance/Pages/Start/StartPage.css	.start-hero-line
 css	src/Finance/Pages/Start/StartPage.css	.start-hero-link
 css	src/Finance/Pages/Start/StartPage.css	.start-hero-link svg
 css	src/Finance/Pages/Start/StartPage.css	.start-month .meter-label

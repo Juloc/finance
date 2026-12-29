@@ -19,7 +19,7 @@
 .ak-shares .ak-t1 { fill: rgb(255 255 255 / .65); --t: .65; }
 .ak-shares .ak-t2 { fill: rgb(255 255 255 / .42); --t: .42; }
 .ak-shares .ak-t3 { fill: rgb(255 255 255 / .28); --t: .28; }
-.ak-shares ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ak-shares ul { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 600; }
 .ak-shares li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 /* every share has its square; the one of an account in the red has no tone and stays unseen, as in the draft */
 .ak-shares li::before { content: ""; width: 11px; height: 11px; border-radius: 4px; background: rgb(255 255 255 / var(--t, 0)); }
@@ -30,7 +30,7 @@
 .ak-bank .part-accounts .row.wrap { flex-wrap: nowrap; }
 .ak-bank .part-accounts .meter-row { --from: 64px; --m-c: var(--bank); position: absolute; inset-inline-start: var(--from); bottom: 4px; width: calc(100% - var(--from) - 56px); }
 .ak-last { display: flex; align-items: center; gap: var(--s1); flex: none; }
-.ak-figure { display: grid; justify-items: end; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ak-figure { display: grid; justify-items: end; flex: none; white-space: nowrap; }
 .ak-figure > b { font-weight: 700; }
 .ak-figure > span { color: var(--text-2); font-size: var(--text-s); }
 
