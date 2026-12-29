@@ -10,6 +10,14 @@ public class StartBoardLayoutTests
 
     private static (bool Ok, string Field) Check(string json) { using var doc = JsonDocument.Parse(json); return (BoardLayout.Check(doc.RootElement, out _, out var field), field); }
 
+    [Theory]
+    [InlineData(null, 4)]
+    [InlineData(5, 4)]
+    [InlineData(12, 6)]
+    [InlineData(20, 11)]
+    public void A_list_has_more_rows_on_a_high_card_and_never_fewer_than_chosen(int? cells, int rows) =>
+        Assert.Equal(rows, Finance.Pages.StartPage.Rows(BoardLayout.Fresh("budgets", "budgets") with { Height = cells }));
+
     [Fact]
     public void Nothing_stored_is_the_draft()
     {
