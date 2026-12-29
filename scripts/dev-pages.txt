@@ -25,3 +25,8 @@
 /settings/tidy-ai
 /settings/notices
 /settings/import
+/tax
+/tax/mappings
+/bookings/transfers
+/merchants
+/settings/data

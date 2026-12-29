@@ -1,7 +1,6 @@
 src/Finance/Assets/app.css	.auth-head > .btile > svg.icon
 src/Finance/Assets/app.css	.auth-head > .btile::before
 src/Finance/Assets/app.css	.budget-spark .spark
-src/Finance/Assets/app.css	.offer-foot .muted
 src/Finance/Assets/app.css	.pair-card .choice
 src/Finance/Assets/app.css	.pair-card .choice-line
 src/Finance/Assets/app.css	.pair-card .choice-title
