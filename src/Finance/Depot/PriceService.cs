@@ -6,13 +6,15 @@ namespace Finance.Depot;
 
 /// <summary>
 /// The job <c>prices</c> and "Kurse aktualisieren" (ARCHITECTURE 15.4): for the securities of <b>open positions</b> (a quantity above zero today, or a trade in the last 30 days) it finds the symbol by the ISIN once
-/// and stores the days (the stalest security first) from the first day the security was held (at most 400 days on the first fetch), later from its newest stored day less 5 days, as <c>market</c> prices. At most 50 securities a tick, a second
+/// and stores the days (the stalest security first) from the first day the security was held (at most 400 days on the first fetch), later from its newest stored day less 5 days, as <c>market</c> prices. The index fund the person chose to compare with is fetched too, back to the first trade of their depots. At most 50 securities a tick, a second
 /// apart. A failure is a code kept on the security (never an exception text) and does not stop the next; the job as a whole fails only when everything it tried was unreachable, so the runner backs off. Nothing is
 /// guessed: a security that could not be fetched stays priced with the newest price there is, for the days the book allows.
 /// </summary>
 public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace pace, SecurityStore securities, DepotStore depot, AccountStore accounts, TimeProvider time, ILogger<PriceService> log)
 {
     public const int PerTick = 50, FirstFetchDays = 400, OverlapDays = 5, RecentTradeDays = 30, PerMinute = 6, AtOnce = 2;
+    /// <summary>The oldest day the feed reads (<see cref="PriceFeed.ParseChart"/>).</summary>
+    private static readonly DateOnly FeedStart = new(2000, 1, 1);
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private readonly SemaphoreSlim _gate = new(AtOnce, AtOnce);
@@ -72,9 +74,11 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
     {
         var (today, known) = (Today, (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
         var open = new Dictionary<Guid, DateOnly>();       // the security and the first day it was held
+        DateOnly? firstTrade = null;
         foreach (var account in (await accounts.AllAsync(userId, ct)).Where(a => a.Kind == "depot"))
         {
             var (trades, snapshots) = (await depot.AllAsync(userId, account.Id, ct), await depot.SnapshotsAsync(userId, account.Id, ct));
+            if (trades.Where(t => TradeTypes.MovesQuantity(t.Type)).Min(t => (DateOnly?)t.Day) is { } day && !(firstTrade < day)) firstTrade = day;
             foreach (var id in DepotPositions.Securities(trades, snapshots))
             {
                 var held = DepotPositions.QuantityAt(id, today, trades, snapshots) is > 0m || trades.Any(t => t.SecurityId == id && t.Day >= today.AddDays(-RecentTradeDays));
@@ -82,6 +86,14 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
                 var first = trades.Where(t => t.SecurityId == id).Select(t => t.Day).Concat(snapshots.Where(s => s.Positions.Any(p => p.SecurityId == id)).Select(s => s.AsOf)).DefaultIfEmpty(today).Min();
                 open[id] = open.TryGetValue(id, out var other) && other < first ? other : first;
             }
+        }
+        // the index fund the person compares with is no holding, and its prices go back to the first trade (a day that counts may be up to a week old)
+        var (index, indexFrom) = (Guid.Empty, today);
+        if (firstTrade is { } since && await config.IndexFundAsync(userId, ct) is { } fund && await securities.EnsureAsync(userId, fund.Isin, null, fund.Product, ct) is { Ok: true } made)
+        {
+            (index, known[made.Value.Id]) = (made.Value.Id, made.Value);
+            indexFrom = Max(since.AddDays(-IndexCompare.PriceDays), FeedStart);
+            open.TryAdd(index, since);
         }
         var (attempts, unreachable) = (0, 0);
         // the stalest first (one with no stored day at all is the stalest): a budget that ends inside a person's securities leaves the ones just fetched for the next tick, never the same ones at the end of a fixed order
@@ -102,6 +114,8 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
                     await Task.Delay(pace.Gap, time, ct);
                 }
                 var from = newestDays.TryGetValue(id, out var n) ? n.AddDays(-OverlapDays) : Max(firstHeld, today.AddDays(-FirstFetchDays));
+                // older trades than the stored days reach: asked again from there. A fund younger than that answers from its first day, which costs the same one request
+                if (id == index && !(await securities.OldestMarketDayAsync(userId, id, ct) <= indexFrom.AddDays(IndexCompare.PriceDays))) from = indexFrom;
                 var rows = await feed.ChartAsync(symbol, from, today, ct);
                 await securities.StorePricesAsync(userId, id, rows, "market", ct);
                 await securities.SetOutcomeAsync(userId, id, null, null, ct);

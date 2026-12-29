@@ -73,6 +73,9 @@ settings.density_airy = Luftig
 settings.zone = Zeitzone
 settings.zone_device = Wie dieses Gerät
 settings.zone_hint = Die Zone aller Daten und Zeiten, die du siehst. „Wie dieses Gerät“ braucht Script, um deine Zone zu erfahren; ohne gilt die Zone der Installation.
+settings.as_hub = Wie in {hub}: {value}
+settings.as_hub_unset = Wie in {hub}: Standard
+settings.as_hub_plain = Wie in {hub}
 
 # common words of buttons and lists
 common.back = Zurück
@@ -1363,3 +1366,6 @@ picklist.new = Neu
 picklist.new_in = Neu in {name}
 picklist.edit = {name} bearbeiten
 picklist.fold = {name} auf- oder zuklappen
+picklist.clear = Alle abwählen
+picklist.apply = Übernehmen
+picklist.gone = Nicht mehr wählbar

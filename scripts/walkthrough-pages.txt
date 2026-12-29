@@ -42,6 +42,10 @@
 /tax
 /analysis
 /analysis/flow
+# Hat es sich gelohnt?: the three looks, the second one after a skip, and a booking that has an answer
+/worth
+/worth?answer=no
+/bookings/{{select booking_id from booking_ratings order by booking_id limit 1}}
 /settings/sharing
 /settings/banks
 /settings/tax
@@ -59,13 +63,16 @@
 /budgets
 /budgets/new
 /budgets/offers
+/budgets/accounts
 /budgets/00000000-0000-7000-8000-000000000a01
 /budgets/00000000-0000-7000-8000-000000000a01/scope/categories
+/budgets/00000000-0000-7000-8000-000000000a01/scope/accounts
 /budgets/00000000-0000-7000-8000-000000000a01/suggest
 /budgets/00000000-0000-7000-8000-000000000a01/edit
 /budgets/00000000-0000-7000-8000-000000000a01/delete
 /forecast
 /forecast?q=h%3Dsalary
+/forecast?q=acc%3D00000000-0000-7000-8000-000000000201
 /forecast?q=h%3D365
 /forecast?q=h%3D730%26signs%3Dlargest%26open%3Dbudgets
 /forecast?q=off%3D00000000-0000-7000-8000-000000000e02%26open%3Dcontracts
@@ -85,6 +92,8 @@
 # Sparziele and the person's switch for the AI
 /goals
 /goals/new
+/goals/reserve
+/goals/reserve/edit
 /goals/00000000-0000-7000-8000-000000000b01
 /goals/00000000-0000-7000-8000-000000000b01/delete
 # the base's own pages
@@ -157,6 +166,7 @@
 /wealth/assets/00000000-0000-7000-8000-000000000f41/delete
 /wealth/assets/00000000-0000-7000-8000-000000000f41/valuations/00000000-0000-7000-8000-000000000f42/delete
 /wealth/depots/00000000-0000-7000-8000-000000000210
+/wealth/depots/00000000-0000-7000-8000-000000000210/index
 /wealth/depots/00000000-0000-7000-8000-000000000210/import
 /wealth/depots/00000000-0000-7000-8000-000000000210/trades/new
 /wealth/depots/00000000-0000-7000-8000-000000000210/trades/00000000-0000-7000-8000-000000000221
@@ -174,6 +184,9 @@
 /planned/00000000-0000-7000-8000-000000000b72
 /planned/00000000-0000-7000-8000-000000000b73
 /planned/00000000-0000-7000-8000-000000000b74
+/transfers
+/transfers/new
+/transfers/00000000-0000-7000-8000-000000000b91/edit
 /contracts/00000000-0000-7000-8000-000000000e02
 /contracts/00000000-0000-7000-8000-000000000e02/change?ahead=00000000-0000-7000-8000-000000000b81
 /contracts/00000000-0000-7000-8000-000000000602/cancel?last=1
@@ -188,3 +201,5 @@
 /free/edit
 /owed
 /accounts/counting
+# Spartipps
+/tips

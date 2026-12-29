@@ -362,20 +362,26 @@ internal static class CategoryForm
     public static CategoryInput Read(FormData f, bool? archived) => new(f.Get("name"), Guid.TryParse(f.Get("parentId"), out var p) ? p : null, int.TryParse(f.Get("color"), out var c) ? c : null, f.Get("icon"), archived);
 }
 
-/// <summary>The rows of every category picker, written anew: what <c>PickField.js</c> asks for after a category was added or changed over the window it stands in.</summary>
+/// <summary>The rows of every category picker, written anew: what <c>PickField.js</c> asks for after a category was added or changed over the window it stands in. <c>?many=1</c>: the rows of a field that chooses several.</summary>
 [Page(Picks.CategorySource, FinanzenHost.Perm.Write)]
 public sealed class CategoryPickPage(ReadBookingChoices choices) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
+    private bool _many;
 
     public override async ValueTask Load(PageContext c)
     {
+        _many = c.Query("many") == "1";
         var all = await c.Run(choices, new ChoiceQuery());
         if (!all.Ok) { c.Fail(all.Error!); return; }
         _choices = all.Value;
     }
 
-    public override void Define(PageBody page) => page.Title("categories.title").Back("/categories").Add(new PickList("category", Picks.Categories(_choices.Categories)));
+    public override void Define(PageBody page)
+    {
+        var rows = Picks.Categories(_choices.Categories);
+        page.Title("categories.title").Back("/categories").Add(_many ? new CheckTree("category", "categories.title", rows) : new PickList("category", rows));
+    }
 }
 
 [Page("/categories/new", FinanzenHost.Perm.Write)]

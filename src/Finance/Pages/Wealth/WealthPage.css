@@ -2,7 +2,6 @@
 .we { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .we-note, .wealth-note { margin: var(--s2) 0 0; }
 .wealth-note { color: var(--text-2); font-size: var(--text-s); overflow-wrap: anywhere; }
-.we-title { margin: 0; font-size: var(--text-l); }
 .we-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4); margin-bottom: var(--s4); }
 /* two sides or several groups, each its sum over its rows */
 .we-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: var(--s5) var(--s4); align-items: start; min-width: 0; }

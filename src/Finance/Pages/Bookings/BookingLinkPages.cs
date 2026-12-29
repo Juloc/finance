@@ -119,7 +119,7 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var accounts = _choices.Accounts.Where(a => a.Id != b.AccountId).ToList();
         var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
         page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
-            [new Form($"/bookings/{b.Id}/transfer", new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(accounts, start)]) { Start = start, NoneKey = "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h))) { Id = id }], [],
+            [new Form($"/bookings/{b.Id}/transfer", new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(in h, accounts, Guid.TryParse(start, out var on) ? new HashSet<Guid> { on } : null)]) { Start = start, NoneKey = "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 's'));
     }
 }

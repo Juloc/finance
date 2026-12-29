@@ -214,7 +214,7 @@ public sealed class ExportFile : IDisposable
 
 /// <summary>
 /// What an older file needs to be read by this build (ARCHITECTURE 18.4): one pure step per version, in order, so the old files still come in through a step with its own test, and a file of a newer version is
-/// refused, not guessed at. Version 2 added the kind <c>savings_goals</c>, version 3 <c>savings_goal_steps</c>, version 4 <c>hint_answers</c>, version 5 <c>planned_payments</c> and <c>contract_changes_ahead</c>, version 6 <c>card_statements</c> and <c>card_statement_rows</c>, version 7 <c>budget_rests</c>, version 9 <c>asset_contracts</c> (8 belongs to a branch that is not merged): an older file has no such file, so those steps change no line.
+/// refused, not guessed at. Version 2 added the kind <c>savings_goals</c>, version 3 <c>savings_goal_steps</c>, version 4 <c>hint_answers</c>, version 5 <c>planned_payments</c> and <c>contract_changes_ahead</c>, version 6 <c>card_statements</c> and <c>card_statement_rows</c>, version 7 <c>budget_rests</c>, version 9 <c>asset_contracts</c> (8 was never released), version 10 <c>transfer_plans</c> and <c>transfer_plan_parts</c>, version 11 <c>booking_ratings</c>: an older file has no such file, so those steps change no line.
 /// </summary>
 public static class ExportMigrations
 {
@@ -232,6 +232,8 @@ public static class ExportMigrations
         [6] = (line, _) => line,
         [7] = (line, _) => line,
         [8] = (line, _) => line,
+        [9] = (line, _) => line,
+        [10] = (line, _) => line,
     };
 
     /// <summary>A line of a kind as the current version has it, brought up through every step from <paramref name="version"/>.</summary>

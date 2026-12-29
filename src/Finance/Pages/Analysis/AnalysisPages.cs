@@ -61,6 +61,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
             return;
         }
         page.Add(new AnalysisBody(look, _view, _address, _today));
+        page.Add(new RowList(new ListRow(new Lead(Ic.Check), new T("worth.title"), new T("worth.analysis_sub")) { Href = WorthWords.Href }) { Variant = ListVariant.Tray });
     }
 }
 
@@ -79,6 +80,7 @@ internal sealed class AnalysisBody(AnalysisLookData look, AnalysisView view, Ana
         new AnalysisLargest(look, address, words).Write(ref h);
         new AnalysisDiffers(look, words).Write(ref h);
         new AnalysisMerchants(look, address, words).Write(ref h);
+        new RowList(new ListRow(new Lead(Ic.Search), new T("tips.title"), new T("tips.row_sub")) { Href = "/tips" }) { Variant = ListVariant.Tray }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
@@ -499,7 +501,7 @@ internal sealed class AnalysisMerchants(AnalysisLookData look, AnalysisAddress a
 public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
 {
     private AnalysisAddress _address = new();
-    private IReadOnlyList<AnalysisAccount> _accounts = [];
+    private IReadOnlyList<ChoiceName> _accounts = [];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -532,7 +534,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var on = _address.Accounts?.ToHashSet() ?? [.. _accounts.Select(a => a.Id)];
+        var on = _address.Accounts?.ToHashSet() ?? [];
         var back = _address.Href();
         var from = new ShownWhen(Form, "period", ["custom"],
             new FormControl("from", "analysis.from", Form, ControlKind.Date, start: _address.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""));
@@ -541,7 +543,8 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
         page.Title("analysis.period_label").AddDialog(new DialogCard("analysis.period_label", back,
             [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""),
                 new FormGrid(new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k, Sign(k)))], _address.Period) { Dropdown = true }, from, to) { Line = true },
-                new AccountChecks("accounts", "analysis.accounts_filter", Form, [.. _accounts.Select(a => (a.Id, a.Name, a.Bank, a.Kind))], on)) { Id = id, Layout = "stack" }],
+                new Piece((ref Html h) => new CheckTree("accounts", "analysis.accounts_filter", Picks.Accounts(in h, _accounts, on)) { State = Form, Selected = [.. on.Select(a => a.ToString("D"))] }.Write(ref h)),
+                new Muted("analysis.accounts_hint")) { Id = id, Layout = "stack" }],
             [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 

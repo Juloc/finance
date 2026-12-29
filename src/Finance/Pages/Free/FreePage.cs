@@ -120,12 +120,8 @@ public sealed class FreeEditPage(ReadFree read, ReadSigns signs, SaveFree save) 
             [new LinkButton(FreeWords.Href, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'l'));
     }
 
-    private static List<PickRow> Accounts(in Html h, FreeMoney f)
-    {
-        var amounts = new Dictionary<Guid, string>();
-        foreach (var a in f.Accounts) amounts[a.Id] = a.Amount is { } v ? PlanText.Money(h, v, f.Currency) : h.Plain("free.no_balance");
-        return AccountGroups.Of(f.Accounts, a => a.Bank, a => new PickRow(a.Id.ToString("D"), a.Name) { Icon = "bank", Colour = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), End = amounts[a.Id] });
-    }
+    private static List<PickRow> Accounts(in Html h, FreeMoney f) =>
+        Picks.Accounts(in h, [.. f.Accounts.Select(a => new ChoiceName(a.Id, a.Name, null, f.Currency) { Bank = a.Bank, Kind = a.Kind, Digits = a.Digits, Balance = a.Amount, BalanceCurrency = f.Currency })], noBalance: "free.no_balance");
 
     /// <summary>Some kinds with their lines, each with the sign of its category or its own; one without shows the sign of the kind.</summary>
     private CheckTree Kinds(in Html h, FreeMoney f, FreeChoice choice, string labelKey, IReadOnlyList<string> kinds)

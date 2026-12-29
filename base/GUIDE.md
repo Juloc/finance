@@ -113,6 +113,10 @@ public sealed class Rating(string labelKey, string stars) : IComponent
 
 - `Texts/de.txt` and `Texts/en.txt`, lines `key = value`, lower-case keys, `#` comments, same keys in both (else the start fails); German is the default. Use `h.T("key")`.
 
+## What the hub sets for a person
+
+A person who came through the hub has language, light or dark, colour, density and time zone from there, until they set one in the app (decision 1138). The app does nothing for it: `Caller.Language`, `.Theme`, `.Accent`, `.Density`, `.Zone` and every read of the person's settings are already what counts (own value, else the hub's, else the installation's or the app's, else the device's). `Caller.Hub` says where the values come from. Code of an app that reads `user_settings` by its own SQL sees only the own values: read the view `person_settings`. An app that shows its own appearance card takes `AppearanceCard.For(caller, ...)`, not the constructor. A colour set in the app's own stylesheet stays unless the person chose one.
+
 ## Sending a notification
 
 ```csharp
@@ -562,7 +566,7 @@ sealed class ReceiptConsumer : IPaperlessConsumer
 
 ## Choose from a list: the pick field and the check tree
 
-One of many (a category, an account, a contract) is `new PickField(name, labelKey, Form, rows) { Start, NoneKey, NewHref, Source }`; several are `new CheckTree(name, labelKey, rows) { Selected }` (decision 1102). A row is `new PickRow(id, name, parentId) { Icon, Colour, Sign, Sub, Choosable, EditHref, AddHref }`, the list flat in the order shown. The app gives the addresses of its own dialog pages for new and edit; `Source` is a page of the app whose content is a `PickList` of the same rows, and the page that saves a new one redirects to an address with `?made=<id>`, so the new one is chosen. A window whose only question is the choice is a `PickList` in a `Form` in a `DialogCard`: with script a press on a row sends it. Without script the field is radio buttons under its label. `CategoryPicker` is the old page form of both and stays only for the pages that have it.
+One of many (a category, an account, a contract) is `new PickField(name, labelKey, Form, rows) { Start, NoneKey, NewHref, Source }`; several behind a field are `new PickManyField(name, labelKey, Form, rows) { Start, NoneKey, HintKey, NewHref, NewKey, Source }` (its `Source` is a page whose content is a `CheckTree` of the rows) (decision 1142: the same rows and window, "Apply" takes them over and with nothing ticked says `NoneKey`; the page reads them with `GetAll(name)`), and a tree that stands on the page is `new CheckTree(name, labelKey, rows) { Selected }` (decision 1102). A row is `new PickRow(id, name, parentId) { Icon, Colour, Sign, Sub, Choosable, EditHref, AddHref }`, the list flat in the order shown; `End` stands at the end of the name's line and, where that is too narrow, goes behind the second line. A row without a `Sign` under a heading that has one shows the heading's in the closed field. The app gives the addresses of its own dialog pages for new and edit; `Source` is a page of the app whose content is a `PickList` of the same rows, and the page that saves a new one redirects to an address with `?made=<id>`, so the new one is chosen. A window whose only question is the choice is a `PickList` in a `Form` in a `DialogCard`: with script a press on a row sends it. Without script the field is radio buttons under its label. `CategoryPicker` is the old page form of both and stays only for the pages that have it.
 
 ## Choose a file: the pick with its sources
 

@@ -147,5 +147,9 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
     public async Task<Dictionary<Guid, DateOnly>> NewestMarketDaysAsync(Guid userId, CancellationToken ct = default) =>
         (await db.QueryAsync("select security_id, max(day) from security_prices where user_id = $1 and source = 'market' group by security_id", r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1)), ct, userId)).ToDictionary(x => x.Item1, x => x.Item2);
 
+    /// <summary>The oldest stored market day of a security, or null: an index fund is fetched back to the person's first trade.</summary>
+    public async Task<DateOnly?> OldestMarketDayAsync(Guid userId, Guid securityId, CancellationToken ct = default) =>
+        (await db.QueryAsync("select min(day) from security_prices where user_id = $1 and security_id = $2 and source = 'market' having count(*) > 0", r => r.GetFieldValue<DateOnly>(0), ct, userId, securityId)) is [var day] ? day : null;
+
     public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities", r => r.GetGuid(0), ct);
 }

@@ -28,12 +28,12 @@ internal static class ForecastText
     public static string Symbol(string kind) => kind switch
     {
         ForecastPlay.Noted => Ic.Clock, ForecastPlay.Salary => Sym.Briefcase, ForecastPlay.Contracts => Ic.Repeat, ForecastPlay.Budgets => "gauge", ForecastPlay.Rest => Ic.Calculator, ForecastPlay.Saving => Sym.Piggy,
-        ForecastPlay.Once => Ic.Calendar, _ => Sym.Tag,
+        ForecastPlay.Once => Ic.Calendar, ForecastPlay.Transfers => Ic.Repeat, _ => Sym.Tag,
     };
 
     public static int Colour(string kind) => kind switch
     {
-        ForecastPlay.Noted => 6, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, _ => 7,
+        ForecastPlay.Noted => 6, ForecastPlay.Salary => 4, ForecastPlay.Contracts => 0, ForecastPlay.Budgets => 3, ForecastPlay.Rest => 9, ForecastPlay.Saving => 6, ForecastPlay.Once => 5, ForecastPlay.Transfers => 1, _ => 7,
     };
 }
 
@@ -45,7 +45,7 @@ internal static class ForecastText
 // the plan is read in two trips (what the person has, then the rows the budgets count, the past days and the rates) and a third for a currency other than EUR: 5 with the shell; 150 ms and 150 kB for a person with years of data (decision 7)
 [Page("/forecast/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 5, Kb = 150, Ms = 150)]
-public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Page
+public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan, Finance.Banks.BankPictures pictures) : Page
 {
     private const string Shown = "shown", Switch = "on-";
     private ForecastSheet _sheet = null!;
@@ -97,10 +97,22 @@ public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan) : Pag
             page.Add(new Card(null, new EmptyState(Ic.Clock, "forecast.empty.title", "forecast.empty.text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
+        if (_sheet.Ahead is { } one) page.Add(new ForecastAccountHead(one, _sheet.Today, pictures.AddressOf(one.Bank)));
         page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet, _write)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
-        page.Add(new ActionBar(null, null,
-            new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
-            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true }));
+        page.Add(TransferLink.Row);
+        List<IComponent> keys = [new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+            new LinkButton(Choose("accounts", a), "forecast.choose_accounts", ButtonKind.Quiet) { IconName = "bank", Dialog = true },
+            new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Quiet) { IconName = Ic.Repeat, Dialog = true }];
+        // an account that is short: the first key plans the money to it
+        if (_sheet.Ahead is { Short: { } missing })
+        {
+            keys.RemoveAt(2);
+            keys[0] = new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true };
+            keys.Insert(0, new LinkButton(TransferWords.New + "?to=" + missing.AccountId.ToString("D"), "transfer.plan", ButtonKind.Primary) { IconName = Ic.Repeat, Dialog = true });
+        }
+        // the one key back from the forecast of one account
+        if (_sheet.Ahead is not null) keys.Insert(_sheet.Ahead.Short is null ? 1 : 2, new LinkButton((a with { Accounts = null, Open = "" }).Href(), "forecast.all_accounts", ButtonKind.Quiet) { IconName = Ic.Undo });
+        page.Add(new ActionBar(null, null, [.. keys]));
     }
 
     public static string Choose(string what, ForecastAddress a, string more = "") => "/forecast/choose/" + what + (a.Segment() is { Length: > 0 } q ? "?q=" + Uri.EscapeDataString(q) + (more.Length > 0 ? "&" + more : "") : more.Length > 0 ? "?" + more : "");
@@ -144,6 +156,7 @@ internal sealed class ForecastPicturePart(ForecastSheet s) : IComponent
         h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-next"u8); h.Close(Tag.I); h.T(s.Picture.Monthly ? "forecast.next_months" : "forecast.next"); h.Close(Tag.Span);
         if (s.Before is not null) { h.Open(Tag.Span); h.Open(Tag.I); h.Class("fc-key-before"u8); h.Close(Tag.I); h.T("forecast.before"); h.Close(Tag.Span); }
         h.Close(Tag.Div);
+        if (s.Ahead is { } one) new ForecastAccountLines(one, s.Today).Write(ref h);
         h.Close(Tag.Section);
     }
 
@@ -286,13 +299,13 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
     private void Item(ref Html h, PlayGroup g, PlayItem x)
     {
         var name = x.Name.Length > 0 ? x.Name : ForecastText.Text(h, x.Id is ForecastPlay.Spend or ForecastPlay.Income ? "forecast.item." + x.Id : "forecast.once_payment");
-        var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
+        var figure = (g.Kind is ForecastPlay.Noted or ForecastPlay.Once or ForecastPlay.Transfers && x.Income ? "+" : "") + ForecastText.Figure(h, x.Figure, x.Currency);
         h.Open(Tag.Li); if (!x.On || !g.On) h.Class("fc-out"u8); if (g.Kind == ForecastPlay.Once && !x.Planned && write) h.Class("fc-extra"u8);
         h.Open(Tag.Span); h.Class("fc-name"u8);
         h.Open(Tag.B); if (x.Planned || x.Card) { h.Open(Tag.A); h.Set(Attr.Href, x.Card ? CardWords.Href(Guid.Parse(x.Id)) : "/planned/" + x.Id); h.Text(name); h.Close(Tag.A); } else h.Text(name); h.Close(Tag.B);
         h.Open(Tag.Small); Says(ref h, g, x); h.Close(Tag.Small);
         h.Close(Tag.Span);
-        if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
+        if (g.Kind is ForecastPlay.Noted or ForecastPlay.Once or ForecastPlay.Transfers) { h.Open(Tag.B); h.Class("fc-sum"u8); h.Text(figure); h.Close(Tag.B); }
         else
         {
             h.Use("c/DialogHost.js");
@@ -316,6 +329,7 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
     {
         if (x.Planned) { h.T("booking.planned_mark"); h.Text(" · "); }
         if (x.Card) { h.T("booking.card_mark"); h.Text(" · "); }
+        if (g.Kind == ForecastPlay.Transfers) { h.T("booking.transfer_mark"); h.Text(" · "); }
         if (!x.On) h.T("forecast.not_counted");
         else if (x.Changed) h.T("forecast.else", "sum", ForecastText.Figure(h, x.Was, x.Currency));
         else if (x.Late) h.T("forecast.late");
@@ -323,7 +337,11 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
         {
             if (cycle == "monthly" && x.Interval == 1) h.T("forecast.monthly_on", "day", x.Day.Day.ToString(CultureInfo.InvariantCulture)); else { PlanText.Cycle(ref h, cycle, x.Interval); h.Text(", "); h.Text(ForecastText.Day(h, x.Day)); }
         }
-        else if (x.Left is { } left) h.T(left < 0 ? "forecast.budget_over" : "forecast.budget_left", "sum", PlanText.Whole(h, Math.Abs(left), x.Currency));
+        else if (x.Left is { } left)
+        {
+            h.T(left < 0 ? "forecast.budget_over" : "forecast.budget_left", "sum", PlanText.Whole(h, Math.Abs(left), x.Currency));
+            if (x.Share is { } share) { h.Text(" · "); h.T("forecast.share", "pct", share.ToString(CultureInfo.InvariantCulture)); }
+        }
         else if (x.Until is { } until) h.T("forecast.goal_until", "day", ForecastText.Day(h, until, true));
         else if (g.Kind == ForecastPlay.Rest) h.T("cycle.monthly");
         else if (x.Day <= s.Today) h.T("forecast.soon"); else h.Text(ForecastText.Day(h, x.Day, x.Day.Year != s.Today.Year));
@@ -336,7 +354,6 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
         if (s.Missing.Count > 0) lines.Add(new Say("forecast.missing", ("what", string.Join(", ", s.Missing))));
         foreach (var x in s.Assumptions.Where(x => x.Code is "account_no_balance" or "late_income_not_trusted" or "pending_dropped" or "behaviour_none" or "behaviour_rate").DistinctBy(x => (x.Code, x.Ref)))
             lines.Add(new Say("forecast.assume." + x.Code, ("name", x.Name ?? s.Accounts.FirstOrDefault(y => y.Id.ToString() == x.Ref)?.Name ?? s.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.Id == x.Ref)?.Name ?? x.Ref ?? "")));
-        if (s.Assumptions.Any(x => x.Code == "budget_other_accounts")) lines.Add(new Say("forecast.budgets_whole"));
         if (lines.Count == 0) return;
         h.Open(Tag.Div); h.Class("fc-left"u8);
         foreach (var line in lines) { h.Open(Tag.P); line.Write(ref h); h.Close(Tag.P); }

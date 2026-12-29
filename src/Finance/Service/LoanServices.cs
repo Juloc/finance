@@ -123,9 +123,9 @@ public sealed class ReadLoanAccounts : Service<None, List<ChoiceName>>
     protected override async ValueTask<Result<List<ChoiceName>>> Run(Call<None> c)
     {
         var batch = c.Sql.Batch();
-        var accounts = batch.Add("select id, name, currency from accounts where user_id = $1 and kind = 'loan' order by lower(name), id limit 100", r => new ChoiceName(r.GetGuid(0), r.GetString(1), null, r.GetString(2)), c.UserId);
+        var accounts = AccountChoices.Add(batch, c.UserId, 100, "kind = 'loan'");
         await batch.RunAsync(c.Ct);
-        return accounts.Items.ToList();
+        return accounts.Items;
     }
 }
 

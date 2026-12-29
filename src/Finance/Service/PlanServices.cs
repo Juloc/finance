@@ -159,6 +159,30 @@ public sealed class UndoBudgets(BudgetStore budgets) : Service<BudgetsMade, int>
     protected override async ValueTask<Result<int>> Run(Call<BudgetsMade> c) => await budgets.UndoManyAsync(new TxDb(c.Tx), c.UserId, c.In.Made, c.Ct) is > 0 and var n ? n : Error.NotFound();
 }
 
+/// <summary>Several budgets and the accounts they are all to count from (none: all accounts).</summary>
+public sealed record BudgetAccountsRequest(Guid[] Budgets, Guid[] Accounts);
+
+/// <summary>Gives several budgets the same accounts at once. Gives what <see cref="UndoBudgetAccounts"/> takes it back with.</summary>
+[NoTool("the page's way to change several at once; a tool changes them one by one with update_budget")]
+public sealed class SetBudgetAccounts(BudgetStore budgets) : Service<BudgetAccountsRequest, long>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(BudgetAccountsRequest input) =>
+        input.Budgets is null or { Length: 0 } || input.Budgets.Length > BudgetStore.MaxBudgets || input.Accounts is null || input.Accounts.Length > 50 ? Error.Invalid("invalid", "The request is not valid.") : null;
+
+    protected override async ValueTask<Result<long>> Run(Call<BudgetAccountsRequest> c) => await budgets.SetAccountsAsync(new TxDb(c.Tx), c.UserId, c.In.Budgets, c.In.Accounts, c.Ct);
+}
+
+/// <summary>Takes back the accounts one press gave; a budget that was changed since stays. "Not found" when none is left.</summary>
+[NoTool("the undo key of the page's message")]
+public sealed class UndoBudgetAccounts(BudgetStore budgets) : Service<BudgetsMade, int>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<int>> Run(Call<BudgetsMade> c) => await budgets.UndoAccountsAsync(new TxDb(c.Tx), c.UserId, c.In.Made, c.Ct) is > 0 and var n ? n : Error.NotFound();
+}
+
 public sealed record BudgetProposalAnswer(Guid CategoryId);
 
 /// <summary>"Nein" to the proposal of a category: remembered per person, so it is not offered again.</summary>
@@ -614,7 +638,11 @@ public sealed class ReadForecastSheet(ForecastService forecast) : Service<Foreca
 }
 
 /// <summary>What the pages of the forecast offer to choose from: the person's accounts (which of them the forecast counts when none is chosen) and the contracts it knows (what a scenario may leave out). One trip, no forecast.</summary>
-public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts);
+public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts)
+{
+    /// <summary>The same accounts as the field of the choice draws them.</summary>
+    public IReadOnlyList<ChoiceName> Rows { get; init; } = [];
+}
 
 [NoTool("only feeds the form of a page")]
 public sealed class ReadForecastChoices : Service<None, ForecastChoices>
@@ -625,9 +653,10 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
     {
         var batch = c.Sql.Batch();
         var accounts = batch.Add($"select {Finance.Accounts.AccountStore.Columns} from accounts where user_id = $1 order by lower(name), id limit 300", Finance.Accounts.AccountStore.Read, c.UserId);
+        var rows = AccountChoices.Add(batch, c.UserId);
         var contracts = batch.Add("select id, name from contracts where user_id = $1 and is_active and counts_as_fixed_cost order by lower(name), id limit 300", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId);
         await batch.RunAsync(c.Ct);
-        return new ForecastChoices([.. accounts.Items.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, AccountCounting.InForecast(a), a.IsActive))], contracts.Items);
+        return new ForecastChoices([.. accounts.Items.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, AccountCounting.InForecast(a), a.IsActive))], contracts.Items) { Rows = rows.Items };
     }
 }
 

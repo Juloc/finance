@@ -10,12 +10,13 @@ namespace Finance.Pages;
 /// <summary>One depot: what it is worth, its positions, how it did over a window, the purchases the account bookings suggest and its newest trades.</summary>
 [Page("/wealth/depots/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 30)]    // the depot's reads are stopgap wrappers over stores with their own connections (M7)
-public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, AcceptProposals accept, DismissProposals dismiss) : Page
+public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, AcceptProposals accept, DismissProposals dismiss, ReadIndexCompare index) : Page
 {
     public const int RowsFirst = 8, RowsStep = 24;
     private DepotCards _cards = null!;
     private DepotCard _depot = null!;
     private bool _write;
+    private IndexView? _index;
     private int _rows = RowsFirst;
 
     public static string Address(Guid? account) => "/wealth/depots/" + (account ?? Guid.Empty).ToString("D");
@@ -27,6 +28,8 @@ public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, Acce
         if (!r.Ok) { c.Fail(r.Error!); return; }
         if (r.Value.Items.Count == 0) { c.Fail(Error.NotFound()); return; }
         (_cards, _depot) = (r.Value, r.Value.Items[0]);
+        var compared = await c.Run(index, new IndexQuery(_depot.Summary.AccountId));
+        _index = compared.Ok ? compared.Value : null;
         _rows = int.TryParse(c.Query("rows"), out var n) ? Math.Clamp(n, RowsFirst, ReadDepotCards.Newest) : RowsFirst;
     }
 
@@ -70,7 +73,8 @@ public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, Acce
         if (_depot.Proposals.Count > 0) main.Add(new ResultPart("depot.proposals", new ProposalsCard(s.AccountId, _depot.Proposals, _write)) { Bare = true });
         if (view is { Unassigned.Count: > 0 }) main.Add(new ResultPart("depot.unassigned", new UnassignedHoldings(view.Unassigned)) { Bare = true });
         page.Add(new Piece((ref Html h) => h.Use("p/WealthPage.css")));
-        page.Add(new ResultScreen(Head(), [.. main], [new ResultPart("depot.performance", new SwapPart(DepotReturn.Part, new DepotReturn(_depot, _cards))),
+        List<IComponent> side = _index is { } compared ? [new IndexRow(compared)] : [];
+        page.Add(new ResultScreen(Head(), [.. main], [.. side, new ResultPart("depot.performance", new SwapPart(DepotReturn.Part, new DepotReturn(_depot, _cards))),
             new ResultPart("depot.trades", new Trades(s.AccountId, _depot.Trades, _rows, _cards.Names, _write)) { Bare = true }]));
         var here = Address(s.AccountId);
         List<IComponent> actions = [];

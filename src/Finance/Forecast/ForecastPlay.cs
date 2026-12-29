@@ -2,6 +2,7 @@ using System.Globalization;
 using Finance.Bookings;
 using Finance.Expected;
 using Finance.Rates;
+using Finance.Transfers;
 
 namespace Finance.Forecast;
 
@@ -13,6 +14,9 @@ public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, d
 
     /// <summary>The debits of a card (14.15): the id is its account's.</summary>
     public bool Card { get; init; }
+
+    /// <summary>A budget of which the accounts looked at take only a part: how many percent of it.</summary>
+    public int? Share { get; init; }
 
     public bool Changed => Figure != Was;
 }
@@ -29,11 +33,11 @@ public sealed record PlayGroup(string Kind, bool On, decimal Sum, long Whole, IR
 /// </summary>
 public static class ForecastPlay
 {
-    public const string Noted = "noted", Salary = "salary", Contracts = "contracts", Budgets = "budgets", Rest = "rest", Saving = "saving", Once = "once";
+    public const string Noted = "noted", Salary = "salary", Contracts = "contracts", Budgets = "budgets", Rest = "rest", Saving = "saving", Transfers = "transfers", Once = "once";
     public const string Spend = "spend", Income = "income";
     public const string GoalSource = "goal", ExtraSource = "extra";
     /// <summary>The kinds in the order the page shows them.</summary>
-    public static readonly string[] Kinds = [Noted, Salary, Contracts, Budgets, Rest, Saving, Once];
+    public static readonly string[] Kinds = [Noted, Salary, Contracts, Budgets, Rest, Saving, Transfers, Once];
 
     /// <summary>Whether a text of the address can name something that is counted: a kind, a habit, or an id.</summary>
     public static bool IsId(string text) => Guid.TryParseExact(text, "D", out _) || Kinds.Contains(text) || text is Spend or Income;
@@ -48,6 +52,7 @@ public static class ForecastPlay
         ExpectedGenerator.BudgetSource => Budgets,
         ForecastSeries.BehaviourSource => Rest,
         GoalSource => Saving,
+        TransferOutlook.Source => Transfers,
         _ => Once,
     };
 

@@ -8,8 +8,8 @@ using Finance.Services;
 namespace Finance.Pages;
 
 /// <summary>
-/// The form of a budget (PAGES.md): the time over the whole width, because it decides what the form asks for; under it at the left what the budget is, at the right what happens at its end. What a budget counts is chosen on pages of its own;
-/// only a new one asks for its first category here.
+/// The form of a budget (PAGES.md): the time over the whole width, because it decides what the form asks for; under it at the left what the budget is and what it counts (name, amount, categories, accounts), at the right what happens at its end.
+/// Merchants and collections are chosen on pages of their own, and saving the window keeps them.
 /// </summary>
 internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoices choices, DateOnly today, string action) : IComponent
 {
@@ -41,7 +41,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
             h.Open(Tag.Div); h.Class("bf"u8);
             new El(Tag.Div, [new El(Tag.Div, Kinds()).Class("bf-kinds"), .. time]).Class("bf-col").Write(ref h);
             h.Open(Tag.Div); h.Class("bf-cols"u8);
-            new El(Tag.Div, [Name(), Amount(), .. IsNew ? new IComponent[] { Category() } : []]).Class("bf-col").Write(ref h);
+            new El(Tag.Div, [Name(), Amount(), Categories(), AccountList()]).Class("bf-col").Write(ref h);
             new BudgetGround("budget.at_end", end).Write(ref h);
             h.Close(Tag.Div);
             h.Close(Tag.Div);
@@ -65,7 +65,9 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
 
     private AmountField Amount() => new("amount", "budget.amount_most", state, Currency, row is null ? "" : FormAmount.Easy(PlanText.Num(row.Amount), Currency)) { Required = true, Currencies = AmountField.Offer(choices.Currencies, Currency) };
 
-    private PickField Category() => Picks.Category("category", "budget.category", state, choices.Categories, null, "budget.category_all");
+    private IComponent Categories() => BudgetScopeFields.CategoryField(state, choices.Categories, (row?.Scope ?? BudgetScope.Everything).Categories);
+
+    private IComponent AccountList() => BudgetScopeFields.AccountField(state, choices.Accounts, row?.Scope.Accounts ?? choices.UsualAccounts, row?.Scope.Accounts ?? []);
 
     private FormSegmented Kinds() => new("kind", "budget.kind", state,
     [
@@ -133,7 +135,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
     // ---- what was posted
 
     /// <summary>The request of the service from what was posted. <paramref name="wrong"/>: the fields whose text is no value, or that the choice beside them asks for.</summary>
-    public static BudgetRequest Read(FormData f, BudgetRow? row, out List<(string Field, string Code)> wrong)
+    public static BudgetRequest Read(FormData f, BudgetRow? row, BudgetFormChoices choices, out List<(string Field, string Code)> wrong)
     {
         wrong = [];
         var currency = f.Get("currency").Trim().ToUpperInvariant();
@@ -151,7 +153,8 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
         var carry = (rest == Collect, over) switch { (true, true) => "full", (true, false) => "positive", (false, true) => "negative", _ => "off" };
         // only the fields that are shown count: the others are sent too, hidden
         var anchor = PlanText.ReadDay(f.Get(period == "pay_cycle" ? "payDay" : "anchorOn"));
-        var scope = Scope(row?.Scope ?? (Guid.TryParse(f.Get("category"), out var category) ? BudgetScope.Everything with { Categories = [new ScopeCategory(category, true)] } : BudgetScope.Everything));
+        var has = row?.Scope ?? BudgetScope.Everything;
+        var scope = Scope(has with { Categories = BudgetScopeFields.ReadCategories(f, choices.Categories, has.Categories, wrong), Accounts = BudgetScopeFields.ReadAccounts(f, choices.Accounts, has.Accounts, wrong) });
         return new BudgetRequest(f.Get("name"), amount, currency, period, period is "monthly" or "yearly" or "project" ? null : anchor, period == "custom" && int.TryParse(f.Get("lengthDays"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null,
             PlanText.ReadDay(f.Get(project ? "firstDay" : "startsOn")), PlanText.ReadDay(f.Get(project ? "lastDay" : "endsOn")), carry, project ? "first" : f.Get("carryStart"), project ? null : PlanText.ReadDay(f.Get("carryFrom")), row is null || On(f, "isActive"),
             scope.Categories, scope.Accounts, scope.Merchants, scope.Collections, cap, goal);
@@ -200,17 +203,19 @@ public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time) : 
 
     protected async ValueTask Begin(PageContext c)
     {
-        var r = await c.Run(offer, new None());
+        var r = await Offer(c);
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
     }
+
+    protected ValueTask<Result<BudgetFormChoices>> Offer(PageContext c) => c.Run(offer, new None());
 
     private protected DialogCard Window(string titleKey, string action, string back, BudgetRow? row) => new(titleKey, back,
         [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = BudgetForm.FormId }], 'l');
 }
 
-/// <summary>A budget by hand. Its first category is chosen here, everything else it may count on its own page.</summary>
+/// <summary>A budget by hand: what it is and the categories and accounts it counts; merchants and collections have pages of their own.</summary>
 [Page("/budgets/new", FinanzenHost.Perm.Write)]
 public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, TimeProvider time) : BudgetFormPage(offer, time)
 {
@@ -218,7 +223,9 @@ public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, Tim
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var request = BudgetForm.Read(form, null, out var wrong);
+        var choices = await Offer(c);
+        if (!choices.Ok) return PageResult.Fail(choices.Error!);
+        var request = BudgetForm.Read(form, null, choices.Value, out var wrong);
         if (wrong.Count > 0) return PageResult.From(BudgetForm.Named(null, request.Period, wrong));
         var made = await c.Run(create, request);
         return made.Ok ? PageResult.Redirect("/budgets/" + made.Value, "budget.added") : PageResult.From(BudgetForm.Named(made.Error!, request.Period, wrong));
@@ -248,7 +255,9 @@ public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBud
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var current = await c.Run(read, new BudgetQuery(id));
         if (!current.Ok) return PageResult.Fail(current.Error!);
-        var request = BudgetForm.Read(form, current.Value, out var wrong);
+        var choices = await Offer(c);
+        if (!choices.Ok) return PageResult.Fail(choices.Error!);
+        var request = BudgetForm.Read(form, current.Value, choices.Value, out var wrong);
         if (wrong.Count > 0) return PageResult.From(BudgetForm.Named(null, request.Period, wrong));
         var done = await c.Run(update, new BudgetChange(id, request));
         return done.Ok ? PageResult.Redirect("/budgets/" + id, "budget.saved") : PageResult.From(BudgetForm.Named(done.Error!, request.Period, wrong));

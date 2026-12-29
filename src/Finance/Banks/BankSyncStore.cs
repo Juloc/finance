@@ -313,6 +313,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
                         "update bookings b set contract_id = p.contract_id, contract_source = p.contract_source from bookings p where p.user_id = $1 and p.id = $2 and b.user_id = $1 and b.id = $3 and p.contract_source in ('manual', 'none') and coalesce(b.contract_source, '') not in ('manual', 'none')",
                         ct, userId, pendingId, bookedId);
                     await conn.ExecAsync(tx, "insert into booking_collections (user_id, collection_id, booking_id, added_at) select $1, collection_id, $3, $4 from booking_collections where user_id = $1 and booking_id = $2 on conflict do nothing", ct, userId, pendingId, bookedId, now);
+                    await conn.ExecAsync(tx, "insert into booking_ratings (user_id, booking_id, rating, created_at, updated_at) select $1, $3, rating, created_at, updated_at from booking_ratings where user_id = $1 and booking_id = $2 on conflict do nothing", ct, userId, pendingId, bookedId);
                     ended++;
                 }
             }
