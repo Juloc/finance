@@ -85,6 +85,10 @@
 # Sparziele and the person's switch for the AI
 /goals
 /goals/new
+/goals/reserve
+/goals/reserve?look=b
+/goals/reserve?look=c
+/goals/reserve/edit
 /goals/00000000-0000-7000-8000-000000000b01
 /goals/00000000-0000-7000-8000-000000000b01/delete
 # the base's own pages

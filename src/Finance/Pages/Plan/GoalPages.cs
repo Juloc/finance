@@ -9,9 +9,11 @@ namespace Finance.Pages;
 
 /// <summary>Planung › Sparziele (draft "Sparziele A"): what is saved and what a month needs on top, a card per goal, under each card what was put aside lately (<see cref="GoalsScreen"/>).</summary>
 [Page("/goals", FinanzenHost.Perm.Read)]
-public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
+[Budget(Calls = 2, Trips = 16)]
+public sealed class GoalsPage(ReadSavingsGoals read, ReadReserve reserve, TimeProvider time) : Page
 {
     private GoalsView _view = new([]);
+    private Reserve? _reserve;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
@@ -20,12 +22,16 @@ public sealed class GoalsPage(ReadSavingsGoals read, TimeProvider time) : Page
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        // the row is an extra: the goals are shown without it
+        if ((await c.Run(reserve, new None())) is { Ok: true } held) _reserve = held.Value.Reserve;
     }
 
     public override void Define(PageBody page)
     {
         page.Title("plan.goals").HeadUnseen();
         page.Add(new PlanCapsule("goals"));
+        if (_reserve is { } r)
+            page.Add(PartRow.Rows([new PartRow(PartRow.Tile("piggy", 1), new T("reserve.title"), new Piece((ref Html h) => h.Text(r.Accounts.Count == 0 ? h.Plain("reserve.no_account") : ReserveWords.Lasts(h, r)))) { Href = ReserveWords.Href }]));
         if (_view.Goals.Count == 0) page.Add(new EmptyState(Ic.Clock, "goals.empty.title", "goals.empty.text", _write ? "/goals/new" : null, "goal.new_short"));
         else page.Add(new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime)));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
