@@ -52,42 +52,47 @@ public sealed class DepotImportPage(PrepareDepotImport prepare, ReadDepotImport 
 
     public override void Define(PageBody page)
     {
-        page.Title("depot.import.title").Back(DepotPage.Address(_account)).Layout("narrow stack");
+        page.Title("depot.import.title").Back(DepotPage.Address(_account)).Layout(_view is null ? "narrow stack" : "stack");
         if (Form.Problem is { } p) page.Add(new Notice("danger", new ProblemText(p)));
         var here = $"/wealth/depots/{_account:D}/import";
         if (_view is not { } view)
         {
-            page.Add(new Card(null, new FileDrop(here, "file") { HintKey = "depot.import.formats", Accept = ".csv,.xlsx,.pdf", TitleKey = "import.drop" }));
+            page.Add(new Card(null, new FileDrop(here, "file") { HintKey = "depot.import.formats", Accept = ".csv,.xlsx,.pdf", TitleKey = "import.drop", SendOnChoose = true }));
             return;
         }
         var plan = view.Plan;
         page.Add(new Notice(plan.New > 0 && plan.OversellName is null ? "ok" : "", new Say("depot.import.summary", ("file", view.FileName), ("new", plan.New.ToString(CultureInfo.InvariantCulture)), ("known", plan.Known.ToString(CultureInfo.InvariantCulture)), ("refused", plan.Refused.Count.ToString(CultureInfo.InvariantCulture)))));
         if (plan.OversellName is { } name) page.Add(new Notice("danger", new Say("depot.import.oversell", ("name", name), ("day", plan.OversellDay is { } d ? PlanText.Day(d) : ""))));
-        var columns = new Column<PlannedTrade>[]
-        {
-            new("depot.import.col.day", static (ref Html h, PlannedTrade r) => h.Text(PlanText.Day(r.Trade.Day))),
-            new("depot.import.col.trade", static (ref Html h, PlannedTrade r) =>
-            {
-                h.T("trade.type." + r.Trade.Type);
-                if ((r.Trade.Name ?? r.Trade.Isin ?? r.Trade.Wkn) is { } who) { h.Open(Tag.Span); h.Class("rm"u8); h.Text(" · " + SecurityName.Readable(who)); h.Close(Tag.Span); }
-            }),
-            new("depot.import.col.pieces", static (ref Html h, PlannedTrade r) => { if (r.Trade.Quantity is { } q) h.Text(DepotText.Pieces(h, q)); }) { End = true, PhoneHide = true },
-            new("depot.import.col.amount", static (ref Html h, PlannedTrade r) => { if (r.Trade.Amount is { } a) h.Text(PlanText.Money(h, a, r.Trade.Currency)); }) { End = true },
-            new("depot.import.col.state", static (ref Html h, PlannedTrade r) => { if (r.IsNew) Badge.Write(ref h, "depot.import.new", "ok"); else Badge.Write(ref h, "depot.import.known", ""); }) { OwnLine = true },
-        };
-        var shown = plan.Rows.OrderByDescending(r => r.Trade.Day).Take(Shown).ToArray();
-        page.Add(new Card("depot.import.trades", new Table<PlannedTrade>(shown, columns, "depot.import.none") { LabelKey = "depot.import.trades" }) { Flush = true });
-        if (plan.Rows.Count > Shown) page.Add(new Notice("", new Say("depot.import.more", ("n", (plan.Rows.Count - Shown).ToString(CultureInfo.InvariantCulture)))));
+        // what was not taken asks for a look, so it stands before the long list
         if (plan.Refused.Count > 0)
-        {
-            var refused = plan.Refused.Take(ShownRefused).Select(r => (IComponent)new ListRow(new Lead(Ic.X), new Piece((ref Html h) => h.Text(r.Row.ToString(CultureInfo.InvariantCulture))),
-                new Piece((ref Html h) => { if (!h.TryT("depot.import.reason." + r.Reason)) h.T("depot.import.reason.other"); h.Text(" · " + r.Text); }), [])).ToArray();
-            page.Add(new Card("depot.import.refused", new RowList(refused)));
-        }
+            page.Add(new ResultPart("depot.import.refused", PartRow.Rows(plan.Refused.Take(ShownRefused).Select(r => new PartRow(PartRow.Tile(Ic.Alert, 3),
+                new Piece((ref Html h) => { if (!h.TryT("depot.import.reason." + r.Reason)) h.T("depot.import.reason.other"); }),
+                new Piece((ref Html h) => { h.T("depot.import.row", ("n", r.Row)); h.Text(" · " + r.Text); }), new Text("")) { Edge = true }), two: true)) { Bare = true });
+        if (plan.Rows.Count == 0) page.Add(new EmptyState(Ic.List, "depot.import.none"));
+        else
+            page.Add(new ResultPart("depot.import.trades", PartRow.Rows(plan.Rows.OrderByDescending(r => r.Trade.Day).Take(Shown).Select(Row), two: true)) { Bare = true });
+        if (plan.Rows.Count > Shown) page.Add(new Notice("", new Say("depot.import.more", ("n", (plan.Rows.Count - Shown).ToString(CultureInfo.InvariantCulture)))));
         var apply = plan.New > 0 && plan.OversellName is null;
         var cancel = new LinkButton(DepotPage.Address(_account), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X };
+        const string id = "take";
+        if (apply) page.Add(new Form($"{here}?p={view.Id:D}") { Id = id, Layout = "" });
         page.Add(apply
-            ? new ActionBar(null, null, cancel, new PostButton($"{here}?p={view.Id:D}", "depot.import.apply") { Kind = ButtonKind.Primary, IconName = Ic.Check, Mini = false })
-            : new ActionBar(null, null, cancel));
+            ? new ActionBar(null, null, new Button("depot.import.apply", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }, cancel) { Pill = true }
+            : new ActionBar(null, null, cancel) { Pill = true });
+    }
+
+    /// <summary>One trade of the file: what it is and of which security, its day and pieces, its amount and whether it is new.</summary>
+    private static PartRow Row(PlannedTrade r)
+    {
+        var t = r.Trade;
+        return new(PartRow.Tile(r.IsNew ? Ic.Plus : Ic.Check, r.IsNew ? 2 : 0),
+            new Piece((ref Html h) => { if ((t.Name ?? t.Isin ?? t.Wkn) is { } who) h.Text(SecurityName.Readable(who)); else h.T("trade.type." + t.Type); }),
+            new Piece((ref Html h) =>
+            {
+                h.T("trade.type." + t.Type); h.Text(" · " + PlanText.Day(t.Day));
+                if (t.Quantity is { } q) { h.Text(" · "); h.T("depot.import.pieces", ("n", DepotText.Pieces(h, q))); }
+                if (!r.IsNew) { h.Text(" · "); h.T("depot.import.known"); }
+            }),
+            new Piece((ref Html h) => { if (t.Amount is { } a) h.Text(PlanText.Money(h, a, t.Currency)); })) { Edge = true, Quiet = !r.IsNew };
     }
 }

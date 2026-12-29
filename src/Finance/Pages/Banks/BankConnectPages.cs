@@ -40,13 +40,15 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
 
     public override void Define(PageBody page)
     {
-        page.Title("banks.pick.title").Back(BankLinks.All).Layout("narrow stack");
+        page.Title("banks.pick.title").Back(BankLinks.All).Layout("stack");
         if (BankPageParts.Problem(Form.Problem) is { } problem) page.Add(problem);
         page.Add(new Card(null, new Form("/settings/banks/connect",
-            new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "country." + x.ToLowerInvariant()))], _country) { Search = true },
-            new FormSegmented("psu", "banks.pick.type", Form, [new Choice("personal", "banks.psu.personal"), new Choice("business", "banks.psu.business")], _psu),
-            new FormControl("q", "banks.pick.search", Form, ControlKind.Search, 100, _q).LabelHidden().Hints("off"),
-            new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("cluster").Class("end")) { Get = true }));
+            new FormGrid(
+                new FormControl("q", "banks.pick.search", Form, ControlKind.Search, 100, _q).Hints("off"),
+                new FormSelect("country", "banks.pick.country", Form, [.. Countries.Select(x => new Choice(x, "country." + x.ToLowerInvariant()))], _country) { Search = true },
+                new FormSegmented("psu", "banks.pick.type", Form, [new Choice("personal", "banks.psu.personal"), new Choice("business", "banks.psu.business")], _psu)) { Line = true },
+            // with script the list follows what is typed and chosen by itself
+            new El(Tag.Noscript, new El(Tag.Div, new Button("banks.pick.show", ButtonKind.Tonal)).Class("cluster").Class("end"))) { Get = true }));
         List<IComponent> results = [];
         if (_failed is not null) { results.Add(new Notice("danger", new ProblemText(_failed))); page.Add(Results(results)); return; }
         var shown = _list.Items.Where(b => b.PsuTypes.Count == 0 || b.PsuTypes.Contains(_psu, StringComparer.OrdinalIgnoreCase)).Where(b => _q.Length == 0 || b.Name.Contains(_q, StringComparison.CurrentCultureIgnoreCase)).ToList();
@@ -56,7 +58,8 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
             page.Add(Results(results));
             return;
         }
-        results.Add(new Card(null, new BankChoices(shown.Take(Shown).ToList(), _country, _psu, shown.Count > Shown)) { Flush = true });
+        results.Add(new BankChoices(shown.Take(Shown).ToList(), _country, _psu));
+        if (shown.Count > Shown) results.Add(new Muted(new T("banks.pick.more")));
         results.Add(new Muted(new T("banks.pick.hint")));
         page.Add(Results(results));
     }
@@ -64,16 +67,15 @@ public sealed class BankConnectPage(ReadBankInstitutions institutions, ConnectBa
     /// <summary>What the search changes, in one box: with script the page asks the server again as the person types and swaps this box (the server stays the one that searches; without script the button does it).</summary>
     private static IComponent Results(List<IComponent> parts) => new El(Tag.Div, [.. parts]).Set(Attr.Id, "bank-results").Class("stack");
 
-    /// <summary>The banks of the list, one row each; the row's button is a form that posts the choice.</summary>
-    private sealed class BankChoices(IReadOnlyList<InstitutionView> banks, string country, string psu, bool more) : IComponent
+    /// <summary>The banks of the list, one raised row each; the row's button is a form that posts the choice.</summary>
+    private sealed class BankChoices(IReadOnlyList<InstitutionView> banks, string country, string psu) : IComponent
     {
         public void Write(ref Html h)
         {
-            new RowList(banks.Select(b => new ListRow(new Avatar(b.Name) { IconName = "bank", Cat = 4 }, new Text(b.Name), null,
+            PartRow.Rows(banks.Select(b => new PartRow(PartRow.Tile("bank", 5), new Text(b.Name), null,
                 BankSignInPage.Needed(b, psu)
                     ? new LinkButton(BankSignInPage.Address(b.Name, country, psu), "banks.pick.choose", ButtonKind.Tonal) { IconName = Ic.Right }
-                    : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))))).Write(ref h);
-            if (more) new Muted(new T("banks.pick.more")).Write(ref h);
+                    : new Piece((ref Html w) => PostButton.Write(ref w, "/settings/banks/connect", "banks.pick.choose", ButtonKind.Tonal, Ic.Right, false, [("institution", b.Name), ("country", country), ("psuType", psu)]))) { Edge = true }), two: true).Write(ref h);
         }
     }
 }
@@ -152,7 +154,7 @@ public sealed class BankSignInPage(ReadBankInstitutions institutions, ConnectBan
         {
             List<IComponent> group = [];
             for (var f = 0; f < methods[m].Fields.Count; f++) group.Add(new CredentialField(FieldName(m, f), _bank.Name, methods[m].Fields[f], methods.Count == 1));
-            if (group.Count > 0) fields.Add(new El(Tag.Div, [.. group]).Class("sign-method").Set(Attr.Data("method"), methods[m].Name));
+            if (group.Count > 0) fields.Add(new El(Tag.Div, [.. group]).Class("sign-method").Class("stack").Set(Attr.Data("method"), methods[m].Name));
         }
         page.AddDialog(new DialogCard("banks.sign.title", "/settings/banks/connect?country=" + _country,
             [new Form(Address(_bank.Name, _country, _psu), [.. fields]) { Id = id }], [],

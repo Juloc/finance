@@ -5,6 +5,12 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - Base 2.0.1-dev.161
+- Settings, Figures: the switch for loan payments saves at once and shows on your own payment what it does; the page leads to the other places that decide what counts
+- Settings, Bank access: the installation's settings are a page of their own, in three short cards; reading by itself is saved as soon as it is switched
+- Choosing a bank: the search stands first, the banks are raised rows, two side by side on a wide window, and the key stays at the end of its row on a phone
+- Reading several banks: a card each, side by side, and one key that leads back
+- A depot from a file: the file is read as soon as it is chosen; the trades are rows whose amounts are never cut on a phone, what was not taken stands first, and "Take the new ones" is the key of the page
+- Setting up: on a wide window what to do and what comes of it stand side by side
 - Import, bank access, sharing and the plan of a loan are raised rows; what can be done with an earlier file stands with words behind one key, and "read again" only where the original is still kept
 - Possible transfers, learned tax assignments and the settings of taxes and data are raised rows over the whole width; an answer about a possible transfer can be taken back
 - Taxes: the cases of one merchant are one row and are decided at once, with an undo; the year, its sums and its keys stand on top

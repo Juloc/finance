@@ -19,7 +19,7 @@ As of 29 Dec 2026.
 
 - **The tray as a base part.** `ListVariant.Tray` is built in the base repository on the branch `feat/row-tray`, not merged. One check is red: the two catalogue examples make the catalogue page 250,648 bytes, allowed are 245,000 (`CatalogueTests`). Shorten the examples, run the checks again, then it is for the base to take over and tag. After the tag: lift the base copy, use the variant in place of `Components/PartRow.cs` and `PartRow.css`, and for the lists that are still plain white (`grep "new RowList" src/Finance`). The from-to bar of `PartRow` (page "Frei") has no base part and stays.
 - Savings goals: how they are used, in three looks; waits for answers of the owner.
-- Pages not reworked yet: `/settings/figures`, `/settings/banks/reads`, `/settings/banks/connect`, the import of a depot, the setup pages, some forms.
+- Pages not reworked yet: some forms and windows.
 - Before a state goes to the real app no page may offer more than one look (`docs/ARCHITECTURE.md`).
 - Receipts at bookings.
 - Test bringing back a backup on a copy.

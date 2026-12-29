@@ -40,7 +40,7 @@ redirect="http://localhost:$port/bank/callback"
 [ "$(fakeapi POST /fake/setup "$(jq -n --rawfile k "$work/pub.pem" --arg a "$app_id" --arg r "$redirect" --arg u "$fake" '{publicKey: $k, appId: $a, redirectUrl: $r, publicUrl: $u}')" | jq -r .accounts)" = 2 ] \
   && pass "the fake knows the public key and holds two invented accounts" || fail "setup of the fake"
 # the installation's two addresses, through the form of the administrator (the card the page shows); what stays empty is the rule's default
-[ "$(form /settings/banks --data-urlencode _form=instance --data-urlencode do=instance --data-urlencode "bank.redirect_url=$redirect" --data-urlencode "bank.base_url=http://fake-bank:8090")" = 303 ] \
+[ "$(form /settings/banks/installation --data-urlencode _form=way --data-urlencode "bank.redirect_url=$redirect" --data-urlencode "bank.base_url=http://fake-bank:8090")" = 303 ] \
   && pass "the installation's settings are saved by their form" || fail "instance settings: $(cat "$work/page" | head -c 300)"
 confirm() { # the proof a step asks for: the confirm page, as a person sends it (a stale proof leads there from the step itself)
   local code; code=$(form /confirm --data-urlencode "proof=$password" --data-urlencode "purpose=${1:-bank.key}" --data-urlencode next=/)

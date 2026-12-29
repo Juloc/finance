@@ -37,7 +37,7 @@ public sealed class BankRefreshManyPage(StartBankRead start) : Page
     public override void Define(PageBody page) { }
 }
 
-/// <summary>The reads a group's refresh started, one card each with the bank's name, each following its own read live and leading back to where the person started.</summary>
+/// <summary>The reads a group's refresh started, a card each with the bank's plate, side by side where there is room, each following its own read live; the one way back is the key of the page.</summary>
 [Page("/settings/banks/reads", FinanzenHost.Perm.Read)]
 public sealed class BankReadsPage(ReadBankRead read, ReadBanks banks) : Page
 {
@@ -61,17 +61,20 @@ public sealed class BankReadsPage(ReadBankRead read, ReadBanks banks) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("banks.read.title").Back(_back).Layout("narrow stack");
-        foreach (var (job, bank, view) in _reads)
-            page.Add(new Card(null,
-                new BlockTitle(new Text(bank)),
-                new LiveRegion(BankReads.Region, $"/settings/banks/read/{job}/state?back={Uri.EscapeDataString(_back)}", $"/api/live/bank/read/{job}", new BankReadBody(view, job, _back))));
+        page.Title("banks.read.title").Back(_back).Layout("stack");
+        page.Add(new Base.Ui.CardGrid([.. _reads.Select(r => new Card(null, new El(Tag.Div,
+            new El(Tag.Div, new BankPlate(r.Bank)).Class("cluster"),
+            new LiveRegion(BankReads.Region, $"/settings/banks/read/{r.Job}/state?many=1&back={Uri.EscapeDataString(_back)}", $"/api/live/bank/read/{r.Job}", new BankReadBody(r.View, r.Job, _back) { Many = true })).Class("stack")))]));
+        page.Add(new ActionBar(null, null, new LinkButton(_back, "banks.read.back", ButtonKind.Primary) { IconName = Ic.Right }) { Pill = true });
     }
 }
 
 /// <summary>What a read says while it runs and when it has ended: the step it is on, the account it is at of how many, then how it ended in the person's words and where to go on. One component for the page and for the part that asks again.</summary>
 internal sealed class BankReadBody(BankReadView view, Guid job, string back) : IComponent
 {
+    /// <summary>One of several reads on a page: the way back is the page's, only a key the read itself needs stands here.</summary>
+    public bool Many { get; init; }
+
     public void Write(ref Html h)
     {
         if (view.State == "running")
@@ -92,9 +95,10 @@ internal sealed class BankReadBody(BankReadView view, Guid job, string back) : I
         }
         var tan = view.Summary?.ErrorCode == "bank.tan_needed" || view.Error?.Code == "bank.tan_pending";
         if (view.Summary is { } summary) Summary(ref h, summary); else new Notice("danger", new ErrorWords(view.Error!.Code)).Write(ref h);
+        if (Many && !(tan && view.ConnectionId is not null)) return;
         h.Open(Tag.Div); h.Class("cluster"u8); h.Class("end"u8);
         if (tan && view.ConnectionId is { } id) new LinkButton($"/settings/banks/{id}/tan", "banks.action.tan", ButtonKind.Primary) { IconName = Ic.Lock }.Write(ref h);
-        new LinkButton(back, "banks.read.back", tan ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Left }.Write(ref h);
+        if (!Many) new LinkButton(back, "banks.read.back", tan ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Right }.Write(ref h);
         h.Close(Tag.Div);
     }
 
@@ -162,17 +166,19 @@ public sealed class BankReadPart(ReadBankRead read) : Part
     private BankReadView _view = null!;
     private Guid _job;
     private string _back = BankLinks.All;
+    private bool _many;
 
     public override async ValueTask Load(PageContext c)
     {
         _back = BankPageParts.Back(c);
+        _many = c.Query("many") == "1";
         _job = c.RouteGuid("job") ?? Guid.Empty;
         var result = await c.Run(read, new ById(_job));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
     }
 
-    public override IComponent Define() => new BankReadBody(_view, _job, _back);
+    public override IComponent Define() => new BankReadBody(_view, _job, _back) { Many = _many };
 }
 
 /// <summary>"Aus gespeicherten Daten neu einlesen" on the page of a bank (its id): the kept answers of all its bank accounts go through the row pipeline again; the page that follows is the read's page.</summary>

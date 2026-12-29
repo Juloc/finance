@@ -76,6 +76,24 @@ public class LoanSplitFiguresTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_page_of_the_switch_shows_on_the_payment_of_an_own_loan_what_it_does()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, other) = (await PersonAsync(), await PersonAsync());
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var (_, plan) = await LoanAsync(p, today.AddMonths(-3), today.AddMonths(-2));
+        var split = plan.Of(today, Payment)!;
+        var on = (await GetAsync(p, "/settings/figures")).Html;
+        Assert.Contains(Shown(split.Interest), on);
+        Assert.Contains(Shown(split.Principal), on);
+        Assert.Equal(HttpStatusCode.SeeOther, await SwitchAsync(p, false));
+        var off = (await GetAsync(p, "/settings/figures")).Html;
+        Assert.Contains(Shown(Payment), off);
+        Assert.DoesNotContain(Shown(split.Principal), off);
+        Assert.DoesNotContain("Kredit Beispiel Bank", (await GetAsync(other, "/settings/figures")).Html);      // a loan of someone else is never the example
+    }
+
+    [Fact]
     public async Task The_details_show_interest_and_principal_for_a_loan_payment_also_with_the_switch_off_and_nothing_for_other_bookings()
     {
         FinanceApp.SkipIfMissing();

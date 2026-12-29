@@ -9,26 +9,13 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Einstellungen › Bankzugang (PAGES.md): what every bank needs, not the banks themselves: the way to them on Konten, the person's own Enable Banking application, the switch for reading in the background and, for an administrator, the
-/// installation's own settings of the banks. The banks have one place, Konten and the page of each (<see cref="BankPlacePage"/>). One trip for the page (<see cref="ReadBanks"/>), a second for an administrator's settings.
+/// way to the installation's own settings of the banks (<see cref="BankInstallationPage"/>). The banks have one place, Konten and the page of each (<see cref="BankPlacePage"/>). One trip (<see cref="ReadBanks"/>).
 /// </summary>
 [Page("/settings/banks", FinanzenHost.Perm.Read)]
-public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyBankProfile verify, ReadInstallationSettings readInstance, SaveInstallationSettings saveInstance, SettingRules rules) : Page
+public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyBankProfile verify) : Page
 {
     private BanksView _view = null!;
-    private IReadOnlyDictionary<string, string> _instance = new Dictionary<string, string>();
     private bool _write, _admin;
-
-    /// <summary>The installation's own settings of the banks: what the person is sent back to, the pace of reading, the product id of FinTS (SettingsGroup draws them, the rules of <see cref="BankSettings"/> decide what is stored).</summary>
-    private static readonly SettingField[] InstanceFields =
-    [
-        SettingField.Text(BankSettings.RedirectUrl, "banks.set.redirect", BankUrls.MaxLength, hintKey: "banks.set.redirect_hint"),
-        SettingField.Text(BankSettings.BaseUrl, "banks.set.base_url", BankUrls.MaxLength, hintKey: "banks.set.base_url_hint"),
-        SettingField.Number(BankSettings.MinIntervalMinutes, "banks.set.interval", 360, 10080, 360, "banks.set.interval_hint"),
-        SettingField.Number(BankSettings.RateLimitRestMinutes, "banks.set.rest", 360, 10080, 360, "banks.set.rest_hint"),
-        SettingField.Number(BankSettings.OverlapDays, "banks.set.overlap", 0, 90, 7, "banks.set.overlap_hint"),
-        SettingField.Text(BankSettings.FintsProductId, "banks.set.fints_product", 64, hintKey: "banks.set.fints_product_hint"),
-        SettingField.Number(BankSettings.FintsHistoryDays, "banks.set.fints_days", 1, 90, 90, "banks.set.fints_days_hint"),
-    ];
 
     public override async ValueTask Load(PageContext c)
     {
@@ -37,18 +24,12 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
         var banks = await c.Run(read, new None());
         if (!banks.Ok) { c.Fail(banks.Error!); return; }
         _view = banks.Value;
-        if (!_admin) return;
-        var settings = await c.Run(readInstance, new None());
-        if (!settings.Ok) { c.Fail(settings.Error!); return; }
-        _instance = settings.Value;
     }
 
-    /// <summary>The switch of the person (<c>auto</c>), the check of the application at the provider (<c>verify</c>) and the installation's settings (<c>instance</c>).</summary>
+    /// <summary>The switch of the person (<c>auto</c>) and the check of the application at the provider (<c>verify</c>).</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        // the installation's settings come from a SettingsGroup, which writes no "do" of its own, only its form id (_form = "instance")
-        var action = form.Get("do");
-        switch (action.Length > 0 ? action : form.Get(FormState.FormField))
+        switch (form.Get("do"))
         {
             case "auto":
                 var saved = await c.Run(save, new SaveSettingsInput([SettingChange.Flag(BankSettings.AutoSync, form.Get(BankSettings.AutoSync) == "1")]));
@@ -56,11 +37,6 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
             case "verify":
                 var checkedNow = await c.Run(verify, new None());
                 return checkedNow.Ok ? PageResult.Redirect("/settings/banks", "banks.app.verified") : PageResult.Fail(checkedNow.Error!);
-            case "instance":
-                var (input, wrong) = SettingsGroup.Read(form, InstanceFields, rules, SettingScope.Instance);
-                if (wrong is not null) return PageResult.Again(wrong);
-                var done = await c.Run(saveInstance, input!);
-                return done.Ok ? PageResult.Redirect("/settings/banks", "banks.set.saved") : PageResult.From(done.Error!);
             default:
                 return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         }
@@ -74,14 +50,12 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
         [
             new PartRow(PartRow.Tile("bank", 5), new T("banks.yours"), new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); }), new Text("")) { Href = BankLinks.All },
             new PartRow(PartRow.Tile(Ic.Key, 2), new T("banks.app.title"), new Piece((ref Html h) => Application(ref h, app)), new Text("")) { Href = _write ? "/settings/banks/profile" : null },
-        ], two: true));
+            .. _admin ? [new PartRow(PartRow.Tile("sliders", 0), new T("banks.set.title"), new T("banks.set.sub"), new Text("")) { Href = BankInstallationPage.Address }] : Array.Empty<PartRow>(),
+        ], two: !_admin));
         if (app.Active == false) page.Add(new Notice("warn", new T("banks.app.inactive")));
         page.Add(new Card(null, new Form("/settings/banks",
             new HiddenField("do", "auto"),
-            new FormSwitch(BankSettings.AutoSync, "banks.auto.label", Form, _view.AutoSync, "banks.auto.hint"),
-            new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = "auto" }));
-        if (_admin)
-            page.Add(new FoldCard("banks.set.title", new SettingsGroup("banks.set.title", InstanceFields, _instance, Form, "/settings/banks") { Id = "instance", SaveKey = "common.save", Card = false }) { Open = Form.WasPosted("instance") });
+            new FormSwitch(BankSettings.AutoSync, "banks.auto.label", Form, _view.AutoSync, "banks.auto.hint")) { Id = "auto", Autosave = true }));
         if (!_write) return;
         List<IComponent> actions = [new LinkButton(app.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect", "banks.connect", ButtonKind.Primary) { IconName = Ic.Plus }];
         if (_view.FintsOn) actions.Add(new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock });
