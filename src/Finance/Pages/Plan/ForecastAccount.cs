@@ -1,3 +1,4 @@
+using Finance.Transfers;
 using System.Globalization;
 using Base.Ui;
 using Finance.Expected;
@@ -44,12 +45,12 @@ internal sealed class ForecastAccountLines(AccountAhead one, DateOnly today) : I
     {
         var m = line.Move;
         var card = m.Source == ExpectedGenerator.CardSource;
-        var href = m.Source == ExpectedGenerator.PendingSource ? "/bookings/" + m.RefId : m.Source == ExpectedGenerator.PlannedSource ? "/planned/" + m.RefId : card ? CardWords.Href(m.RefId) : "/contracts/" + m.RefId;
+        var href = m.Source == ExpectedGenerator.PendingSource ? "/bookings/" + m.RefId : m.Source == ExpectedGenerator.PlannedSource ? "/planned/" + m.RefId : m.Source == TransferOutlook.Source ? "/transfers" : card ? CardWords.Href(m.RefId) : "/contracts/" + m.RefId;
         var sub = new Piece((ref Html h) =>
         {
             h.Text(ForecastText.Weekday(h, m.Day)); h.Text(" "); h.Text(ForecastText.Day(h, m.Day, m.Day.Year != today.Year));
             h.Text(" · ");
-            h.T(m.Source == ExpectedGenerator.PendingSource ? "booking.pending" : m.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : card ? "booking.card_mark" : "booking.contract_mark");
+            h.T(m.Source == ExpectedGenerator.PendingSource ? "booking.pending" : m.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : m.Source == TransferOutlook.Source ? "booking.transfer_label" : card ? "booking.card_mark" : "booking.contract_mark");
             if (marked) { h.Text(" · "); h.T("forecast.account.below"); }
         });
         var end = new RowAmount(new Piece((ref Html h) => MoneyText.Write(ref h, line.Amount ?? m.Amount, line.Amount is null ? m.Currency : one.Currency)),
