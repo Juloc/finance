@@ -858,3 +858,5 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 - **A budget** (`/budgets/{id}`) is read; `/budgets/{id}/edit` is its form. **Budgets** and **Sparziele** are described under "Planung › Budgets" and "Planung › Sparziele".
 - **Auswertung:** the figures over the whole width, then three columns on a wide screen (months, categories, merchants).
 - **Kategorien:** a main category without children is a plain row, not a card that folds over one line.
+
+Branch `feat/looks` only (not for the real app): `/looks` "Zum Aussuchen" opens the loan, Vermögen and the accounts as a list each in three looks (`?look=a|b|c`, `Pages/Looks`).
