@@ -5,8 +5,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there (three looks to choose from)
+- Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start
-- Base 2.0.1-dev.164
+- Base 2.0.1-dev.166
 - One place to tidy up: Categories and Merchants are for looking things up; bookings without a category, categories that are there twice and frequent payees without a merchant are put in order under "Tidy up"
 - When the key of the bank application cannot be opened (a backup without the server's own key), the app says so and asks for the key file again
 - Lists that were plain white are raised rows in a tray, the base's own part; the app's rows no longer have a look of their own

@@ -39,6 +39,13 @@ internal sealed class TaxHead(TaxView view) : IComponent
     }
 }
 
+/// <summary>"Kapitalerträge" of the year with its total, a raised row that leads to what it is made of.</summary>
+internal sealed class CapitalRow(CapitalView view) : IComponent
+{
+    public void Write(ref Html h) => PartRow.Tray(ref h, [new PartRow(PartRow.Tile(Sym.Coins, 2), new T("tax.capital.title"), null, new Piece((ref Html w) => w.Text(CapitalText.Money(w, view.Report.IncomeTotal))))
+        { Href = CapitalText.Year(view.Year) }]);
+}
+
 /// <summary>One group as a raised row: the sign of its category, the merchant with how many bookings and the category, the sum, and under it (on a wide window beside it) the two keys that decide all of them. The row leads to the bookings.</summary>
 internal sealed class TaxRow(TaxGroup g, int year, string here, bool write) : IComponent
 {
