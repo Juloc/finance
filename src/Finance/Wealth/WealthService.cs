@@ -185,7 +185,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     private async Task<(List<Series> Series, List<string> NoBalance)> SeriesAsync(Guid userId, IReadOnlyList<Account> all, DepotHoldings? held, CancellationToken ct, WealthRead? read = null)
     {
         var (result, noBalance) = (new List<Series>(), new List<string>());
-        var named = AccountStore.Named(all);
+        var (named, alone) = (AccountStore.Named(all), AccountStore.Alone(all));
         var counted = all.Where(WealthSources.Counts).ToList();
         var ids = counted.Select(a => a.Id).ToArray();
         var anchors = (read?.Anchors ?? await balances.BookedAnchorsAsync(userId, ids, ct)).ToLookup(b => (b.AccountId, b.Currency));
@@ -212,7 +212,7 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
             }
             var (walks, currencies) = Walks(a, latest[a.Id], anchors, sums);
             // booked rows and not one figure in any currency: nothing to walk from, so the account is left out of the history by name (a booking in a currency the account holds no figure in moves nothing)
-            if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(named(a));
+            if (walks.Count == 0 && currencies.Count > 0) noBalance.Add(alone(a));      // named in a sentence, so with its bank when the name alone does not say which
             var loan = a.Kind == "loan";
             foreach (var (currency, walk) in walks)
                 result.Add(new(new(a.Kind == "depot" ? "depot" : "account", WealthSources.GroupOf(a.Kind), a.Id, null, null, named(a), currency, null),

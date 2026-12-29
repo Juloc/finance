@@ -78,6 +78,24 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         return a => a.IbanLast4 is { } last && shared.Contains(a.Name.ToLowerInvariant()) ? a.Name + " …" + last : a.Name;
     }
 
+    // a name a bank gives to every account of a sort says nothing about which one it is
+    private static readonly HashSet<string> PlainNames = new(StringComparer.OrdinalIgnoreCase) { "Girokonto", "Konto", "Extra-Konto", "Extra Konto", "Current account", "Account" };
+
+    /// <summary>
+    /// How an account is named where it stands alone, as in a sentence: a name that another account has too, or a plain one ("Girokonto"), carries the bank and the last digits, "Girokonto · Sparkasse …9012".
+    /// Where the bank is written beside it already, <see cref="Named"/> is enough.
+    /// </summary>
+    public static Func<Account, string> Alone(IReadOnlyList<Account> all)
+    {
+        var shared = all.GroupBy(a => a.Name.Trim().ToLowerInvariant()).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        return a =>
+        {
+            if (!shared.Contains(a.Name.Trim().ToLowerInvariant()) && !PlainNames.Contains(a.Name.Trim())) return a.Name;
+            var which = string.Join(' ', new[] { a.Institution.Trim(), a.IbanLast4 is { Length: > 0 } last ? "…" + last : "" }.Where(x => x.Length > 0));
+            return which.Length == 0 ? a.Name : a.Name + " · " + which;
+        };
+    }
+
     public Task<Account?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from accounts where user_id = $1 and id = $2", Read, ct, userId, id);
 
