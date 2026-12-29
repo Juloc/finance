@@ -9,7 +9,7 @@
 .fc-figures { display: flex; gap: 34px; }
 .fc-figures > div { display: grid; align-content: start; }
 .fc-figures small { color: var(--text-2); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
-.fc-figures b { font-size: 25px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-figures b { font-size: 25px; line-height: 1.2; white-space: nowrap; }
 .fc-figures span { font-size: 13px; font-weight: 700; white-space: nowrap; }
 .fc-figures .fc-more { color: var(--ok); }
 .fc-figures .fc-less, .fc-figures .fc-below b { color: var(--danger); }
@@ -63,7 +63,7 @@
 .fc-tip .fc-plus > b { color: var(--ok); }
 
 .fc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--text-2); }
-.fc-legend button { border: 0; background: none; box-shadow: none; font-weight: 400; color: inherit; font: inherit; cursor: pointer; border-radius: 99px; padding: 5px 11px; min-height: 30px; white-space: nowrap; }
+.fc-legend button { background: none; box-shadow: none; font-weight: 400; color: inherit; font: inherit; cursor: pointer; border-radius: 99px; padding: 5px 11px; min-height: 30px; white-space: nowrap; }
 .fc-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-inline-end: auto; }
 .fc-signs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--surface-2); box-shadow: var(--inset, inset 0 1px 2px rgb(0 0 0 / .16)); }
 .fc-signs button[aria-pressed=true] { background: var(--surface); color: var(--text); font-weight: 650; box-shadow: var(--raised-small); }
@@ -78,28 +78,28 @@
 /* Eingerechnet */
 .fc-play { display: grid; gap: 10px; align-content: start; }
 .fc-title { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding-inline: 14px; }
-.fc-title h2 { margin: 0; font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
-.fc-note, .fc-left p { margin: 0; padding-inline: 14px; font-size: 13px; color: var(--text-2); }
+.fc-title h2 { font-size: var(--text-s); font-weight: 600; color: var(--text-2); }
+.fc-note, .fc-left p { padding-inline: 14px; font-size: 13px; color: var(--text-2); }
 .fc-left { display: grid; gap: 6px; }
-.fc-play ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.fc-play ul { list-style: none; padding: 0; display: grid; }
 .fc-play .fc-tray { gap: 8px; padding: 9px; border-radius: 28px; background: var(--surface-2); box-shadow: var(--inset, inset 0 1px 3px rgb(0 0 0 / .16)); }
-.fc-edge { display: flex; justify-content: space-between; padding: 7px 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.fc-edge { display: flex; justify-content: space-between; padding: 7px 14px; font-weight: 650; }
 .fc-edge span { color: var(--text-2); }
 .fc-kind { position: relative; min-width: 0; border-radius: 20px; background: var(--surface); box-shadow: var(--raised-small), var(--sh); }
-.fc-kind details { margin: 0; padding: 0; }
-.fc-row { display: flex; margin: 0; align-items: center; gap: 11px; min-height: 60px; padding: 10px 76px 10px 11px; font-weight: 400; }
+.fc-kind details { padding: 0; }
+.fc-row { display: flex; align-items: center; gap: 11px; min-height: 60px; padding: 10px 76px 10px 11px; font-weight: 400; }
 .fc-add > a { border-radius: 99px; }
 .fc-kind > .switch, .fc-add { position: absolute; inset-inline-end: 11px; top: 30px; translate: 0 -50%; margin: 0; padding: 0; min-height: 0; }
 summary.fc-row { cursor: pointer; list-style: none; border-radius: 20px; }
 summary.fc-row::-webkit-details-marker { display: none; }
-.fc-row > .icon { flex: none; width: 18px; height: 18px; color: var(--text-2); transition: rotate .15s; }
+.fc-row > .icon { width: 18px; height: 18px; color: var(--text-2); transition: rotate .15s; }
 details[open] > .fc-row > .icon { rotate: 180deg; }
 .fc-name { flex: 1; min-width: 0; display: grid; }
 .fc-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-name b, .fc-tip b { font-weight: 600; }
 .fc-name small { font-size: 13px; color: var(--text-2); }
 .fc-narrow { display: none; }
-.fc-sum { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-sum { font-weight: 700; white-space: nowrap; }
 .fc-play details > ul { padding: 0 11px 8px 14px; }
 .fc-play details li { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); }
 .fc-play details li .fc-name b { font-size: 14px; }

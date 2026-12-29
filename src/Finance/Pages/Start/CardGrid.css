@@ -5,10 +5,10 @@
 .gr-card > * { min-width: 0; }
 /* what a card shows fills the height the card has: pictures grow and shrink, a list has more rows (StartPage.Rows) or scrolls, a figure stands in the middle */
 .gr-card > section, .ge-body > div > section { min-height: 0; }
-.sp-plot { flex: 1 1 auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 290px; }
+.sp-plot { flex: 1 1 auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 290px; }
 .sp-plot-l { min-height: 340px; }
 .gr-card .sp-tray li { display: grid; }
-.sp-own-plot { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sp-own-plot { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 /* a low card keeps its picture and leaves the words around it away */
 @container sp-card-high ((height < 290px) or ((height < 400px) and (width < 300px))) {
   .sp-note, .sp-flow-more { display: none; }
@@ -197,7 +197,7 @@
 .ge-card.gr-high .sp-tray:has(li:nth-child(5)) { grid-template-rows: minmax(auto, 1fr); }
 .ge-card.gr-high .fg { container-type: size; }
 .ge-card.gr-high .start-hero { --sp-spark: max(44px, calc(var(--gr-h) * 40px - 124px)); }
-.ge-card:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.ge-card:focus-visible, :is(.ge-key, .ge-size):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 /* the keys lie on the card's upper edge, so the card is seen as it is on Start */
 .ge-tools { position: absolute; z-index: 2; inset-block-start: -10px; inset-inline: 10px -8px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; pointer-events: none; }
 .ge-tools > * { pointer-events: auto; }
@@ -207,7 +207,6 @@
 .ge-size[aria-pressed="true"] { background: var(--set-in-fill); box-shadow: var(--set-in); color: var(--text); }
 .ge-key { position: relative; display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); box-shadow: var(--raised-small), var(--sh); color: var(--text); cursor: pointer; }
 .ge-key .icon { width: 17px; height: 17px; }
-:is(.ge-key, .ge-size):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .ge-add { background: var(--accent); color: var(--on-accent); }
 .ge-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; border-radius: var(--r-card); pointer-events: none; }
 .ge-body > div { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }

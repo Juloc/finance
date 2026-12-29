@@ -1,6 +1,5 @@
 /* The instalment purchases of a card: where the parts stand and their own surfaces */
 .cr { display: grid; gap: var(--s4); min-width: 0; }
-.cr > * { margin: 0; }
 
 /* two figures above the purchases, tinted so they part from the list */
 .cr-band { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
@@ -9,16 +8,15 @@
 .cr-figure { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); align-content: start; padding: var(--s4); border-radius: 24px; background: color-mix(in oklab, var(--accent) 12%, var(--surface)); }
 .cr-figure > * { grid-column: 2; min-width: 0; }
 .cr-figure > .cr-sign { grid-area: 1 / 1 / span 3; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
-.cr-say, .cr-figure small { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
-.cr-figure b { font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.cr-say, .cr-figure small, .cr-rows small { font-size: 13px; color: var(--text-2); }
+.cr-figure b { font-size: 24px; line-height: 1.25; }
 
-.cr-name { min-width: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.cr-name { min-width: 0; font-size: 15px; font-weight: 600; }
 .cr-name a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
 
 /* a row for each purchase, with a thin bar */
-.cr-rows { display: grid; gap: 6px; list-style: none; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); }
+.cr-rows { display: grid; gap: 6px; padding: 6px; border-radius: 24px; background: var(--surface-2); }
 .cr-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s4); row-gap: 4px; padding: 12px 16px; border-radius: 18px; background: var(--surface); }
-.cr-rows .cr-sum { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cr-rows .cr-sum { text-align: end; white-space: nowrap; }
 .cr-rows b.cr-sum { font-size: 15px; }
-.cr-rows small { font-size: 13px; color: var(--text-2); }
 .cr-bar { grid-column: 1 / -1; padding-block: 4px; }

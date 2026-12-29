@@ -1,18 +1,17 @@
 /* The offers of budgets (BudgetOffersPage): tokens only; the class names start with bv- */
 /* the three figures stay on top while the list is gone through; the page's colour behind them hides the rows that pass under */
 .bv-total { position: sticky; top: 0; z-index: 15; margin-inline: calc(-1 * var(--s3)); padding: var(--s3); background: var(--page-bg); }
-.bv-key { display: flex; align-items: center; margin-inline-start: auto; gap: var(--s2); margin-block: 0; color: var(--text-2); font-size: var(--text-s); }
+.bv-key { display: flex; align-items: center; margin-inline-start: auto; gap: var(--s2); color: var(--text-2); font-size: var(--text-s); }
 .bv-key::before { content: ""; width: 14px; height: 14px; border-radius: 4px; background: var(--danger); }
 
-.bv-offers, .bv-open > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.bv-offers, .bv-open > ul { list-style: none; display: grid; gap: 6px; }
 .bv-offers { padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 .bv-offers > li { position: relative; min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
-.bv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s4); min-width: 0; padding: 8px 60px 8px 16px; }
+.bv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s4); padding: 8px 60px 8px 16px; }
 .bv-who { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: 44px; cursor: pointer; }
-.bv-who > input { flex: none; }
-.bv-who > .avatar { flex: none; width: 38px; height: 38px; border-radius: 12px; }
+.bv-who > .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .bv-name { display: grid; min-width: 0; }
-.bv-name b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.bv-name b { font-weight: 600; line-height: 1.25; }
 .bv-name small { color: var(--text-2); font-size: var(--text-s); }
 .bv-amount { width: 148px; }
 /* the words of a wrong amount need more room than its figures */

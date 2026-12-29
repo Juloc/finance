@@ -1,19 +1,18 @@
 /* Aufräumen and its history: the payees that wait, the open one with the categories as keys, the proposals. Tokens only. */
 .tu-head { display: grid; gap: var(--s3); }
-.tu-count { margin: 0; }
-.tu-count b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.tu-count span { color: var(--text-2); font-size: var(--text-s); }
+.tu-count b { font-size: 28px; line-height: 1.1; }
+.tu-count span, .tu-what small, .tu-to small, .tu-card-head small { color: var(--text-2); font-size: var(--text-s); }
 .tu-ask { display: grid; gap: var(--s4); }
 .tu-part { display: grid; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
-.tu-part h3 { margin: 0; font-size: var(--text-m); font-weight: 600; }
+.tu-part h3 { font-size: var(--text-m); font-weight: 600; }
 /* each key as wide as its word needs, so that a long name stays on one line and takes the room of its neighbour */
-.tu-keys { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.tu-keys, .tu-row-keys { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .tu-key { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: min(100%, 176px); max-width: 100%; min-height: 56px; padding: 8px 12px 8px 8px; border: 1px solid transparent; border-radius: 16px; background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .tu-key:hover { border-color: color-mix(in oklab, var(--text) 24%, transparent); }
 .tu-key:active { transform: scale(.98); }
-.tu-key .avatar { flex: none; width: 38px; height: 38px; }
-.tu-key > span:last-child { display: grid; min-width: 0; }
-.tu-key b { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
+.tu-key .avatar { width: 38px; height: 38px; }
+.tu-key > span:last-child, .tu-to > span:last-child { display: grid; min-width: 0; }
+.tu-key b { font-weight: 600; line-height: 1.25; hyphens: auto; }
 .tu-key small { color: var(--text-2); font-size: var(--text-xs); }
 .tu-key.likely { border-color: var(--text); background: var(--surface); box-shadow: var(--raised-small); }
 .tu-keys.few { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(50% - var(--s2)), 1fr)); }
@@ -23,17 +22,15 @@
 .tu-other { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: 40px; }
 .tu-other > :last-child:not(.btn, h3) { flex: 0 1 auto; margin-inline-start: auto; }
 .tu-all { display: flex; align-items: center; gap: var(--s3); min-height: 32px; color: var(--text-2); font-size: var(--text-s); font-weight: 600; cursor: pointer; }
-.tu-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.tu-rows { display: grid; }
 .tu-rows li + li { border-top: 1px solid var(--line); }
 .tu-rows label { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s1) 0; cursor: pointer; }
-.tu-rows input { flex: none; }
 .tu-what { flex: 1 1 0; min-width: 0; display: grid; }
 .tu-what b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tu-what small { color: var(--text-2); font-size: var(--text-s); }
 .tu-rows .money { white-space: nowrap; }
 /* proposals as a list: the check box, who, what it is about and the keys of the row. Columns on a wide window, a tile with large keys on a phone */
 .tu-list { min-width: 0; container-type: inline-size; }
-.tu-list > ul { list-style: none; display: grid; gap: 6px; margin: 0; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
+.tu-list > ul { display: grid; gap: 6px; padding: 6px; border-radius: 24px; background: var(--surface-2); box-shadow: inset 0 1px 3px rgb(0 0 0 / .16); }
 .tu-list li { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--s3) var(--s4); padding: var(--s4); border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
 .tu-heads { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 44px; padding: 0 calc(var(--s4) + 6px) var(--s2); }
 .tu-heads > .tu-all { flex: none; }
@@ -41,10 +38,8 @@
 .tu-heads > .tu-count:last-child:not(:first-child) { text-align: end; }
 .tu-heads > .tu-count b { font-size: var(--text-l, 18px); }
 .tu-who { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: 44px; cursor: pointer; }
-.tu-who > :is(input, .avatar) { flex: none; }
-.tu-who .tu-what b { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
-.tu-who h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
-.tu-row-keys { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.tu-who .tu-what b { white-space: normal; font-weight: 600; }
+.tu-who h2 { font-size: 22px; font-weight: 600; line-height: 1.2; }
 .tu-row-keys .btn { white-space: nowrap; }
 .tu-row-keys > form { display: contents; }
 @container (min-width: 900px) {
@@ -76,20 +71,17 @@
 .tu-day { display: grid; gap: var(--s2); }
 .tu-day h2 { margin: 0; padding-inline: var(--s2); font-size: var(--text-m); font-weight: 600; }
 .tu-to { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.tu-to .avatar { flex: none; width: 34px; height: 34px; }
-.tu-to > span:last-child { display: grid; min-width: 0; }
+.tu-to .avatar { width: 34px; height: 34px; }
 .tu-to b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tu-to small { color: var(--text-2); font-size: var(--text-s); }
-.tu-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.tu-cards { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .tu-cards > li { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); scroll-margin-top: 90px; }
 .tu-cards > li > :last-child { margin-top: auto; }
 .tu-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s3); }
 label.tu-card-head { grid-template-columns: auto minmax(0, 1fr) auto; cursor: pointer; }
 label.tu-card-head > input { grid-row: 1 / span 2; }
 label.tu-card-head > small { grid-column: 2 / -1; }
-.tu-card-head b { font-weight: 600; overflow-wrap: anywhere; }
-.tu-card-head small { color: var(--text-2); font-size: var(--text-s); }
-.tu-sum { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tu-card-head b { font-weight: 600; }
+.tu-sum { white-space: nowrap; }
 /* one payee on a narrow window has the way back in its head, not the places again */
 @media (max-width: 1279px) { .tu-top.tu-asked { display: none; } }
 /* two keys in a row on a phone: a smaller mark, so that a long word stands in one line */
@@ -101,8 +93,8 @@ label.tu-card-head > small { grid-column: 2 / -1; }
 /* the merchants: the bank's texts as small tiles */
 .tu-tiles { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .tu-tiles > span { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 10px; background: var(--surface-2); font-size: var(--text-s); }
-.tu-tiles > span > span { min-width: 0; overflow-wrap: anywhere; }
-.tu-tiles small { flex: none; color: var(--text-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.tu-tiles > span > span { min-width: 0; }
+.tu-tiles small { flex: none; color: var(--text-2); font-size: var(--text-xs); }
 .tu-more { flex: 1 1 100%; min-width: 0; }
 .tu-more > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border-radius: 10px; color: var(--text-2); font-size: var(--text-s); font-weight: 600; list-style: none; cursor: pointer; }
 .tu-more > summary::-webkit-details-marker { display: none; }
@@ -118,7 +110,7 @@ label.tu-card-head > small { grid-column: 2 / -1; }
 .tu-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); }
 .tu-side { display: grid; align-content: start; gap: 2px; min-width: 0; padding: var(--s3); border-radius: 14px; background: var(--surface-2); color: var(--text); text-decoration: none; }
 .tu-side b { font-weight: 600; }
-.tu-side span { overflow-wrap: anywhere; font-size: var(--text-s); }
+.tu-side span { font-size: var(--text-s); }
 /* a long text of the bank: two lines here, all of it in the booking the tile opens and where one stands alone */
 :is(.tu-list, .tu-cards) .tu-side span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tu-side small { color: var(--ok); font-size: var(--text-s); }
