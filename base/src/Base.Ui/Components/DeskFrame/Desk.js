@@ -11,7 +11,7 @@ import { frontCookie } from './DeskFront.js';
 import { FrameKeys } from './FrameKeys.js';
 import { programBar } from './ProgramBar.js';
 import { FrameSessions } from './FrameSessions.js';
-import { frameName } from './PhoneBack.js';
+import { frameName, pageStep } from './PhoneBack.js';
 import { dragGesture } from './Drag.js';
 import { frontOf, groupEntries, strokes, resolve, closeTarget, startPlace, keptPlace, keepPlace, keyState, keyMenu, mergeOrder, dropIndex, menuTab, longestPlace } from './DeskModel.js';
 import { DeskGroupsView } from './DeskGroupsView.js';
@@ -123,6 +123,7 @@ class BDesk extends HTMLElement {
   #wid = 0;                     // the counter of the ids of this desk's windows in the taskbar's model
   #lastOpen = new WeakMap();    // window -> the time of its last request for a window (a flood of requests costs nothing more)
   #allKeys = new FrameKeys({ keyboard: navigator.keyboard, tell: (win, message) => this.#tell(win, message) });      // the keys of the program in front in full screen (base.desk.keys)
+  #canBack = new WeakMap();    // window -> what its page last said: whether it has a way back (decision 1135)
   #backs = new WeakMap();      // window -> { said: when its page last spoke of going back, spoke: it ever did, timer: the grey arrow's last wait }
   #frames = new FrameSessions();      // the sessions programs told from their frames (base.desk.session), each bound to its window: only that frame is asked about it
   #groups = null;               // the remote groups of the taskbar (DeskGroupsView.js, decision 969)
@@ -1158,12 +1159,12 @@ class BDesk extends HTMLElement {
     if (this.#appAsk(e)) return;      // on a phone too
     // the page a program shows (decision 1132): a phone keeps it for the next load
     if (e.data?.t === 'base.desk.at') { this.#standsAt(e); return; }
-    if (matchMedia(PHONE).matches) return;      // the phone's desk is for a later round
+    if (matchMedia(PHONE).matches) { this.#phoneSaid(e); return; }      // the phone's desk is for a later round: only its Back is heard
     // the window is found by the source of the message: the frame this desk made, never a name in the message
     const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow && f.contentWindow === e.source; });
     if (!win) return;
     const back = acceptBack(e, this.#frameOf(win).contentWindow, this.#originOf(win));
-    if (back) { this.#backSaid(win, back.can); return; }
+    if (back) { this.#canBack.set(win, back.can); this.#backSaid(win, back.can); return; }
     const ask = acceptAsk(e, this.#frameOf(win).contentWindow, this.#originOf(win), this.#docked(win), location.origin);
     if (!ask) return;
     if (ask.kind !== 'open' && ask.kind !== 'title') { this.#fromProgram(win, ask); return; }      // a session, its front window, the bar: these come right after one another, no pause between them
@@ -1173,6 +1174,20 @@ class BDesk extends HTMLElement {
     if (ask.kind === 'title') this.#retitle(win, ask.title);
     else this.#openUrl(win, ask.url, ask.title);
   };
+
+  #phoneSaid(e) {
+    const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow === e.source; });
+    const back = win && acceptBack(e, this.#frameOf(win).contentWindow, this.#originOf(win));
+    if (back) this.#canBack.set(win, back.can);
+  }
+
+  /** Back of the phone's navigation with <win> in front (decision 1135, PhoneBack.js pageStep): its page goes one level up. False: it has nowhere to go, and the home screen is to show. */
+  stepBack(win) {
+    const step = pageStep({ framed: !!(win && this.#frameOf(win)), can: win ? this.#canBack.get(win) : undefined });
+    if (step === 'ask') this.#tell(win, { t: 'base.desk.back' });
+    else if (step === 'history') history.back();
+    return step !== 'home';
+  }
 
   #standsAt(e) {
     if (!matchMedia(PHONE).matches) return;
