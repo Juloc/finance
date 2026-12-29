@@ -60,7 +60,7 @@ public class IndexCompareApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var page = await PageAsync(anna, $"/wealth/depots/{depot}/index{look}");
             Assert.Equal(HttpStatusCode.OK, page.Status);
-            Assert.Contains(look == "?look=b" ? "mehr · 30 % vom Eingezahlten" : "300 € mehr als der Index", page.Html);   // 10 pieces at 130 beside 10 index pieces at 100
+            Assert.Contains(look is "?look=b" or "?look=c" ? "30 % vom Eingezahlten" : "300 € mehr als der Index", page.Html);   // 10 pieces at 130 beside 10 index pieces at 100
 
         }
         Assert.Contains("300 € mehr als der Index", (await PageAsync(anna, $"/wealth/depots/{depot}")).Html);

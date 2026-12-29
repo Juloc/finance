@@ -46,7 +46,6 @@ public sealed class IndexComparePage(ReadIndexCompare read, SaveIndexChoice save
     public override void Define(PageBody page)
     {
         page.Title("index.title").Back(DepotPage.Address(_view.AccountId));
-        if (_look == "b") page.Layout("stack");
         page.Add(new Piece((ref Html h) => h.Use("p/WealthPage.css")));
         var here = Address(_view.AccountId, _look);
         if (_view.Fund is not { } fund)
@@ -66,21 +65,18 @@ public sealed class IndexComparePage(ReadIndexCompare read, SaveIndexChoice save
             page.Add(new Muted("index.disclaimer"));
             return;
         }
-        var notes = new IndexNotes(result, _view.Currency);
+        var notes = new IndexNotes(result, _view.Currency, _look == "a");
         var view = _view;
         switch (_look)
         {
             case "b":
-                page.Add(new IndexBars(view, result));
-                page.Add(new IndexTiles(view, result));
-                page.Add(notes);
-                foreach (var part in foot) page.Add(part);
+                page.Add(new Piece((ref Html h) => new ResultScreen(IndexHead.OfDifference(h, view, result), [new ResultPart("index.today", new IndexBars(view.Currency, result)) { Bare = true }], [notes, .. foot]).Write(ref h)));
                 break;
             case "c":
                 page.Add(new Piece((ref Html h) => new ResultScreen(IndexHead.OfDifference(h, view, result), [new ResultPart("index.years", new IndexYears(view.Currency, result)) { Bare = true }], [notes, .. foot]).Write(ref h)));
                 break;
             default:
-                page.Add(new Piece((ref Html h) => new ResultScreen(IndexHead.OfSides(h, view, result), [new ResultPart("index.course", new IndexCourse(view.Currency, result))], [notes, .. foot]).Write(ref h)));
+                page.Add(new Piece((ref Html h) => new ResultScreen(IndexHead.OfSides(h, view, result), [new ResultPart("index.course", new IndexCourse(view.Currency, result)) { Bare = true }], [notes, .. foot]).Write(ref h)));
                 break;
         }
         page.Add(new Muted("index.disclaimer"));
@@ -139,7 +135,7 @@ internal static class IndexHead
         var currency = view.Currency;
         return new(Sign(), h.Plain(view.Fund!.NameKey), new Piece((ref Html w) => w.T("index.from", "day", PlanText.Day(r.From))),
             new ResultFigure("index.difference", new Piece((ref Html w) => w.Text(IndexWords.Signed(w, r.Difference, currency))),
-                new Piece((ref Html w) => w.Text(IndexWords.Said(w, r, currency)))));
+                IndexWords.Share(h, r.Share) is { } share ? new Text(share) : null));
     }
 }
 
@@ -155,35 +151,21 @@ internal sealed class IndexCourse(string currency, IndexResult result) : ICompon
     }
 }
 
-/// <summary>Look b: the depot and the index as two bars, what was paid in as a line across.</summary>
-internal sealed class IndexBars(IndexView view, IndexResult result) : IComponent
+/// <summary>Look b: the depot, the index and what was paid in, a bar each, all by the same measure.</summary>
+internal sealed class IndexBars(string currency, IndexResult r) : IComponent
 {
     public void Write(ref Html h)
     {
-        var (language, currency) = (h.Texts.Language, view.Currency);
-        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8);
-        new Chart("index-bars", [ChartSeries.Keyed("index.depot") with { Cat = 6 }, ChartSeries.Keyed("index.index") with { Cat = 1 }],
-            [new Base.Ui.ChartPoint(h.Plain("index.today"), [(double)(result.Depot + result.Dividends), (double)result.Index])])
-        { Kind = ChartKind.Bars, Height = 300, Targets = [ChartTarget.Keyed("index.paid_in", (double)Math.Max(0m, result.PaidIn))], Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
-        h.Close(Tag.Section);
+        var (depot, paid) = (r.Depot + r.Dividends, Math.Max(0m, r.PaidIn));
+        var most = Math.Max(Math.Max(depot, r.Index), Math.Max(paid, 1m));
+        PartRow.Tray(ref h, [
+            Row("coins", 6, "index.depot", depot, most, r.Dividends == 0m ? null : new Piece((ref Html w) => w.T("index.with_dividends", "amount", PlanText.Whole(w, r.Dividends, currency)))),
+            Row(Sym.Chart, 1, "index.index", r.Index, most, null),
+            Row(Ic.Plus, 9, "index.paid_in", paid, most, null)]);
     }
-}
 
-/// <summary>Look b: depot, index and the difference as tiles.</summary>
-internal sealed class IndexTiles(IndexView view, IndexResult r) : IComponent
-{
-    public void Write(ref Html h)
-    {
-        var currency = view.Currency;
-        var sign = Math.Sign(decimal.Round(r.Difference, 0, MidpointRounding.AwayFromZero));
-        new FigureTiles(
-            new FigureTile("coins", 6, h.Plain("index.depot"), PlanText.Whole(h, r.Depot + r.Dividends, currency),
-                r.Dividends == 0m ? null : h.Plain("index.with_dividends").Replace("{amount}", PlanText.Whole(h, r.Dividends, currency), StringComparison.Ordinal)),
-            new FigureTile(Sym.Chart, 1, h.Plain("index.index"), PlanText.Whole(h, r.Index, currency), h.Plain(view.Fund!.NameKey)),
-            new FigureTile(sign < 0 ? Ic.Minus : Ic.Plus, sign < 0 ? 1 : 2, h.Plain("index.difference"), IndexWords.Signed(h, r.Difference, currency),
-                string.Join(" · ", new[] { sign == 0 ? null : h.Plain(sign > 0 ? "index.word_more" : "index.word_less"), IndexWords.Share(h, r.Share) }.OfType<string>()))
-            { Tone = sign == 0 ? "" : sign > 0 ? "ok" : "danger", Arrow = sign }).Write(ref h);
-    }
+    private PartRow Row(string icon, int cat, string name, decimal amount, decimal most, IComponent? sub) =>
+        new(PartRow.Tile(icon, cat), new T(name), sub, new Piece((ref Html w) => w.Text(PlanText.Whole(w, amount, currency)))) { Bar = (0, (double)(Math.Max(0m, amount) / most) * 100, cat) };
 }
 
 /// <summary>Look c: a row a year, the newest first: what the depot brought beside what the index brought, and the difference as a bar to the left or right of the middle.</summary>
@@ -216,14 +198,15 @@ internal sealed class IndexYears(string currency, IndexResult result) : ICompone
 }
 
 /// <summary>What the figures rest on, said where there is something to say: the first day, what lies before it, a sale the index could not pay, the dividends.</summary>
-internal sealed class IndexNotes(IndexResult r, string currency) : IComponent
+internal sealed class IndexNotes(IndexResult r, string currency, bool from) : IComponent
 {
     public const int Named = 5;
 
     public void Write(ref Html h)
     {
+        if (!from && r.Earlier.Count == 0 && r.Floored is null && r.Dividends == 0m) return;
         h.Open(Tag.Div); h.Class("we-index-notes"u8);
-        new Muted(new Piece((ref Html w) => w.T("index.from", "day", PlanText.Day(r.From)))).Write(ref h);
+        if (from) new Muted(new Piece((ref Html w) => w.T("index.from", "day", PlanText.Day(r.From)))).Write(ref h);
         if (r.Earlier.Count > 0)
             new Muted(new Piece((ref Html w) =>
             {
