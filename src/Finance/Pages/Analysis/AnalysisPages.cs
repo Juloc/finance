@@ -541,7 +541,8 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read) : Page
         page.Title("analysis.period_label").AddDialog(new DialogCard("analysis.period_label", back,
             [new Form("/analysis/choose/period", new HiddenField("q", _address.Segment()), new HiddenField("page", _address.Page == AnalysisAddress.FlowPage ? "flow" : ""), new HiddenField("in", _address.In ?? ""),
                 new FormGrid(new FormSelect("period", "analysis.period_label", Form, [.. AnalysisAddress.Kinds.Select(k => new Choice(k, "analysis.period." + k, Sign(k)))], _address.Period) { Dropdown = true }, from, to) { Line = true },
-                new Piece((ref Html h) => new PickManyField("accounts", "analysis.accounts_filter", Form, Picks.Accounts(in h, _accounts, on)) { Start = [.. on.Select(a => a.ToString())], NoneKey = "accounts.all_chosen" }.Write(ref h))) { Id = id, Layout = "stack" }],
+                new Piece((ref Html h) => new CheckTree("accounts", "analysis.accounts_filter", Picks.Accounts(in h, _accounts, on)) { State = Form, Selected = [.. on.Select(a => a.ToString("D"))] }.Write(ref h)),
+                new Muted("analysis.accounts_hint")) { Id = id, Layout = "stack" }],
             [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("plan.apply", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'l'));
     }
 

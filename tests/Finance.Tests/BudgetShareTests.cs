@@ -99,7 +99,7 @@ public class BudgetShareTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains($"href=\"/budgets/{budget}\"", html);
         Assert.DoesNotContain("zählen hier ganz", html);
 
-        // the choice of accounts is the field of several; the free accounts together are the usual forecast
+        // the choice of accounts is a list to tick; the free accounts together are the usual forecast
         var chooser = await p.RawGetAsync($"/forecast/choose/accounts?go=1&acc={a}&acc={b}", withCookie: true);
         Assert.Equal(HttpStatusCode.SeeOther, chooser.StatusCode);
         var to = chooser.Headers.Location!.OriginalString;

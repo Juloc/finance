@@ -181,7 +181,7 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Rea
     }
 }
 
-/// <summary>"Konten für mehrere Budgets": the active budgets to tick (all of them at first) and one choice of accounts for all of them; the message takes it back.</summary>
+/// <summary>"Konten für mehrere Budgets": the active budgets to tick (none at first), each with the accounts it has now, and one choice of accounts for all the ticked ones; the message takes it back.</summary>
 [Page(Address, FinanzenHost.Perm.Write)]
 public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, SetBudgetAccounts set, UndoBudgetAccounts undo) : Page
 {
@@ -189,14 +189,15 @@ public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, S
     private const string Ticks = "budgets", FormId = "dialog-form";
 
     private IReadOnlyList<BudgetRow> _budgets = [];
+    private BudgetsLook? _look;
     private BudgetFormChoices _offer = new([], [], null, []);
 
     public override async ValueTask Load(PageContext c)
     {
-        var r = await c.Run(read, new BudgetsQuery());
+        var r = await c.Run(read, new BudgetsQuery { ForPage = true });
         var o = await c.Run(offer, new None());
         if (!r.Ok || !o.Ok) { c.Fail((r.Error ?? o.Error)!); return; }
-        (_budgets, _offer) = ([.. r.Value.Items.Where(b => b.IsActive)], o.Value);
+        (_budgets, _look, _offer) = ([.. r.Value.Items.Where(b => b.IsActive)], r.Value.Look, o.Value);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -212,7 +213,7 @@ public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, S
         var accounts = BudgetScopeFields.ReadAccounts(form, o.Value.Accounts, [], wrong);
         var sent = form.GetAll(Ticks);
         var budgets = sent.Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Distinct().ToArray();
-        if (sent.Count == 0) wrong.Add((Ticks, Validator.Required));
+        if (sent.Count == 0) wrong.Add((Ticks, "budget.none_ticked"));
         if (wrong.Count > 0) return PageResult.From(Error.Invalid("invalid", "The request is not valid.") with { Fields = wrong.ToDictionary(x => x.Field, x => x.Code) });
         var done = await c.Run(set, new BudgetAccountsRequest(budgets, accounts));
         return done.Ok
@@ -223,10 +224,22 @@ public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, S
     public override void Define(PageBody page)
     {
         var names = _offer.Accounts.ToDictionary(a => a.Id, a => a.Name);
-        var rows = _budgets.Select(b => new CheckRow(b.Id.ToString(), null, true, b.Name,
-            b.Scope.Accounts.Count == 0 ? null : string.Join(", ", b.Scope.Accounts.Select(a => names.GetValueOrDefault(a)).Where(n => n is not null)))).ToArray();
+        var budgets = new Piece((ref Html h) =>
+        {
+            List<PickRow> rows = [];
+            foreach (var b in _budgets)
+            {
+                var sign = _look?.Signs.GetValueOrDefault(b.Id) ?? new BudgetSign(null, null);
+                rows.Add(new PickRow(b.Id.ToString(), b.Name)
+                {
+                    Icon = sign.Icon is { } icon && IconSprite.Has(icon) ? icon : "chart", Colour = BudgetPieces.Colour(b.Id, sign),
+                    Sub = b.Scope.Accounts.Count == 0 ? h.Plain("accounts.all_chosen") : string.Join(", ", b.Scope.Accounts.Select(a => names.GetValueOrDefault(a)).Where(n => n is not null)),
+                });
+            }
+            new CheckTree(Ticks, "plan.budgets", rows) { State = Form }.Write(ref h);
+        });
         page.Title("budget.many_accounts").AddDialog(new DialogCard("budget.many_accounts", "/budgets",
-            [new Form(Address, BudgetScopeFields.AccountField(Form, _offer.Accounts, _offer.UsualAccounts, []), new CheckList(Ticks, "plan.budgets", Form, rows)) { Id = FormId }], [],
+            [new Form(Address, BudgetScopeFields.AccountField(Form, _offer.Accounts, _offer.UsualAccounts, []), budgets) { Id = FormId }], [],
             [new LinkButton("/budgets", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }], 'm'));
     }
 }

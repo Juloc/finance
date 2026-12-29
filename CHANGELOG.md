@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Choosing accounts and categories on a phone: a long name is no longer broken beside its balance, "Apply" says "All accounts" when nothing is ticked, the chosen account shows its bank, and a long list scrolls
+- The category field of a budget has "New category" again; the accounts of the forecast and of Analysis are ticked right in their window
+- "Accounts for several budgets" shows which accounts each budget has now and starts with none ticked
 - What is left of a budget goes off its accounts when the forecast looks at single ones and in "Reicht nicht": by what each had in the last three periods, shown as "62 % share"
 - The window of a budget has its categories and accounts; a new one starts with the accounts most budgets have, and "Accounts for several budgets" changes many at once, with an undo
 - Accounts are chosen with the same rows everywhere: bank and last digits under the name, the balance at the end; the accounts of Analysis are one field

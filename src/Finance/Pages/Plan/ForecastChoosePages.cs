@@ -57,7 +57,7 @@ public sealed class ForecastSpanPage(TimeProvider time, ForecastService forecast
         new FormControl("to", "filtersheet.to", State, ControlKind.Date, start: Iso(Address.End(_today))).Required().Range(Iso(_today.AddDays(1)), Iso(forecast.Cap))));
 }
 
-/// <summary>The accounts the forecast begins with, the field of several accounts: ticked ones are counted; none ticked is "the accounts that are free to use" again.</summary>
+/// <summary>The accounts the forecast begins with, to tick in the window: ticked ones are counted; none ticked is "the accounts that are free to use" again, and the window says so.</summary>
 [Page("/forecast/choose/accounts", FinanzenHost.Perm.Read)]
 public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDialogPage
 {
@@ -80,8 +80,9 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDia
     {
         var on = Address.Accounts is { } chosen ? chosen.ToHashSet() : _choices.Accounts.Where(a => a.Liquid).Select(a => a.Id).ToHashSet();
         page.Title("forecast.choose_accounts").AddDialog(Dialog("forecast.choose_accounts", "/forecast/choose/accounts", "plan.apply", 'm',
-            new Piece((ref Html h) => new PickManyField("acc", "budget.scope.accounts", State, Picks.Accounts(in h, _choices.Rows, on))
-            { Start = [.. on.Select(x => x.ToString())], NoneKey = "forecast.accounts_usual", HintKey = "forecast.accounts_hint" }.Write(ref h))));
+            new Muted("forecast.accounts_hint"),
+            new Piece((ref Html h) => new CheckTree("acc", "budget.scope.accounts", Picks.Accounts(in h, _choices.Rows, on))
+            { State = State, Selected = [.. on.Select(x => x.ToString("D"))], Titled = false }.Write(ref h))));
     }
 }
 

@@ -127,6 +127,32 @@ public partial class BudgetWindowTests(FinanceApp app) : IClassFixture<FinanceAp
     }
 
     [Fact]
+    public async Task The_category_field_makes_a_new_one_and_the_other_windows_of_accounts_tick_them_right_there()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Fenster Beispiel");
+        var (food, _) = await TreeAsync(p);
+
+        var budget = await PageAsync(p, "/budgets/new");
+        Assert.Contains("data-pf-source=\"/categories/pick?many=1\"", budget);
+        Assert.Contains("data-pf-card=\"/categories/new\"", budget);
+        var rows = await PageAsync(p, "/categories/pick?many=1");
+        Assert.Contains("class=\"ck-list\"", rows);
+        Assert.Contains($"name=\"category\" value=\"{food}\"", rows);
+
+        foreach (var (url, name) in new[] { ("/forecast/choose/accounts", "acc"), ("/analysis/choose/period", "accounts") })
+        {
+            var html = await PageAsync(p, url);
+            Assert.Contains("class=\"ck-list\"", html);
+            Assert.Contains($"name=\"{name}\" value=\"{account}\"", html);
+            Assert.DoesNotContain("data-pf-open", html[html.IndexOf("class=\"ck-list\"", StringComparison.Ordinal)..]);
+            Assert.DoesNotContain("data-pf-many", html);
+            Assert.Contains("Ohne Kreuz", html);
+        }
+    }
+
+    [Fact]
     public async Task A_new_budget_starts_with_the_accounts_most_active_budgets_have()
     {
         FinanceApp.SkipIfMissing();
@@ -154,8 +180,18 @@ public partial class BudgetWindowTests(FinanceApp app) : IClassFixture<FinanceAp
         var (one, two, three) = (await BudgetAsync(p, "Eins", accounts: [b]), await BudgetAsync(p, "Zwei"), await BudgetAsync(p, "Drei", accounts: [b]));
         var foreign = await BudgetAsync(other, "Fremd");
 
+        // none is ticked at the start; every row says in its second line which accounts it has
         var html = await PageAsync(p, "/budgets/accounts");
-        Assert.Equal(new[] { one, two, three }.Order(), Ticked(html).Where(t => t.Item1 == "budgets").Select(t => Guid.Parse(t.Item2)).Order());
+        Assert.DoesNotContain(Ticked(html), t => t.Item1 == "budgets");
+        Assert.Equal(3, Regex.Matches(html, "class=\"check ck-row\"[^>]*><input[^>]*name=\"budgets\"").Count);
+        Assert.Contains("<span>Eins</span><span class=\"pf-sub\">Vorher Beispiel</span>", html);
+        Assert.Contains("<span>Zwei</span><span class=\"pf-sub\">Alle Konten</span>", html);
+        // without a ticked budget it says so and nothing changes
+        var none = await SendAsync(p, "/budgets/accounts", [("accounts", a.ToString())]);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, none.Status);
+        Assert.Contains("Kreuze mindestens ein Budget an. Es wurde nichts geändert.", WebUtility.HtmlDecode(none.Html));
+        Assert.Equal([b], await AccountsAsync(p, one));
+        Assert.Empty(await AccountsAsync(p, two));
         var refused = await SendAsync(p, "/budgets/accounts", [("budgets", one.ToString()), ("budgets", foreign.ToString()), ("accounts", a.ToString())]);
         Assert.Equal(HttpStatusCode.NotFound, refused.Status);
         Assert.Equal([b], await AccountsAsync(p, one));
