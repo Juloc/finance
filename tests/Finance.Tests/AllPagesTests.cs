@@ -37,7 +37,7 @@ public sealed partial class AllPagesTests(FinanceApp app) : IClassFixture<Financ
         foreach (Match m in Figure().Matches(html))
         {
             var name = Name().Match(m.Value).Groups[1].Value;
-            if (name.Length > 0 && !m.Value.Contains("am-in", StringComparison.Ordinal) && !m.Value.Contains("head-field", StringComparison.Ordinal) && !NoMoney.Contains(name) && !name.StartsWith("loan_", StringComparison.Ordinal))
+            if (name.Length > 0 && !m.Value.Contains("am-in", StringComparison.Ordinal) && !m.Value.Contains("head-field", StringComparison.Ordinal) && !NoMoney.Contains(name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')) && !name.StartsWith("loan_", StringComparison.Ordinal))
                 yield return $"{path}: the amount {name} is no AmountField";
         }
     }

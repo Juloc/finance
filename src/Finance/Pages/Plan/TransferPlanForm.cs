@@ -120,7 +120,7 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
             new PickField("salary", "transfer.salary", state, salaries) { Start = Start("salary"), NoneKey = "transfer.any_salary", NoneIcon = Ic.Clock },
             new FormControl("delay", "transfer.delay_field", state, ControlKind.Number, start: Start("delay")).Range("0", TransferPlanInput.MaxDelay.ToString(CultureInfo.InvariantCulture))).Class("bf-cols"));
         var monthly = new ShownWhen(state, "kind", [TransferPlan.Monthly], new FormControl("day", "transfer.day_field", state, ControlKind.Number, start: Start("day")).Range("1", "31"));
-        var weekly = new ShownWhen(state, "kind", [TransferPlan.Weekly], new FormSelect("weekday", "transfer.weekday_field", state, [.. Enumerable.Range(1, 7).Select(n => new Choice(n.ToString(CultureInfo.InvariantCulture), "transfer.weekday." + n.ToString(CultureInfo.InvariantCulture)))], Start("weekday")));
+        var weekly = new ShownWhen(state, "kind", [TransferPlan.Weekly], new FormSelect("weekday", "transfer.weekday_field", state, [.. Enumerable.Range(1, 7).Select(n => new Choice(n.ToString(CultureInfo.InvariantCulture), "transfer.weekday." + n.ToString(CultureInfo.InvariantCulture)))], Start("weekday")) { Dropdown = true });
         var once = new ShownWhen(state, "kind", [TransferPlan.Once], new FormControl("onceOn", "transfer.once_field", state, ControlKind.Date, start: Start("onceOn")));
         var span = new ShownWhen(state, "kind", [TransferPlan.Once], new El(Tag.Div,
             new FormControl("startsOn", "transfer.starts", state, ControlKind.Date, start: Start("startsOn")),
