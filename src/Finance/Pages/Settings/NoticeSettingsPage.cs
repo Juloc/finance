@@ -15,7 +15,7 @@ namespace Finance.Pages;
 /// it is told; a change saves at once and the server writes both anew. The phone itself is switched on in the settings of the base, where the link leads.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 4096)]
-public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save) : Page
+public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save, Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env) : Page
 {
     public const string Address = "/settings/notices";
     internal const string KindField = "kind", LargeField = "large", RemindField = "remind", EarlyField = "early", NearField = "owed", FormId = "notices";
@@ -65,8 +65,9 @@ public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan p
     public override void Define(PageBody page)
     {
         page.Title("notices.title").Back("/settings").Layout("stack");
+        page.Add(new DeviceCard(DevicePush.Possible(site, options, env)));
         page.Add(new NoticeParts(_s, _outlook, Form));
-        page.Add(new ActionBar(null, null, new LinkButton("/account", "notices.phone_open", ButtonKind.Primary) { IconName = Ic.Phone }) { Pill = true });
+        page.Add(new ActionBar(null, null, new LinkButton(Base.Ui.Bell.Address, "notices.inbox", ButtonKind.Primary) { IconName = Ic.Bell }, new LinkButton("/account", "notices.phone_open", ButtonKind.Quiet) { IconName = Ic.Phone }) { Pill = true });
     }
 }
 

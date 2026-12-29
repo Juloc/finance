@@ -280,7 +280,9 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     {
         var page = new ForecastGathered(a);
         var plan = await PlanAsync(sql, userId, new ForecastQuery(null, a.Accounts, null, null, null, null, true), ct, null, page);
-        return plan.AccountsOwned ? ForecastSheet.Make(plan, page, Cap) : null;
+        if (!plan.AccountsOwned) return null;
+        var sheet = ForecastSheet.Make(plan, page, Cap);
+        return a.Accounts is [var one] ? sheet with { Ahead = AccountAhead.Of(plan, page.Rows.Contracts, one) } : sheet;
     }
 
     /// <summary>The rows of the budgets with the amounts a person plays through, for the accounts looked at; the rows of the contracts stay the ones of the plan.</summary>

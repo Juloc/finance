@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it
+- "Reicht nicht" leads to the forecast of this one account: whose it is, what is on it, from which day how much is missing, and what goes off and comes in until then; "Alle Konten" leads back
+- Settings, Warnings & notifications: says on top whether this device gets notifications and switches them on there; Start has a quiet line while the device gets none
 - Start page arranged with a frame, lists search with Enter, capital income of a year, a property in detail, right figures for loan payments, own analyses
 - The page of a property says what it really cost (price and side costs), what of it is yours and how that grew year by year, what it costs a month and, when it is rented, what it brings and its yield; link its contracts under "Contracts of this property". New facts: side costs, plot, rooms; the use is a choice. Export format 9
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out

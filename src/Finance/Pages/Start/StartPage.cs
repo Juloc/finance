@@ -19,12 +19,15 @@ namespace Finance.Pages;
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 4, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time) : Page
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time,
+    Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
     private DateOnly _today;
     private bool _phone, _write, _editing, _hidden;
+    // null: no such line; else whether it stands there from the start
+    private bool? _line;
 
     // the window that puts a card together: which card ("new" or its id), what is chosen in it, what its source answers; _bare: only the window is written (the answer to a choice posted by script)
     private string _own = "";
@@ -45,6 +48,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         _phone = c.Query("device") == "phone";
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        // the line "not as a notification on this device": where push can work, until it is put away
+        _line = DevicePush.Possible(site, options, env) && c.Request.Cookies[DevicePush.LineCookie] != "0" ? c.Request.Cookies[DevicePush.StateCookie] == "off" : null;
         if (_editing && c.Query("own") is { Length: > 0 } own)
         {
             _own = own;
@@ -82,6 +87,11 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         {
             // a choice of this device, not of the person's data: a reader may make it too
             c.Request.HttpContext.Response.Cookies.Append(HiddenCookie, what == "hide" ? "1" : "", Cookies.Options(c.Request, what == "hide" ? TimeSpan.FromDays(400) : TimeSpan.Zero));
+            return PageResult.Redirect("/");
+        }
+        if (what == StartDeviceLine.Put)
+        {
+            c.Request.HttpContext.Response.Cookies.Append(DevicePush.LineCookie, "0", Cookies.Options(c.Request, TimeSpan.FromDays(400)));
             return PageResult.Redirect("/");
         }
         if (what is "own" or "own-apply") return await Window(c, form, what == "own-apply");
@@ -336,7 +346,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
             BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, w.Width == 1, BoardLayout.Setting(w, "parts") == "open", dom) : new Card(null, new Muted("start.free_none")),
             BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, w.Width == 1) : new Card(null, new Muted("start.owed_none")),
-            "important" => new StartImportant(_answer, board, amounts, Rows(w), w.Title),
+            "important" => new StartImportant(_answer, board, amounts, Rows(w), w.Title) { DeviceLine = _editing ? null : _line },
             "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom, room),
             "budgets" => new StartBudgets(board, amounts, Rows(w), w.Title),
             "categories" => new StartCategories(board, amounts, Rows(w), w.Title),
@@ -345,7 +355,8 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
             "accounts" => new StartAccounts(board, amounts, Rows(w), w.Title),
             "goals" => new StartGoals(board, amounts, Rows(w), w.Title),
             "available" => new StartHero(_answer, amounts),
-            "hints" => new StartHintChips(_answer.Hints, amounts, Rows(w)),
+            // the line stands under the first warnings only: under the chips where there is no "Wichtig"
+            "hints" => new StartHintChips(_answer.Hints, amounts, Rows(w)) { DeviceLine = _editing || _answer.Cards.Pc.Concat(_answer.Cards.Phone).Any(x => x.Kind == "important") ? null : _line },
             OwnCard.Kind => new StartOwn(w, board, amounts, "start-own-" + dom) { Room = room },
             "month" => new StartMonth(_answer, _today, amounts, w.Title),
             "upcoming" => new StartNext(_answer, _today, amounts, Rows(w), Number(w, "days"), w.Title),
