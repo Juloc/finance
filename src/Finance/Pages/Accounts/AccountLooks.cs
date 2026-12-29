@@ -11,7 +11,7 @@ internal static class AccountLooks
 {
     public const string Css = "p/AccountLooks.css";
 
-    private static readonly (string Key, int Cat, string Icon)[] Purposes = [("current", 3, "wallet"), ("savings", 6, "piggy"), ("debts", 0, "card"), ("depots", 7, "chart")];
+    private static readonly string[] Purposes = ["current", "savings", "debts", "depots"];
 
     public static string Purpose(string kind) => kind switch { "savings" => "savings", "credit_card" or "loan" => "debts", "depot" => "depots", _ => "current" };
 
@@ -26,29 +26,37 @@ internal static class AccountLooks
         h.Close(Tag.Div);
     }
 
-    // the share of a group is that of its sum among the sums above zero, in the first currency of the whole
+    /// <summary>What all accounts of a group hold, counted or not.</summary>
+    private static IReadOnlyList<Standing> Held(IEnumerable<AccountDto> rows) => Standing.Sum([.. rows.SelectMany(a =>
+        a.Kind != "depot" ? a.Standings : a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : [])]);
+
+    // the share of a group is that of all the money shown, in its first currency
     private static double[] Shares(IReadOnlyList<IReadOnlyList<AccountDto>> groups)
     {
-        var currency = AccountList.Sum(groups.SelectMany(g => g)).FirstOrDefault()?.Currency;
-        var sums = groups.Select(g => Math.Max(0, AccountList.Sum(g).Where(s => s.Currency == currency).Sum(s => s.Booked))).ToList();
+        var currency = Held(groups.SelectMany(g => g)).FirstOrDefault()?.Currency;
+        var sums = groups.Select(g => Math.Max(0, Held(g).Where(s => s.Currency == currency).Sum(s => s.Booked))).ToList();
         var all = sums.Sum();
         return [.. sums.Select(s => all == 0 ? 0 : (double)(s / all * 100))];
     }
 
-    private static string Total(ref Html h, IReadOnlyList<AccountDto> rows)
+    /// <summary>The sum of a group as the figure on top counts it; where none of it counts, all it holds, quiet, with those words under it.</summary>
+    private static void Total(ref Html h, IReadOnlyList<AccountDto> rows)
     {
-        var sums = AccountList.Sum(rows);
+        var counted = rows.Any(a => a.InSum);
+        var sums = counted ? AccountList.Sum(rows) : Held(rows);
         var held = sums.Where(s => s.Booked != 0m).ToList();
         var parts = new List<string>();
         foreach (var s in held.Count > 0 ? held : sums.Take(1).ToList()) parts.Add(AccountCards.Sum(ref h, s.Booked, s.Currency));
-        // nothing in the group counts toward the figure on top: said in words, never left empty
-        return parts.Count > 0 ? string.Join(" · ", parts) : h.Plain("accounts.card.left_out");
+        h.Open(Tag.Span); h.Class("lk-sum"u8); if (!counted) h.Class("muted"u8);
+        h.Text(parts.Count > 0 ? string.Join(" · ", parts) : "–");
+        if (!counted) { h.Open(Tag.Small); h.T("accounts.card.left_out"); h.Close(Tag.Small); }
+        h.Close(Tag.Span);
     }
 
-    private static void Bar(ref Html h, double share, int cat)
+    private static void Bar(ref Html h, double share)
     {
         h.Open(Tag.Div); h.Class("lk-share"u8);
-        new Meter(share, 100.0) { Cat = cat, Bare = true, MinPercent = 0 }.Write(ref h);
+        new Meter(share, 100.0) { Bare = true, MinPercent = 0 }.Write(ref h);
         h.Open(Tag.Span); h.Text(Math.Round(share).ToString("0", CultureInfo.InvariantCulture) + " %"); h.Close(Tag.Span);
         h.Close(Tag.Div);
     }
@@ -66,7 +74,7 @@ internal static class AccountLooks
         h.Open(Tag.Th); h.T("accounts.lk_account"); h.Close(Tag.Th);
         h.Open(Tag.Th); h.Class("lk-kind"u8); h.T("accounts.lk_kind"); h.Close(Tag.Th);
         h.Open(Tag.Th); h.T("accounts.lk_balance"); h.Close(Tag.Th);
-        if (write) { h.Open(Tag.Th); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("accounts.counts"); h.Close(Tag.Span); h.Close(Tag.Th); }
+        if (write) { h.Open(Tag.Th); h.T("accounts.lk_counts"); h.Close(Tag.Th); }
         h.Close(Tag.Tr); h.Close(Tag.Thead);
         for (var i = 0; i < groups.Count; i++)
         {
@@ -74,15 +82,17 @@ internal static class AccountLooks
             var name = bank.Length > 0 ? bank : h.Plain(rows.All(a => a.Kind == "depot") ? "accounts.list.depots" : "accounts.list.no_bank");
             h.Open(Tag.Tbody);
             h.Open(Tag.Tr); h.Class("lk-bank"u8);
-            h.Open(Tag.Th); h.Set(Attr.Of("colspan"), "2");
+            h.Open(Tag.Th);
             h.Open(Tag.Div); h.Class("lk-head"u8);
             if (bank.Length > 0) AccountMark.Bank(bank, pictures).Write(ref h);
             h.Open(Tag.Span); h.Class("lk-bankname"u8); h.Text(name); h.Close(Tag.Span);
             if (rows.Select(a => a.Bank).FirstOrDefault(b => b is not null && BankConcern.Of(b, now) is not null) is { } bad) BankConcern.Of(bad, now)!.Value.Tag().Write(ref h);
             h.Close(Tag.Div);
-            Bar(ref h, shares[i], 3);
+            Bar(ref h, shares[i]);
             h.Close(Tag.Th);
-            h.Open(Tag.Td); h.Set(Attr.Of("colspan"), write ? "2" : "1"); h.Text(Total(ref h, rows)); h.Close(Tag.Td);
+            h.Open(Tag.Td); h.Class("lk-kind"u8); h.Close(Tag.Td);
+            h.Open(Tag.Td); Total(ref h, rows); h.Close(Tag.Td);
+            if (write) { h.Open(Tag.Td); h.Close(Tag.Td); }
             h.Close(Tag.Tr);
             foreach (var a in rows) Line(ref h, a, faces[a.Id], write, pictures, action);
             h.Close(Tag.Tbody);
@@ -95,13 +105,16 @@ internal static class AccountLooks
     {
         h.Open(Tag.Tr);
         h.Open(Tag.Td);
-        h.Open(Tag.Div); h.Class("lk-head"u8);
+        // the sign, and beside it the name with everything said about the account under the name
+        h.Open(Tag.Div); h.Class("lk-cell"u8);
         new AccountMark(face, pictures).Write(ref h);
+        h.Open(Tag.Div);
         h.Open(Tag.A); h.Set(Attr.Href, a.Kind == "depot" ? DepotPage.Address(a.Id) : AccountLinks.Page(a.Id)); h.Text(face.Name); h.Close(Tag.A);
-        if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("muted"u8); h.Text("…" + last); h.Close(Tag.Span); }
+        if (a.IbanLast4 is { } last) { h.Open(Tag.Small); h.Text("…" + last); h.Close(Tag.Small); }
+        if (a.Standings.Count > 0 && a.Standings[0].NotedCount > 0) { h.Open(Tag.Small); h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0])); h.Close(Tag.Small); }
+        if (!a.InSum && !write) { h.Open(Tag.Small); h.T("accounts.card.left_out"); h.Close(Tag.Small); }
         h.Close(Tag.Div);
-        if (a.Standings.Count > 0 && a.Standings[0].NotedCount > 0) { h.Open(Tag.Div); h.Class("muted"u8); h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0])); h.Close(Tag.Div); }
-        if (!a.InSum && !write) { h.Open(Tag.Div); h.Class("muted"u8); h.T("accounts.card.left_out"); h.Close(Tag.Div); }
+        h.Close(Tag.Div);
         h.Close(Tag.Td);
         h.Open(Tag.Td); h.Class("lk-kind"u8); h.T("kind." + a.Kind); h.Close(Tag.Td);
         h.Open(Tag.Td);
@@ -127,7 +140,7 @@ internal static class AccountLooks
 
     private static void ByPurpose(ref Html h, IReadOnlyList<AccountDto> accounts, IReadOnlyDictionary<Guid, AccountFace> faces, bool write, BankPictures pictures, string action)
     {
-        var groups = Purposes.Select(p => (p.Key, p.Cat, p.Icon, Rows: (IReadOnlyList<AccountDto>)[.. accounts.Where(a => Purpose(a.Kind) == p.Key)])).Where(g => g.Rows.Count > 0).ToList();
+        var groups = Purposes.Select(key => (Key: key, Rows: (IReadOnlyList<AccountDto>)[.. accounts.Where(a => Purpose(a.Kind) == key)])).Where(g => g.Rows.Count > 0).ToList();
         var shares = Shares([.. groups.Select(g => g.Rows)]);
         var list = new AccountList(accounts, write, pictures) { Action = action };
         h.Use(AccountCards.Css);
@@ -135,8 +148,8 @@ internal static class AccountLooks
         {
             var g = groups[i];
             h.Open(Tag.Section); h.Class("stack"u8); h.Class("s"u8);
-            h.Open(Tag.H2); h.Class("lk-purpose"u8); h.Open(Tag.Span); h.T("accounts.lk_" + g.Key); h.Close(Tag.Span); h.Open(Tag.B); h.Text(Total(ref h, g.Rows)); h.Close(Tag.B); h.Close(Tag.H2);
-            Bar(ref h, shares[i], g.Cat);
+            h.Open(Tag.H2); h.Class("lk-purpose"u8); h.Open(Tag.Span); h.T("accounts.lk_" + g.Key); h.Close(Tag.Span); h.Open(Tag.B); Total(ref h, g.Rows); h.Close(Tag.B); h.Close(Tag.H2);
+            if (g.Key != "debts") Bar(ref h, shares[i]);
             PartRow.Tray(ref h, g.Rows.Select(a => list.Row(a, faces[a.Id], new AccountMark(faces[a.Id], pictures))));
             h.Close(Tag.Section);
         }

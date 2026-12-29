@@ -65,29 +65,45 @@ internal static class WealthLooks
     {
         var view = w.View;
         var points = view.History.Points.Select(p => new ChartPoint(p.Day, Number(p.Total), null, !p.Measured)).ToArray();
+        var marks = Marks(h, view);
         new PlanChart(points, int.MaxValue, points.Length > 0 ? points[0].Day : view.From, null, view.History.Currency, "wealth.history", false, new ChartWords("wealth.chart_summary"))
-            { Cat = 6, Strong = true, Marks = Marks(h, view) }.Write(ref h);
+            { Cat = 6, Strong = true, Marks = [.. marks.Select((m, i) => (m.Point, (i + 1).ToString(CultureInfo.InvariantCulture)))] }.Write(ref h);
+        if (marks.Count == 0) return;
+        List<PartRow> rows = [];
+        for (var i = 0; i < marks.Count; i++)
+        {
+            var m = marks[i];
+            var day = h.Plain("wealth.lk_day").Replace("{day}", m.Day.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                .Replace("{month}", h.Plain("booking.month." + m.Day.Month.ToString(CultureInfo.InvariantCulture)), StringComparison.Ordinal);
+            if (m.Day.Year != view.History.Points[^1].Day.Year) day += " " + m.Day.Year.ToString(CultureInfo.InvariantCulture);
+            var number = (i + 1).ToString(CultureInfo.InvariantCulture);
+            rows.Add(new PartRow(null, new Text(number + " · " + day + " · " + m.Word), null, new Text(Signed(h, m.Jump, view.History.Currency))) { Href = m.Href });
+        }
+        PartRow.Tray(ref h, rows);
     }
 
-    /// <summary>The steps of the line that come from one thing: a loan that begins or was entered, a value that was stated. The largest jumps, at most <see cref="MostMarks"/>.</summary>
-    internal static IReadOnlyList<(DateOnly Day, string Word)> Marks(in Html h, WealthView view)
+    /// <summary>A step of the line: the day it happened, the day of the line it shows on, what it was, where it leads and by how much the line moved.</summary>
+    internal sealed record Mark(DateOnly Day, DateOnly Point, string Word, string Href, decimal Jump);
+
+    /// <summary>The steps of the line that come from one thing: a loan that begins or was entered, a value that was stated. The largest jumps, at most <see cref="MostMarks"/>, in the order of their days.</summary>
+    internal static IReadOnlyList<Mark> Marks(in Html h, WealthView view)
     {
         var points = view.History.Points.Where(p => p.Total is not null).Select(p => (p.Day, Total: PlanText.Num(p.Total!))).ToList();
         if (points.Count < 2) return [];
         var events = view.History.Starts.Concat(view.History.Computed).Where(s => s.Kind is "asset" or "loan").Select(s => (s.Id, s.Day, s.Kind, s.Name))
             .Concat(view.Assets.Where(a => a.InNetWorth && a.Value is not null).Select(a => (a.Id, Day: a.Value!.ValuedOn, Kind: "asset", a.Name)));
-        List<(DateOnly Day, string Word, decimal Jump)> found = [];
+        List<Mark> found = [];
         foreach (var e in events)
         {
             var at = points.FindIndex(p => p.Day >= e.Day);
             if (at <= 0) continue;
-            var jump = Math.Abs(points[at].Total - points[at - 1].Total);
-            var name = e.Name.Length > 18 ? e.Name[..17] + "…" : e.Name;
-            var word = h.Plain(e.Kind == "loan" ? "wealth.lk_loan" : "wealth.lk_value").Replace("{name}", name, StringComparison.Ordinal);
-            if (jump > 0 && found.All(f => f.Day != points[at].Day)) found.Add((points[at].Day, word, jump));
+            var jump = points[at].Total - points[at - 1].Total;
+            var word = h.Plain(e.Kind == "loan" ? "wealth.lk_loan" : "wealth.lk_value").Replace("{name}", e.Name, StringComparison.Ordinal);
+            var href = (e.Kind == "loan" ? "/wealth/loans/" : "/wealth/assets/") + e.Id.ToString("D");
+            if (jump != 0 && found.All(f => f.Point != points[at].Day)) found.Add(new(e.Day, points[at].Day, word, href, jump));
         }
         var height = points.Max(p => p.Total) - points.Min(p => p.Total);
-        return [.. found.Where(f => f.Jump * 20 >= height).OrderByDescending(f => f.Jump).Take(MostMarks).Select(f => (f.Day, f.Word))];
+        return [.. found.Where(f => Math.Abs(f.Jump) * 20 >= height).OrderByDescending(f => Math.Abs(f.Jump)).Take(MostMarks).OrderBy(f => f.Point)];
     }
 
     // ----- B: what it is made of -----
@@ -149,14 +165,20 @@ internal static class WealthLooks
         h.Close(Tag.Div);
         h.Close(Tag.Figure);
 
-        // the four sums as keys: each shows or hides its part
-        var keys = new List<Chip>();
+        // the four sums as quiet keys with the colour of their part: each shows or hides it
+        h.Open(Tag.Div); h.Class("lk-keys"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "wealth.lk_parts");
         foreach (var g in w.Groups)
         {
-            var next = off.Contains(g.Key) ? off.Where(x => x != g.Key) : off.Append(g.Key);
-            keys.Add(new Chip(Address(w.View.Range, w.Look, string.Join(',', next), null), null, !off.Contains(g.Key), h.Plain(g.Title) + " " + PlanText.Whole(h, g.Sum, w.View.Today.Currency), g.Icon, Cat: g.Cat));
+            var on = !off.Contains(g.Key);
+            var next = on ? off.Append(g.Key) : off.Where(x => x != g.Key);
+            h.Open(Tag.A); h.Class("lk-key"u8); h.Class("cat-" + g.Cat.ToString(CultureInfo.InvariantCulture)); if (on) h.Set(Attr.AriaCurrent, "true"); else h.Class("off"u8);
+            h.Set(Attr.Href, Address(w.View.Range, w.Look, string.Join(',', next), null));
+            h.Open(Tag.I); h.Close(Tag.I);
+            h.Open(Tag.Span); h.T(g.Title); h.Close(Tag.Span);
+            h.Open(Tag.B); h.Text(PlanText.Whole(h, g.Sum, w.View.Today.Currency)); h.Close(Tag.B);
+            h.Close(Tag.A);
         }
-        new Chips("wealth.lk_parts", [.. keys]) { Wrap = true }.Write(ref h);
+        h.Close(Tag.Div);
     }
 
     // ----- C: what changed -----
@@ -211,7 +233,16 @@ internal static class WealthLooks
         }
         h.Open(Tag.Rect); h.Class("lk-zero"u8); h.Set(Attr.X, "0"); h.Set(Attr.Width, "100%"); h.Set(Attr.Y, Percent(Math.Min(zero, 99.6))); h.Set(Attr.Height, "1"); h.Close(Tag.Rect);
         h.Close(Tag.Svg);
-        h.Open(Tag.Div); h.Class("lk-ends"u8); h.Open(Tag.Span); h.Text(Word(h, months[0].Month)); h.Close(Tag.Span); h.Open(Tag.Span); h.Text(Word(h, months[^1].Month)); h.Close(Tag.Span); h.Close(Tag.Div);
+        // a label every second or third month, more sparsely for years, the last one always
+        var every = months.Count <= 12 ? 3 : (months.Count + 5) / 6;
+        h.Open(Tag.Svg); h.Class("lk-axis"u8); h.Set(Attr.AriaHidden, "true"); h.Set(Attr.Focusable, "false");
+        for (var i = (months.Count - 1) % every; i < months.Count; i += every)
+        {
+            var d = months[i].Month;
+            h.Open(Tag.SvgText); h.Set(Attr.X, Percent((i + .5) * slot)); h.Set(Attr.Y, "14"); h.Set(Attr.Of("text-anchor"), i == months.Count - 1 ? "end" : i == 0 ? "start" : "middle");
+            h.Text(d.ToString("MM.yy", CultureInfo.InvariantCulture)); h.Close(Tag.SvgText);
+        }
+        h.Close(Tag.Svg);
 
         h.Open(Tag.Div); h.Set(Attr.Id, "moved"); h.Class("stack"u8); h.Class("s"u8);
         h.Open(Tag.H2); h.Text(Word(h, chosen.Month) + ": " + (chosen.Change is { } total ? Signed(h, total, currency) : "–")); h.Close(Tag.H2);

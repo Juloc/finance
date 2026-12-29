@@ -202,7 +202,10 @@ internal static class LoanParts
     }
 
     /// <summary>"Mehr zahlen": an amount and a day, the answer in words and figures, and the key that plans it as a payment.</summary>
-    internal static ResultPart More(LoanView v, FormState state)
+    internal static ResultPart More(LoanView v, FormState state) => new("loan.extra", [.. MoreParts(v, state)]);
+
+    /// <summary>What <see cref="More"/> is made of, for a place that has its card already.</summary>
+    internal static List<IComponent> MoreParts(LoanView v, FormState state)
     {
         var cur = v.Loan.Currency;
         var day = v.ExtraOn.Length > 0 ? v.ExtraOn : v.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -238,7 +241,7 @@ internal static class LoanParts
                         new KeyRow(new Button("loan.extra_plan", ButtonKind.Neutral) { IconName = Ic.Calendar })]).Write(ref h);
                 }));
         }
-        return new ResultPart("loan.extra", [.. inner]);
+        return inner;
     }
 
     /// <summary>

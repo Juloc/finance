@@ -25,9 +25,13 @@ internal static class LoanLooks
         Head(v).Write(ref h);
         if (v.HasPlan && v.Overview!.PaymentsLeft > 0)
         {
-            h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
-            Course(ref h, v);
-            More(v, state).Write(ref h);
+            // one card: the picture, and beside it on a wide window what can be tried; a legend only when there is a second line
+            h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("lk-whatif"u8); if (v.Effect is null) h.Class("lk-one"u8);
+            h.Open(Tag.Div); Course(ref h, v); h.Close(Tag.Div);
+            h.Open(Tag.Div); h.Class("stack"u8); h.Class("s"u8);
+            h.Open(Tag.H2); h.T("loan.extra"); h.Close(Tag.H2);
+            foreach (var part in MoreParts(v, state)) part.Write(ref h);
+            h.Close(Tag.Div);
             h.Close(Tag.Section);
         }
         if (v.HasPlan && v.Overview!.Payments.Count > 0) Table(ref h, v);
@@ -55,7 +59,7 @@ internal static class LoanLooks
         var done = open is 0;
         var paid = Paid(v);
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("lk-ring-card"u8);
-        h.Open(Tag.Div); h.Class("lk-ring"u8);
+        h.Open(Tag.Div); h.Class("lk-ring"u8); h.Class("cat-" + PrincipalCat.ToString(CultureInfo.InvariantCulture));
         var share = paid is { } p && v.Borrowed is { } all ? (double)(p / all * 100) : done ? 100 : 0;
         h.Open(Tag.Svg); h.Set(Attr.Viewbox, "0 0 120 120"); h.Set(Attr.AriaHidden, "true"); h.Set(Attr.Focusable, "false");
         Arc(ref h, "lk-ring-rest", 100);
@@ -97,14 +101,22 @@ internal static class LoanLooks
 
     private static decimal? Paid(LoanView v) => v.Loan.Kind != "overdraft" && v.Borrowed is { } borrowed and > 0 && v.Open is { } owed && owed <= borrowed ? borrowed - owed : null;
 
-    /// <summary>The way: a step a year, the quarters of what is borrowed with their month, and today.</summary>
+    /// <summary>How many years after the running one stand on the way before the rest folds.</summary>
+    private const int NextYears = 4;
+
+    // the line and its dot at the left of a step
+    private static Piece Dot(string state) => new((ref Html h) => { h.Open(Tag.Span); h.Class("lk-dot"u8); h.Class(state); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span); });
+
+    /// <summary>The way in one tray: a step a year up to four after today, the quarters of what is borrowed with their month, today, and the years after folded under one row.</summary>
     private static void Steps(ref Html h, LoanView v)
     {
         var (o, cur) = (v.Overview!, v.Loan.Currency);
-        var years = Years(o);
         var all = o.Payments.Count <= AllFold;
-        List<(DateOnly At, int Order, string Css, PartRow Row)> steps = [];
-        foreach (var y in years)
+        var last = v.Today.Year + NextYears;
+        List<(DateOnly At, int Order, PartRow Row)> steps = [];
+        List<PartRow> later = [];
+        var (laterLeft, laterOpen) = (0m, false);
+        foreach (var y in Years(o))
         {
             var open = v.Year == y.Year;
             IComponent? months = null;
@@ -118,28 +130,27 @@ internal static class LoanLooks
                 months = PartRow.Rows(list);
             }
             var state = y.Year < v.Today.Year ? "lk-past" : y.Year > v.Today.Year ? "lk-next" : "lk-now";
-            var row = new PartRow(PartRow.Tile(state == "lk-past" ? Ic.Check : Ic.Calendar, state == "lk-past" ? 3 : 0), new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
+            var row = new PartRow(Dot(state), new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
                 new Text(PlanText.Together(Fill(h.Plain("loan.year_line"), ("interest", PlanText.Whole(h, y.Interest, cur)), ("principal", PlanText.Whole(h, y.Principal, cur))))),
                 new Text(Fill(h.Plain("booking.split_rest"), ("amount", PlanText.Whole(h, y.Left, cur)))))
             { Body = months, Open = open, Href = months is null ? v.Kept(v.Here + "?year=" + y.Year.ToString(CultureInfo.InvariantCulture) + "#" + PlanId) : null };
-            steps.Add((new DateOnly(y.Year, 1, 1), 0, state, row));
+            if (y.Year <= last) steps.Add((new DateOnly(y.Year, 1, 1), 0, row));
+            else { later.Add(row); laterLeft = y.Left; laterOpen |= open; }
         }
+        if (later.Count > 0)
+            steps.Add((new DateOnly(last + 1, 1, 1), 0, new PartRow(Dot("lk-next"), new Text(Fill(h.Plain(later.Count == 1 ? "loan.years_more_one" : "loan.years_more_n"), ("n", later.Count.ToString(CultureInfo.InvariantCulture)))), null,
+                new Text(Fill(h.Plain("booking.split_rest"), ("amount", PlanText.Whole(h, laterLeft, cur))))) { Body = PartRow.Rows(later), Open = laterOpen }));
         if (v.Borrowed is { } borrowed and > 0 && v.Loan.Kind != "overdraft")
         {
             foreach (var quarter in new[] { 25, 50, 75 })
                 if (o.Payments.FirstOrDefault(p => (borrowed - p.Row.Remaining) * 100 >= borrowed * quarter) is { } at)
-                    steps.Add((at.Row.Day, 1, "lk-mark", new PartRow(PartRow.Tile("flag", 2), new Text(Fill(h.Plain("loan.lk_quarter"), ("n", quarter.ToString(CultureInfo.InvariantCulture)))), new Text(Month(h, at.Row.Day)))));
+                    steps.Add((at.Row.Day, 1, new PartRow(Dot("lk-mark"), new Text(Fill(h.Plain("loan.lk_quarter"), ("n", quarter.ToString(CultureInfo.InvariantCulture)))), new Text(Month(h, at.Row.Day)))));
             if (Paid(v) is { } paid)
-                steps.Add((v.Today, 2, "lk-today", new PartRow(PartRow.Tile(Ic.Right, 6), new T("loan.lk_today"), new Text(Fill(h.Plain("loan.lk_share"), ("n", Math.Floor(paid * 100 / borrowed).ToString("0", CultureInfo.InvariantCulture)))), new Text(Fill(h.Plain("booking.split_rest"), ("amount", PlanText.Whole(h, v.Open!.Value, cur)))))));
+                steps.Add((v.Today, 2, new PartRow(Dot("lk-today"), new T("loan.lk_today"), new Text(Fill(h.Plain("loan.lk_share"), ("n", Math.Floor(paid * 100 / borrowed).ToString("0", CultureInfo.InvariantCulture)))), new Text(Fill(h.Plain("booking.split_rest"), ("amount", PlanText.Whole(h, v.Open!.Value, cur)))))));
         }
-        h.Open(Tag.Ol); h.Class("lk-way"u8); h.Set(Attr.Id, PlanId);
-        foreach (var step in steps.OrderBy(s => s.At).ThenBy(s => s.Order))
-        {
-            h.Open(Tag.Li); h.Class(step.Css);
-            PartRow.Tray(ref h, [step.Row]);
-            h.Close(Tag.Li);
-        }
-        h.Close(Tag.Ol);
+        h.Open(Tag.Div); h.Class("lk-way"u8); h.Set(Attr.Id, PlanId);
+        PartRow.Tray(ref h, steps.OrderBy(s => s.At).ThenBy(s => s.Order).Select(s => s.Row));
+        h.Close(Tag.Div);
     }
 
     /// <summary>The debt from today to the end, and with more paid as a second line.</summary>

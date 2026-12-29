@@ -5,14 +5,28 @@
 .lk-ring svg { display: block; width: 100%; transform: rotate(-90deg); }
 .lk-ring circle { fill: none; stroke-width: 12px; }
 .lk-ring-rest { stroke: var(--surface-2); }
-.lk-ring-paid { stroke: var(--ok); stroke-linecap: round; }
+.lk-ring-paid { stroke: var(--cat); stroke-linecap: round; }
 .lk-ring-mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .lk-ring-mid b { font-size: 24px; }
-.lk-way { display: grid; gap: var(--s2); margin: 0; padding: 0 0 0 var(--s4); list-style: none; }
-.lk-way li { position: relative; min-width: 0; }
-.lk-way li::before { content: ""; position: absolute; left: calc(var(--s3) * -1); top: 0; bottom: calc(var(--s2) * -1); border-left: 3px solid var(--text-3); }
-.lk-way li.lk-past::before { border-color: var(--ok); }
-.lk-way li.lk-today::before { border-color: var(--accent); }
+@media (max-width: 599px) {
+  .lk-ring { width: 180px; }
+  .lk-ring-mid b { font-size: var(--text-l); }
+  .lk-way { font-size: var(--text-s); }
+}
+/* the way: a line with a dot at every step */
+.lk-dot { position: relative; display: block; flex: none; width: 14px; height: 14px; border-radius: var(--r-full); background: var(--text-3); }
+.lk-dot::before, .lk-dot::after { content: ""; position: absolute; left: 6px; height: 28px; border-left: 2px solid var(--text-3); }
+.lk-dot::before { bottom: 100%; }
+.lk-dot::after { top: 100%; }
+.lk-dot.lk-past { background: var(--ok); }
+.lk-dot.lk-now, .lk-dot.lk-today { background: var(--accent); }
+.lk-dot.lk-mark { background: var(--surface); border: 3px solid var(--accent); box-sizing: border-box; }
+/* "what if": the picture and the form in one card */
+.lk-whatif { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); }
+.lk-whatif h2 { margin: 0; font-size: var(--text-l); }
+.lk-whatif .panel.chart { margin: 0; padding: 0; background: none; box-shadow: none; }
+.lk-whatif.lk-one .ch-legend { display: none; }
+@media (min-width: 1100px) { .lk-whatif { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; } }
 .lk-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .lk-table :is(th, td) { padding: var(--s2) var(--s1); text-align: right; border-bottom: 1px solid var(--surface-2); }
 .lk-table tr > :first-child { text-align: left; }

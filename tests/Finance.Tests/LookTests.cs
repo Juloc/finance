@@ -39,7 +39,7 @@ public class LookTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             Assert.Contains($"/wealth/loans/{id}?look={look}", choose);
             var page = await HtmlAsync(p, $"/wealth/loans/{id}?look={look}");
-            foreach (var figure in new[] { "1.000 € offen", "200 € von 1.200 € getilgt", "Zurück zur Auswahl", $"/wealth/loans/{id}/edit?look={look}" }) Assert.Contains(figure, page);
+            foreach (var figure in new[] { "1.000 € offen", "200 € von 1.200 € getilgt", "Auswahl", $"/wealth/loans/{id}/edit?look={look}" }) Assert.Contains(figure, page);
             // 500 once today: the same answer in every look
             Assert.Contains("5 Monate früher fertig, 43,43 € weniger Zinsen", await HtmlAsync(p, $"/wealth/loans/{id}?look={look}&extra=500&on={Iso(Today)}"));
         }

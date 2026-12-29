@@ -3,8 +3,14 @@
 .lk-accounts :is(th, td) { padding: var(--s2) var(--s1); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--surface-2); overflow-wrap: anywhere; }
 .lk-accounts td:nth-child(3), .lk-accounts thead th:nth-child(3), .lk-accounts .lk-bank td { text-align: right; white-space: nowrap; }
 .lk-accounts .lk-bank :is(th, td) { background: var(--surface-2); font-weight: 600; }
+.lk-accounts a { color: inherit; text-decoration: none; font-weight: 600; }
+.lk-accounts small { display: block; color: var(--text-2); font-size: var(--text-s); font-weight: 400; }
 .lk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
-.lk-share { display: flex; align-items: center; gap: var(--s2); max-width: 24rem; font-weight: 400; color: var(--text-2); font-size: var(--text-s); }
+.lk-cell { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s2); }
+.lk-sum small { display: block; font-size: var(--text-s); font-weight: 400; }
+.lk-share { display: flex; align-items: center; gap: var(--s2); max-width: 24rem; margin-top: var(--s1); font-weight: 400; color: var(--text-2); font-size: var(--text-s); }
 .lk-share > :first-child { flex: 1; }
+.lk-share .meter { height: 6px; }
 .lk-purpose { display: flex; justify-content: space-between; gap: var(--s3); margin: 0; padding: 0 var(--s2); font-size: var(--text-l); }
+.lk-purpose > b { text-align: right; }
 @media (max-width: 599px) { .lk-kind { display: none; } .lk-accounts { font-size: var(--text-s); } }
