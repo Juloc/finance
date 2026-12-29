@@ -56,13 +56,9 @@ public class IndexCompareApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(HttpStatusCode.SeeOther, await ChooseAsync(anna, depot, "world"));
         await WeeklyAsync(anna, World, 100m);
-        foreach (var look in new[] { "", "?look=b", "?look=c", "?look=unknown" })
-        {
-            var page = await PageAsync(anna, $"/wealth/depots/{depot}/index{look}");
-            Assert.Equal(HttpStatusCode.OK, page.Status);
-            Assert.Contains(look is "?look=b" or "?look=c" ? "30 % vom Eingezahlten" : "300 € mehr als der Index", page.Html);   // 10 pieces at 130 beside 10 index pieces at 100
-
-        }
+        var page = await PageAsync(anna, $"/wealth/depots/{depot}/index");
+        Assert.Equal(HttpStatusCode.OK, page.Status);
+        Assert.Contains("300 € mehr als der Index", page.Html);   // 10 pieces at 130 beside 10 index pieces at 100
         Assert.Contains("300 € mehr als der Index", (await PageAsync(anna, $"/wealth/depots/{depot}")).Html);
 
         // the fund is no position, adds nothing and no booking is read as its purchase

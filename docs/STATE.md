@@ -21,7 +21,7 @@ As of 29 Dec 2026.
 ## Open
 
 - Next, in this order (the owner, 29 Dec 2026): a warning names the account; the window of a budget and the choice of accounts; planned transfers (built on `feat/transfer-plans`); budgets with one or more accounts, counting and ahead; notifications that are easy to find; then the waiting pages and less CSS.
-- Five pages wait for the owner's choice of a look, each on a branch of its own and only on the dev server: the reserve (`feat/reserve-page`), a depot beside an index (`feat/depot-index`), questions in words (`feat/ask`, 39 declarations of CSS above the limit until the other looks are out), savings tips (`feat/tips`), worth it (`feat/worth-it`). `feat/worth-it` writes export format 8 and migration 080; `dev` is at format 9 and migration 081, `feat/transfer-plans` takes format 10 and migration 082: when it is merged its kind joins format 11.
+- Two pages are chosen and still to be finished, each on a branch of its own: questions in words (`feat/ask`, as a chat with the part base is getting), worth it (`feat/worth-it`).
 - Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
 - The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
 - Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.

@@ -4,7 +4,11 @@ using Finance.Rates;
 namespace Finance.Goals;
 
 /// <summary>A savings account and what stands on it per currency (empty: no figure).</summary>
-public sealed record ReserveAccount(Guid Id, string Name, IReadOnlyList<(string Currency, decimal Amount)> Balances);
+public sealed record ReserveAccount(Guid Id, string Name, IReadOnlyList<(string Currency, decimal Amount)> Balances)
+{
+    /// <summary>Its bank, for the sign it is shown with; empty: none.</summary>
+    public string Bank { get; init; } = "";
+}
 
 /// <summary>What a savings goal holds.</summary>
 public sealed record ReserveGoal(Guid Id, string Name, decimal Target, decimal Saved, string Currency);
@@ -25,7 +29,16 @@ public sealed record ReserveNeed(decimal? PerMonth, int Months, IReadOnlyList<Re
 }
 
 /// <summary>An account as the sum counts it, in the report currency; <see cref="Amount"/> null: no balance, or no rate.</summary>
-public sealed record ReserveShare(Guid Id, string Name, bool Counts, bool HasBalance, decimal? Amount);
+public sealed record ReserveShare(Guid Id, string Name, bool Counts, bool HasBalance, decimal? Amount)
+{
+    public string Bank { get; init; } = "";
+}
+
+/// <summary>A row of what a month is made of: a main category (null: none), or what loans were paid back.</summary>
+public sealed record ReserveCost(Guid? Category, bool Repaid, decimal Amount);
+
+/// <summary>A row of what is there: an account, or a savings goal by its name with what it takes off. <see cref="Amount"/> null: it cannot be said.</summary>
+public sealed record ReserveHolding(ReserveShare? Account, string? Goal, decimal? Amount);
 
 /// <summary>
 /// The "Notgroschen" (docs/PAGES.md): how many months the savings would last, what is missing to the aim and when it is reached at what is put aside a month. Pure: no clock, no database.
@@ -88,12 +101,42 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
         return new(total.Rounded, 0, [.. parts.Where(p => p.PerMonth > 0).OrderByDescending(p => p.PerMonth)], []);
     }
 
-    /// <summary>The largest parts and what is left of the need after them.</summary>
-    public static (IReadOnlyList<ReservePart> Largest, decimal Left) Largest(ReserveNeed need, int most)
+    /// <summary>
+    /// Figures as the page says them, in whole units, that add up to the whole <paramref name="total"/>: what the rows do not say of it is <c>Other</c>, and the units rounding leaves go to the rows that were cut the most.
+    /// </summary>
+    public static (IReadOnlyList<decimal> Rows, decimal Other) Whole(decimal total, IReadOnlyList<decimal> rows)
     {
-        List<ReservePart> largest = [.. need.Parts.Take(most)];
-        return (largest, Math.Max(0, (need.PerMonth ?? 0) - need.Repaid - largest.Sum(p => p.PerMonth)));
+        List<decimal> exact = [.. rows, total - rows.Sum()];
+        List<decimal> whole = [.. exact.Select(decimal.Floor)];
+        var up = (int)(Whole(total) - whole.Sum());
+        foreach (var i in Enumerable.Range(0, exact.Count).OrderByDescending(i => exact[i] - whole[i]).Take(up).ToList()) whole[i]++;
+        return (whole[..^1], whole[^1]);
     }
+
+    public static decimal Whole(decimal amount) => Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+
+    /// <summary>What a month is made of, largest first. The rows and the rest add up to the month in whole units; the rest is not zero when a category got more back than it cost.</summary>
+    public (IReadOnlyList<ReserveCost> Rows, decimal Other) MonthRows()
+    {
+        if (Need.PerMonth is not { } month) return ([], 0);
+        List<ReserveCost> rows = [.. Need.Parts.Select(p => new ReserveCost(p.Category, false, p.PerMonth))];
+        if (Need.Repaid > 0) rows.Add(new(null, true, Need.Repaid));
+        rows = [.. rows.OrderByDescending(r => r.Amount)];
+        var (whole, rest) = Whole(month, [.. rows.Select(r => r.Amount)]);
+        return ([.. rows.Select((r, i) => r with { Amount = whole[i] })], rest);
+    }
+
+    /// <summary>The accounts that count and, taken off, the goals that hold money for something else. Where what is there can be said, the rows and the rest add up to it in whole units; the rest is not zero when the goals hold more than the accounts.</summary>
+    public (IReadOnlyList<ReserveHolding> Rows, decimal Other) HeldRows()
+    {
+        List<ReserveHolding> rows = [.. Accounts.Where(a => a.Counts).Select(a => new ReserveHolding(a, null, a.Amount)), .. TakenByGoals.Select(g => new ReserveHolding(null, g.Name, -g.Amount))];
+        if (Held is not { } held) return ([.. rows.Select(r => r with { Amount = r.Amount is { } v ? Whole(v) : null })], 0);
+        var (whole, rest) = Whole(held, [.. rows.Select(r => r.Amount ?? 0)]);
+        return ([.. rows.Select((r, i) => r with { Amount = r.Amount is null ? null : whole[i] })], rest);
+    }
+
+    /// <summary>What is missing as the page says it: with what is there it makes the aim, both in whole units.</summary>
+    public decimal? Lacking => Aim is { } aim && Held is { } held ? Math.Max(0, Whole(aim) - Whole(held)) : null;
 
     public static Reserve Of(ReserveChoice choice, string currency, IReadOnlyList<ReserveAccount> accounts, IReadOnlyList<ReserveGoal> goals, ReserveNeed need, IReadOnlyList<SavingsFigures> savings, RateBook book, DateOnly today)
     {
@@ -118,7 +161,7 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
                 if (counts) on.Add(converted);
             }
             var sum = own.Total();
-            shares.Add(new(a.Id, a.Name, counts, a.Balances.Count > 0, a.Balances.Count > 0 && sum.Complete ? sum.Rounded : null));
+            shares.Add(new(a.Id, a.Name, counts, a.Balances.Count > 0, a.Balances.Count > 0 && sum.Complete ? sum.Rounded : null) { Bank = a.Bank });
         }
 
         // what a goal holds is spoken for, also when it is reached and not spent yet; a goal that is the reserve itself is what is counted here

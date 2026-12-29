@@ -95,8 +95,6 @@
 /goals
 /goals/new
 /goals/reserve
-/goals/reserve?look=b
-/goals/reserve?look=c
 /goals/reserve/edit
 /goals/00000000-0000-7000-8000-000000000b01
 /goals/00000000-0000-7000-8000-000000000b01/delete
@@ -171,8 +169,6 @@
 /wealth/assets/00000000-0000-7000-8000-000000000f41/valuations/00000000-0000-7000-8000-000000000f42/delete
 /wealth/depots/00000000-0000-7000-8000-000000000210
 /wealth/depots/00000000-0000-7000-8000-000000000210/index
-/wealth/depots/00000000-0000-7000-8000-000000000210/index?look=b
-/wealth/depots/00000000-0000-7000-8000-000000000210/index?look=c
 /wealth/depots/00000000-0000-7000-8000-000000000210/import
 /wealth/depots/00000000-0000-7000-8000-000000000210/trades/new
 /wealth/depots/00000000-0000-7000-8000-000000000210/trades/00000000-0000-7000-8000-000000000221
@@ -207,10 +203,5 @@
 /free/edit
 /owed
 /accounts/counting
-# Spartipps in its three looks
+# Spartipps
 /tips
-/tips?look=b
-/tips?look=b&at=2
-/tips?look=c&group=contracts
-/tips?look=c&group=fees
-/tips?look=c&group=small
