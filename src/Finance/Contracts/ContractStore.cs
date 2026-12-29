@@ -122,14 +122,13 @@ public sealed record ContractsView(IReadOnlyList<ContractRow> Items, IReadOnlyLi
 }
 
 public sealed record ContractCategory(string Name, Guid? Parent, int? Color, string? Icon);
-public sealed record ContractAccount(string Name, string Institution);
 
 /// <summary>The newest confirmed change of price of a contract: what it was and what it is, and since when.</summary>
 public sealed record ContractPriceMove(decimal Old, decimal New, DateOnly Since);
 
-public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnlyDictionary<Guid, ContractCategory> Categories, IReadOnlyDictionary<Guid, ContractAccount> Accounts, IReadOnlyDictionary<Guid, ContractPriceMove> Moves)
+public sealed record ContractsPageData(IReadOnlyList<ContractRow> All, IReadOnlyDictionary<Guid, ContractCategory> Categories, IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Accounts, IReadOnlyDictionary<Guid, ContractPriceMove> Moves)
 {
-    public static readonly ContractsPageData Empty = new([], new Dictionary<Guid, ContractCategory>(), new Dictionary<Guid, ContractAccount>(), new Dictionary<Guid, ContractPriceMove>());
+    public static readonly ContractsPageData Empty = new([], new Dictionary<Guid, ContractCategory>(), Finance.Accounts.AccountFaces.None, new Dictionary<Guid, ContractPriceMove>());
 }
 
 public sealed record ContractPayment(Guid Id, DateOnly? Day, decimal Amount, string Currency, string Status)
@@ -404,14 +403,14 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var categories = batch.Add("select id, name, parent_id, color, icon from categories where user_id = $1",
             r => (Id: r.GetGuid(0), Category: new ContractCategory(r.GetString(1), Id(r, 2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4))), userId);
         // accounts of one name carry their last digits, as in every picker
-        var accounts = batch.Add("select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, institution from accounts where user_id = $1",
-            r => (Id: r.GetGuid(0), Account: new ContractAccount(r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2))), userId);
+        var accounts = batch.Add("select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, institution, kind, iban_last4 from accounts where user_id = $1",
+            r => (Id: r.GetGuid(0), Face: new Finance.Accounts.AccountFace(r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4))), userId);
         var moves = batch.Add("select distinct on (contract_id) contract_id, old_amount, new_amount, detected_on from contract_price_changes where user_id = $1 and status = 'confirmed' order by contract_id, detected_on desc, id",
             r => (Id: r.GetGuid(0), Move: new ContractPriceMove(r.GetDecimal(1), r.GetDecimal(2), r.GetFieldValue<DateOnly>(3))), userId);
         await batch.RunAsync(ct);
 
         var all = Filtered(standing.Rows(), null);
-        var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Account.Name));
+        var names = new ContractGroups.Names(categories.Items.ToDictionary(c => c.Id, c => (c.Category.Name, c.Category.Parent)), accounts.Items.ToDictionary(a => a.Id, a => a.Face.Name));
         var items = Narrowed(all, filter, names);
         var fields = standing.Raws.ToDictionary(r => r.Id, r => r.Fields);
         // without a state the list shows the ended ones apart, below the running ones: they are in no group
@@ -431,7 +430,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             [.. changes.Items.Where(p => answered.GetValueOrDefault(ContractHints.PriceKey(p.Id)) is null or HintStore.Hidden)])
         {
             Groups = grouped,
-            Page = new(all, categories.Items.ToDictionary(c => c.Id, c => c.Category), accounts.Items.ToDictionary(a => a.Id, a => a.Account), moves.Items.ToDictionary(m => m.Id, m => m.Move)),
+            Page = new(all, categories.Items.ToDictionary(c => c.Id, c => c.Category), Finance.Accounts.AccountFaces.Of(accounts.Items), moves.Items.ToDictionary(m => m.Id, m => m.Move)),
             FixedCosts = FixedCostPlan.Of(summary, running, linked.Items, today),
             Hints = [.. hints.Where(h => h.Answer is null).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)],
             Answered = [.. hints.Where(h => h.Answer is not null).OrderByDescending(h => h.AnsweredAt ?? DateTimeOffset.MinValue).ThenBy(h => h.Key, StringComparer.Ordinal)],

@@ -13,7 +13,7 @@ namespace Finance.Pages;
 /// Planung › Verträge as the accepted draft "Verträge A" draws it (PAGES.md): at the right of a computer (on top of a phone) the fixed costs, at the left what needs the person, then the search, the order, the filters and the list in groups,
 /// the income and the folded ended ones. Everything is in the address and works without script; a choice, a filter and the search load the page with that address (his rule 43). Every figure is a figure of the services.
 /// </summary>
-internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, bool allNeeds, bool write, DateOnly today) : IComponent
+internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, bool allNeeds, bool write, DateOnly today, Finance.Banks.BankPictures pictures) : IComponent
 {
     public const int NeedsShown = 2;
 
@@ -191,7 +191,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         if (running.Count > 0)
         {
             ColumnHead(ref h);
-            foreach (var g in Groups(h, out_)) Group(ref h, g.Title, g.Right, g.Items);
+            foreach (var g in Groups(h, out_)) Group(ref h, g.Title, g.Right, g.Items, g.Account);
             if (quiet.Count > 0) Group(ref h, h.Plain("contracts.group.due.none"), null, quiet);
             if (income.Count > 0) Group(ref h, h.Plain("contracts.income"), IncomeSum(h, income), income);
         }
@@ -216,7 +216,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Close(Tag.Div);
     }
 
-    private readonly record struct Grouped(string Title, string? Right, IReadOnlyList<ContractRow> Items);
+    private readonly record struct Grouped(string Title, string? Right, IReadOnlyList<ContractRow> Items, Guid? Account = null);
 
     private IEnumerable<Grouped> Groups(Html h, List<ContractRow> items)
     {
@@ -237,7 +237,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         foreach (var g in groups)
         {
             var title = g.Name ?? Name(h, kind, g.Key);
-            result.Add(new(title, Average(h, g.Items), g.Items));
+            result.Add(new(title, Average(h, g.Items), g.Items, kind == ContractGroups.Account && Guid.TryParse(g.Key, out var account) ? account : null));
         }
         return result;
     }
@@ -273,10 +273,13 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         return h.Plain("contracts.group.a_month").Replace("{amount}", string.Join(" · ", parts), StringComparison.Ordinal);
     }
 
-    private void Group(ref Html h, string title, string? right, IReadOnlyList<ContractRow> items)
+    private void Group(ref Html h, string title, string? right, IReadOnlyList<ContractRow> items, Guid? account = null)
     {
         h.Open(Tag.Section); h.Class("vt-grp"u8);
-        h.Open(Tag.Header); h.Open(Tag.H2); h.Class("vt-ct"u8); h.Text(title); h.Close(Tag.H2); if (right is not null) { h.Open(Tag.Span); h.Text(right); h.Close(Tag.Span); } h.Close(Tag.Header);
+        h.Open(Tag.Header); h.Open(Tag.H2); h.Class("vt-ct"u8);
+        // the head of an account's group says which by the bank's sign
+        if (account is { } id && view.Page.Accounts.TryGetValue(id, out var face)) new AccountMark(face, pictures) { Named = true }.Write(ref h); else h.Text(title);
+        h.Close(Tag.H2); if (right is not null) { h.Open(Tag.Span); h.Text(right); h.Close(Tag.Span); } h.Close(Tag.Header);
         Rows(ref h, items);
         h.Close(Tag.Section);
     }
@@ -325,7 +328,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         {
             var first = true;
             PlanText.Dot(ref h, ref first); h.Text(rhythm);
-            if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(account.Name); if (account.Institution.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(account.Institution); } }
+            if (account is not null) { PlanText.Dot(ref h, ref first); h.Text(AccountMark.NameOf(account)); if (!account.Twin && account.Bank.Length > 0) { PlanText.Dot(ref h, ref first); h.Text(account.Bank); } }
         }
         h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); h.Class("vt-wide"u8);
@@ -333,7 +336,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         h.Open(Tag.Span); h.Class("vt-mo"u8); h.Text(" · " + rhythm); h.Close(Tag.Span);
         h.Close(Tag.Span);
         h.Close(Tag.Span);
-        h.Open(Tag.Span); h.Class("vt-sp vt-mid"); if (account is not null) { h.Text(account.Name); h.Open(Tag.Small); h.Text(account.Institution); h.Close(Tag.Small); } h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("vt-sp vt-mid"); if (account is not null) new AccountMark(account, pictures) { Named = true }.Write(ref h); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-mid"); h.Text(ContractWords.Capital(rhythm)); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-wide"); if (next is { } n) h.Text(ContractWords.Short(h, n, today)); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-sp vt-wide");
@@ -377,7 +380,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
     private void Filters(ref Html h)
     {
         var accounts = view.Page.All.Where(c => c.AccountId is { } id && view.Page.Accounts.ContainsKey(id)).Select(c => c.AccountId!.Value).Distinct()
-            .Select(id => new Choice(id.ToString("D"), "", Text: view.Page.Accounts[id].Name + (view.Page.Accounts[id].Institution.Length > 0 ? " · " + view.Page.Accounts[id].Institution : ""))).OrderBy(c => c.Text).ToArray();
+            .Select(id => new Choice(id.ToString("D"), "", Text: string.Join(" · ", new[] { view.Page.Accounts[id].Name, AccountMark.Which(view.Page.Accounts[id]) }.Where(x => x.Length > 0)))).OrderBy(c => c.Text).ToArray();
         var cats = view.Page.All.Where(c => c.CategoryId is { } id && Categories.ContainsKey(id)).Select(c => c.CategoryId!.Value).Distinct()
             .Select(id => Categories[id].Parent is { } up && Categories.ContainsKey(up) ? up : id).Distinct().Select(id => new Choice(id.ToString("D"), "", Text: Categories[id].Name)).OrderBy(c => c.Text).ToArray();
         var kinds = view.Page.All.Select(c => (c.Cycle, c.Interval)).Distinct().OrderByDescending(c => ContractCycle.PeriodsPerYear(c.Cycle, c.Interval)).ToList();

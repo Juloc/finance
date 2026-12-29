@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// (<see cref="ContractsAddress"/>). One call, one trip; the proposals are computed from the last 450 days of bookings in the same trip, never stored. A hint's answers post here; each that can be taken back offers "Zurück".
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time) : Page
+public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private ContractsQuery _query = new();
@@ -71,7 +71,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.Title("plan.contracts").HeadUnseen();
         page.Add(new PlanCapsule("contracts"));
-        page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today));
+        page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today, pictures));
         page.Add(TransferLink.Row);
         if (_write)
             page.Add(new ActionBar(null, null, [new LinkButton("/contracts/new", "contract.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
