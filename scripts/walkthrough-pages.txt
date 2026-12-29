@@ -193,3 +193,5 @@
 /free/edit
 /owed
 /accounts/counting
+# Spartipps
+/tips

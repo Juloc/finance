@@ -780,6 +780,12 @@ The draft is `docs/drafts/finanzen-m6-m7.html` (sections "Analyse › Auswertung
 
 The fifth entry of Analyse's capsule. A person's own charts (setting `analysis.own`, at most 20, a name each), drawn by the own card of Start from the person's figures (each source read once), in large cards: one column, two from 900 px of content, a chart alone takes the row. The menu of a card: Bearbeiten, Auf Start zeigen (the same choice as an own card at the end of both boards; the message leads to Start), Nach oben, Nach unten, Löschen (no question; "Rückgängig" in the message). The key "+ Auswertung" opens the window "Karte zusammenstellen" of Start under its own title (`/analysis/own/new`, `/analysis/own/{id}/edit`). Empty: three suggestions that open the window filled in (spending against the month before, net worth over 12 months, largest categories). "Beträge verbergen" of Start holds here too. A person who may only read sees the charts without keys.
 
+## Spartipps (`/tips`, 2026-12-29)
+
+Where the person's own bookings show money going out needlessly, each with what it is a year: facts, no advice, no provider names, no way out of the app. Four kinds: a running contract that costs more than its own payments of a year before; two or more running contracts of one kind, with what they cost together (not a saving); fees of the last twelve months with the three largest payees; a payee without a contract paid at least six times a month, the middle amount at most 20 €, with what half as often would be. Only the report currency (the others are named). Reached from a quiet row on Auswertung and, when a tip is about it, on the contract's page; no menu entry, no notice, nothing on Start.
+
+A head with the number and the rows, the largest first; a tap folds the evidence, the ways and "Passt so" open. No sum over the kinds. "Passt so" hides a tip for 12 months, with "Rückgängig"; the hidden ones are folded at the end with "Wieder zeigen". An empty page says what was looked at.
+
 ## Rechtstexte (1.0.5)
 
 Every person has a privacy text and a terms text for private, non-commercial use, so the two addresses can be named in an application at a bank interface provider (Enable Banking). Prepared in German and English; the person edits them.

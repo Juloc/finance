@@ -45,11 +45,14 @@ public static class CategoriesLogic
         if (await tx.ExecAsync("insert into category_seeds (user_id, seeded_at, language) values ($1, $2, $3) on conflict (user_id) do nothing", ct, userId, now, de ? "de" : "en") == 0) return;
         var all = CategoryDefaults.All;
         var ids = all.ToDictionary(e => e.Key, _ => Ids.New());
+        // a key the person has already (rows that came before the first read) stays theirs, and the ones under it hang below it
+        foreach (var (key, id) in await tx.QueryAsync("select key, id from categories where user_id = $1", r => (r.GetString(0), r.GetGuid(1)), ct, userId)) ids[key] = id;
         await tx.ExecAsync(
             """
             insert into categories (id, user_id, key, parent_id, name, color, icon, sort, is_default, created_at, updated_at)
             select t.id, $1, t.key, t.parent_id, t.name, t.color, t.icon, t.sort, true, $2, $2
             from unnest($3::uuid[], $4::text[], $5::uuid[], $6::text[], $7::smallint[], $8::text[], $9::int[]) as t(id, key, parent_id, name, color, icon, sort)
+            on conflict (user_id, key) do nothing
             """, ct, userId, now, all.Select(e => ids[e.Key]).ToArray(), all.Select(e => e.Key).ToArray(), all.Select(e => e.ParentKey is null ? (Guid?)null : ids[e.ParentKey]).ToArray(),
             all.Select(e => de ? e.De : e.En).ToArray(), all.Select(e => (short?)e.Color).ToArray(), all.Select(e => e.Icon).ToArray(), all.Select(e => e.Sort).ToArray());
     }
