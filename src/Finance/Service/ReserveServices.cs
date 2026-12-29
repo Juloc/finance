@@ -14,7 +14,10 @@ using Finance.Rates;
 namespace Finance.Services;
 
 /// <summary>The "Notgroschen" with the names of the categories its month is made of.</summary>
-public sealed record ReserveView(Reserve Reserve, IReadOnlyDictionary<Guid, string> Categories);
+public sealed record ReserveView(Reserve Reserve, IReadOnlyDictionary<Guid, ReserveCategory> Categories);
+
+/// <summary>The name of a category with its sign and colour, its parent's where it has none of its own.</summary>
+public sealed record ReserveCategory(string Name, string? Icon, int Colour);
 
 /// <summary>How long the savings would last: the savings accounts less what the goals hold, over what a month costs. Own rows only (DATA-03).</summary>
 [NoTool("the calculation as a page draws it; the tools read the accounts, the goals, the analysis and the contracts it is made of")]
@@ -45,6 +48,11 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
         var put = SavingsAccounts.Of(saved.Items, today);
 
         var names = (await categories.ListAsync(c.UserId, c.Ct)).ToDictionary(x => x.Id);
+        ReserveCategory Look(Category x)
+        {
+            var parent = x.ParentId is { } p ? names.GetValueOrDefault(p) : null;
+            return new(x.Name, x.Icon ?? parent?.Icon, (x.Color ?? parent?.Color ?? 9) % 10);
+        }
         IReadOnlyList<CategoryShare> shares = [];
         if (choice.Basis == ReserveChoice.Fixed)
         {
@@ -53,7 +61,7 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
         }
         var book = await rates.LoadAsync(own.SelectMany(a => a.Balances.Select(b => b.Currency)).Concat(held.Select(g => g.Currency)).Concat(put.Select(s => s.Currency)).Concat(shares.Select(s => s.Currency)).Append(currency), today, today, c.Ct);
         var need = choice.Basis == ReserveChoice.Fixed ? Reserve.Contracts(currency, shares, book, today) : await SpendingAsync(c.UserId, currency, today, c.Ct);
-        return new ReserveView(Reserve.Of(choice, currency, own, held, need, put, book, today), names.ToDictionary(x => x.Key, x => x.Value.Name));
+        return new ReserveView(Reserve.Of(choice, currency, own, held, need, put, book, today), names.ToDictionary(x => x.Key, x => Look(x.Value)));
     }
 
     /// <summary>The spending of the closed months, asked of the one place that says what spending is (Auswertung).</summary>

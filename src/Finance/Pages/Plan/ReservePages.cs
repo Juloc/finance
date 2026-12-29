@@ -136,15 +136,25 @@ public sealed class ReservePage(ReadReserve read, BankPictures pictures) : Page
         new El(Tag.Div, fold).Class("wide-open").Write(ref h);
     });
 
+    private const int Shown = 7;
+
     private List<IComponent> Month(in Html h, Reserve r)
     {
         var (costs, rest) = r.MonthRows();
         List<IComponent> rows = [];
-        var at = 0;
         foreach (var cost in costs)
         {
-            IComponent name = cost.Repaid ? new T("reserve.repaid") : cost.Category is { } id && _view.Categories.TryGetValue(id, out var category) ? Words(category) : new T("reserve.no_category");
-            rows.Add(new PartRow(cost.Repaid ? PartRow.Tile(Sym.Debt, 0) : PartRow.Tile("tag", GoalsScreen.Colours[at++ % GoalsScreen.Colours.Length]), name, null, Words(ReserveWords.Money(h, cost.Amount, r.Currency))));
+            var category = cost.Category is { } id ? _view.Categories.GetValueOrDefault(id) : null;
+            IComponent name = cost.Repaid ? new T("reserve.repaid") : category is null ? new T("reserve.no_category") : Words(category.Name);
+            var sign = cost.Repaid ? PartRow.Tile(Sym.Debt, 0) : PartRow.Tile(category?.Icon is { } icon && IconSprite.Has(icon) ? icon : Sym.Tag, category?.Colour ?? 9);
+            rows.Add(new PartRow(sign, name, null, Words(ReserveWords.Money(h, cost.Amount, r.Currency))));
+        }
+        // the largest are read at once, the small ones stand folded under one row with their sum
+        if (costs.Count > Shown + 1)
+        {
+            var small = rows.Skip(Shown).ToList();
+            rows.RemoveRange(Shown, small.Count);
+            rows.Add(new PartRow(PartRow.Tile("list", 9), Words(h.Plain("reserve.more").Replace("{n}", small.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), null, Words(ReserveWords.Money(h, costs.Skip(Shown).Sum(c => c.Amount), r.Currency))) { Body = PartRow.Rows(small) });
         }
         if (rest != 0) rows.Add(new PartRow(PartRow.Tile("list", 8), new T(rest > 0 ? "reserve.rest" : "reserve.refunds"), null, Words(ReserveWords.Money(h, rest, r.Currency))));
         return rows;
