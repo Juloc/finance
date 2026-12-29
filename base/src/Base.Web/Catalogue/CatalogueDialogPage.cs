@@ -14,7 +14,7 @@ internal sealed class CatalogueDialogPage : Page
     public const string Path = "/base/catalog/dialog";
     private char _size = 'l';
     private bool _over, _short, _pick, _ask, _rows;
-    private int _pressed;
+    private int _pressed, _one;
     private string _asked = "", _kind = "";
 
     public override ValueTask Load(PageContext c)
@@ -25,6 +25,7 @@ internal sealed class CatalogueDialogPage : Page
         _pick = c.Query("pick") == "1";
         _ask = c.Query("ask") == "1";
         _rows = c.Query("rows") == "1";
+        _one = c.QueryInt("one") ?? 0;
         _asked = c.Query("q") is { Length: <= 60 } q ? q : "";
         _kind = c.Query("kind") is "b" ? "b" : "a";
         return ValueTask.CompletedTask;
@@ -45,9 +46,16 @@ internal sealed class CatalogueDialogPage : Page
         var kinds = new Choice[] { new("a", "catalog.dlg.kind_a"), new("b", "catalog.dlg.kind_b") };
         IComponent[] body;
         if (_pick) body = [new El(Tag.P, new T("catalog.dlg.chosen")).Class("muted"), new Form(Path, new HiddenField("id", "1"), new CalendarPick("day", null, "catalog.dlg.day")) { Id = form, Layout = "stack" }];
+        else if (_one > 0) body = [new El(Tag.P, new Text("Entry " + _one)), new LinkButton(Path + "?rows=1&size=w", "common.back", ButtonKind.Neutral) { IconName = Ic.Left, Dialog = true }];
         else if (_rows)
-            body = [new RowList([.. Enumerable.Range(1, 40).Select(n => new ListRow(null, new Text("Entry " + n), new Text(n == _pressed ? "pressed" : "192.0.2." + n),
-                new PostButton(Path + "?rows=1&size=w", "common.save") { Name = "row", Value = n.ToString(System.Globalization.CultureInfo.InvariantCulture) }))])];
+            body =
+            [
+                // a switch that saves at once holds a message that is not shown: it is no fault of the window
+                new Form(Path + "?rows=1&size=w", new FormSwitch("on", "catalog.dlg.switch", state)) { Autosave = true },
+                new RowList([.. Enumerable.Range(1, 40).Select(n => new ListRow(null, new Text("Entry " + n), new Text(n == _pressed ? "pressed" : "192.0.2." + n),
+                    new LinkButton(Path + "?size=w&one=" + n.ToString(System.Globalization.CultureInfo.InvariantCulture), "catalog.media.details", ButtonKind.Quiet) { Dialog = true },
+                    new PostButton(Path + "?rows=1&size=w", "common.save") { Name = "row", Value = n.ToString(System.Globalization.CultureInfo.InvariantCulture) }))]),
+            ];
         else if (_ask)
             body =
             [
