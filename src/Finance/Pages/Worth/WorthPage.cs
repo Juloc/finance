@@ -114,22 +114,24 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
         var (yes, so, no) = (_view.Yes, _view.So, _view.No);
         if (yes.Count + so.Count + no.Count == 0) { new Card(null, new Muted(new T("worth.no_answer"))).Write(ref h); return; }
         var total = yes.Amount + so.Amount + no.Amount;
-        var (worth, of) = (PlanText.Money(h, yes.Amount, _view.Currency), PlanText.Money(h, total, _view.Currency));
-        var german = h.Texts.Language == "de";
-        var tiles = new List<FigureTile>(3);
+        var words = h.Plain("worth.of_spent").Replace("{total}", PlanText.Money(h, total, _view.Currency), StringComparison.Ordinal);
+        var share = total > 0 ? decimal.Round(yes.Amount / total * 100, 0, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) + " %" : "–";
+        var rows = new List<IComponent>(3);
         // the same colour for all three: an answer is not praised or blamed
         foreach (var (rating, sum) in new[] { (WorthRules.Yes, yes), (WorthRules.So, so), (WorthRules.No, no) })
-            tiles.Add(new FigureTile(WorthWords.Icon(rating), 9, h.Plain("worth.sum_" + rating), PlanText.Money(german, sum.Amount, _view.Currency), CountWords(h, sum.Count), new Shown(rating, null, []).Address));
-        var words = h.Plain("worth.of_spent").Replace("{total}", of, StringComparison.Ordinal);
+            rows.Add(new PartRow(PartRow.Tile(WorthWords.Icon(rating), 9), new T("worth.sum_" + rating), new Text(CountWords(h, sum.Count)), new Text(PlanText.Money(h, sum.Amount, _view.Currency)))
+            {
+                Href = new Shown(rating, null, []).Address, Bar = (0, total > 0 ? (double)(sum.Amount / total * 100) : 0, 9),
+            });
         h.Use("c/ShareBar.css");
         new Card("worth.this_year", new Piece((ref Html w) =>
         {
             // the base's large total with what stands beside it
             w.Open(Tag.Div); w.Class("share-total"u8);
-            w.Open(Tag.B); w.Text(worth); w.Close(Tag.B);
+            w.Open(Tag.B); w.Text(share); w.Close(Tag.B);
             w.Open(Tag.Span); w.Text(words); w.Close(Tag.Span);
             w.Close(Tag.Div);
-        }), new Meter(total > 0 ? (double)(yes.Amount / total) : 0, 1.0) { Bare = true, MinPercent = 0 }, new FigureTiles([.. tiles])).Write(ref h);
+        }), PartRow.Rows(rows)).Write(ref h);
     });
 
     private static string CountWords(in Html h, int n) => n == 1 ? h.Plain("worth.count_one") : h.Plain("worth.count").Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
@@ -180,5 +182,5 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
 
     /// <summary>The rows; <paramref name="after"/> says what the address is after an answer of a row.</summary>
     private RowList Rows(IEnumerable<WorthItem> items, Func<WorthItem, Shown> after) =>
-        new(items.Select(x => (IComponent)new WorthRow(x, _view.Today, _write ? after(x).Address : null, Part))) { Variant = ListVariant.Tray };
+        new(items.Select(x => (IComponent)new WorthRow(x, _view.Today, _write ? after(x).Address : null, Part))) { Variant = ListVariant.Tray, Two = true };
 }
