@@ -75,6 +75,22 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task Frei_loses_what_goes_to_savings_and_nothing_to_another_account_that_counts()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var second = await AccountAsync(p, "Zweitkonto Beispiel", 0);
+        var saving = (await p.OkAsync(p.Post("/api/accounts", new { name = "Tagesgeld Beispiel", kind = "savings", currency = "EUR" }))).GetProperty("id").GetGuid();
+        async Task<decimal> FreeAsync() => (await RunAsync<ReadFree, None, FreeView>(p, default)).Value.Money!.Free;
+        var before = await FreeAsync();
+        await SaveAsync(p, Once(main, second, 100, 0));
+        Assert.Equal(before, await FreeAsync());
+        await SaveAsync(p, Once(main, saving, 300, 0));
+        Assert.Equal(before - 300, await FreeAsync());
+    }
+
+    [Fact]
     public async Task A_transfer_that_takes_too_much_warns_of_the_account()
     {
         FinanceApp.SkipIfMissing();
