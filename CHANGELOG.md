@@ -11,6 +11,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today
 - Ask (under Analysis): ask about your money in your own words and get a figure the app worked out, with what was understood, the months, the bookings and the way to all of them; six ready questions need no AI; a removed question can be taken back
 - New page "Savings tips": where your own bookings show money going out needlessly (a contract that got dearer, several contracts of one kind, fees, many small amounts), each with its evidence and what it is a year; "That is fine" hides one for a year
+- "Was it worth it?": say of your own purchases with one press whether they were worth it (yes, so-so, no), on their own page or on a booking, undo it, and see what you spent on things that were not, by payee and category. The export is version 8 with these answers
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns

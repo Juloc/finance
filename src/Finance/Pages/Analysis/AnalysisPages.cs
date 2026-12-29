@@ -62,6 +62,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
             return;
         }
         page.Add(new AnalysisBody(look, _view, _address, _today));
+        page.Add(new RowList(new ListRow(new Lead(Ic.Check), new T("worth.title"), new T("worth.analysis_sub")) { Href = WorthWords.Href }) { Variant = ListVariant.Tray });
     }
 }
 

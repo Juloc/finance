@@ -510,6 +510,13 @@ Three looks, only by address, to be decided:
 - `?look=c`: the ready questions as tiles with the figure and one line each (who and when; "bis 29. Nov. 12.164 €" with more or less; "Schnitt aus 12 Monaten"; the number of contracts; "seit 1. Januar"); a tap opens the answer.
 
 Einstellungen › KI › Zuordnen says what a question sends: the question, today's date and the names of the categories.
+### Analyse › Hat es sich gelohnt? (`/worth`, 2026-12-29)
+
+A person says of their own purchases whether they were worth it: **Ja**, **Geht so**, **Nein**, one press each, each with its sign. Asked about are own booked spendings in the report currency of at least 20 € of the last 60 days, the newest 30; what is a standing obligation or no purchase is never asked (contracts, transfers, ignored and refunded ones, rent, energy, groceries, pharmacy, loan payments, savings, cash, fees, taxes, accounts outside the spending). No advice, no praise or blame, no notice, nothing on Start. It is reached by a quiet row on the analysis page and belongs to Analyse in the menu.
+
+Three looks by `?look=` for the owner to choose from (no switch on the page): `a` one purchase at a time, large, with "Überspringen" and how many are left, the year's three sums under it; `b` all that wait in a tray, three small keys in each row (the word on a wide window); `c` the year's three sums first, what was not worth it by payee and by category (the three with the largest sums) with bars, and a row to what waits. After each answer the next one is there and the message has "Rückgängig". The page works without script. An empty page says that nothing waits and what is asked.
+
+The page of a booking that is money out has one quiet row "Hat es sich gelohnt?" with the three keys, the chosen one marked (pressing it again takes the answer away), also for bookings the page does not ask about. Only the owner of a booking answers: a person with a share sees no row.
 
 ### Analyse › Geldfluss (`/analysis/flow`)
 

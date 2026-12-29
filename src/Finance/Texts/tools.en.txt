@@ -469,3 +469,8 @@ unlink_planned_payment = Takes the link between a planned payment and its bookin
 unlink_planned_payment.id = The id of the planned payment (from read_planned_payments).
 delete_planned_payment = Deletes a planned payment for good; a booking linked to it stays. Only when the person asked for it. This deletes data.
 delete_planned_payment.id = The id of the planned payment (from read_planned_payments).
+# "Was it worth it?"
+read_worth = Reads the person's purchases that wait for an answer to "was it worth it?" (newest first, at most 30: own booked spending of 20 or more of the last 60 days, without contracts, transfers, refunds, groceries, rent, energy, fees, taxes, cash and savings), and of this year what was answered yes, so or no, with the payees and categories that got the most "no" by amount. No change.
+rate_booking = Keeps the person's own answer to "was it worth it?" for one booking that is money out, or takes it away. It gives back the answer that was there before, so it can be set again. The booking itself is not changed. Only set what the person said. This changes data.
+rate_booking.id = The id of the booking, from read_worth or read_bookings.
+rate_booking.rating = "yes", "so" (so-so) or "no", as the person said it. Leave it out to take the answer away.

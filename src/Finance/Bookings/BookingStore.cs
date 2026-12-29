@@ -81,6 +81,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
            and coalesce({a}.merchant_source, '') not in ('import', 'manual', 'provider') and {a}.shown_day is null and {a}.shown_purpose is null
            and not exists (select 1 from booking_lines l where l.user_id = {a}.user_id and l.booking_id = {a}.id)
            and not exists (select 1 from booking_collections m where m.user_id = {a}.user_id and m.booking_id = {a}.id)
+           and not exists (select 1 from booking_ratings g where g.user_id = {a}.user_id and g.booking_id = {a}.id)
            and not exists (select 1 from bookings o where o.user_id = {a}.user_id and o.refund_of_id = {a}.id)
            and not {DecidedCase(a)}
          """;

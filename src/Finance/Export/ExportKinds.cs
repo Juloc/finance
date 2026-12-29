@@ -89,6 +89,7 @@ public static class ExportKinds
         Bookings,
         new("booking_lines", "booking_lines", [U("id"), U("booking_id", "bookings"), N("amount"), S("note"), I("sort"), U("category_id", "categories")], Id, RidesWith: "booking_id"),
         new("booking_collections", "booking_collections", [U("collection_id", "collections"), U("booking_id", "bookings"), T("added_at")], ["collection_id", "booking_id"], RidesWith: "booking_id"),
+        new("booking_ratings", "booking_ratings", [U("booking_id", "bookings"), S("rating"), T("created_at"), T("updated_at")], ["booking_id"], RidesWith: "booking_id"),
         new("booking_successors", "booking_successors", [U("old_id"), U("new_id", "bookings"), U("account_id", "accounts"), S("old_key"), T("at")], ["old_id"]),
         new("refund_dismissals", "refund_dismissals", [U("refund_id", "bookings"), U("original_id", "bookings")], ["refund_id", "original_id"]),
         new("transfer_dismissals", "transfer_dismissals", [U("a_booking_id", "bookings"), U("b_booking_id", "bookings"), T("dismissed_at")], ["a_booking_id", "b_booking_id"]),

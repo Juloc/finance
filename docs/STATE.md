@@ -14,6 +14,7 @@ As of 29 Dec 2026.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
 - "Fragen" (`/ask`): questions about one's money in words. It offers three looks by `?look=a|b|c` that wait for a choice; every other page on `dev` offers one look only.
+- `/worth` ("Hat es sich gelohnt?") offers three looks by `?look=a|b|c` until the owner chooses; every other page offers one.
 
 ## Open
 
