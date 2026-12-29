@@ -91,7 +91,32 @@ const focusIn = (d) => {
   (named || (calm ? d : d.querySelector(FIELDS) || d.querySelector('.sheet-foot .btn:last-child') || d)).focus?.({ preventScroll: !named });
 };
 
-const show = (card) => {
+// a press in a row of the window (add this one, switch that one) is answered with the same window: the row stays where it was under the eye. Null when there is nothing to keep: the press stood in no row
+const placeOf = (key) => {
+  const body = host?.querySelector('.sheet-body'), row = key?.closest('li, tr');
+  if (!body || !row || !body.contains(row)) return null;
+  return { title: host.querySelector('.sheet-title')?.textContent, at: [...body.querySelectorAll('li, tr')].indexOf(row), top: row.getBoundingClientRect().top, scroll: body.scrollTop };
+};
+// true when the new card is the same window; a card that names a field or says that something is wrong is shown from there instead
+const keepPlace = (was) => {
+  const body = host.querySelector('.sheet-body');
+  if (!was || !body || host.querySelector('.sheet-title')?.textContent !== was.title || host.querySelector('[autofocus], .sheet-body [role=alert], .field.invalid')) return false;
+  body.scrollTop = was.scroll;
+  // rows out of sight have only a guessed height (content-visibility), so the row is measured again once they are drawn
+  const settle = (times) => {
+    const row = body.isConnected ? body.querySelectorAll('li, tr')[was.at] : null;
+    if (!row) return;
+    body.scrollTop += row.getBoundingClientRect().top - was.top;
+    if (times > 0) requestAnimationFrame(() => settle(times - 1));
+  };
+  settle(2);
+  const row = body.querySelectorAll('li, tr')[was.at], to = row?.querySelector('button:not([disabled]), a[href]') ?? host;
+  if (to === host) host.tabIndex = -1;
+  to.focus({ preventScroll: true });
+  return true;
+};
+
+const show = (card, place = null) => {
   if (!host) {
     host = document.createElement('dialog');
     host.addEventListener('click', inside);
@@ -110,7 +135,7 @@ const show = (card) => {
   if (!way) forget();
   step ??= opened({ el: host, close });      // a card that replaces a card keeps it
   if (way && !under) under = opened({ el: host, close: () => { under = null; const to = wayBack(host); if (to) open(null, to.href); } });
-  focusIn(host);
+  if (!keepPlace(place)) focusIn(host);
 };
 
 const close = () => { if (host && host.open) host.close(); };
@@ -243,6 +268,7 @@ async function post(e) {
   e.preventDefault();
   // one post at a time: a second tap or Enter while the first is on its way does nothing, so a bank login is never sent twice (Finanzen, 15 Dec)
   if (sending.has(form)) return;
+  const place = e.currentTarget === host ? placeOf(e.submitter) : null;
   const own = e.currentTarget;      // read before the await: after the dispatch it is null, and null is also what host is before a dialog was opened
   const data = new FormData(form, e.submitter);
   const multipart = (form.enctype || '').startsWith('multipart');
@@ -259,7 +285,7 @@ async function post(e) {
   try {
     // a button's formAction is the page's own address when it has no formaction attribute (HTML), so the form's action counts then (Calendar, 12 Dec)
     try { got = await send(dialogUrl(e.submitter && e.submitter.hasAttribute('formaction') ? e.submitter.formAction : form.action, location.href) || location.pathname, { method: 'POST', body: multipart ? data : new URLSearchParams(data) }); } catch { /* below */ }
-    if (got.card) { if (own === host) { posted = true; show(got.card); } else fill(own, got.card); return; }
+    if (got.card) { if (own === host) { posted = true; show(got.card, place); } else fill(own, got.card); return; }
     if (got.say && own && own.open) { tell(own, got.say); return; }
     if (got.to) { if (own === host) await done(got.to); else { leaving = true; location.replace(dialogUrl(got.to, location.href) || '/'); } return; }
     leaving = true;
