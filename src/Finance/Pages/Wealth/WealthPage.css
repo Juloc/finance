@@ -21,3 +21,5 @@
 .we-gain { display: block; font-size: var(--text-s); font-weight: 600; }
 .we-facts { padding: var(--s3) var(--s4) var(--s4); }
 .we-answers { display: flex; flex-wrap: wrap; gap: var(--s2); padding: 0 var(--s4) var(--s3); }
+.we-index-notes { display: grid; gap: var(--s2); padding: 0 var(--s4); overflow-wrap: anywhere; }
+.we-index-notes > * { margin: 0; }
