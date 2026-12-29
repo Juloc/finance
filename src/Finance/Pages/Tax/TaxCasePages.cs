@@ -267,12 +267,16 @@ public sealed class TaxMappingsPage(ReadTaxMappings read, DeleteTaxMapping forge
 
     public override void Define(PageBody page)
     {
-        page.Title("tax.mappings.title").Back(TaxText.Year(TaxInput.DefaultYear(DateOnly.FromDateTime(DateTime.UtcNow)))).Layout("narrow stack");
-        if (_rows.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bookmark, "tax.mappings.title", "tax.mappings.empty"))); return; }
+        page.Title("tax.mappings.title").Back(TaxText.Year(TaxInput.DefaultYear(DateOnly.FromDateTime(DateTime.UtcNow)))).Layout("stack");
+        if (_rows.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bookmark, "tax.mappings.none", "tax.mappings.empty"))); return; }
         var write = _write;
-        page.Add(new Card(null, new RowList(_rows.Select(m => new ListRow(null, new Piece((ref Html h) => h.Text(m.Name)),
-            new Piece((ref Html h) => { if (m.Action == "include" && m.Code is not null) h.T("tax.mappings.include", ("code", h.Plain("tax.code." + m.Code)), ("p", m.Percent.ToString("0.##", CultureInfo.InvariantCulture))); else h.T("tax.mappings.exclude"); }),
-            new Piece((ref Html h) => { if (write) PostButton.Write(ref h, "/tax/mappings", "tax.mappings.delete", ButtonKind.Quiet, Ic.Trash, false, [("id", m.Id.ToString("D"))]); })))) { }) { Flush = true });
+        page.Add(new Piece((ref Html h) => PartRow.Tray(ref h, _rows.Select(m =>
+        {
+            var (icon, cat) = m.Action == "include" && m.Code is { } code ? TaxText.Mark(code) : (Ic.X, 9);
+            return new PartRow(PartRow.Tile(icon, cat), new Text(m.Name),
+                new Piece((ref Html s) => { if (m.Action == "include" && m.Code is not null) s.T("tax.mappings.include", ("code", s.Plain("tax.code." + m.Code)), ("p", m.Percent.ToString("0.##", CultureInfo.InvariantCulture))); else s.T("tax.mappings.exclude"); }),
+                new Piece((ref Html s) => { if (write) PostButton.Write(ref s, "/tax/mappings", "tax.mappings.delete", ButtonKind.Quiet, Ic.Trash, false, [("id", m.Id.ToString("D"))]); }));
+        }))));
     }
 }
 

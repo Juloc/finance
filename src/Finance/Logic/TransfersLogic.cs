@@ -165,6 +165,21 @@ public static class TransfersLogic
             """, ct, Ids.New(), userId, accountId, counterpartyNorm, amount > 0 ? "in" : "out", target, now);
     }
 
+    /// <summary>Takes a link of the person back at once: the pair is apart again and what it taught (<see cref="RememberAsync"/>) goes, or the next look for transfers would link it by itself. Not found when the two are not one transfer.</summary>
+    public static async Task<Result> UndoLinkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid firstId, Guid secondId, CancellationToken ct)
+    {
+        var one = (await tx.QueryAsync("select count(*) from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id and b.id = $3 where a.user_id = $1 and a.id = $2 and a.id <> b.id", r => r.GetInt64(0), ct, userId, firstId, secondId))[0];
+        if (one == 0) return Error.NotFound();
+        var done = await UnlinkAsync(tx, time, userId, firstId, ct);
+        if (!done.Ok) return done;
+        await tx.ExecAsync("""
+            delete from transfer_rules r using bookings a, bookings b
+            where a.user_id = $1 and b.user_id = $1 and ((a.id = $2 and b.id = $3) or (a.id = $3 and b.id = $2))
+              and r.user_id = $1 and r.account_id = a.account_id and r.counterparty_norm = a.counterparty_norm and r.direction = case when a.amount > 0 then 'in' else 'out' end and r.target_account_id = b.account_id
+            """, ct, userId, firstId, secondId);
+        return Result.Success;
+    }
+
     /// <summary>"Keine Umbuchung": this pair is no transfer, it is not offered again and not counted by the hint (linking it by hand still works). The smaller id is stored first (the database's own order), so a pair is one row whichever leg it was offered from; at most <see cref="TransferLimits.MaxDismissals"/> (counted under the person's lock). Both bookings must be the person's own.</summary>
     public static async Task<Result> DismissAsync(SqlTx tx, TimeProvider time, Guid userId, Guid firstId, Guid secondId, CancellationToken ct)
     {
@@ -176,4 +191,8 @@ public static class TransfersLogic
         await tx.ExecAsync("insert into transfer_dismissals (user_id, a_booking_id, b_booking_id, dismissed_at) values ($1, least($2::uuid, $3::uuid), greatest($2::uuid, $3::uuid), $4) on conflict do nothing", ct, userId, firstId, secondId, time.GetUtcNow());
         return Result.Success;
     }
+
+    /// <summary>Takes "Keine Umbuchung" back: the pair may be offered again. Not found when nobody said so of it (or it is another person's).</summary>
+    public static async Task<Result> OfferAgainAsync(SqlTx tx, Guid userId, Guid firstId, Guid secondId, CancellationToken ct) =>
+        await tx.ExecAsync("delete from transfer_dismissals where user_id = $1 and a_booking_id = least($2::uuid, $3::uuid) and b_booking_id = greatest($2::uuid, $3::uuid)", ct, userId, firstId, secondId) == 0 ? Error.NotFound() : Result.Success;
 }

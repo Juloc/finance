@@ -16,7 +16,7 @@ public sealed record TaxCheck(string Code, long Count);
 public sealed record TaxOverview(int Year, string RuleVersion, string Currency, bool Over, TaxFigure Confirmed, TaxFigure Suggested, long ToCheck, long Strong, IReadOnlyList<TaxCodeFigures> Codes, IReadOnlyList<TaxCheck> Checklist);
 
 /// <summary>
-/// The cases of a year that are decided together: the same merchant (else the same counterparty), code and status. <paramref name="Key"/> names it in an address; <paramref name="NoReceipt"/> is null while Belege does not answer.
+/// The cases of a year that are decided together: the same name (of the merchant, else of the booking), code and status. <paramref name="Key"/> names it in an address; <paramref name="NoReceipt"/> is null while Belege does not answer.
 /// <paramref name="Percent"/> is the share all of them have, null when they differ.
 /// </summary>
 public sealed record TaxGroup(string Key, string Name, Guid? MerchantId, string Code, string Status, TaxFigure Figure, string Reason, bool Strong, DateOnly? First, DateOnly? Last, decimal? Percent, int? NoReceipt);
@@ -170,8 +170,11 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
 
     // ---- the groups
 
+    private static string NameOf(TaxCandidate c) => c.MerchantName.Length > 0 ? c.MerchantName : c.Counterparty;
+
+    // by the name the person reads: a merchant and a booking that says the same name without one are one row
     private static string GroupKey(TaxCandidate c) =>
-        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{c.MerchantId?.ToString() ?? c.CounterpartyNorm}\n{c.Code}\n{c.Status}")))[..12];
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{NameOf(c).Trim().ToUpperInvariant()}\n{c.Code}\n{c.Status}")))[..12];
 
     /// <summary>Every case of the year in its groups, the largest sum first.</summary>
     public async Task<List<TaxGroup>> GroupsAsync(Guid userId, int year, CancellationToken ct)
@@ -196,7 +199,7 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     private static TaxGroup Group(string key, List<TaxCandidate> of, RateBook book, IReadOnlyDictionary<Guid, bool>? answers)
     {
         var last = of[^1];
-        return new(key, last.MerchantName.Length > 0 ? last.MerchantName : last.Counterparty, last.MerchantId, last.Code, last.Status, Figure(book, of), last.Reason, of.All(c => c.Source != "mapping" && c.Confidence is { } s && TaxRules.Strength(s) == "strong"),
+        return new(key, NameOf(last), last.MerchantId, last.Code, last.Status, Figure(book, of), last.Reason, of.All(c => c.Source != "mapping" && c.Confidence is { } s && TaxRules.Strength(s) == "strong"),
             of[0].Day, last.Day, of.All(c => c.Percent == last.Percent) ? last.Percent : null, last.Status == "confirmed" && answers is not null ? of.Count(c => answers.TryGetValue(c.BookingId, out var have) && !have) : null);
     }
 

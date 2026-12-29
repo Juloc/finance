@@ -32,51 +32,36 @@ public sealed class DataPage(ReadExportInfo read, StartExport export) : Page
         return started.Ok ? PageResult.Redirect("/settings/data/export/" + started.Value.ToString("D")) : PageResult.Again(started.Error!);
     }
 
+    private static readonly Dictionary<string, (string Icon, int Cat)> Marks = new() { ["accounts"] = ("bank", 5), ["bookings"] = (Ic.List, 1), ["categories"] = (Sym.Tag, 6), ["merchants"] = ("cart", 4), ["category_rules"] = (Ic.Spark, 2), ["contracts"] = (Ic.Refresh, 7), ["budgets"] = (Ic.Clock, 3), ["loans"] = (Ic.Down, 9), ["assets"] = ("home", 8) };
+
+    /// <summary>What an export holds, a row per kind; what it does not hold and why stands behind the last one.</summary>
     private sealed class Counts(ExportInfo info) : IComponent
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.P); h.Class("muted"u8);
-            var first = true;
+            List<IComponent> rows = [];
             foreach (var kind in Main)
-            {
-                if (!info.Counts.TryGetValue(kind, out var n)) continue;
-                if (!first) h.Text(" · ");
-                first = false;
-                h.T("data.count." + kind, ("n", (int)n));
-            }
-            h.Close(Tag.P);
-            if (info.LastExport is { } last) { new Muted(new Piece((ref Html mw) => { mw.T("data.last_export", ("when", mw.When(last))); })).Write(ref h); }
+                if (info.Counts.TryGetValue(kind, out var n))
+                    rows.Add(new PartRow(PartRow.Tile(Marks[kind].Icon, Marks[kind].Cat), new T("data.kind." + kind), null, new Text(TidyShell.Number(n))));
+            PartRow.Tray(ref h, rows, two: true);
         }
     }
 
     private sealed class NotExported : IComponent
     {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Ul); h.Class("list"u8);
-            foreach (var (code, _) in ExportKinds.NotExported())
-            {
-                h.Open(Tag.Li); h.Class("row"u8);
-                h.Open(Tag.Span); h.Class("row-main"u8);
-                h.Open(Tag.Strong); if (!h.TryT("export.not." + code)) h.Text(code); h.Close(Tag.Strong);
-                h.Open(Tag.Span); h.Class("muted"u8); h.Text(" · "); h.TryT("export.not." + code + ".why"); h.Close(Tag.Span);
-                h.Close(Tag.Span);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
-        }
+        public void Write(ref Html h) => PartRow.Tray(ref h, ExportKinds.NotExported().Select(k =>
+            new PartRow(PartRow.Tile(Ic.Lock, 9), new Piece((ref Html w) => { if (!w.TryT("export.not." + k.Code)) w.Text(k.Code); }), new Piece((ref Html w) => w.TryT("export.not." + k.Code + ".why")), new Text(""))), two: true);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("data.title").Back("/settings").Layout("narrow stack");
+        page.Title("data.title").Back("/settings").Layout("stack");
         if (ImportAddress.Problem(Form) is { } problem) page.Add(problem);
-        page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_text")), new Counts(_info),
-            new Form("/settings/data", new El(Tag.Div, new Button("data.export", ButtonKind.Primary) { IconName = Ic.Down }).Class("cluster").Class("end")) { Id = "export", Layout = "" },
-            new FoldCard("data.not_included", new NotExported())));
-        page.Add(new Card("data.restore_title", new El(Tag.P, new T("data.restore_text")),
-            new El(Tag.Div, new LinkButton("/settings/data/restore", "data.restore_go", false) { IconName = Sym.Upload }).Class("cluster").Class("end")));
+        page.Add(new Card("data.export_title", new El(Tag.P, new T("data.export_text")), new Form("/settings/data") { Id = "export", Layout = "" }));
+        page.Add(new Counts(_info));
+        if (_info.LastExport is { } last) page.Add(new Muted(new Piece((ref Html h) => h.T("data.last_export", ("when", h.When(last))))));
+        page.Add(new FoldCard("data.not_included", new NotExported()));
+        page.Add(new ActionBar(null, null, [new Button("data.export", ButtonKind.Primary) { IconName = "download", FormId = "export" }, new LinkButton("/settings/data/restore", "data.restore_title", ButtonKind.Quiet) { IconName = Sym.Upload }]) { Pill = true });
     }
 }
 

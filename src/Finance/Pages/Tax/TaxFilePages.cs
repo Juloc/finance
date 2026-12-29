@@ -156,18 +156,19 @@ public sealed class SettingsTaxPage(ReadTaxSettings read, SetTaxSettings save) :
     {
         page.Title("tax.settings.title").Back("/settings").Layout("narrow stack");
         var years = string.Join(", ", _view.SupportedYears.OrderBy(y => y));
-        page.Add(new Card(null, new El(Tag.P, new T("tax.settings.intro")),
-            new Form("/settings/tax",
-                new FormSwitch("enabled", "tax.settings.enabled", Form, _view.Enabled, "tax.settings.enabled_hint"),
-                new FormSwitch("auto", "tax.settings.auto", Form, _view.AutoSuggest, "tax.settings.auto_hint"),
-                _write ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end") : new El(Tag.Span)) { Id = "tax-settings" }));
-        page.Add(new Card(null,
-            new El(Tag.H3, new T("tax.settings.is")), new El(Tag.P, new T("tax.settings.is_text")),
-            new El(Tag.H3, new T("tax.settings.is_not")), new El(Tag.P, new T("tax.settings.is_not_text")),
-            new Muted(new Piece((ref Html h) => h.T("tax.settings.years", "years", years)))));
+        page.Add(new Card(null, new Form("/settings/tax",
+            new FormSwitch("enabled", "tax.settings.enabled", Form, _view.Enabled, "tax.settings.enabled_hint"),
+            new FormSwitch("auto", "tax.settings.auto", Form, _view.AutoSuggest, "tax.settings.auto_hint"),
+            _write ? new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end") : new El(Tag.Span)) { Id = "tax-settings" }));
+        page.Add(new Piece((ref Html h) => PartRow.Tray(ref h,
+        [
+            new PartRow(PartRow.Tile(Ic.Check, 3), new T("tax.settings.is"), new T("tax.settings.is_text"), new Text("")),
+            new PartRow(PartRow.Tile(Ic.X, 9), new T("tax.settings.is_not"), new T("tax.settings.is_not_text"), new Text("")),
+            new PartRow(PartRow.Tile(Ic.Info, 5), new T("tax.settings.years_title"), new Text(years), new Text("")),
+        ])));
         List<IComponent> actions = [new LinkButton("/tax/mappings", "tax.settings.mappings", ButtonKind.Quiet) { IconName = Ic.List }];
         if (_write) actions.Add(new LinkButton("/settings/tax/delete", "tax.settings.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash });
-        page.Add(new ActionBar(null, null, [.. actions]));
+        page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 }
 

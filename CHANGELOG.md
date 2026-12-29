@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Possible transfers, learned tax assignments and the settings of taxes and data are raised rows over the whole width; an answer about a possible transfer can be taken back
 - Taxes: the cases of one merchant are one row and are decided at once, with an undo; the year, its sums and its keys stand on top
 - Merchants, collections and rules are raised rows over the whole width; a search without a match says so; tidying categories is a window
 - Windows look the same everywhere; the kinds of a new asset are a list; the sum of the filter stands over its keys

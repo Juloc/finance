@@ -1,4 +1,3 @@
-using System.Globalization;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -21,12 +20,14 @@ public sealed class BookingsReviewPage : Page
 }
 
 /// <summary>
-/// Mögliche Umbuchungen (ARCHITECTURE 13.2, 16.11): the pairs of bookings the app thinks are the two legs of a transfer between the person's own accounts but is not sure of, sure ones first. "Verknüpfen" makes them one transfer;
-/// "Keine Umbuchung" says they are not one, for good (the pair is never offered again, and the hint of the start page does not count it). Two trips.
+/// Mögliche Umbuchungen (ARCHITECTURE 13.2, 16.11): the pairs of bookings the app thinks are the two legs of a transfer between the person's own accounts but is not sure of, sure ones first, as the rows of Aufräumen › Duplikate.
+/// "Umbuchung" makes them one transfer; "Keine Umbuchung" says they are not one, for good (the pair is never offered again, and the hint of the start page does not count it). The message takes either back. Two trips.
 /// </summary>
-[Page("/bookings/transfers", FinanzenHost.Perm.Read)]
-public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss) : Page
+[Page(Address, FinanzenHost.Perm.Read)]
+public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss, UndoLinkTransfer unlink, OfferTransferPairAgain again) : Page
 {
+    public const string Address = "/bookings/transfers";
+
     private TransferOffers _offers = new([], new Dictionary<Guid, string>());
     private bool _write;
 
@@ -40,40 +41,54 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var pair = new PairInput(Guid.TryParse(form.Get("first"), out var a) ? a : null, Guid.TryParse(form.Get("second"), out var b) ? b : null);
+        static Guid? Id(string? s) => Guid.TryParse(s, out var id) ? id : null;
+        if (c.Query("undo") is { Length: > 0 } undo)
+        {
+            var pairBack = new PairInput(Id(c.Query("first")), Id(c.Query("second")));
+            var back = undo == "link" ? await c.Run(unlink, pairBack) : await c.Run(again, pairBack);
+            return back.Ok ? PageResult.Redirect(Address, "tidyup.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.undone_gone") : PageResult.Fail(back.Error);
+        }
+        var pair = new PairInput(Id(form.Get("first")), Id(form.Get("second")));
+        HintAction Undo(string what) => new($"{Address}?undo={what}&first={pair.FirstId:D}&second={pair.SecondId:D}", "common.undo", Post: true);
         if (form.Get("do") == "dismiss")
         {
             var done = await c.Run(dismiss, pair);
-            return done.Ok ? PageResult.Redirect("/bookings/transfers", "offers.dismissed") : done.Error!.Code == "transfer.too_many_dismissed" ? PageResult.Redirect("/bookings/transfers", "err.transfer.too_many_dismissed") : PageResult.Fail(done.Error);
+            return done.Ok ? PageResult.Redirect(Address, "offers.dismissed", action: Undo("dismiss")) : done.Error!.Code == "transfer.too_many_dismissed" ? PageResult.Redirect(Address, "err.transfer.too_many_dismissed") : PageResult.Fail(done.Error);
         }
         var linked = await c.Run(link, pair);
         // a refused link says why (not found, pending, mismatch...): the service's own error, not one fixed text
-        return linked.Ok ? PageResult.Redirect("/bookings/transfers", "booking.linked") : PageResult.Fail(linked.Error!);
+        return linked.Ok ? PageResult.Redirect(Address, "booking.linked", action: Undo("link")) : PageResult.Fail(linked.Error!);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("offers.title").Back("/bookings").Layout("narrow stack");
-        if (_offers.Offers.Count == 0) { page.Add(new EmptyState(Ic.Check, "offers.none")); return; }
-        foreach (var offer in _offers.Offers) page.Add(new Card(null, new OfferPair(offer, _offers.Accounts, _write)));
+        page.Title("offers.title").Back("/bookings").Layout("stack");
+        if (_offers.Offers.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
+        page.Add(new Piece((ref Html h) => h.Use(TidyShell.Css)));
+        page.Add(new TidyList("transfer-offers", TidyShell.Waiting(_offers.Offers.Count, TidyPage.Said("offers.head", _offers.Offers.Count)), [.. _offers.Offers.Select(Item)], _write));
     }
 
-    private sealed class OfferPair(TransferOffer offer, IReadOnlyDictionary<Guid, string> accounts, bool write) : IComponent
+    private TidyItem Item(TransferOffer offer)
     {
-        public void Write(ref Html h)
-        {
-            new OrderRows([Leg(offer.First), Leg(offer.Second)]).Write(ref h);
-            h.Open(Tag.Div); h.Class("offer-foot"u8);
-            h.Open(Tag.Span); h.Class("muted"u8); h.T("booking.sure." + offer.Confidence); h.Close(Tag.Span);
-            if (write)
-            {
-                PostButton.Write(ref h, "/bookings/transfers", "booking.link", ButtonKind.Primary, null, false, [("do", "link"), ("first", offer.First.Id.ToString()), ("second", offer.Second.Id.ToString())]);
-                PostButton.Write(ref h, "/bookings/transfers", "offers.dismiss", ButtonKind.Quiet, null, false, [("do", "dismiss"), ("first", offer.First.Id.ToString()), ("second", offer.Second.Id.ToString())]);
-            }
-            h.Close(Tag.Div);
-        }
+        // where the money left stands first
+        var (from, to) = PlanText.Num(offer.First.Amount) <= 0 ? (offer.First, offer.Second) : (offer.Second, offer.First);
+        var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, from); Leg(ref h, to); h.Close(Tag.Div); });
+        (string, string)[] Say(string what) => [("do", what), ("first", offer.First.Id.ToString("D")), ("second", offer.Second.Id.ToString("D"))];
+        return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 5 }, Account(from) + " → " + Account(to),
+            new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, Math.Abs(PlanText.Num(from.Amount)), from.Currency), h.Plain("booking.sure." + offer.Confidence)))), both,
+        [
+            TidyShell.Key(Address, "offers.link", Ic.Check, ButtonKind.Tonal, Say("link")),
+            TidyShell.Key(Address, "offers.dismiss", Ic.X, ButtonKind.Quiet, Say("dismiss")),
+        ]);
+    }
 
-        private OrderRow Leg(TransferLeg leg) =>
-            new("/bookings/" + leg.Id, leg.Counterparty.Length > 0 ? leg.Counterparty : "–", (leg.Day?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "") + " · " + accounts.GetValueOrDefault(leg.AccountId, "?"), Sym.Arrows, 0, null, new MoneyAmount(leg.Amount, leg.Currency));
+    private string Account(TransferLeg leg) => _offers.Accounts.GetValueOrDefault(leg.AccountId, "?");
+
+    private static void Leg(ref Html h, TransferLeg leg)
+    {
+        h.Open(Tag.A); h.Class("tu-side"u8); h.Set(Attr.Href, "/bookings/" + leg.Id.ToString("D"));
+        h.Open(Tag.B); h.Text(PlanText.Money(h, PlanText.Num(leg.Amount), leg.Currency)); h.Close(Tag.B);
+        h.Open(Tag.Span); h.Text(TidyShell.Line(leg.Day is { } day ? PlanText.Day(day) : "", leg.Counterparty)); h.Close(Tag.Span);
+        h.Close(Tag.A);
     }
 }

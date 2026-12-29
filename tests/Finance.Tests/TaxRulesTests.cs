@@ -213,7 +213,7 @@ public class TaxRulesTests
     [Fact]
     public void Every_code_reason_strength_and_checklist_line_has_a_text_in_both_languages_and_the_german_names_are_the_pages()
     {
-        var checks = new[] { "open_suggestions", "share_unchecked", "receipt_missing", "possible_doubles", "price_changed", "year_not_over", "none" };
+        var checks = new[] { "open_suggestions", "share_unchecked", "receipt_missing", "possible_doubles", "price_changed", "year_not_over" };
         foreach (var language in new[] { "de", "en" })
         {
             var texts = Texts(language);

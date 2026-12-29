@@ -81,6 +81,39 @@ public sealed class DismissTransferPair(TimeProvider time) : Service<PairInput, 
     }
 }
 
+/// <summary>"Rückgängig" right after "Umbuchung": apart again, and what the link taught goes with it.</summary>
+[NoTool("the undo of the message after linking; the tool takes a transfer apart: UnlinkTransfer")]
+public sealed class UndoLinkTransfer(TimeProvider time) : Service<PairInput, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(PairInput input) => input.Check();
+
+    protected override async ValueTask<Result<None>> Run(Call<PairInput> c)
+    {
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var done = await TransfersLogic.UndoLinkAsync(c.Tx, time, c.UserId, c.In.FirstId!.Value, c.In.SecondId!.Value, c.Ct);
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
+    }
+}
+
+/// <summary>"Rückgängig" of "Keine Umbuchung": the pair may be offered again.</summary>
+[NoTool("the undo of the message after \"Keine Umbuchung\"")]
+public sealed class OfferTransferPairAgain : Service<PairInput, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(PairInput input) => input.Check();
+
+    protected override async ValueTask<Result<None>> Run(Call<PairInput> c)
+    {
+        var done = await TransfersLogic.OfferAgainAsync(c.Tx, c.UserId, c.In.FirstId!.Value, c.In.SecondId!.Value, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}
+
 /// <summary>Looks again for transfers after, for instance, an account got its reference: the preview says how many pairs would link, the apply links them.</summary>
 // Op.Execute: it reads every candidate on a connection of its own and links the sure pairs one transaction each under their accounts' locks (the same flow the import and the sync run after their writes)
 [Tool]

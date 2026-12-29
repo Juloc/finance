@@ -427,10 +427,17 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             where user_id = $1 and id = any($2) and (status <> $3 or tax_code <> coalesce($4, tax_code) or eligible_percent <> coalesce($5, eligible_percent)) returning id
             """, r => r.GetGuid(0), ct, userId, ids.ToArray(), status, code, percent, at);
         foreach (var id in changed) await audit.AddAsync(w, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, new Dictionary<string, string> { ["how"] = "bulk" }, ct);
-        if (!learn || status == "suggested" || ids.Count == 0 || await GetInAsync(w, userId, ids[0], ct) is not { } about) return (changed.Count, false, false);
-        var mapping = await WriteMappingAsync(w, userId, about, status == "confirmed" ? TaxMapping.Include : TaxMapping.Exclude, about.Code, about.Percent, at, ct);
-        if (!mapping.Ok) return mapping.Error!;
-        return (changed.Count, mapping.Value, mapping.Value && await CountAsync(w, "select count(*) from tax_mappings where user_id = $1 and created_at = $2", ct, userId, at) == 0);
+        if (!learn || status == "suggested") return (changed.Count, false, false);
+        // the group is one name, which may stand for a merchant and for bookings without one: each of them learns it
+        var about = (await w.QueryAsync(CandidateSelect + " where tc.user_id = $1 and tc.id = any($2)", Read, ct, userId, ids.ToArray())).DistinctBy(c => c.MerchantId?.ToString() ?? c.CounterpartyNorm).ToList();
+        var learned = 0;
+        foreach (var c in about)
+        {
+            var mapping = await WriteMappingAsync(w, userId, c, status == "confirmed" ? TaxMapping.Include : TaxMapping.Exclude, c.Code, c.Percent, at, ct);
+            if (!mapping.Ok) return mapping.Error!;
+            if (mapping.Value) learned++;
+        }
+        return (changed.Count, learned > 0, await CountAsync(w, "select count(*) from tax_mappings where user_id = $1 and created_at = $2", ct, userId, at) < learned);
     }
 
     /// <summary>
