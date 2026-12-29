@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "What counts where": only the columns that apply, and the bank's sign at its head
 - "What counts where" also has the things of value and the loans, each with a tick for the wealth; the page of a thing or a loan has the same as a switch, and what is left out stays on Wealth, quietly. The switch is no longer in the edit windows
 - The page of a loan is new: what is open, when you are debt-free and how much is paid off on top; interest and repayment per year; what it costs; "Pay more" says how many months sooner and how much less interest, and plans it as a payment; the plan by years with its months is on the page
 - Accounts show which bank they are by the bank's own sign: in bookings over several accounts, contracts (also in the head of an account's group), budgets, every choice of accounts, planned transfers, reserve, forecast, "Frei" and Start

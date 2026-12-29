@@ -80,19 +80,26 @@ internal static class CountingWords
 
     public static void Bank(ref Html h, string bank, BankPictures pictures)
     {
-        if (bank.Length > 0) new BankPlate(bank, true, pictures.AddressOf(bank)).Write(ref h);
+        if (bank.Length > 0) AccountMark.Bank(bank, pictures).Write(ref h);
         else new Avatar(bank) { IconName = AccountGroups.Icon, Cat = AccountGroups.Colour(bank), Square = true }.Write(ref h);
         Heading(ref h, bank.Length > 0 ? bank : h.Plain("counting.no_bank"));
     }
 
     public static void Heading(ref Html h, string title) { h.Open(Tag.H2); h.Text(title); h.Close(Tag.H2); }
 
-    /// <summary>The head of a table: its name at the left, the figures as the heads of its columns.</summary>
-    public static void Head(ref Html h, IComponent name)
+    /// <summary>The room of the columns that no row of a table can count in: empty, so that the columns that do apply stand at the right, under those of the other tables.</summary>
+    public static void Without(ref Html h, IReadOnlyList<string> shown)
+    {
+        for (var i = shown.Count; i < AccountCounting.Figures.Length; i++) { h.Open(Tag.Span); h.Set(Attr.AriaHidden, "true"); h.Close(Tag.Span); }
+    }
+
+    /// <summary>The head of a table: its name at the left, the figures that apply to it as the heads of its columns.</summary>
+    public static void Head(ref Html h, IComponent name, IReadOnlyList<string> shown)
     {
         h.Open(Tag.Div); h.Class("cn-line"u8); h.Class("cn-head"u8);
         h.Open(Tag.Div); h.Class("cn-name"u8); name.Write(ref h); h.Close(Tag.Div);
-        foreach (var f in AccountCounting.Figures) { h.Open(Tag.Span); h.Class("cat-" + Look(f).Cat); h.Set(Attr.AriaHidden, "true"); Icon.WriteSmall(ref h, Look(f).Icon); h.Open(Tag.Small); h.T("counting." + f); h.Close(Tag.Small); h.Close(Tag.Span); }
+        Without(ref h, shown);
+        foreach (var f in shown) { h.Open(Tag.Span); h.Class("cat-" + Look(f).Cat); h.Set(Attr.AriaHidden, "true"); Icon.WriteSmall(ref h, Look(f).Icon); h.Open(Tag.Small); h.T("counting." + f); h.Close(Tag.Small); h.Close(Tag.Span); }
         h.Close(Tag.Div);
     }
 
@@ -113,7 +120,7 @@ internal static class CountingWords
     }
 }
 
-/// <summary>A small table for each bank, the figures as its columns, right beside the names; under them the things of value and the loans.</summary>
+/// <summary>A small table for each bank, the figures that apply to it as its columns, right beside the names; under them the things of value and the loans.</summary>
 internal sealed class CountingTable(CountingView view, BankPictures pictures, string action) : IComponent
 {
     public void Write(ref Html h)
@@ -148,13 +155,15 @@ internal sealed class CountingTable(CountingView view, BankPictures pictures, st
     private void Bank(ref Html h, string bank, List<Account> rows, Func<Account, string> named)
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("cn-bank"u8);
-        CountingWords.Head(ref h, new Piece((ref Html w) => CountingWords.Bank(ref w, bank, pictures)));
+        string[] shown = [.. AccountCounting.Figures.Where(f => rows.Any(a => AccountCounting.Fits(a, f)))];
+        CountingWords.Head(ref h, new Piece((ref Html w) => CountingWords.Bank(ref w, bank, pictures)), shown);
         foreach (var a in rows)
             CountingWords.AccountForm(ref h, a, action, new Piece((ref Html w) =>
             {
                 w.Open(Tag.Div); w.Class("cn-line"u8);
                 w.Open(Tag.Div); w.Class("cn-name"u8); w.Open(Tag.Span); w.Open(Tag.B); w.Text(named(a)); w.Close(Tag.B); w.Open(Tag.Small); w.T("kind." + a.Kind); w.Close(Tag.Small); w.Close(Tag.Span); w.Close(Tag.Div);
-                foreach (var f in AccountCounting.Figures)
+                CountingWords.Without(ref w, shown);
+                foreach (var f in shown)
                     if (AccountCounting.Fits(a, f)) { w.Open(Tag.Label); w.Class("check"u8); w.Class("cn-" + f); CountingWords.Box(ref w, AccountCounting.Chosen(a, f), f, named(a)); w.Close(Tag.Label); }
                     else CountingWords.No(ref w);
                 w.Close(Tag.Div);
@@ -166,11 +175,12 @@ internal sealed class CountingTable(CountingView view, BankPictures pictures, st
     private void Things(ref Html h, string kind, string titleKey, string icon, int cat, IReadOnlyList<CountingThing> things)
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("cn-bank"u8);
+        string[] shown = [AccountCounting.Worth];     // the only figure a thing can count in
         CountingWords.Head(ref h, new Piece((ref Html w) =>
         {
             new Avatar(w.Plain(titleKey)) { IconName = icon, Cat = cat, Square = true }.Write(ref w);
             CountingWords.Heading(ref w, w.Plain(titleKey));
-        }));
+        }), shown);
         foreach (var t in things)
         {
             var line = new Piece((ref Html w) =>
@@ -179,9 +189,9 @@ internal sealed class CountingTable(CountingView view, BankPictures pictures, st
                 w.Open(Tag.Div); w.Class("cn-name"u8); w.Open(Tag.Span); w.Open(Tag.B); w.Text(t.Name); w.Close(Tag.B); w.Open(Tag.Small);
                 if (t.Account is { } account) w.T("counting.as_account", "name", account); else w.T((kind == SetThingCounts.Asset ? "asset.kind." : "loan.kind.") + t.Kind);
                 w.Close(Tag.Small); w.Close(Tag.Span); w.Close(Tag.Div);
-                foreach (var f in AccountCounting.Figures)
-                    if (f == AccountCounting.Worth && t.Account is null) { w.Open(Tag.Label); w.Class("check"u8); w.Class("cn-" + f); CountingWords.Box(ref w, t.Counts, f, t.Name); w.Close(Tag.Label); }
-                    else CountingWords.No(ref w);
+                CountingWords.Without(ref w, shown);
+                if (t.Account is null) { w.Open(Tag.Label); w.Class("check"u8); w.Class("cn-worth"u8); CountingWords.Box(ref w, t.Counts, AccountCounting.Worth, t.Name); w.Close(Tag.Label); }
+                else CountingWords.No(ref w);
                 w.Close(Tag.Div);
             });
             if (t.Account is not null) line.Write(ref h);
