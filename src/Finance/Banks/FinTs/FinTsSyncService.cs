@@ -112,7 +112,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
     private async Task<AccountRead> ReadCashAsync(Guid userId, FinTsClient client, FinTsBankProfile bank, FinTsCredentials credentials, FinTsSessionState session, FinTsAccount known, SyncAccount account, SyncCounts counts, Guid connectionId, Guid runId, CancellationToken ct)
     {
         var today = Today;
-        var from = today.AddDays(-await config.FintsHistoryDaysAsync(ct));
+        var from = await store.WindowAsync(userId, account.AccountId, today.AddDays(-await config.FintsHistoryDaysAsync(ct)), today, ct) ?? today;
 
         var balance = await client.GetBalanceAsync(bank, credentials, session, known, ct);
         if (balance.Kind is FinTsResultKind.TanRequired or FinTsResultKind.TanPending) return new(balance.Session, new(balance.Session, balance.Challenge!), false);
@@ -122,6 +122,7 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
         else counts.Flag(SyncCounts.BalanceUnreadable);
 
         var (read, seen, pages, complete, newest) = (new BankIngest.ReadState(), new HashSet<string>(StringComparer.Ordinal), 0, true, (DateOnly?)null);
+        var reached = false;     // the end of the list, whatever single rows were like
         string? touchdown = null;
         while (true)
         {
@@ -139,13 +140,13 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
             if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);
             if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
-            if (string.IsNullOrWhiteSpace(touchdown = page.Touchdown)) break;
+            if (string.IsNullOrWhiteSpace(touchdown = page.Touchdown)) { reached = true; break; }
             if (pages >= MaxPages) { counts.Flag(SyncCounts.HistoryPageLimit); complete = false; break; }
         }
 
-        if (complete)
+        if (reached)
         {
-            var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, ct);
+            var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, today, complete ? null : today.AddDays(-BankSyncStore.SurelyGone), ct);
             counts.Add("resolved", resolved);
             counts.Add("ended", ended);
         }

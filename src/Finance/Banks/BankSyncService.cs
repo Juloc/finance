@@ -116,6 +116,8 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         var overlap = await config.OverlapDaysAsync(ct);
         // the first read asks for the whole history; a later one for the window behind the newest booked day (a date in the future is pulled back)
         DateOnly? from = account.LatestBookingDay is { } latest ? (latest.AddDays(-overlap) > today ? today.AddDays(-overlap) : latest.AddDays(-overlap)) : null;
+        // a row that is still pending is asked about for as long as it is
+        from = await store.WindowAsync(userId, account.AccountId, from, today, ct);
 
         ParsedBalances? balances = null;
         var balanceReply = await client.GetBalancesAsync(userId, app, account.Uid, psu, ct);
@@ -126,6 +128,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         if (balances is null || balances.Unreadable > 0) counts.Flag(SyncCounts.BalanceUnreadable);
 
         var (read, seen, pages, narrowed, complete, newest) = (new BankIngest.ReadState(), new HashSet<string>(StringComparer.Ordinal), 0, false, true, (DateOnly?)null);
+        var reached = false;     // the end of the list, whatever single rows were like
         EbFailure? failure = null;
         string? key = null;
         while (true)
@@ -159,12 +162,12 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
             seen.UnionWith(applied.SeenKeys);
             if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
-            if ((key = page.ContinuationKey) is null) break;
+            if ((key = page.ContinuationKey) is null) { reached = true; break; }
         }
 
-        if (complete)
+        if (reached)
         {
-            var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, ct);
+            var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, today, complete ? null : today.AddDays(-BankSyncStore.SurelyGone), ct);
             counts.Add("resolved", resolved);
             counts.Add("ended", ended);
         }

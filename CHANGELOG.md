@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Fixed: bookings stayed "pending" although the bank had booked them long ago (a pending row older than a week was never asked about again, one the bank listed twice or without a day never went away, and reading kept answers again brought old ones back); rows that are stuck go by themselves with the next read of the bank
 - Choosing accounts and categories on a phone: a long name is no longer broken beside its balance, "Apply" says "All accounts" when nothing is ticked, the chosen account shows its bank, and a long list scrolls
 - The category field of a budget has "New category" again; the accounts of the forecast and of Analysis are ticked right in their window
 - "Accounts for several budgets" shows which accounts each budget has now and starts with none ticked
