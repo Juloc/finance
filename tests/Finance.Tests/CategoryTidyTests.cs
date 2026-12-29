@@ -66,12 +66,13 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         var posted = await PostAsync(p, "/categories/tidy", ("ids", shop.ToString()));
         var after = await (await p.RawGetAsync("/categories/tidy", withCookie: true)).Content.ReadAsStringAsync(None);
 
-        Assert.Contains("Shopping → Einkaufen · 1 Buchung", html);
+        Assert.Contains("Shopping → Einkaufen", html);
+        Assert.Contains("Alle zusammenlegen", html);
         Assert.Contains("Bekleidung → Einkaufen › Kleidung", html);
         Assert.DoesNotContain("Mein Hobby", html);
         Assert.Contains("href=\"/categories/tidy\"", notice);
         Assert.Contains("Zweimal dasselbe?", notice);
-        Assert.Contains("Alle 2", notice);
+        Assert.Contains("Shopping", notice);
         Assert.Equal(HttpStatusCode.SeeOther, posted.Status);
         Assert.StartsWith("/categories", posted.Location);
         Assert.Equal(shopping, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, one));

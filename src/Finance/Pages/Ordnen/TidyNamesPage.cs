@@ -90,13 +90,14 @@ public sealed class TidyNamesPage(ReadTidyNames read, TakeTidyNames take, UndoTi
         if (_view.Groups.Count == 0)
         {
             if (_job is not { View.State: "running" }) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.names_title", "tidyup.none.names")));
-            if (_write) page.Add(TidyShell.Bar(null, "tidyup.names_ai")).Add(TidyShell.Asking(Address));
+            if (_write) page.Add(new Deferred("/merchants/common", 80, 80)).Add(TidyShell.Bar(null, "tidyup.names_ai")).Add(TidyShell.Asking(Address));
             return;
         }
         var items = _view.Groups.Select(Item).ToList();
         page.Add(new TidyList(form, TidyShell.Waiting(_view.InAll, TidyPage.Said("tidyup.head_names", _view.InAll)), items, _write));
         if (_view.InAll > _view.Groups.Count) page.Add(new Muted(new Say("tidyup.names_shown", ("n", TidyShell.Number(_view.Groups.Count)), ("of", TidyShell.Number(_view.InAll)))));
         if (!_write) return;
+        page.Add(new Deferred("/merchants/common", 80, 80));
         page.Add(new Form(Address, new HiddenField("do", "take")) { Layout = "", Id = form });
         page.Add(new Form(Address, [new HiddenField("do", "take"), .. items.Select(i => new HiddenField("take", i.Box!))]) { Layout = "", Id = all });
         page.Add(TidyShell.Asking(Address));

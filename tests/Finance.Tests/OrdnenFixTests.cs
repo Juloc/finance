@@ -213,30 +213,22 @@ public class OrdnenFixTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task Kategorien_suggests_what_the_payee_had_before_and_one_press_sets_it_only_for_the_own_booking()
+    public async Task Kategorien_says_how_many_of_the_own_bookings_have_none_and_leads_to_where_they_get_one()
     {
         FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
+        var (p, stranger) = (await PersonAsync(), await PersonAsync());
         var account = await p.AccountAsync();
         await GetAsync(p, "/categories");                                                          // the first visit makes the default set
-        var food = await app.Db.ScalarAsync<Guid>("select id from categories where user_id = $1 and key = 'food'", None, p.Id);
-        var known = await p.BookingAsync(account, "2026-11-01", -5m, "HOFLADEN BEISPIEL");
-        await p.OkAsync(p.Put($"/api/bookings/{known}/category", new { categoryId = food }));
+        await GetAsync(stranger, "/categories");
         var open = await p.BookingAsync(account, "2026-11-20", -7m, "HOFLADEN BEISPIEL");
         await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = $1", None, open);
 
         var (status, html) = await GetAsync(p, "/categories");
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains($"name=\"id\" value=\"{open}\"", html);
-        Assert.Contains($"name=\"category\" value=\"{food}\"", html);
-
-        // somebody else can neither set it nor use the category
-        var stranger = await PersonAsync();
-        await GetAsync(stranger, "/categories");
-        Assert.NotEqual(HttpStatusCode.SeeOther, (await PostAsync(stranger, "/categories", ("do", "assign"), ("id", open.ToString()), ("category", food.ToString()))).Status);
-        Assert.True(await app.Db.ScalarAsync<bool>("select category_id is null from bookings where id = $1", None, open));
-
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/categories", ("do", "assign"), ("id", open.ToString()), ("category", food.ToString()))).Status);
-        Assert.Equal(food, await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, open));
+        Assert.Contains("Ohne Kategorie", html);
+        Assert.Contains("href=\"/tidy\"", html);
+        Assert.Contains("1 Buchung", html);
+        Assert.DoesNotContain("HOFLADEN", html);                                                   // the bookings themselves stand on Aufräumen only
+        Assert.DoesNotContain("Ohne Kategorie", (await GetAsync(stranger, "/categories")).Html);
     }
 }

@@ -327,7 +327,7 @@ The base's `PickField`, `PickList` and `CheckTree` for all three; `Picks` turns 
 
 ### Kategorien (`/categories`), as built (2026-12-24)
 
-The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. Left (on a wide screen): up to three bookings without a category, with the category the person's other bookings of the same payee have most as a key; the first of the file import's duplicates with its main category, "Zusammenlegen" and "Beide behalten" (the question about this pair stays away, "Zurück" in the message; kept in `hint_answers` as `tidy:<source key>:<target key>`), and a link to all of them when there are more. A phone says under a group how many bookings it has and what is left of its budget. Right: the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
+The accepted draft replaces what is written below where they differ. One capsule with Händler and Regeln. The page is for looking things up (2026-12-29, the owner: one place to tidy up): what waits is one row each on top, "Ohne Kategorie" with how many bookings, to Aufräumen, and "Zweimal dasselbe?" with the names, to the window "Kategorien aufräumen". A phone says under a group how many bookings it has and what is left of its budget. Then the groups, closed, with the month's amount, the monthly budget and a menu (edit, add under it, bookings, merge, up, down, archive, delete); the archived ones closed at the end.
 
 ### One category, one merchant, one collection (`/categories/{id}`, `/merchants/{id}`, `/collections/{id}`), as built (2026-12-29)
 
@@ -352,7 +352,7 @@ All three open on the result, built like the page of a loan or an asset (`Result
 ### Kategorien aufräumen (`/categories/tidy`, from Kategorien and a Start hint; only for people who may write)
 
 - **Why:** a file import made categories of its own that the catalogue has already (Finanzguru's "Shopping", "Kredit", "Tanken" …, `FileCategoryMap`). Later imports map such names to the catalogue and do not make them again.
-- **Page "Kategorien aufräumen"** with the back arrow: one sentence ("Diese Kategorien kamen aus einer Datei. Finanzen hat dieselben schon. Zusammenlegen verschiebt alles in die neue Kategorie; an den Buchungen ändert sich sonst nichts."), a card of rows "Shopping → Einkaufen · 732 Buchungen" (the target as its path, "Einkaufen › Kleidung"), each with a check box, **all ticked**, and one primary button **"Zusammenlegen"**. It merges the ticked rows in one step (the source categories are deleted, their bookings, lines, rules, budgets and contracts move), then goes to Kategorien with "n Kategorien zusammengelegt".
+- **Page "Kategorien aufräumen"** with the back arrow: one sentence ("Diese Kategorien kamen aus einer Datei. Finanzen hat dieselben schon. Zusammenlegen verschiebt alles in die neue Kategorie; an den Buchungen ändert sich sonst nichts."), a card of rows "Shopping → Einkaufen · 732 Buchungen" (the target as its path, "Einkaufen › Kleidung"), each with "Zusammenlegen" and "Beide behalten" (the question about this pair stays away, "Zurück" in the message; kept in `hint_answers` as `tidy:<source key>:<target key>`), and one primary button **"Alle zusammenlegen"**. It merges all rows in one step (the source categories are deleted, their bookings, lines, rules, budgets and contracts move), then goes to Kategorien with "n Kategorien zusammengelegt".
 - **Nothing to do:** "Nichts aufzuräumen."
 - **Entry points:** the card on Kategorien (as built, above) and a hint on Start (the same text, one more of the "data" kind).
 
@@ -369,7 +369,7 @@ All three open on the result, built like the page of a loan or an asset (`Result
 
 - **A page with its name and the back arrow.** A toolbar: search. A floating bar: "+ Händler".
 - **The list:** a white card of soft tiles, each with the **round picture** (the person's own or the fetched logo, else the category's symbol on its colour, else the initial), the name, "3 Schreibweisen · Lebensmittel" and the number of bookings at the right. A tap opens the merchant's dialog.
-- **A card "Häufige Empfänger ohne Händler"** above the list, folded, with its count: a row per counterparty ("SUPERMARKT NORD SAGT DANKE", 42 Buchungen) and a button "Anlegen", which opens the dialog with that text as the first spelling. It is how a new person gets started without a blank page.
+- **A card "Häufige Empfänger ohne Händler"** (since 2026-12-29 on Aufräumen › Händler, under the spellings), folded, with its count: a row per counterparty ("SUPERMARKT NORD SAGT DANKE", 42 Buchungen) and a button "Anlegen", which opens the dialog with that text as the first spelling. It is how a new person gets started without a blank page.
 - **The merchant's dialog, as drafted** (it opens from here and from "Empfänger bearbeiten" at the top of a booking's dialog):
   - the big round mark at the top with **"Bild ändern"**, a menu of: **Foto oder Datei** (on a phone the camera), **Symbol und Farbe** (the colour dots and the symbol grid), **Logo holen**, **Bild entfernen**;
   - **Name**; **Kategorie** (the picker; "gilt für alle Schreibweisen", and it writes a rule you can see on Regeln);

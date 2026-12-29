@@ -152,12 +152,9 @@ src/Finance/Pages/JobPanel.css	.job .job-error .icon
 src/Finance/Pages/JobPanel.css	.job .job-step
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-archive > summary > .icon
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-archive[open] > summary > .icon
-src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-do .btn
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-group > b-menu > .menu-wrap
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-line > .icon
-src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-more > .icon
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-open[open] > summary > .icon
-src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-pair > .icon
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-subs .avatar
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-subs .avatar .icon
 src/Finance/Pages/Ordnen/CategoriesPage.css	.kg-subs .menu-wrap

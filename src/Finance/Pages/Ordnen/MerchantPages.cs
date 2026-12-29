@@ -24,13 +24,12 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
 {
     private MerchantsView _view = new([], null);
     private string _q = "";
-    private bool _write, _later;
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _q = (c.Query("q") ?? "").Trim();
-        _later = c.Query("after") is { Length: > 0 };
         var r = await c.Run(read, new MerchantsQuery(_q.Length > 0 ? _q : null, c.Query("after")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
@@ -41,7 +40,6 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
         page.Title("merchants.title").Layout("stack");
         page.Add(new OrderCapsule("merchants"));
         page.Add(new FilterBar("merchants.title", "/merchants", []) { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
-        if (_write && !_later && _q.Length == 0) page.Add(new Deferred("/merchants/common", 80, 80));
         if (_view.Rows.Count == 0 && _q.Length > 0)
             page.Add(new EmptyState(Ic.Search, "merchants.nothing.title", "list.nothing.text"));
         else if (_view.Rows.Count == 0)
@@ -53,7 +51,7 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
     }
 }
 
-/// <summary>"Häufige Empfänger ohne Händler": a row for each counterparty that occurs twice or more, and "Anlegen" opens the form with its text as the first spelling.</summary>
+/// <summary>"Häufige Empfänger ohne Händler", on Aufräumen › Händler (<see cref="TidyNamesPage"/>): a row for each counterparty that occurs twice or more, and "Anlegen" opens the form with its text as the first spelling.</summary>
 [Part("/merchants/common", FinanzenHost.Perm.Write)]
 public sealed class MerchantsCommonPart(ReadCommonCounterparties read) : Part
 {
