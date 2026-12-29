@@ -3,6 +3,8 @@
 .am[hidden] { display: none; }
 .am-one { position: relative; display: grid; gap: var(--s2); min-width: 0; }
 .am-two { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: start; gap: var(--s2); min-width: 0; }
+.am-two.am-wide { grid-template-columns: minmax(0, 1fr) 118px; }
+.am-two.am-end { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .am-in { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 .am-one.sign .am-in { padding-inline-end: 52px; }
 .am-sign { position: absolute; top: 0; inset-inline-end: 0; display: grid; place-items: center; width: 52px; height: var(--input-h); color: var(--text-2); font-weight: 600; pointer-events: none; }

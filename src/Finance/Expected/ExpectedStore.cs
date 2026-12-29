@@ -56,6 +56,9 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
 
     public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, time.LocalTimeZone), PlannedStore.AddOpen(batch, userId), CardStore.AddOutlook(batch, userId, today), today);
 
+    /// <summary>What the planned transfers are worked out from (14.17): statements of a batch of the caller's.</summary>
+    public Func<Finance.Transfers.TransferData> AddTransfers(SqlBatch batch, Guid userId, DateOnly today, Guid? alsoFrom = null) => Finance.Transfers.TransferPlanStore.Add(batch, userId, today, time.LocalTimeZone, alsoFrom);
+
     /// <summary>
     /// What the generator gives from the first late day to the snapshot's last day, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
     /// before the budgets are worked out, as if they did not exist (a scenario of the forecast). The rows go on to the end of the budget period that holds the day the snapshot was made for, so a budget
