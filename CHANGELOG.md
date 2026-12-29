@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Was it worth it?": say of your own purchases with one press whether they were worth it (yes, so-so, no), on their own page or on a booking, undo it, and see what you spent on things that were not, by payee and category. The export is version 8 with these answers
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns

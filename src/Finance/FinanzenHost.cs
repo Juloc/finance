@@ -105,7 +105,7 @@ public static class FinanzenHost
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/history", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
-            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
+            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/worth"]),
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),

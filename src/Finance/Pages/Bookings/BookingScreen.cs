@@ -4,6 +4,7 @@ using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Overview;
 using Finance.Services;
+using Finance.Worth;
 using BaseChartPoint = Base.Ui.ChartPoint;
 
 namespace Finance.Pages;
@@ -28,6 +29,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         h.Open(Tag.Div); h.Class("bp"u8);
         h.Open(Tag.Div); h.Class("bp-col"u8); h.Class("bp-main"u8);
         Head(ref h);
+        Worth(ref h);
         Links(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("bp-col"u8); h.Class("bp-side"u8);
@@ -159,6 +161,17 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
             w.Close(Tag.Div);
             w.Open(Tag.Button); w.Class("btn"u8); w.Class("sm"u8); w.Class("bp-save"u8); w.Set(Attr.Type, "submit"); w.T("common.save"); w.Close(Tag.Button);
         })]) { Id = "bp-note-form", Layout = "bp-note" }.Write(ref h);
+    }
+
+    // ---- "Hat es sich gelohnt?": one quiet row for an own booking that is money out
+
+    private void Worth(ref Html h)
+    {
+        if (!editor || Guest || B.Value >= 0) return;
+        var keys = new List<SegmentKey>(3);
+        foreach (var r in WorthRules.Ratings) keys.Add(new(r, h.Plain(WorthWords.Key(r)), WorthWords.Icon(r), item.Worth == r));
+        var form = new Form(Here, new HiddenField("chosen", item.Worth ?? ""), new SegmentPost("rating", "worth.title", null, keys)) { Layout = "" };
+        new RowList(new ListRow(null, new T("worth.title"), null, form)) { Variant = ListVariant.Tray }.Write(ref h);
     }
 
     // ---- what points at other rows: split, transfer, refund
