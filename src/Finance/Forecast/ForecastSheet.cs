@@ -19,6 +19,8 @@ internal sealed class ForecastGathered(ForecastAddress address)
     public Guid[] Chosen { get; set; } = [];
     public IReadOnlyList<ExpectedContract> Contracts { get; set; } = [];
     public ExpectedRows Rows { get; set; } = null!;
+    /// <summary>Set when the address names accounts: each budget counts with their part.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<BudgetShare>>? Shares { get; set; }
     public IReadOnlyList<PlanFigures> Plans { get; set; } = [];
     public IReadOnlyList<HistoryRow> History { get; set; } = [];
     public SqlBatch.Rows<SavingsGoals.Raw>? GoalRows { get; set; }
@@ -100,7 +102,12 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
         var next = plan.Moves.Where(m => m.Source == ExpectedGenerator.ContractSource).GroupBy(m => m.RefId).ToDictionary(g => g.Key, g => g.OrderBy(m => m.Late).ThenBy(m => m.Day).First());
         foreach (var c in page.Contracts.OrderByDescending(c => c.Amount))
             if (next.TryGetValue(c.Id, out var m)) Add(c.Id.ToString("D"), c.Name, c.Amount, c.Currency, c.Direction == "income", m.Day, i => i with { Cycle = c.Cycle, Interval = c.Interval, Late = m.Late && !m.InPlan, PerMonth = ContractCycle.PerMonth(i.Figure, c.Cycle, c.Interval) });
-        foreach (var p in page.Plans.OrderByDescending(p => p.Plan.Amount)) Add(p.Plan.Id.ToString("D"), p.Plan.Name, p.Plan.Amount, p.Plan.Currency, false, today, i => i with { Left = p.Effective + i.Figure - i.Was - p.Spent, PerMonth = p.Plan.Cycle.PerMonth(i.Figure) });
+        foreach (var p in page.Plans.OrderByDescending(p => p.Plan.Amount))
+        {
+            var share = page.Shares is { } shares ? BudgetShares.Together(shares[p.Plan.Id], page.Chosen) : 1;
+            var percent = (int)decimal.Round(share * 100, 0, MidpointRounding.AwayFromZero);
+            Add(p.Plan.Id.ToString("D"), p.Plan.Name, p.Plan.Amount, p.Plan.Currency, false, today, i => i with { Left = p.Effective + i.Figure - i.Was - p.Spent, PerMonth = p.Plan.Cycle.PerMonth(i.Figure) * share, Share = percent < 100 ? percent : null });
+        }
         if (plan.Behaviour is { Any: true } b)
         {
             if (b.SpendPerDay != 0) Add(ForecastPlay.Spend, "", decimal.Round(b.SpendPerDay * ForecastMath.BlockDays, 2), plan.Currency, false, today, i => i with { PerMonth = i.Figure });

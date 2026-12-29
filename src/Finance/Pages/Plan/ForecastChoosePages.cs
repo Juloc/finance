@@ -57,7 +57,7 @@ public sealed class ForecastSpanPage(TimeProvider time, ForecastService forecast
         new FormControl("to", "filtersheet.to", State, ControlKind.Date, start: Iso(Address.End(_today))).Required().Range(Iso(_today.AddDays(1)), Iso(forecast.Cap))));
 }
 
-/// <summary>The accounts the forecast begins with: ticked ones are counted; none ticked is "the accounts that are free to use" again.</summary>
+/// <summary>The accounts the forecast begins with, the field of several accounts: ticked ones are counted; none ticked is "the accounts that are free to use" again.</summary>
 [Page("/forecast/choose/accounts", FinanzenHost.Perm.Read)]
 public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDialogPage
 {
@@ -70,7 +70,8 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDia
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _choices = r.Value;
         if (!sent) return;
-        var ticked = _choices.Accounts.Where(a => c.Query("acc-" + a.Id) == "1").Select(a => a.Id).ToArray();
+        var sentIds = c.QueryAll("acc").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ticked = _choices.Accounts.Where(a => sentIds.Contains(a.Id.ToString("D"))).Select(a => a.Id).ToArray();
         var usual = ticked.Length == 0 || ticked.ToHashSet().SetEquals(_choices.Accounts.Where(a => a.Liquid).Select(a => a.Id));
         c.Redirect((Address with { Accounts = usual ? null : ticked, Open = "" }).Href());
     }
@@ -79,7 +80,8 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read) : ForecastDia
     {
         var on = Address.Accounts is { } chosen ? chosen.ToHashSet() : _choices.Accounts.Where(a => a.Liquid).Select(a => a.Id).ToHashSet();
         page.Title("forecast.choose_accounts").AddDialog(Dialog("forecast.choose_accounts", "/forecast/choose/accounts", "plan.apply", 'm',
-            [new Muted("forecast.accounts_hint"), .. _choices.Accounts.Select(a => new FormSwitch("acc-" + a.Id, "forecast.account_name", State, on.Contains(a.Id)) { Words = [("name", a.Name)] })]));
+            new Piece((ref Html h) => new PickManyField("acc", "budget.scope.accounts", State, Picks.Accounts(in h, _choices.Rows, on))
+            { Start = [.. on.Select(x => x.ToString())], NoneKey = "forecast.accounts_usual", HintKey = "forecast.accounts_hint" }.Write(ref h))));
     }
 }
 

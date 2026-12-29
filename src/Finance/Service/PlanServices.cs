@@ -638,7 +638,11 @@ public sealed class ReadForecastSheet(ForecastService forecast) : Service<Foreca
 }
 
 /// <summary>What the pages of the forecast offer to choose from: the person's accounts (which of them the forecast counts when none is chosen) and the contracts it knows (what a scenario may leave out). One trip, no forecast.</summary>
-public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts);
+public sealed record ForecastChoices(IReadOnlyList<ForecastAccount> Accounts, IReadOnlyList<ChoiceName> Contracts)
+{
+    /// <summary>The same accounts as the field of the choice draws them.</summary>
+    public IReadOnlyList<ChoiceName> Rows { get; init; } = [];
+}
 
 [NoTool("only feeds the form of a page")]
 public sealed class ReadForecastChoices : Service<None, ForecastChoices>
@@ -649,10 +653,10 @@ public sealed class ReadForecastChoices : Service<None, ForecastChoices>
     {
         var batch = c.Sql.Batch();
         var accounts = batch.Add($"select {Finance.Accounts.AccountStore.Columns} from accounts where user_id = $1 order by lower(name), id limit 300", Finance.Accounts.AccountStore.Read, c.UserId);
+        var rows = AccountChoices.Add(batch, c.UserId);
         var contracts = batch.Add("select id, name from contracts where user_id = $1 and is_active and counts_as_fixed_cost order by lower(name), id limit 300", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId);
         await batch.RunAsync(c.Ct);
-        var alone = Finance.Accounts.AccountStore.Alone(accounts.Items);
-        return new ForecastChoices([.. accounts.Items.Select(a => new ForecastAccount(a.Id, alone(a), a.Kind, AccountCounting.InForecast(a), a.IsActive))], contracts.Items);
+        return new ForecastChoices([.. accounts.Items.Select(a => new ForecastAccount(a.Id, a.Name, a.Kind, AccountCounting.InForecast(a), a.IsActive))], contracts.Items) { Rows = rows.Items };
     }
 }
 

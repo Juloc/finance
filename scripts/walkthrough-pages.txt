@@ -68,6 +68,7 @@
 /budgets/00000000-0000-7000-8000-000000000a01/delete
 /forecast
 /forecast?q=h%3Dsalary
+/forecast?q=acc%3D00000000-0000-7000-8000-000000000201
 /forecast?q=h%3D365
 /forecast?q=h%3D730%26signs%3Dlargest%26open%3Dbudgets
 /forecast?q=off%3D00000000-0000-7000-8000-000000000e02%26open%3Dcontracts

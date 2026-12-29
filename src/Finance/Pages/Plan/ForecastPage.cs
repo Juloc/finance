@@ -327,7 +327,11 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
         {
             if (cycle == "monthly" && x.Interval == 1) h.T("forecast.monthly_on", "day", x.Day.Day.ToString(CultureInfo.InvariantCulture)); else { PlanText.Cycle(ref h, cycle, x.Interval); h.Text(", "); h.Text(ForecastText.Day(h, x.Day)); }
         }
-        else if (x.Left is { } left) h.T(left < 0 ? "forecast.budget_over" : "forecast.budget_left", "sum", PlanText.Whole(h, Math.Abs(left), x.Currency));
+        else if (x.Left is { } left)
+        {
+            h.T(left < 0 ? "forecast.budget_over" : "forecast.budget_left", "sum", PlanText.Whole(h, Math.Abs(left), x.Currency));
+            if (x.Share is { } share) { h.Text(" · "); h.T("forecast.share", "pct", share.ToString(CultureInfo.InvariantCulture)); }
+        }
         else if (x.Until is { } until) h.T("forecast.goal_until", "day", ForecastText.Day(h, until, true));
         else if (g.Kind == ForecastPlay.Rest) h.T("cycle.monthly");
         else if (x.Day <= s.Today) h.T("forecast.soon"); else h.Text(ForecastText.Day(h, x.Day, x.Day.Year != s.Today.Year));
@@ -340,7 +344,6 @@ internal sealed class ForecastPlayPart(ForecastSheet s, bool write) : IComponent
         if (s.Missing.Count > 0) lines.Add(new Say("forecast.missing", ("what", string.Join(", ", s.Missing))));
         foreach (var x in s.Assumptions.Where(x => x.Code is "account_no_balance" or "late_income_not_trusted" or "pending_dropped" or "behaviour_none" or "behaviour_rate").DistinctBy(x => (x.Code, x.Ref)))
             lines.Add(new Say("forecast.assume." + x.Code, ("name", x.Name ?? s.Accounts.FirstOrDefault(y => y.Id.ToString() == x.Ref)?.Name ?? s.Groups.SelectMany(g => g.Items).FirstOrDefault(i => i.Id == x.Ref)?.Name ?? x.Ref ?? "")));
-        if (s.Assumptions.Any(x => x.Code == "budget_other_accounts")) lines.Add(new Say("forecast.budgets_whole"));
         if (lines.Count == 0) return;
         h.Open(Tag.Div); h.Class("fc-left"u8);
         foreach (var line in lines) { h.Open(Tag.P); line.Write(ref h); h.Close(Tag.P); }

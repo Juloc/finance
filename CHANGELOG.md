@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- What is left of a budget goes off its accounts when the forecast looks at single ones and in "Reicht nicht": by what each had in the last three periods, shown as "62 % share"
 - The window of a budget has its categories and accounts; a new one starts with the accounts most budgets have, and "Accounts for several budgets" changes many at once, with an undo
 - Accounts are chosen with the same rows everywhere: bank and last digits under the name, the balance at the end; the accounts of Analysis are one field
 - A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it

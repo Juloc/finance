@@ -36,7 +36,11 @@ public sealed record ForecastShared(IReadOnlyList<Account> Accounts, string Curr
 /// <param name="Contracts">The contracts the future knows (active, counting as fixed costs): what a scenario may leave out.</param>
 /// <param name="AccountsOwned">Whether every account the question names is the person's own (a stranger's account is "not found").</param>
 public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, IReadOnlyList<StartFigure> Starts, IReadOnlyList<Move> Moves, RateBook Book, IReadOnlyList<AssumptionDto> Assumptions,
-    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned, Behaviour? Behaviour = null);
+    IReadOnlyList<Account> All, IReadOnlyList<ExpectedContract> Contracts, bool AccountsOwned, Behaviour? Behaviour = null)
+{
+    /// <summary>Per budget, the accounts its rest goes off and the part of each (<see cref="BudgetShares"/>).</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<BudgetShare>> Shares { get; init; } = new Dictionary<Guid, IReadOnlyList<BudgetShare>>();
+}
 
 /// <summary>
 /// The forecast (ARCHITECTURE 16.3): the booked balance of the accounts plus what is coming, as the one generator of 14.4 gives it. Nothing here is stored. The starting figure is the <b>booked</b> balance, never an
@@ -176,7 +180,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
 
         var rows = shared?.Rows is { } known && q.Skip is null ? known : expected.Compose(contracts!, snapshot!, q.Skip is { } s ? new HashSet<Guid>(s) : null, today);
         var moves = new List<Move>();
-        // a contract with no account and a budget that covers accounts that are not chosen stay in, as the person's plan; the answer says so, and only when there is another account they could belong to
+        // a contract with no account stays in, as the person's plan; the answer says so, and only when there is another account it could belong to
         var others = all.Any(a => a.IsActive && a.Kind is not ("depot" or "loan") && !chosenIds.Contains(a.Id));      // a depot and a loan account hold no spending
         foreach (var r in rows.Contracts)
         {
@@ -191,13 +195,14 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             moves.Add(new(r.Source, r.RefId, r.Late ? today : r.Day, r.Label, r.Amount, r.Currency, r.Late, !lateIncome, true, null, r.AccountId));
         }
         if (page is not null) (page.Rows, page.Plans, page.Until, page.Chosen, page.History) = (rows, expected.Plans(snapshot!), snapshot!.Until, chosenIds, history?.Items ?? []);
+        var none = new Dictionary<Guid, decimal>();
+        var shares = rows.Scopes.ToDictionary(s => s.Key, s => BudgetShares.Of(s.Value.Accounts, all, rows.Counted.GetValueOrDefault(s.Key) ?? none));
+        // accounts that are named take their part of each budget's rest; all of them together, as the usual forecast looks at them, hold it whole
+        if (page is not null && q.Accounts is not null) page.Shares = shares;
         foreach (var r in rows.Budgets)
         {
-            var scope = rows.Scopes[r.RefId].Accounts;
-            if (!InScope(scope, chosenIds)) continue;
-            if (others && (scope.Length == 0 || scope.Any(a => !chosenIds.Contains(a))) && !assumptions.Any(a => a.Code == "budget_other_accounts" && a.Ref == r.RefId.ToString()))
-                assumptions.Add(new("budget_other_accounts", r.RefId.ToString(), r.Label));
-            moves.Add(BudgetMove(r));
+            if (q.Accounts is not null) { if (BudgetShares.Part(BudgetMove(r), shares[r.RefId], chosenIds) is { } part) moves.Add(part); }
+            else if (InScope(rows.Scopes[r.RefId].Accounts, chosenIds)) moves.Add(BudgetMove(r));
         }
         var stale = 0;
         foreach (var c in shared?.Coming ?? comingRows!.Items.Where(c => chosenIds.Contains(c.AccountId)).ToList())
@@ -227,7 +232,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             foreach (var m in behaviour.Missing) if (!assumptions.Any(a => a.Code == "behaviour_rate" && a.Ref == m)) assumptions.Add(new("behaviour_rate", m));
         }
 
-        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour);
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Shares = shares };
     }
 
     private static bool InScope(Guid[] scope, Guid[] chosen) => scope.Length == 0 || scope.Any(chosen.Contains);
@@ -247,10 +252,14 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     }
 
     /// <summary>The rows of the budgets with the amounts a person plays through, for the accounts looked at; the rows of the contracts stay the ones of the plan.</summary>
-    internal static IEnumerable<Move> BudgetsWith(ForecastGathered page, DateOnly today) =>
-        ExpectedGenerator.Budgets(page.Plans.Select(p => ForecastPlay.Amount(page.Address, p.Plan.Id.ToString("D")) is { } amount
-                ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until)
-            .Where(r => InScope(page.Rows.Scopes[r.RefId].Accounts, page.Chosen)).Select(BudgetMove);
+    internal static IEnumerable<Move> BudgetsWith(ForecastGathered page, DateOnly today)
+    {
+        var rows = ExpectedGenerator.Budgets(page.Plans.Select(p => ForecastPlay.Amount(page.Address, p.Plan.Id.ToString("D")) is { } amount
+            ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until);
+        return page.Shares is { } shares
+            ? rows.Select(r => BudgetShares.Part(BudgetMove(r), shares[r.RefId], page.Chosen)).OfType<Move>()
+            : rows.Where(r => InScope(page.Rows.Scopes[r.RefId].Accounts, page.Chosen)).Select(BudgetMove);
+    }
 
     /// <summary>The report currency alone, for a page that has an amount of its own and no forecast, in one trip.</summary>
     internal static async Task<string> ReportCurrencyAsync(SqlScope sql, Guid userId, CancellationToken ct)

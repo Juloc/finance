@@ -75,7 +75,11 @@ public sealed record BudgetHit(Guid Id, string Name, string Period, DateOnly Per
 public sealed record SuggestionRow(string Average, string Suggested, int PeriodsUsed, int OutliersDamped, IReadOnlyList<PeriodSpend> Periods);
 
 /// <summary>A plan with its figures: the current period's effective amount and spent, and what is spent in any period (pending and future-dated rows included).</summary>
-public sealed record PlanFigures(BudgetPlan Plan, BudgetPeriod Current, decimal Effective, decimal Spent, Func<BudgetPeriod, decimal> SpentIn);
+public sealed record PlanFigures(BudgetPlan Plan, BudgetPeriod Current, decimal Effective, decimal Spent, Func<BudgetPeriod, decimal> SpentIn)
+{
+    /// <summary>What each account had in what the budget counted in its last three closed periods (spending above 0): what its rest is shared by (<see cref="Finance.Forecast.BudgetShares"/>).</summary>
+    public IReadOnlyDictionary<Guid, decimal> Counted { get; init; } = new Dictionary<Guid, decimal>();
+}
 
 /// <summary>A budget in the form the expected future needs it (ARCHITECTURE 14.4).</summary>
 public sealed record BudgetPlan(Guid Id, string Name, string Currency, decimal Amount, BudgetCycle Cycle, DateOnly? StartsOn, DateOnly? EndsOn, ScopeSet Scope, Guid? SingleAccount, Guid? SingleCategory);
@@ -187,6 +191,10 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
             Matching(s, currency, from, to, false).GroupBy(r => r.BookingId).ToDictionary(g => g.Key, g => g.Sum(r => In(r, currency)!.Value));
 
         public Ledger Only(Guid bookingId) => new([.. rows.Where(r => r.BookingId == bookingId)], members, book);
+
+        /// <summary>What was spent of a scope from each account, refunds taken off, in <paramref name="currency"/>.</summary>
+        public Dictionary<Guid, decimal> ByAccount(ScopeSet s, string currency, DateOnly from, DateOnly to) =>
+            Matching(s, currency, from, to, false).GroupBy(r => r.AccountId).ToDictionary(g => g.Key, g => -g.Sum(r => In(r, currency)!.Value));
 
         private readonly Dictionary<string, DayTotals> sums = [];
 
@@ -335,7 +343,20 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         foreach (var raw in basics.Raws()) items.Add((raw, FrameOf(raw, today, back), Expand(raw.Fields.Scope, tree)));
         if (items.Count == 0) return new(items, tree, through, null);
         var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
-        return new(items, tree, until, AddLedger(batch, userId, items.Min(i => i.Item2.First) is var first && since is { } s && s < first ? s : first, until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
+        // the rows reach back over the three closed periods a budget's rest is shared by, also where its figures need none
+        var first = items.Min(i => ClosedFrom(i.Item1, i.Item2, i.Item3) is { } closed && closed < i.Item2.First ? closed : i.Item2.First);
+        return new(items, tree, until, AddLedger(batch, userId, since is { } s && s < first ? s : first, until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
+    }
+
+    private const int ClosedPeriods = 3;
+
+    /// <summary>The first day of the closed periods a budget's rest is shared by; null where nothing is to share (one account takes all) or a project has no period before.</summary>
+    private static DateOnly? ClosedFrom(Raw raw, Frame frame, ScopeSet scope)
+    {
+        if (scope.Accounts.Length == 1 || raw.Fields.Period == "project") return null;
+        var period = frame.Current;
+        for (var i = 0; i < ClosedPeriods; i++) period = frame.Cycle.Previous(period.Start);
+        return period.Start;
     }
 
     internal static async Task<Snapshot> FinishSnapshotAsync(SqlScope sql, SnapshotLedger asked, DateOnly today, CancellationToken ct) =>
@@ -380,8 +401,11 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         var (f, figures) = (raw.Fields, FiguresOf(raw, frame, scope, ledger, true, until));
         Guid? account = scope.Accounts.Length == 1 ? scope.Accounts[0] : null;
         Guid? category = f.Scope.Categories.Count == 1 && f.Scope.Merchants.Count == 0 && f.Scope.Collections.Count == 0 ? f.Scope.Categories[0].Id : null;
+        var counted = ClosedFrom(raw, frame, scope) is { } from
+            ? ledger.ByAccount(scope, f.Currency, f.StartsOn is { } s && s > from ? s : from, f.EndsOn is { } e && e < frame.Current.Start.AddDays(-1) ? e : frame.Current.Start.AddDays(-1))
+            : null;
         return new PlanFigures(new BudgetPlan(raw.Id, f.Name, f.Currency, f.Amount, frame.Cycle, f.StartsOn, f.EndsOn, scope, account, category), figures.Current, figures.Effective, figures.Spent,
-            period => Spend(figures.Days, period, f.StartsOn, f.EndsOn, f.Currency));
+            period => Spend(figures.Days, period, f.StartsOn, f.EndsOn, f.Currency)) { Counted = counted ?? [] };
     }
 
     /// <summary>The budgets of the person with the status of the period that holds <paramref name="at"/> (default today), by period and name (a short list the page keeps whole, so it is not paged), and beside them the budgets shared with the person. Two trips.</summary>
