@@ -12,6 +12,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Ask (under Analysis): ask about your money in your own words and get a figure the app worked out, with what was understood, the months, the bookings and the way to all of them; six ready questions need no AI; a removed question can be taken back
 - New page "Savings tips": where your own bookings show money going out needlessly (a contract that got dearer, several contracts of one kind, fees, many small amounts), each with its evidence and what it is a year; "That is fine" hides one for a year
 - "Was it worth it?": say of your own purchases with one press whether they were worth it (yes, so-so, no), on their own page or on a booking, undo it, and see what you spent on things that were not, by payee and category. The export is version 8 with these answers
+- A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it
+- "Reicht nicht" leads to the forecast of this one account: whose it is, what is on it, from which day how much is missing, and what goes off and comes in until then; "Alle Konten" leads back
+- Settings, Warnings & notifications: says on top whether this device gets notifications and switches them on there; Start has a quiet line while the device gets none
+- Start page arranged with a frame, lists search with Enter, capital income of a year, a property in detail, right figures for loan payments, own analyses
 - The page of a property says what it really cost (price and side costs), what of it is yours and how that grew year by year, what it costs a month and, when it is rented, what it brings and its yield; link its contracts under "Contracts of this property". New facts: side costs, plot, rooms; the use is a choice. Export format 9
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today

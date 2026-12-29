@@ -18,6 +18,7 @@ As of 29 Dec 2026.
 
 ## Open
 
+- Next, in this order (the owner, 29 Dec 2026): a warning names the account; the window of a budget and the choice of accounts; planned transfers (after the salary, on a day, free; fixed amounts and the rest; several targets); budgets with one or more accounts, counting and ahead; notifications that are easy to find; then the waiting pages and less CSS.
 - Five pages wait for the owner's choice of a look, each on a branch of its own and only on the dev server: the reserve (`feat/reserve-page`), a depot beside an index (`feat/depot-index`), questions in words (`feat/ask`, 39 declarations of CSS above the limit until the other looks are out), savings tips (`feat/tips`), worth it (`feat/worth-it`). `feat/worth-it` writes export format 8 and migration 080; `dev` is at format 9 and migration 081: when it is merged its kind joins format 10.
 - Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
 - The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
@@ -33,7 +34,8 @@ As of 29 Dec 2026.
 
 - A backup needs both: the database and the data folder with `secret.key`. Tried on 29 Dec 2026 with made-up data: with both everything comes back; with the database alone every figure and the sign-in are right, but the bank application and the sessions of the banks do not open, the app says so and the key file is entered again.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a debit the bank reports as pending counts beside the purchase until it is booked; more than 45 days apart they are not matched.
-- The import's peak memory is above its target of 256 MB.
+- The import of 100 000 rows peaks at 285 MB, above its target of 256 MB, and no longer runs at a heap ceiling of 160 MB (docs/DECISIONS.md, 29 Dec 2026): the dry run needs less memory, not a lower ceiling.
+- `dev/measure.sh`: the parts for the second page of a dry run, the restore's dry run and the tax run still read pages as they were and say FAIL without a fault of the app being shown.
 
 ## Not checked
 
