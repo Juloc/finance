@@ -42,6 +42,10 @@
 /tax
 /analysis
 /analysis/flow
+/ask
+/ask?look=b
+/ask?look=c
+/ask?look=c&ready=compare
 /settings/sharing
 /settings/banks
 /settings/tax

@@ -50,6 +50,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
         if (_write) keys.Add(new LinkButton("/analysis/choose/export" + choose, "analysis.export", ButtonKind.Primary) { IconName = "download", Dialog = true });
         keys.Add(new LinkButton(_address.Choose(), "analysis.period_label", ButtonKind.Quiet) { IconName = Ic.Calendar, Dialog = true });
         page.Add(new ActionBar(null, null, [.. keys]));
+        page.Add(new RowList(new ListRow(new Avatar("") { IconName = Ic.Spark, Square = true }, new T("ask.title"), new T("ask.row_sub")) { Href = "/ask" }) { Variant = ListVariant.Tray });
         if (_view.Look is not { } look)
         {
             page.Add(new Notice("warn", new T("err.analysis.no_pay_day")));

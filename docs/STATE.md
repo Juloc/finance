@@ -13,7 +13,7 @@ As of 29 Dec 2026.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
-- Every page on `dev` offers one look only; no choice is open in the code.
+- "Fragen" (`/ask`): questions about one's money in words. It offers three looks by `?look=a|b|c` that wait for a choice; every other page on `dev` offers one look only.
 
 ## Open
 
