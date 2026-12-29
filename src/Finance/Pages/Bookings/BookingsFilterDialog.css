@@ -1,8 +1,6 @@
 /* The filter of Buchungen: rows with a sign; a row opens its choice under it, on a wide screen beside it */
-dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline-end: 70px; }
-@media (max-width: 599px) { dialog.sheet:not(.as-page) .bf-sum { top: 40px; } }
-.bf-sum { margin: 0; text-align: end; color: var(--text-2); font-size: 14px; line-height: 24px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bf-sum:empty, .bf-hold { display: none; }
+.bf-sum { margin: 0; font-variant-numeric: tabular-nums; }
+.bf-hold { display: none; }
 .bf { display: grid; gap: 14px; align-content: start; }
 .bf > *, .bf-panel > * { min-width: 0; margin: 0; }
 .bf-rows { position: relative; display: grid; gap: 8px; align-content: start; }
@@ -25,7 +23,7 @@ dialog.sheet:not(.as-page) .bf-sum { position: absolute; top: 22px; inset-inline
   .bf-long { display: none; }
   .bf-short { display: inline; }
   /* "Zurücksetzen" keeps its word on a phone */
-  dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold { width: auto; padding-inline: var(--s3); gap: var(--s2); font-size: var(--text-m); }
+  dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold { width: auto; border-radius: var(--r-full); padding-inline: var(--s3); gap: var(--s2); font-size: var(--text-m); }
 }
 .bf-hint { color: var(--text-2); font-size: 12.5px; }
 .bf-line > .capsule { margin: 0; }

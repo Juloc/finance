@@ -92,9 +92,9 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     public override void Define(PageBody page)
     {
         page.Title("filter.title").AddDialog(new DialogCard("filter.title", BookingsAddress.Href(_at, _q, account: !OnAccount),
-            [new Piece(Sum), new Form(Here, new Piece(Body)) { Id = FormId, Get = true, Layout = "bf" }],
+            [new Form(Here, new Piece(Body)) { Id = FormId, Get = true, Layout = "bf" }],
             [new LinkButton(To(new BookingsQuery(OnAccount ? _q.AccountId : null, _q.Q), _part), "filter.reset", ButtonKind.Quiet) { IconName = Ic.Undo }],
-            [new Piece(ShowKey)], 'l'));
+            [new Piece(ShowKey)], 'l') { FootLine = new Piece(Sum) });
     }
 
     /// <summary>The key of the foot: "608 Buchungen zeigen", on a phone "608 zeigen" (both are written, the stylesheet shows one).</summary>
@@ -114,7 +114,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
 
     private static string Number(in Html h, long n) => PlanText.Number(h.Texts.Language == "de", n, "#,##0");
 
-    /// <summary>The sum of what is shown: in the head of the dialog (the head of the base's card has no place of its own for it).</summary>
+    /// <summary>The sum of what is shown: in the line over the keys of the foot.</summary>
     private void Sum(ref Html h)
     {
         h.Open(Tag.P); h.Class("bf-sum"u8);

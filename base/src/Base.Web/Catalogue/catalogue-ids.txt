@@ -163,6 +163,8 @@ job-key
 job-panel
 job-with-steps
 keyboard-shortcuts
+keys-in-one-pill
+keys-over-a-picture
 language-flags
 large-amount
 learning-card
@@ -234,6 +236,7 @@ page-inside-another-app-s-dialog
 page-of-a-long-list
 pager
 pager-that-loads-in-place
+panel-over-a-picture
 paperless-card
 paperless-forms
 part-that-arrives-later

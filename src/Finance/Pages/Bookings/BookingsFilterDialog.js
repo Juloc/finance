@@ -9,7 +9,7 @@ for (const key of document.querySelectorAll('a[href^="/bookings/filter?"]')) if 
 const formOf = (el) => el instanceof Element ? el.closest('dialog.sheet')?.querySelector('form.bf') : null;
 const isChoice = (a) => a?.pathname === '/bookings/filter' && !a.closest('.sheet-head');
 /** The pieces of the dialog, with the sum in its head and the keys in its foot. */
-const pieces = (sheet) => [...sheet.querySelectorAll('[data-piece], .bf-sum, .sheet-foot')];
+const pieces = (sheet) => [...sheet.querySelectorAll('[data-piece], .sheet-foot')];
 const nameOf = (piece) => piece.dataset.piece ?? piece.className;
 
 async function show(form, url) {
