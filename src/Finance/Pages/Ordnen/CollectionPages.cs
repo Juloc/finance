@@ -59,13 +59,17 @@ public sealed class CollectionsPage(ReadCollections read) : Page
         page.Title("collections.title").Layout("stack");
         page.Add(new AnalysisCapsule("collections"));
         page.Add(new Chips("collections.filter", [new Chip("/collections", "collections.all", _status.Length == 0), .. CollectionLimits.States.Select(s => new Chip("/collections?status=" + s, "collection.state." + s, _status == s))]));
-        if (_rows.Count == 0)
+        if (_rows.Count == 0 && _status.Length > 0) page.Add(new EmptyState(Ic.List, "collections.nothing.title", "list.nothing.text"));
+        else if (_rows.Count == 0)
         {
             page.Add(new EmptyState(Ic.List, "collections.empty.title", "collections.empty.text", _write ? "/collections/new" : null, "collection.new"));
             return;
         }
-        page.Add(new Card(null, new OrderRows([.. _rows.Select(x => new OrderRow("/collections/" + x.Id, x.Name, CollectionLook.Dates(x) is { Length: > 0 } d ? d : null, x.Icon ?? "folder", x.Color ?? 0, null, new SumsText(x.Sums), null, false, "collections.bookings", x.Bookings))])));
-        page.Add(new Notice("", new T("collections.overlap")));
+        if (_rows.Count > 0)
+        {
+            page.Add(new OrderRows([.. _rows.Select(x => new OrderRow("/collections/" + x.Id, x.Name, CollectionLook.Dates(x) is { Length: > 0 } d ? d : null, x.Icon ?? "folder", x.Color ?? 0, null, new SumsText(x.Sums), false, "collections.bookings", x.Bookings))]) { Wide = true });
+            page.Add(new Notice("", new T("collections.overlap")));
+        }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/collections/new", "collection.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }

@@ -371,7 +371,8 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
         var booking = await p.BookingAsync(account, Ago(0), -25m, "Zeitung Seite");
         var (_, after) = await GetAsync(p, "/bookings");
         var day = Ahead(2);
-        Assert.DoesNotContain($"data-day=\"{day}\"", after.Split("data-day=\"" + Ahead(3))[0].Length > 0 ? after : "");
+        // (the last day of a month still stands there for what the budget expects)
+        Assert.DoesNotContain("Zeitung Seite", Regex.Match(after, $"data-day=\"{day}\".*?</section>", RegexOptions.Singleline).Value);
         Assert.Contains($"/bookings/{booking}", after);
         // the future can be left out
         Assert.DoesNotContain("href=\"/contracts/", (await GetAsync(p, "/bookings?noFuture=1")).Html);

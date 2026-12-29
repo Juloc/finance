@@ -427,10 +427,12 @@ public sealed class CategoryTidyPage(ReadCategoryTidy read, MergeCategories merg
 
     public override void Define(PageBody page)
     {
-        page.Title("tidy.title").Back("/categories").Layout("narrow stack");
-        if (_rows.Count == 0) { page.Add(new EmptyState(Ic.Check, "tidy.none")); return; }
-        page.Add(new El(Tag.P, new T("tidy.text")));
-        page.Add(new Form("/categories/tidy", new Card(null, new El(Tag.Div, [.. _rows.Select(x => (IComponent)new TidyRowCheck(x))]).Class("stack")), new Button("tidy.merge", ButtonKind.Primary) { IconName = Ic.Check }));
+        page.Title("tidy.title");
+        var close = new LinkButton("/categories", _rows.Count == 0 ? "common.close" : "common.cancel", ButtonKind.Quiet) { IconName = Ic.X };
+        if (_rows.Count == 0) { page.AddDialog(new DialogCard("tidy.title", "/categories", [new EmptyState(Ic.Check, "tidy.none")], [], [close])); return; }
+        page.AddDialog(new DialogCard("tidy.title", "/categories",
+            [new El(Tag.P, new T("tidy.text")), new Form("/categories/tidy", new Card(null, new El(Tag.Div, [.. _rows.Select(x => (IComponent)new TidyRowCheck(x))]).Class("stack"))) { Id = "dialog-form" }], [],
+            [close, new Button("tidy.merge", ButtonKind.Primary) { IconName = Ic.Check, FormId = "dialog-form" }]));
     }
 
     /// <summary>One row: the check box (ticked), "Shopping → Einkaufen" and how many bookings go with it.</summary>

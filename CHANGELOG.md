@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Merchants, collections and rules are raised rows over the whole width; a search without a match says so; tidying categories is a window
 - Windows look the same everywhere; the kinds of a new asset are a list; the sum of the filter stands over its keys
 - A category, a merchant and a collection open on the result: this month, a usual month, twelve months as columns, what it was spent on and the latest bookings; the form is behind "Edit"
 - An asset opens on what it is worth: its value, its gain since the purchase, the line of its value, valuations and loans; the form is behind "Edit"

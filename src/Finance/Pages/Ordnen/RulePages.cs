@@ -77,7 +77,7 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
 
     public override void Define(PageBody page)
     {
-        page.Title("rules.title").Back("/settings").Layout("narrow stack");
+        page.Title("rules.title").Layout("stack");
         page.Add(new OrderCapsule("rules"));
         var names = _choices.Categories.ToDictionary(x => x.Id, x => x.Name);
         var own = _rules.Rules.Where(r => r.Origin == CategoryRule.Own).ToList();
@@ -87,12 +87,12 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
             page.Add(new EmptyState(Ic.List, "rules.empty.title", "rules.empty.text", _write ? "/rules/new" : null, "rule.new"));
         var shownOwn = own.Where(r => _showOff || r.IsEnabled).ToList();
         if (shownOwn.Count > 0) page.Add(new OrderCard(shownOwn.Count, false, new OrderRows([.. shownOwn.Select(r => Row(r, names, true))])) { TitleKey = "rules.mine" });
-        if (learned.Count > 0) page.Add(new OrderCard(learned.Count, true, new OrderRows([.. learned.Select(r => Row(r, names, false))])) { TitleKey = "rules.learned" });
+        if (learned.Count > 0) page.Add(new OrderCard(learned.Count, true, new OrderRows([.. learned.Select(r => Row(r, names, false))]) { Wide = true }) { TitleKey = "rules.learned" });
         if (_rules.Memory.Count > 0)
         {
             var accounts = _choices.Accounts.ToDictionary(x => x.Id, x => x.Name);
             page.Add(new OrderCard(_rules.Memory.Count, true, new OrderRows([.. _rules.Memory.Select(m => new OrderRow(null, $"{accounts.GetValueOrDefault(m.AccountId, "?")} · „{m.CounterpartyNorm}“ · {(m.Direction == "in" ? "+" : "−")}", null, Sym.Arrows, 0, null,
-                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : "")), null) { Href = _write ? $"/rules/memory/{m.Id}/delete" : null })])) { TitleKey = "rules.memory" });
+                new Say("rules.memory_to", ("target", m.TargetAccountId is { } t ? accounts.GetValueOrDefault(t, "?") : ""))) { Href = _write ? $"/rules/memory/{m.Id}/delete" : null })]) { Wide = true }) { TitleKey = "rules.memory" });
         }
         if (_write)
             page.Add(new ActionBar(null, null, new LinkButton("/rules/new", "rule.new", ButtonKind.Primary) { IconName = Ic.Plus }, new LinkButton("/rules/reapply", "rules.reapply", ButtonKind.Quiet) { IconName = Ic.Refresh }));
@@ -102,7 +102,7 @@ public sealed class RulesPage(ReadRules read, ReadBookingChoices choices, SetRul
     {
         var target = r.MarkTransfer ? null : r.CategoryId is { } c && names.TryGetValue(c, out var n) ? n : "?";
         return new(!_write ? null : editable ? "/rules/" + r.Id : $"/rules/{r.Id}/delete", "", null, r.MarkTransfer ? Sym.Arrows : _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Icon ?? Sym.Tag, _choices.Categories.FirstOrDefault(x => x.Id == r.CategoryId)?.Color ?? 0, null,
-            null, null, !r.IsEnabled) { TitleBody = new RuleSentence(r, _rules.Merchants, target) };
+            null, !r.IsEnabled) { TitleBody = new RuleSentence(r, _rules.Merchants, target) };
     }
 }
 

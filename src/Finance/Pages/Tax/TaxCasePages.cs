@@ -153,7 +153,8 @@ public sealed class TaxCheckPage(StartTaxCheck start) : Page
     public override void Define(PageBody page)
     {
         var back = TaxText.Year(_year);
-        page.Title("tax.run").AddDialog(new DialogCard("tax.run", back, [new Form(back + "/check", new El(Tag.P, new T("tax.run_text")), new El(Tag.Div, new Button("tax.run") { IconName = Ic.Refresh }).Class("cluster").Class("end"))], [], [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
+        page.Title("tax.run").AddDialog(new DialogCard("tax.run", back, [new Form(back + "/check", new El(Tag.P, new T("tax.run_text"))) { Id = "dialog-form" }], [],
+            [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.run", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "dialog-form" }]));
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)

@@ -23,7 +23,7 @@ public sealed class RatesPage(ReadRateStatus read) : Page
     public override void Define(PageBody page)
     {
         var s = _status;
-        page.Title("rates.title").HeadUnseen();
+        page.Title("rates.title").Back("/wealth").Layout("stack");
         List<IComponent> lines = [];
         if (!s.Enabled) lines.Add(new Notice("", new T("rates.off")));
         if (s.Failing) lines.Add(new Notice("", new T("rates.failing")));
@@ -34,7 +34,6 @@ public sealed class RatesPage(ReadRateStatus read) : Page
             w.Close(Tag.P);
         }));
         if (s.Missing.Count > 0) lines.Add(new Piece((ref Html w) => { w.Open(Tag.P); w.T("rates.missing", "what", string.Join(", ", s.Missing)); w.Close(Tag.P); }));
-        page.Add(new Card("rates.title", [.. lines]));
-        page.Add(new ActionBar(null, null, new LinkButton("/wealth", "common.back", ButtonKind.Quiet) { IconName = Ic.Left }));
+        page.Add(new Card(null, [.. lines]));
     }
 }

@@ -15,7 +15,7 @@ internal static class MerchantLook
     public static string? Picture(MerchantRow m) => m.PictureVersion is { } v ? $"/api/merchants/{m.Id}/picture?v={v}" : null;
 
     public static OrderRow Row(MerchantRow m) => new("/merchants/" + m.Id, m.Name, m.CategoryName, m.Icon is not null && IconSprite.Has(m.Icon) ? m.Icon : null, m.Color ?? (m.Icon is null ? null : 0), Picture(m),
-        new Say("merchants.bookings." + (m.Bookings == 1 ? "one" : "other"), ("n", m.Bookings.ToString(CultureInfo.InvariantCulture))), null, false, "merchants.spellings", m.Spellings);
+        new Say("merchants.bookings." + (m.Bookings == 1 ? "one" : "other"), ("n", m.Bookings.ToString(CultureInfo.InvariantCulture))), false, m.Spellings > 0 ? "merchants.spellings" : null, m.Spellings);
 }
 
 /// <summary>Händler (PAGES.md): a page of merchants by name with a search; the counterparties that are no merchant yet wait in a part of their own (they scan the bookings). One trip for the list.</summary>
@@ -38,14 +38,16 @@ public sealed class MerchantsPage(ReadMerchants read) : Page
 
     public override void Define(PageBody page)
     {
-        page.Title("merchants.title").Back("/settings").Layout("narrow stack");
+        page.Title("merchants.title").Layout("stack");
         page.Add(new OrderCapsule("merchants"));
         page.Add(new FilterBar("merchants.title", "/merchants", []) { SearchValue = _q, SearchPlaceholderKey = "merchants.search" });
         if (_write && !_later && _q.Length == 0) page.Add(new Deferred("/merchants/common", 80, 80));
-        if (_view.Rows.Count == 0)
+        if (_view.Rows.Count == 0 && _q.Length > 0)
+            page.Add(new EmptyState(Ic.Search, "merchants.nothing.title", "list.nothing.text"));
+        else if (_view.Rows.Count == 0)
             page.Add(new EmptyState(Ic.List, "merchants.empty.title", "merchants.empty.text", _write ? "/merchants/new" : null, "merchant.new"));
         else
-            page.Add(new Card(null, new OrderRows([.. _view.Rows.Select(MerchantLook.Row)])));
+            page.Add(new OrderRows([.. _view.Rows.Select(MerchantLook.Row)]) { Wide = true });
         if (_view.Next is { } next) page.Add(new Pager("/merchants?" + (_q.Length > 0 ? "q=" + Uri.EscapeDataString(_q) + "&" : "") + "after=" + Uri.EscapeDataString(next)));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/merchants/new", "merchant.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
@@ -64,7 +66,7 @@ public sealed class MerchantsCommonPart(ReadCommonCounterparties read) : Part
     }
 
     public override IComponent Define() => _common.Count == 0 ? new El(Tag.Div) : new OrderCard(_common.Count, true,
-        new OrderRows([.. _common.Select(p => new OrderRow("/merchants/new?spelling=" + Uri.EscapeDataString(p.Example), p.Example, null, null, null, null, new Say("merchants.bookings.other", ("n", p.Count.ToString(CultureInfo.InvariantCulture)))))])) { TitleKey = "merchants.common" };
+        new OrderRows([.. _common.Select(p => new OrderRow("/merchants/new?spelling=" + Uri.EscapeDataString(p.Example), p.Example, null, null, null, null, new Say("merchants.bookings.other", ("n", p.Count.ToString(CultureInfo.InvariantCulture)))))]) { Wide = true }) { TitleKey = "merchants.common" };
 }
 
 internal static class MerchantForm
