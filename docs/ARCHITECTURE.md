@@ -2302,6 +2302,13 @@ The card stands in a tray of a fixed height at the left, so nothing under it mov
 - **"Frei" does not depend on the forecast's choice:** it asks for a plan over all accounts money can lie on (`ForecastQuery.AllLiquid`). An account that is not in the net worth is in neither.
 - **The kind of a bank's or a file's account can be set by the person** (`kind_set`), because banks call savings accounts current ones; from then on a sync leaves it alone. A depot and a loan stay what they are.
 
+### 16.14 Spartipps (2026-12-29)
+
+- **Worked out when asked, nothing kept** but the hidden keys: `TipRules` (`src/Finance/Tips`, pure) on what `TipReads` reads once (contracts, their booked payments of four years, categories, the counted rows of the last twelve months). Transfers, ignored bookings and accounts outside the spending are never in them; only the report currency is summed. A loan payment counts without its principal, as in the analysis.
+- **Thresholds** are the constants of `TipRules`. *Dearer:* the newest payment (also the one before it, or the contract's amount, says the same) against the payment of twelve months before it, at least six months apart, both in the contract's rhythm, at least 5 % and 12 a year. *Similar:* two or more running contracts in one leaf category of subscriptions, internet and phone, sports, or one kind of insurance. *Fees:* the category `fees` with what is under it, at least 10 in twelve months; there is no category or rule for overdraft interest, so none is counted apart. *Small:* the last three full months, each with a payment, 6 a month on average, median at most 20, no contract, never groceries, pharmacy, tickets or savings; needs a history from the first of those months.
+- **Hidden** tips are the setting `tips.hidden` (`TipsHidden`: key and the day it shows again, at most 200; exported and restored with the settings). A key holds its evidence: contract and new price, category with its contracts and sum, so a change is a new tip; fees and small payments by currency and payee.
+- **The default categories** are made beside rows that already hold one of their keys (the walkthrough's seed does): the key stays, the ones under it hang below it.
+
 ## 17. Milestone 8: sharing
 
 Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.

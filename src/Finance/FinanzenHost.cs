@@ -92,6 +92,8 @@ public static class FinanzenHost
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             // the person's own charts of Analyse
             new(Finance.Analysis.OwnCharts.Key, SettingScope.Person, Finance.Analysis.OwnCharts.Normalize),
+            // the tips of /tips the person said are fine
+            new(Finance.Tips.TipsHidden.Key, SettingScope.Person, Finance.Tips.TipsHidden.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
