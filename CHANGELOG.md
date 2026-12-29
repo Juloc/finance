@@ -10,6 +10,11 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - What is left of a budget goes off its accounts when the forecast looks at single ones and in "Reicht nicht": by what each had in the last three periods, shown as "62 % share"
 - The window of a budget has its categories and accounts; a new one starts with the accounts most budgets have, and "Accounts for several budgets" changes many at once, with an undo
 - Accounts are chosen with the same rows everywhere: bank and last digits under the name, the balance at the end; the accounts of Analysis are one field
+- Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there; one card on top with a bar for every month, what a month costs and what is there folded under it
+- Base 2.0.1-dev.164
+- New page "Savings tips": where your own bookings show money going out needlessly (a contract that got dearer, several contracts of one kind, fees, many small amounts), each with its evidence and what it is a year; "That is fine" hides one for a year
+- A depot can be compared with an index: what the same money on the same days would be worth in a broad index fund you choose
+- Planned transfers are quicker to set up and to read: one target to start with, the rest offered once, the preview beside the form with a bar for every target, the name made by the app, and a card a plan that shows the way of the money account by account. A transfer the bank still has as pending no longer counts twice, and the forecast of an account that is short offers to plan the money to it
 - A warning about an account says which one: where the name alone does not ("Girokonto", or two of one name), the bank and the last digits stand with it
 - "Reicht nicht" leads to the forecast of this one account: whose it is, what is on it, from which day how much is missing, and what goes off and comes in until then; "Alle Konten" leads back
 - Settings, Warnings & notifications: says on top whether this device gets notifications and switches them on there; Start has a quiet line while the device gets none
@@ -20,7 +25,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns
 - Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start
-- Base 2.0.1-dev.174: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
+- Base 2.0.1-dev.176: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
 - One place to tidy up: Categories and Merchants are for looking things up; bookings without a category, categories that are there twice and frequent payees without a merchant are put in order under "Tidy up"
 - When the key of the bank application cannot be opened (a backup without the server's own key), the app says so and asks for the key file again
 - Lists that were plain white are raised rows in a tray, the base's own part; the app's rows no longer have a look of their own

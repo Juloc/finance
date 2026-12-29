@@ -1,0 +1,3 @@
+/* The months of the "Notgroschen": a bar for every month of the aim side by side. Tokens only. */
+.rv-segments { display: flex; gap: var(--s2); }
+.rv-segments > * { flex: 1 1 0; min-width: 0; }

@@ -128,6 +128,12 @@ from generate_series(1, 3) n, (select id from users order by created_at limit 1)
 insert into security_prices (user_id, security_id, day, source, price, currency)
 select u.id, '00000000-0000-7000-8000-000000000211', d, 'manual', p, 'EUR'
 from (select id from users order by created_at limit 1) u, (values (current_date - 200, 98.00), (current_date - 100, 110.00), (current_date, 124.50)) v(d, p);
+-- the comparison of that depot with an index: the choice, the fund's security (held by nobody) and a price a week
+insert into user_settings (user_id, key, value) select u.id, 'depot.index', '"world"'::jsonb from (select id from users order by created_at limit 1) u;
+insert into securities (id, user_id, isin, name, created_at)
+select '00000000-0000-7000-8000-000000000212', u.id, 'IE00B4L5Y983', 'iShares Core MSCI World', now() from (select id from users order by created_at limit 1) u;
+insert into security_prices (user_id, security_id, day, source, price, currency)
+select u.id, '00000000-0000-7000-8000-000000000212', current_date - 7 * n, 'market', 100 - n * 0.6, 'EUR' from generate_series(0, 30) n, (select id from users order by created_at limit 1) u;
 
 -- A loan made from a contract ("Ist ein Kredit"): the contract pays 480.00 a month, the loan has a stated debt of 80 000 two months ago, a rate of 3.5 % and a mortgage's long plan; a second contract is still no loan; an overdraft (invented).
 insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
@@ -487,6 +493,26 @@ select ('00000000-0000-7000-8000-000000000d5' || x.n)::uuid, u.id, '00000000-000
 from (values (1, 'manual:walk-twin2', 41, -86.40, 'Autowerkstatt Beispiel', 'Reifen'), (2, 'er:walk-twin2', 39, -86.40, 'Autowerkstatt Beispiel', 'Rechnung zur Jahresinspektion mit Reifenwechsel und Einlagerung der Sommerreifen bis zum Frühjahr'),
              (3, 'manual:walk-twin3', 62, -240.00, 'Reisebüro Beispiel', 'Anzahlung'), (4, 'er:walk-twin3', 61, -240.00, 'Reisebüro Beispiel', 'Anzahlung')) x(n, key, ago, amount, name, purpose), (select id from users order by created_at limit 1) u;
 
+-- Spartipps (/tips): every kind shows. Two streaming services of one kind (no payments, not fixed costs, so no other figure moves), two small fees, and a coffee machine paid seven times a month in the last three months.
+-- The keys are those of the default categories, which the tips look for; the default set made later keeps these rows.
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-0000000004e' || n)::uuid, u.id, (array['subscriptions', 'fees'])[n], (array['Abonnements', 'Gebühren'])[n], (array[9, 0])[n], (array['refresh', 'receipt'])[n], 90 + n, true, now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u on conflict (user_id, key) do nothing;
+insert into categories (id, user_id, key, name, sort, is_default, parent_id, created_at, updated_at)
+select '00000000-0000-7000-8000-0000000004e3', c.user_id, 'subscriptions.streaming', 'Streaming', 91, true, c.id, now(), now()
+from categories c where c.key = 'subscriptions' and c.user_id = (select id from users order by created_at limit 1) on conflict (user_id, key) do nothing;
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, category_id, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-000000000a4' || x.n)::uuid, c.user_id, 'expense', x.name, upper(x.name), x.amount, 'EUR', 'monthly', 1, current_date + 9 + x.n, true, false, false, false, 'none', '', '', '', c.id, now(), now(), x.name
+from (values (1, 'Filmkiste Beispiel', 9.99), (2, 'Serienturm Beispiel', 7.49)) x(n, name, amount),
+     categories c where c.key = 'subscriptions.streaming' and c.user_id = (select id from users order by created_at limit 1);
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select gen_random_uuid(), c.user_id, '00000000-0000-7000-8000-000000000201', 'walkfee' || x.n, 'booked', current_date - x.ago, x.amount, 'EUR', x.who, upper(x.who), x.what, c.id, 'manual', now(), now()
+from (values (1, 35, -14.90, 'Musterbank', 'Kontofuehrung'), (2, 95, -5.50, 'Kartenhaus Beispiel', 'Auslandsentgelt')) x(n, ago, amount, who, what),
+     categories c where c.key = 'fees' and c.user_id = (select id from users order by created_at limit 1);
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walkcoffee' || m || '-' || d, 'booked', (date_trunc('month', current_date) - make_interval(months => m))::date + d * 3, -1.80, 'EUR',
+       'Kaffeeautomat Beispiel', 'KAFFEEAUTOMAT BEISPIEL', 'Kaffee', now(), now()
+from generate_series(1, 3) m, generate_series(1, 7) d, (select id from users order by created_at limit 1) u;
 -- The flat of above with its contracts (Verträge dieser Immobilie): the management fee and the rent of thirteen months, on an account that counts in no sum, analysis or forecast (invented).
 insert into accounts (id, user_id, kind, name, currency, source, in_net_worth, in_sum, in_forecast, in_spending, created_at, updated_at)
 select '00000000-0000-7000-8000-00000000a550', u.id, 'current', 'Mietkonto Beispiel', 'EUR', 'manual', false, false, false, false, now(), now() from (select id from users order by created_at limit 1) u;
@@ -499,3 +525,13 @@ select ('00000000-0000-7000-8000-000000a55' || v.n || lpad(m::text, 2, '0'))::uu
 from generate_series(1, 13) m, (values (1, -210.00, 'Hausgeld Beispiel'), (2, 850.00, 'Mieteinnahme Beispiel')) v(n, amount, who), (select id from users order by created_at limit 1) u;
 insert into asset_contracts (user_id, asset_id, contract_id)
 select u.id, '00000000-0000-7000-8000-000000000f41', ('00000000-0000-7000-8000-00000000a55' || n)::uuid from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- planned transfers (/transfers, invented): one that is paused, shared out after the salary, and a single one half a year ahead, beyond what the other pages look at
+insert into transfer_plans (id, user_id, name, from_account_id, currency, kind, once_on, starts_on, keep_amount, is_active, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000b9' || x.n)::uuid, u.id, x.name, '00000000-0000-7000-8000-000000000201', 'EUR', x.kind, x.once, coalesce(x.once, current_date), x.keep, x.active, now(), now()
+from (values (1, 'Gehalt verteilen: Sparen, Urlaubsrücklage und Haushalt', 'after_income', null::date, 150.00, false), (2, 'Rücklage für die Heizung', 'once', current_date + 200, 0, true)) x(n, name, kind, once, keep, active),
+  (select id from users order by created_at limit 1) u;
+insert into transfer_plan_parts (user_id, plan_id, sort, to_account_id, currency, kind, amount, percent)
+select u.id, ('00000000-0000-7000-8000-000000000b9' || x.n)::uuid, x.sort, ('00000000-0000-7000-8000-00000000020' || x.account)::uuid, 'EUR', x.kind, x.amount, x.percent
+from (values (1, 0, 2, 'fixed', 300.00, null::numeric), (1, 1, 4, 'percent', null::numeric, 10), (1, 2, 5, 'rest', null, null), (2, 0, 2, 'fixed', 1200.00, null)) x(n, sort, account, kind, amount, percent),
+  (select id from users order by created_at limit 1) u;

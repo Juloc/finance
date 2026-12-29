@@ -10,10 +10,6 @@
 .auth-head > .btile > svg.icon { display: none; }
 .auth-head > .btile::before { content: ""; width: 26px; height: 14px; background: var(--accent-ink); mask: url(fullworth-logo.svg) center / contain no-repeat; }
 
-/* The group cards of Konten. Tokens only (COLOR-01). */
-
-.chips-apart { margin-top: var(--s2); }
-
 /* Bankverbindungen: the accounts and the last runs of a connection, inside its row. */
 .bank-reading { display: flex; flex-direction: column; gap: var(--s3); min-height: 4.5rem; }
 .bank-step { margin: 0; font-weight: 500; }
@@ -22,7 +18,6 @@
 .bank-asking { visibility: hidden; }
 form.asking .bank-asking { visibility: visible; }
 /* the figures of a budget in its page */
-.budget-total { margin: 0; padding: var(--s2) var(--s4); color: var(--text-2); font-size: var(--text-s); }
 .budget-figures { display: flex; flex-direction: column; gap: var(--s2); }
 .budget-spent { font-size: var(--text-l); }
 .row-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }

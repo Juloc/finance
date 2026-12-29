@@ -7,7 +7,11 @@ namespace Finance.Forecast;
 /// income, pending rows and budgets used up) and the fixed line (the upper edge: only what is fixed, no budget spending). A budget row is <see cref="SpreadFrom"/> its first day to <see cref="Day"/> an even share a day.
 /// <see cref="Share"/> is set on a budget row that is cut to the accounts looked at: the part of the rest it holds (<see cref="BudgetShares"/>).
 /// </summary>
-public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label, decimal Amount, string Currency, bool Late, bool InPlan, bool InFixed, DateOnly? SpreadFrom = null, Guid? AccountId = null, decimal? Share = null);
+public sealed record Move(string Source, Guid RefId, DateOnly Day, string Label, decimal Amount, string Currency, bool Late, bool InPlan, bool InFixed, DateOnly? SpreadFrom = null, Guid? AccountId = null, decimal? Share = null)
+{
+    /// <summary>A planned transfer whose two accounts are both looked at: its two moves add up to nothing, so a picture of the whole leaves them out.</summary>
+    public bool Internal { get; init; }
+}
 
 /// <summary>The balance an account starts from: its booked one, or an available one (<see cref="Available"/>) when the bank gives no other, in the account's own currency, and the day it is from.</summary>
 public sealed record StartFigure(Guid AccountId, decimal Amount, string Currency, bool Available, DateOnly? AsOf = null);

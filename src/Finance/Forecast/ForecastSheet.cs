@@ -6,6 +6,7 @@ using Finance.Contracts;
 using Finance.Expected;
 using Finance.Goals;
 using Finance.Rates;
+using Finance.Transfers;
 
 namespace Finance.Forecast;
 
@@ -47,7 +48,7 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
         var saving = goals.SelectMany(g => ForecastPlay.Goal(g.Raw.Id, g.Raw.Name, ForecastPlay.Figure(g.PerMonth!) ?? 0, g.Raw.Currency, g.Raw.Due!.Value, today, to)).ToList();
         var months = (to.DayNumber - today.DayNumber + 1) / (decimal)ForecastMath.BlockDays;
         var budgets = a.Amounts is null ? plan.Moves.Where(m => m.Source == ExpectedGenerator.BudgetSource) : ForecastService.BudgetsWith(page, today);
-        List<Move> moves = [.. plan.Moves.Where(m => m.Source != ExpectedGenerator.BudgetSource).Concat(saving).Select(m => ForecastPlay.With(a, m, m.Source == ForecastSeries.BehaviourSource ? months : 1)), .. budgets, .. ForecastPlay.Extras(a, today, cap, currency)];
+        List<Move> moves = [.. plan.Moves.Where(m => m.Source != ExpectedGenerator.BudgetSource && !m.Internal).Concat(saving).Select(m => ForecastPlay.With(a, m, m.Source == ForecastSeries.BehaviourSource ? months : 1)), .. budgets, .. ForecastPlay.Extras(a, today, cap, currency)];
         var counted = moves.Where(m => ForecastPlay.Counts(a, m)).ToList();
         SeriesResult Run(IReadOnlyList<Move> of) => ForecastSeries.Run(today, to, plan.Starts, of, book, currency, "day", of.Any(m => m.Source == ForecastSeries.BehaviourSource) ? plan.Behaviour : null);
 
@@ -116,6 +117,13 @@ public sealed record ForecastSheet(ForecastAddress Address, string Currency, Dat
         foreach (var (raw, perMonth) in goals) Add(raw.Id.ToString("D"), raw.Name, ForecastPlay.Figure(perMonth!) ?? 0, raw.Currency, false, today, i => i with { Until = raw.Due, PerMonth = i.Figure });
         foreach (var m in plan.Moves.Where(m => m.Source == ExpectedGenerator.PlannedSource).OrderBy(m => m.Day)) Add(ForecastPlay.Id(m), m.Label, Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day, i => i with { Planned = true });
         foreach (var m in plan.Moves.Where(m => m.Source == ExpectedGenerator.CardSource).GroupBy(m => m.RefId).Select(g => g.MinBy(m => m.Day)!)) Add(ForecastPlay.Id(m), m.Label, Math.Abs(m.Amount), m.Currency, false, m.Day, i => i with { Card = true });
+        // planned transfers that leave or reach the accounts looked at: what the next run moves
+        foreach (var g in plan.Moves.Where(m => m.Source == TransferOutlook.Source && !m.Internal).GroupBy(m => m.RefId))
+        {
+            var first = g.Where(m => m.Day == g.Min(x => x.Day)).ToList();
+            var sum = first.Sum(m => m.Amount);
+            Add(ForecastPlay.Id(first[0]), first[0].Label, Math.Abs(sum), first[0].Currency, sum > 0, first[0].Day);
+        }
         foreach (var m in ForecastPlay.Extras(a, today, DateOnly.MaxValue, plan.Currency))
             items.Add(new(ForecastPlay.Id(m), m.Label, ForecastPlay.Counts(a with { Off = null }, m), Math.Abs(m.Amount), Math.Abs(m.Amount), m.Currency, m.Amount > 0, m.Day));
         return items;
