@@ -67,6 +67,8 @@ clock-and-open-calendar
 code-field
 code-view
 colour-choice
+coloured-cards
+coloured-head-of-a-page
 columns-of-cards
 confirm
 confirm-dialog
@@ -228,6 +230,7 @@ number-boxes
 number-boxes-in-a-category-colour
 number-trio-with-a-tone
 one-at-a-time
+one-coloured-card
 one-press-chooses
 only-wide-and-only-phone
 open-an-app-in-the-desk
