@@ -21,7 +21,7 @@ public sealed class MediaRow(params MediaCard[] cards) : IComponent
     /// a phone has its own range (from four covers in a row to one). Null: the cards take the row's own columns until the slider moves.</summary>
     public int? Size { get; init; }
 
-    /// <summary>How many of the first cards load their pictures at once (<see cref="MediaLoad.Eager"/>), for a row that is seen when the page opens; the others are lazy. A card with its own <c>Load</c> keeps it.</summary>
+    /// <summary>How many of the first cards load their pictures at once (<see cref="MediaLoad.Eager"/>), for a row that is seen when the page opens; the others are lazy.</summary>
     public int EagerFirst { get; init; }
 
     /// <summary>The id of the inner list (1 to 80 characters of a-z, 0-9, dash, like <see cref="MediaCard.Id"/>), so a page can add rows with a <see cref="Pager"/> whose <see cref="Pager.Into"/> names it (which takes at most 40); null for none.</summary>

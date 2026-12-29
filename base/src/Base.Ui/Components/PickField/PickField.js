@@ -8,6 +8,12 @@ const ASK = { 'X-Base': '1', 'X-Base-Dialog': '1' };
 const wide = () => !matchMedia('(pointer: coarse)').matches;
 const same = (href) => new URL(href, location.href).origin === location.origin;
 const nameOf = (row) => row.querySelector('.pf-name > span')?.textContent ?? '';
+// a row's sign: what stands before its name
+const signOf = (row) => { const face = [...row.children]; return face.slice(0, face.findIndex((n) => n.matches('.pf-name'))).filter((n) => n.tagName !== 'INPUT'); };
+// what a box of the tree is, also after the rows were read anew: its value, or its name where it posts none (a heading)
+const keyOf = (box) => (box.name ? box.value : '\0' + box.closest('.ck-item').querySelector('.pf-name > span').textContent);
+// the closed field says no figure: a row's clone leaves it behind
+const unvalued = (face) => { face.querySelector('.pf-end')?.remove(); face.querySelector('.pf-valued')?.classList.remove('pf-valued'); };
 
 class BChoose extends HTMLElement {
   #win = null;
@@ -72,8 +78,11 @@ class BChoose extends HTMLElement {
     const row = this.#list.querySelector('input:checked')?.closest('.pf-row');
     if (!row) return;
     const now = this.querySelector('.pf-now');
-    now.replaceChildren(...[...row.children].filter((c) => c.tagName !== 'INPUT' && !c.matches('.pf-end')).map((c) => c.cloneNode(true)));
-    const head = row.closest('.pf-kids')?.closest('.pf-item').querySelector('.pf-head > .pf-row:not(.pf-title)');
+    const over = row.closest('.pf-kids')?.closest('.pf-item').querySelector('.pf-head > .pf-row');
+    const sign = row.dataset.pfBorrow !== undefined && over ? signOf(over) : signOf(row);
+    now.replaceChildren(...[...sign, row.querySelector(':scope > .pf-name')].map((c) => c.cloneNode(true)));
+    unvalued(now);
+    const head = over?.matches('.pf-title') ? null : over;
     if (!head) return;
     let sub = now.querySelector('.pf-sub');
     if (!sub) { sub = document.createElement('span'); sub.className = 'pf-sub'; now.querySelector('.pf-name').append(sub); }
@@ -124,6 +133,7 @@ class BChoose extends HTMLElement {
       const at = e.target;
       if (at.closest('[data-pf-open]')) this.#openMany();
       else if (at === this.#win || at.closest('[data-pf-close]')) this.#win.close();
+      else if (at.closest('[data-pf-card]')) this.#lay(at.closest('[data-pf-card]').dataset.pfCard);
       else if (at.closest('[data-pf-apply]')) { this.#was = null; this.#showMany(); this.#win.close(); }
       else if (at.closest('[data-pf-clear]')) {
         for (const box of this.#boxes) { box.checked = false; box.indeterminate = false; }
@@ -146,7 +156,11 @@ class BChoose extends HTMLElement {
     else { this.#win.tabIndex = -1; this.#win.focus({ preventScroll: true }); }
   }
 
-  #count() { this.querySelector('[data-pf-count]').textContent = this.#ticked().length; }
+  #count() {
+    const count = this.querySelector('[data-pf-count]'), none = this.querySelector('[data-pf-none]'), ticked = this.#ticked().length;
+    count.textContent = ticked;
+    if (none) { count.hidden = ticked === 0; none.hidden = ticked > 0; }
+  }
 
   // closed without "apply": the boxes are as before; the field shows what will be sent
   #closed() {
@@ -174,12 +188,15 @@ class BChoose extends HTMLElement {
     for (const box of ticked.slice(0, 3)) {
       const item = box.closest('.ck-item');
       const name = item.querySelector(':scope > label > .pf-name, :scope > details > summary > .pf-name');
-      const face = [...name.parentElement.children];
+      const row = name.parentElement;
+      const over = item.parentElement.closest('.ck-item')?.querySelector(':scope > details > summary');
+      const sign = row.dataset.pfBorrow !== undefined && over ? signOf(over) : signOf(row);
       const one = document.createElement('span');
       one.className = 'pf-one';
       if (item.classList.contains('ck-gone')) one.append(...[...now.querySelector('[data-pf-gone]').children].map((n) => n.cloneNode(true)));
-      one.append(...face.slice(0, face.indexOf(name) + 1).filter((n) => n.tagName !== 'INPUT').map((n) => n.cloneNode(true)));      // its sign and name
+      one.append(...[...sign, name].map((n) => n.cloneNode(true)));      // its sign (or its heading's) and name
       one.querySelector('.pf-sub')?.remove();
+      unvalued(one);
       more.before(one);
     }
     more.textContent = '+' + Math.max(0, ticked.length - 3);
@@ -250,12 +267,53 @@ class BChoose extends HTMLElement {
       if (done.card) { this.#put(over, done.card); return; }
       if (!done.to) return;
       over.close();
-      await this.#again(new URL(done.to, location.href).searchParams.get('made'));
+      const made = new URL(done.to, location.href).searchParams.get('made');
+      await (this.hasAttribute('data-pf-many') ? this.#againMany(made) : this.#again(made));
     });
     over.addEventListener('close', () => over.remove());
     document.body.append(over);
     over.showModal();
     if (wide()) over.querySelector('[autofocus], input:not([type=hidden])')?.focus();
+  }
+
+  // several: the rows as they are now; every box stays as it was, what was ticked and is not offered any more too, and a new one is ticked
+  async #againMany(made) {
+    const list = this.#win.querySelector('.ck-list');
+    const answer = await fetch(this.dataset.pfSource, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+    await styled(answer);
+    const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.ck-list');
+    if (!fresh) return;
+    const now = new Map(this.#boxes.map((b) => [keyOf(b), [b.checked, b.indeterminate]]));
+    const was = new Map(this.#was?.map(([b, checked, partly]) => [keyOf(b), [checked, partly]]));
+    const open = new Set([...list.querySelectorAll('.ck-item:has(> details[open]) > label > input')].map(keyOf));
+    const items = [...inert(fresh).children].map((n) => document.adoptNode(n));
+    const tree = document.createElement('div');
+    tree.append(...items);
+    for (const box of tree.querySelectorAll('input:not([name])')) { const i = box.closest('.ck-item'); if (!i.querySelector('.ck-item')) i.remove(); }      // a row that posts nothing and holds nothing is not offered
+    const inside = [...tree.querySelectorAll('input')];
+    for (const box of inside) if (box.name) box.name = this.dataset.pfName;
+    const offered = new Set(inside.map(keyOf));
+    for (const old of this.#ticked().filter((b) => !offered.has(b.value))) {      // back under its heading, at the end
+      const item = old.closest('.ck-item'), head = item.parentElement.closest('.ck-item');
+      if (item.querySelector('.ck-item')) continue;
+      const under = head && inside.find((b) => keyOf(b) === keyOf(head.querySelector(':scope > label > input')))?.closest('.ck-item');
+      (under?.querySelector(':scope > details > .ck-rows') ?? tree).append(item);
+    }
+    list.replaceChildren(...tree.children);
+    for (const box of this.#boxes) {
+      [box.checked, box.indeterminate] = now.get(keyOf(box)) ?? [false, false];
+      box.classList.remove('ck-part');
+      const fold = box.closest('.ck-item').querySelector(':scope > details');
+      if (fold && open.has(keyOf(box))) fold.open = true;
+    }
+    if (this.#was) this.#was = this.#boxes.map((b) => [b, ...(was.get(keyOf(b)) ?? [false, false])]);
+    if (this.#find) { this.#find.value = ''; this.#find.dispatchEvent(new Event('input', { bubbles: true })); }
+    const box = this.#boxes.find((b) => b.name && b.value === made);
+    if (!box) { this.#count(); return; }
+    box.checked = true;
+    for (let d = box.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));       // the headings over it and the count
+    box.closest('.ck-row').scrollIntoView({ block: 'center' });
   }
 
   // the rows as they are now; what was chosen stays, a new one is chosen

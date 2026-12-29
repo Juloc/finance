@@ -37,20 +37,12 @@ internal static partial class CatalogueExamples
     private static IComponent PickManyExample()
     {
         // show
-        PickRow[] rows =
-        [
-            new("north", "Example Bank") { Choosable = false, Icon = "bank", Colour = 1 },
-            new("everyday", "Everyday account", "north") { Icon = "cart", Colour = 1, End = "2 410.00" },
-            new("bills", "Bills", "north") { Icon = "bolt", Colour = 1, End = "380.00" },
-            new("travel_card", "Travel card", "north") { Icon = "bus", Colour = 1, End = "-120.00" },
-            new("closed", "Old account", "north") { Icon = "file", Colour = 1, Choosable = false },
-            new("south", "Sample Savings") { Choosable = false, Icon = "bank", Colour = 3 },
-            new("buffer", "Rainy day", "south") { Icon = "shield", Colour = 3, End = "5 000.00" },
-            new("trip", "Travel pot", "south") { Icon = "bus", Colour = 3, End = "640.00" },
-            new("taxes", "Taxes", "south") { Icon = "file", Colour = 3, End = "900.00" },
-            new("cash", "Cash") { Icon = "cart", Colour = 7, Sub = "Wallet" },
-        ];
-        return new PickManyField("budget_accounts", "catalog.pick.accounts", FormState.Empty, rows) { Start = ["everyday", "closed", "buffer", "trip"], NoneKey = "catalog.pick.all_accounts" };
+        var rows = ManyRows();      // made-up accounts under two banks, one of them no longer in use
+        return new PickManyField("budget_accounts", "catalog.pick.accounts", FormState.Empty, rows)
+        {
+            Start = ["everyday", "closed", "buffer", "trip"], NoneKey = "catalog.pick.all_accounts",
+            NewHref = "/base/catalog?pick=new", Source = "/base/catalog?pick=checks",
+        };
         // end
     }
 
@@ -71,6 +63,21 @@ internal static partial class CatalogueExamples
         return new CheckTree("accounts", "catalog.pick.accounts", rows) { Selected = ["n1", "s1", "s2"] };
         // end
     }
+
+    /// <summary>The made-up rows of the field of several.</summary>
+    internal static PickRow[] ManyRows() =>
+        [
+            new("north", "Example Bank") { Choosable = false, Sign = new Avatar("Example Bank") { IconName = "bank", Cat = 1, Square = true } },
+            new("everyday", "Everyday account", "north") { Icon = "cart", Colour = 1, End = "2 410.00" },
+            new("bills", "Bills", "north") { Icon = "bolt", Colour = 1, End = "380.00" },
+            new("travel_card", "Travel card", "north") { Icon = "bus", Colour = 1, End = "-120.00" },
+            new("closed", "Old account", "north") { Icon = "file", Colour = 1, Choosable = false },
+            new("south", "Sample Savings") { Choosable = false, Sign = new Avatar("Sample Savings") { IconName = "bank", Cat = 3, Square = true } },
+            new("buffer", "Rainy day", "south") { Icon = "shield", Colour = 3, End = "5 000.00" },
+            new("trip", "Travel pot", "south") { Icon = "bus", Colour = 3, End = "640.00" },
+            new("taxes", "Taxes", "south") { Icon = "file", Colour = 3, End = "900.00" },
+            new("cash", "Cash") { Icon = "cart", Colour = 7, Sub = "Wallet" },
+        ];
 
     /// <summary>The made-up tree of the examples: forty rows on three levels. An edit and an add address at every row, none under the lowest level.</summary>
     internal static List<PickRow> CategoryRows()
