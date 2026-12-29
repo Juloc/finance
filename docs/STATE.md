@@ -9,19 +9,18 @@ As of 29 Dec 2026.
 
 ## On `dev`, not yet live
 
-- Base 2.0.1-dev.176.
+- Base 2.0.1-dev.179.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
-- "Fragen" (`/ask`): questions about one's money in words. It offers three looks by `?look=a|b|c` that wait for a choice; every other page on `dev` offers one look only.
-- `/worth` ("Hat es sich gelohnt?") offers three looks by `?look=a|b|c` until the owner chooses; every other page offers one.
 - Every page on `dev` offers one look only; no choice is open in the code.
 - On `feat/transfer-plans`, not merged: planned transfers (`/transfers`, ARCHITECTURE 14.17, migration 082, export format 10); not looked at in a browser.
+- On `feat/worth-it`, not merged: `/worth` ("Hat es sich gelohnt?", ARCHITECTURE 16.15, migration 080, export format 11); one look, not looked at in a browser.
 
 ## Open
 
 - Next, in this order (the owner, 29 Dec 2026): a warning names the account; the window of a budget and the choice of accounts; planned transfers (built on `feat/transfer-plans`); budgets with one or more accounts, counting and ahead; notifications that are easy to find; then the waiting pages and less CSS.
-- Two pages are chosen and still to be finished, each on a branch of its own: questions in words (`feat/ask`, as a chat with the part base is getting), worth it (`feat/worth-it`).
+- Two pages are chosen and still to be finished, each on a branch of its own: questions in words (`feat/ask`, as a chat with the part base is getting), worth it (`feat/worth-it`, built in the chosen look, not looked at yet).
 - Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
 - The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
 - Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.

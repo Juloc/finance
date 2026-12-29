@@ -9,6 +9,7 @@ using Finance.Jobs;
 using Finance.Logic;
 using Finance.Transfers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Finance.Services;
 
@@ -358,7 +359,12 @@ public enum AiSource { None, Hub, Own, Server }
 /// <summary>The AI this installation uses, for the person: its source, its address (never the key), the model that was chosen for this app (null: the source decides), and whether the person switched it on.</summary>
 public sealed record TidyAiAccess(AiSource Source, string? Host, string? Model, bool On);
 
-public sealed record TidyAiSettings(IReadOnlyList<TidyAccount> Accounts, bool Weekly, TidyAiAccess Access);
+public sealed record TidyAiSettings(IReadOnlyList<TidyAccount> Accounts, bool Weekly, TidyAiAccess Access)
+{
+    /// <summary>The same accounts as the page lists them to tick.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<ChoiceName> Choices { get; init; } = [];
+}
 
 /// <summary>Which AI answers, what it may see and whether it looks once a week by itself.</summary>
 [NoTool("a page needs it, a model has no use for it")]
@@ -372,11 +378,12 @@ public sealed class ReadTidyAiSettings(HubKeyStore keys) : Service<None, TidyAiS
     {
         var batch = c.Sql.Batch();
         var accounts = batch.Add("select id, name, coalesce(institution, ''), kind, not ai_hidden from accounts where user_id = $1 order by is_active desc, lower(name), id", r => new TidyAccount(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetBoolean(4)), c.UserId);
+        var choices = AccountChoices.Add(batch, c.UserId);
         var installed = batch.Add("select key, value::text from instance_settings where key = any($1)", r => (Key: r.GetString(0), Json: r.GetString(1)), (object)Installed);
         var mine = batch.Add("select key, value::text from user_settings where user_id = $1 and key = any($2)", r => (Key: r.GetString(0), Json: r.GetString(1)), c.UserId, new[] { HubAi.EnabledKey, TidyAiWeekly.Key });
         await batch.RunAsync(c.Ct);
         bool Is(string key) => mine.Items.Any(r => r.Key == key && r.Json == "true");
-        return new TidyAiSettings(accounts.Items, Is(TidyAiWeekly.Key), Access(installed.Items.ToDictionary(r => r.Key, r => r.Json, StringComparer.Ordinal), Is(HubAi.EnabledKey)));
+        return new TidyAiSettings(accounts.Items, Is(TidyAiWeekly.Key), Access(installed.Items.ToDictionary(r => r.Key, r => r.Json, StringComparer.Ordinal), Is(HubAi.EnabledKey))) { Choices = choices.Items };
     }
 
     private TidyAiAccess Access(IReadOnlyDictionary<string, string> rows, bool on)

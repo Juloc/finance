@@ -25,7 +25,11 @@ public sealed record AheadFilter(Guid? AccountId = null, string? Text = null, st
     Guid[]? AccountIds = null, bool Uncategorised = false, decimal? Min = null, decimal? Max = null, bool WithContract = false);
 
 /// <summary>The rows of the generator for a window (ARCHITECTURE 14.4): the contracts' with the planned payments (<see cref="ExpectedGenerator.PlannedSource"/>) and the debits of cards (<see cref="ExpectedGenerator.CardSource"/>) among them, and the budgets', and the scope of each budget (which accounts it covers, empty meaning all).</summary>
-public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes);
+public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOnlyList<ExpectedItem> Budgets, IReadOnlyDictionary<Guid, ScopeSet> Scopes)
+{
+    /// <summary>Per budget, what each account had in its last closed periods (<see cref="PlanFigures.Counted"/>).</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, decimal>> Counted { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>();
+}
 
 /// <summary>
 /// The expected future in the same list as the real bookings (ARCHITECTURE 14.4): the pending and future-dated bookings, the contracts' expected payments, the planned ones and the rest of
@@ -72,7 +76,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
         contractRows.AddRange(contracts.Cards(snapshot.Until).Where(r => skip?.Contains(r.RefId) != true));
         // a budget needs the contract rows of its whole current period, which may begin before today
         var plans = budgets.Plans(snapshot);
-        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope));
+        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope)) { Counted = plans.ToDictionary(p => p.Plan.Id, p => p.Counted) };
     }
 
     /// <summary>The budgets of a snapshot with their figures (what the forecast plays through with other amounts).</summary>

@@ -15,6 +15,9 @@ public sealed record PlayItem(string Id, string Name, bool On, decimal Figure, d
     /// <summary>The debits of a card (14.15): the id is its account's.</summary>
     public bool Card { get; init; }
 
+    /// <summary>A budget of which the accounts looked at take only a part: how many percent of it.</summary>
+    public int? Share { get; init; }
+
     public bool Changed => Figure != Was;
 }
 

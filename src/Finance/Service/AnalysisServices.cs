@@ -125,12 +125,14 @@ public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore acco
 
 /// <summary>The person's active accounts, for the list the figures are narrowed to: one read, not the whole analysis.</summary>
 [NoTool("feeds the page; the tool for the accounts lists them")]
-public sealed class ReadAnalysisAccounts(AccountStore accounts) : StoreRead<None, AnalysisAccount[]>
+public sealed class ReadAnalysisAccounts : StoreRead<None, ChoiceName[]>
 {
-    protected override async ValueTask<Result<AnalysisAccount[]>> Run(Call<None> c)
+    protected override async ValueTask<Result<ChoiceName[]>> Run(Call<None> c)
     {
-        AnalysisAccount[] mine = [.. (await accounts.AllAsync(c.UserId, c.Ct)).Where(a => a.IsActive).Select(a => new AnalysisAccount(a.Id, a.Name, a.Institution, a.Kind))];
-        return mine;
+        var batch = c.Sql.Batch();
+        var accounts = AccountChoices.Add(batch, c.UserId, int.MaxValue, "is_active");
+        await batch.RunAsync(c.Ct);
+        return accounts.Items.ToArray();
     }
 }
 

@@ -125,7 +125,7 @@ internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayC
     private void Accounts(ref Html h)
     {
         if (now.Accounts.Count == 0) return;
-        new AccountChecks(TidyAiPage.See, "tidyai.accounts", state, [.. now.Accounts.Select(a => (a.Id, a.Name, a.Bank, a.Kind))], now.Accounts.Where(a => a.Seen).Select(a => a.Id).ToHashSet()) { Titled = false }.Write(ref h);
+        new AccountChecks(TidyAiPage.See, "tidyai.accounts", state, now.Choices, now.Accounts.Where(a => a.Seen).Select(a => a.Id).ToHashSet()) { Titled = false }.Write(ref h);
     }
 
     private void Week(ref Html h) => new FormSwitch(TidyAiPage.Weekly, "tidyai.weekly", state, now.Weekly, "tidyai.weekly_hint").Write(ref h);
@@ -137,7 +137,6 @@ internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayC
         List(ref h, "tidyai.sent", Sent, Ic.Check, "yes");
         List(ref h, "tidyai.not_sent", Never, Ic.X, "no");
         h.Close(Tag.Div);
-        new Muted("tidyai.ask_sent").Write(ref h);
     }
 
     private static void List(ref Html h, string title, string[] what, string icon, string cls)

@@ -1,6 +1,6 @@
 using Base.Ui;
 using Base.Web;
-using Finance.Accounts;
+using Finance.Services;
 
 namespace Finance.Pages;
 
@@ -10,12 +10,6 @@ internal static class AccountGroups
     /// <summary>The banks by name, the accounts without one last; inside a bank the order stays.</summary>
     public static List<(string Bank, List<T> Rows)> ByBank<T>(IEnumerable<T> all, Func<T, string> bank) =>
         [.. all.GroupBy(a => bank(a).Trim(), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Select(g => (g.Key, g.ToList()))];
-
-    /// <summary>The rows for a list of check boxes. A bank with one account has no head: its row carries the plate of the bank.</summary>
-    public static List<PickRow> Of<T>(IEnumerable<T> all, Func<T, string> bank, Func<T, PickRow> row) =>
-        [.. ByBank(all, bank).SelectMany(g => g.Bank.Length > 0 && g.Rows.Count > 1
-            ? [new PickRow("bank-" + g.Bank, g.Bank) { Sign = new BankPlate(g.Bank, true), Choosable = false }, .. g.Rows.Select(r => row(r) with { ParentId = "bank-" + g.Bank })]
-            : g.Rows.Select(r => g.Bank.Length > 0 ? row(r) with { Sign = new BankPlate(g.Bank, true) } : row(r)))];
 
     public const string Icon = "bank";
 
@@ -27,20 +21,12 @@ internal static class AccountGroups
     }
 }
 
-/// <summary>Choosing accounts, the same everywhere: bank by bank with the bank's sign, what each is under its name, a box that turns a whole bank, and the search.</summary>
-internal sealed class AccountChecks(string name, string labelKey, FormState state, IReadOnlyList<(Guid Id, string Name, string Bank, string Kind)> accounts, IReadOnlySet<Guid> on) : IComponent
+/// <summary>Accounts to tick in a list that stands in the page: the rows of every choice of accounts (<see cref="Picks.Accounts"/>), a box that turns a whole bank, and the search.</summary>
+internal sealed class AccountChecks(string name, string labelKey, FormState state, IReadOnlyList<ChoiceName> accounts, IReadOnlySet<Guid> on) : IComponent
 {
     /// <summary>False where a heading of the page says it already.</summary>
     public bool Titled { get; init; } = true;
 
-    public void Write(ref Html h)
-    {
-        var kinds = new Dictionary<string, string>();
-        foreach (var a in accounts) kinds.TryAdd(a.Kind, h.Plain("kind." + a.Kind));
-        new CheckTree(name, labelKey, AccountGroups.Of(accounts, a => a.Bank, a => new PickRow(a.Id.ToString("D"), a.Name)
-        {
-            Icon = AccountRows.KindIcon(a.Kind), Colour = a.Bank.Length > 0 ? BankLook.Tone(a.Bank) : AccountRows.Colour(a.Id), Sub = kinds[a.Kind],
-        }))
-        { State = state, Selected = [.. on.Select(a => a.ToString("D"))], Titled = Titled }.Write(ref h);
-    }
+    public void Write(ref Html h) =>
+        new CheckTree(name, labelKey, Picks.Accounts(in h, accounts, accounts.Select(a => a.Id).ToHashSet())) { State = state, Selected = [.. on.Select(a => a.ToString("D"))], Titled = Titled }.Write(ref h);
 }

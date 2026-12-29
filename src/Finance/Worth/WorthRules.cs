@@ -18,7 +18,7 @@ public static class WorthRules
 {
     public const decimal Least = 20m;
     public const int Days = 60;
-    public const int Most = 30;
+    public const int Most = 10;
 
     public const string Yes = "yes", So = "so", No = "no";
     public static readonly string[] Ratings = [Yes, So, No];

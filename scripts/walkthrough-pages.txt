@@ -42,14 +42,9 @@
 /tax
 /analysis
 /analysis/flow
-/ask
-/ask?look=b
-/ask?look=c
-/ask?look=c&ready=compare
 # Hat es sich gelohnt?: the three looks, the second one after a skip, and a booking that has an answer
 /worth
-/worth?look=b
-/worth?look=c
+/worth?answer=no
 /bookings/{{select booking_id from booking_ratings order by booking_id limit 1}}
 /settings/sharing
 /settings/banks
@@ -68,13 +63,16 @@
 /budgets
 /budgets/new
 /budgets/offers
+/budgets/accounts
 /budgets/00000000-0000-7000-8000-000000000a01
 /budgets/00000000-0000-7000-8000-000000000a01/scope/categories
+/budgets/00000000-0000-7000-8000-000000000a01/scope/accounts
 /budgets/00000000-0000-7000-8000-000000000a01/suggest
 /budgets/00000000-0000-7000-8000-000000000a01/edit
 /budgets/00000000-0000-7000-8000-000000000a01/delete
 /forecast
 /forecast?q=h%3Dsalary
+/forecast?q=acc%3D00000000-0000-7000-8000-000000000201
 /forecast?q=h%3D365
 /forecast?q=h%3D730%26signs%3Dlargest%26open%3Dbudgets
 /forecast?q=off%3D00000000-0000-7000-8000-000000000e02%26open%3Dcontracts

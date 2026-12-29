@@ -189,21 +189,19 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task A_contract_without_an_account_and_a_budget_for_other_accounts_stay_in_and_the_answer_names_them()
+    public async Task A_contract_without_an_account_stays_in_and_the_answer_says_so()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var (giro, spar) = (await p.AccountAsync("Giro"), await p.AccountAsync("Spar"));
         await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 1000m, currency = "EUR", asOf = Day(0) }));
         await p.OkAsync(p.Post("/api/contracts", new { direction = "expense", name = "Abo Beispiel", amount = 10m, currency = "EUR", cycle = "monthly", interval = 1, anchorOn = Day(5) }));
-        var budget = (await p.OkAsync(p.Post("/api/budgets", new { name = "Alles Beispiel", amount = 300m, currency = "EUR", period = "monthly", carry = "off" }))).GetProperty("id").GetGuid();
         (string Code, string? Ref, string? Name)[] Assumptions(JsonElement f) => [.. f.GetProperty("assumptions").EnumerateArray().Select(a => (a.GetProperty("code").GetString()!, a.TryGetProperty("ref", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
             a.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null))];
         // both accounts are liquid: nothing is left out, nothing to say
-        Assert.DoesNotContain(Assumptions(await p.OkAsync(p.Get($"/api/forecast?to={Day(40)}"))), a => a.Code is "unassigned_contracts" or "budget_other_accounts");
+        Assert.DoesNotContain(Assumptions(await p.OkAsync(p.Get($"/api/forecast?to={Day(40)}"))), a => a.Code == "unassigned_contracts");
         var narrowed = Assumptions(await p.OkAsync(p.Get($"/api/forecast?to={Day(40)}&accounts={giro}")));
         Assert.Contains(("unassigned_contracts", (string?)null, (string?)null), narrowed);
-        Assert.Contains(("budget_other_accounts", budget.ToString(), "Alles Beispiel"), narrowed);
         Assert.NotEqual(Guid.Empty, spar);
     }
 

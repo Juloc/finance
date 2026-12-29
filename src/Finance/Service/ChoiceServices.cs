@@ -1,5 +1,8 @@
 using Base.Core;
+using Base.Data;
 using Base.Service;
+using Finance.Accounts;
+using Finance.Balances;
 using Finance.Shares;
 
 namespace Finance.Services;
@@ -10,8 +13,39 @@ public sealed record ChoiceName(Guid Id, string Name, string? Extra = null, stri
     /// <summary>Of an account: its bank and its kind, for the sign it is shown with.</summary>
     public string? Bank { get; init; }
     public string? Kind { get; init; }
+    /// <summary>Of an account: the last four digits of its number, and what stands on it (the figure the accounts page shows), for the second line and the end of its row.</summary>
+    public string? Digits { get; init; }
+    public decimal? Balance { get; init; }
+    public string? BalanceCurrency { get; init; }
     /// <summary>Of a contract: its category, for the same reason.</summary>
     public Guid? Category { get; init; }
+}
+
+/// <summary>
+/// The accounts of the person as every choice of accounts draws them (<c>Picks.Accounts</c>): two statements in a batch of the caller's, the accounts and the latest balances. <see cref="ChoiceName.Extra"/> says how one is
+/// booked on and ends on <c>:hidden</c> for one that is not in use.
+/// </summary>
+internal static class AccountChoices
+{
+    public sealed class Read(SqlBatch.Rows<ChoiceName> accounts, SqlBatch.Rows<Balance> balances)
+    {
+        public List<ChoiceName> Items
+        {
+            get
+            {
+                var by = balances.Items.ToLookup(b => b.AccountId);
+                return [.. accounts.Items.Select(a => CurrentBalance.Choose(by[a.Id], a.Currency!).Headline is { } h ? a with { Balance = h.Amount, BalanceCurrency = h.Currency } : a)];
+            }
+        }
+    }
+
+    /// <param name="only">A condition on <c>accounts</c> of this code's own, never a text of a person.</param>
+    public static Read Add(SqlBatch batch, Guid userId, int most = 300, string only = "true") => new(
+        // accounts that share a name (three "Extra-Konto" of one bank) carry their last digits, so a field that shows names alone can tell them apart
+        batch.Add(
+            $"select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, case when {AccountStore.ByHand} then 'manual' else source end, is_active, currency, institution, kind, iban_last4 from accounts where user_id = $1 and ({only}) order by id limit $2",
+            r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)) { Bank = r.IsDBNull(5) ? null : r.GetString(5), Kind = r.GetString(6), Digits = r.IsDBNull(7) ? null : r.GetString(7) }, userId, most),
+        batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId));
 }
 
 /// <summary>
@@ -46,9 +80,7 @@ public sealed class ReadBookingChoices : Service<ChoiceQuery, BookingChoices>
         var batch = c.Sql.Batch();
         var cats = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id limit $2",
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId, Most);
-        // accounts that share a name (three "Extra-Konto" of one bank) carry their last digits, so a picker can tell them apart
-        var accounts = batch.Add(
-            $"select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, case when {Finance.Accounts.AccountStore.ByHand} then 'manual' else source end, is_active, currency, institution, kind from accounts where user_id = $1 order by id limit $2", r => new ChoiceName(r.GetGuid(0), r.GetString(1), r.GetString(2) + (r.GetBoolean(3) ? "" : ":hidden"), r.GetString(4)) { Bank = r.IsDBNull(5) ? null : r.GetString(5), Kind = r.GetString(6) }, c.UserId, Most);
+        var accounts = AccountChoices.Add(batch, c.UserId, Most);
         var collections = batch.Add(
             "select id, name from collections where user_id = $1 order by case status when 'active' then 0 when 'completed' then 1 else 2 end, coalesce(starts_on, created_at::date) desc, id limit $2",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId, Most);

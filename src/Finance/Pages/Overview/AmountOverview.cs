@@ -34,9 +34,12 @@ public sealed class AmountOverview(OverviewView view, string path, IReadOnlyList
         return pairs.Count == 0 ? path : path + "?" + string.Join('&', pairs);
     }
 
+    /// <summary>The currency the figures are in: the one most rows are in (the sums are never added across currencies).</summary>
+    private string Currency() => view.Months.GroupBy(m => m.Currency).OrderByDescending(g => g.Sum(m => m.Count)).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault() ?? view.Rows.FirstOrDefault()?.Currency ?? "EUR";
+
     public void Write(ref Html h)
     {
-        var currency = OverviewMath.MainCurrency(view);
+        var currency = Currency();
         var math = new OverviewMath(view.Months, currency);
         h.Open(Tag.Div); h.Class("stack"u8); h.Class("overview"u8);
         if (!math.Any && view.Rows.Count == 0)

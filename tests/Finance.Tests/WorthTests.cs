@@ -2,6 +2,7 @@ using System.Net;
 using Base.Core;
 using Base.Data;
 using Base.Service;
+using Finance.Rates;
 using Finance.Services;
 using Finance.Worth;
 using Microsoft.Extensions.DependencyInjection;
@@ -101,11 +102,11 @@ public class WorthTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         var view = await ViewAsync(p);
         Assert.Empty(view.Waiting);
+        Assert.Equal(4, view.Answered.Count);
+        Assert.Equal(view.Yes.Amount + view.So.Amount + view.No.Amount, view.Answered.Sum(x => x.Amount));
         Assert.Equal(new WorthSum(500m, 1), view.Yes);
         Assert.Equal(new WorthSum(30m, 1), view.So);
         Assert.Equal(new WorthSum(120m, 2), view.No);
-        Assert.Equal(("Modehaus Muster", 120m, 2), (view.Payees[0].Name, view.Payees[0].Amount, view.Payees[0].Count));
-        Assert.Equal(120m, Assert.Single(view.Categories).Amount);
         Assert.Equal(before, await app.Db.ScalarAsync<DateTime>("select updated_at from bookings where id = $1", None, a));
 
         Assert.Equal("no", (await RateAsync(p, b, null)).Value.Before);     // taken away
@@ -187,6 +188,25 @@ public class WorthTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True((await RateAsync(p, booking, "yes")).Ok);
     }
 
+    [Fact]
+    public async Task The_sums_take_a_refund_off_and_count_another_currency_at_its_days_rate()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, account) = await PersonAsync();
+        await new RateStore(app.Db).StoreAsync([new RateRow(Today.AddDays(-4), "USD", 2m)], new DateTimeOffset(Today.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), None);
+        var partly = await p.BookingAsync(account, Day(4), -80m, "Modehaus Muster");
+        await p.DoneAsync(p.Put($"/api/bookings/{await p.BookingAsync(account, Day(2), 25m, "Modehaus Muster")}/refund-of", new { id = partly }));
+        var usd = await p.AccountAsync("Reisekonto Beispiel", "USD");
+        var abroad = (await p.OkAsync(p.Post("/api/bookings", new { accountId = usd, day = Day(4), amount = -30m, currency = "USD", counterparty = "Laden Beispiel" }))).GetProperty("id").GetGuid();
+        await RateAsync(p, partly, "no");
+        await RateAsync(p, abroad, "no");
+
+        var view = await ViewAsync(p);
+
+        Assert.Equal(new WorthSum(70m, 2), view.No);                       // 80 - 25, and 30 USD at 2 USD a euro
+        Assert.Equal([15m, 55m], view.Answered.Select(x => x.Amount).Order());
+    }
+
     private static async Task<HttpResponseMessage> PostAsync(Person p, string url, params (string, string)[] fields)
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
@@ -204,25 +224,37 @@ public class WorthTests(FinanceApp app) : IClassFixture<FinanceApp>
     private Task<string?> RatingOfAsync(Guid booking) => app.Db.ScalarAsync<string?>("select rating from booking_ratings where booking_id = $1", None, booking);
 
     [Fact]
-    public async Task The_keys_of_the_pages_answer_and_Rueckgaengig_takes_it_back()
+    public async Task The_keys_of_the_page_answer_the_row_stays_and_Rueckgaengig_takes_it_back()
     {
         FinanceApp.SkipIfMissing();
         var (p, account) = await PersonAsync();
-        foreach (var look in new[] { "a", "b", "c" }) Assert.Contains("Nichts wartet", await HtmlAsync(p, "/worth?look=" + look), StringComparison.Ordinal);
+        var empty = await HtmlAsync(p, "/worth");
+        Assert.Contains("Nichts wartet", empty, StringComparison.Ordinal);
+        Assert.Contains("noch nichts beantwortet", empty, StringComparison.Ordinal);
         var newer = await p.BookingAsync(account, Day(1), -45m, "Neuer Laden Beispiel");
         var older = await p.BookingAsync(account, Day(2), -35m, "Alter Laden Beispiel");
 
         var first = await HtmlAsync(p, "/worth");
+        Assert.Contains("noch nichts beantwortet", first, StringComparison.Ordinal);
         Assert.Contains("Neuer Laden Beispiel", first, StringComparison.Ordinal);
-        Assert.DoesNotContain("Alter Laden Beispiel", first, StringComparison.Ordinal);
-        Assert.Contains("Alter Laden Beispiel", await HtmlAsync(p, $"/worth?look=a&after={Day(1)}_{newer}"), StringComparison.Ordinal);
-        Assert.Contains("Alter Laden Beispiel", await HtmlAsync(p, "/worth?look=b"), StringComparison.Ordinal);
+        Assert.Contains("Alter Laden Beispiel", first, StringComparison.Ordinal);
 
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/worth?look=a", ("booking", newer.ToString()), ("rating", "no"))).StatusCode);
+        var sent = await PostAsync(p, $"/worth?keep={newer}", ("booking", newer.ToString()), ("chosen", ""), ("rating", "no"));
+        Assert.Equal(HttpStatusCode.SeeOther, sent.StatusCode);
         Assert.Equal("no", await RatingOfAsync(newer));
-        Assert.Contains("Alter Laden Beispiel", await HtmlAsync(p, "/worth"), StringComparison.Ordinal);
-        Assert.Contains("Neuer Laden Beispiel", await HtmlAsync(p, "/worth?look=c"), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/worth?look=a&undo={newer}&was=none")).StatusCode);
+        var kept = await HtmlAsync(p, $"/worth?keep={newer}");
+        Assert.True(kept.IndexOf("Neuer Laden Beispiel", StringComparison.Ordinal) < kept.IndexOf("Alter Laden Beispiel", StringComparison.Ordinal), "the answered row keeps its place");
+        Assert.Contains("aria-pressed=\"true\"", kept, StringComparison.Ordinal);
+        Assert.Contains("Neuer Laden Beispiel", await HtmlAsync(p, "/worth?answer=no"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Neuer Laden Beispiel", await HtmlAsync(p, "/worth?answer=yes"), StringComparison.Ordinal);
+
+        // changed in its month, then taken back
+        var month = Today.AddDays(-1).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+        await PostAsync(p, $"/worth?month={month}", ("booking", newer.ToString()), ("chosen", "no"), ("rating", "yes"));
+        Assert.Equal("yes", await RatingOfAsync(newer));
+        await PostAsync(p, $"/worth?month={month}&undo={newer}&was=no");
+        Assert.Equal("no", await RatingOfAsync(newer));
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, $"/worth?keep={newer}&undo={newer}&was=none")).StatusCode);
         Assert.Null(await RatingOfAsync(newer));
 
         // the page of the booking: a press sets, a press on the chosen one takes away, and the way back restores it
