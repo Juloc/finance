@@ -865,11 +865,12 @@ public sealed class Hint : IComponent
     private readonly (string Name, int Value)[] _values = [];
     private readonly HintAction? _action;
     private readonly string? _name;
+    private readonly bool _problem;
 
     public Hint(string? key) => _key = key;
 
     /// <summary>A hint with whole numbers in its text (<c>{changed}</c>, <c>{kept}</c>) and, perhaps, one link of the own server ("Undo"); see <see cref="HintCookie"/>.</summary>
-    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; _name = data.Name; }
+    private Hint(HintData data) { _key = data.Key; _values = data.Values; _action = data.Action; _name = data.Name; _problem = data.Problem; }
 
     /// <summary>The hint the cookie carried (checked by <see cref="HintCookie.Decode"/>); none for null.</summary>
     public static Hint Of(HintData? data) => data is null ? new Hint((string?)null) : new Hint(data);
@@ -909,14 +910,15 @@ public sealed class Hint : IComponent
         // the region of the 0.x toasts (fixed above the menu); without script nothing removes the line, so the stylesheet fades it out after a few seconds (pages.css; later when it has a link)
         h.Use("c/Toast.css");
         h.Open(Tag.Div); h.Class("toasts"u8); h.Set(Attr.Role, "region"); h.Set(Attr.AriaLive, "polite"); h.AttrT(Attr.AriaLabel, "toast.region");
-        h.Open(Tag.Div); h.Class("toast"u8); h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, "status");
-        Toast.Sign(ref h, Ic.Check, true);
+        h.Open(Tag.Div); h.Class("toast"u8); if (_problem) h.Class("danger"u8); else h.Class("ok"u8); h.Class("hint"u8); if (action is not null) h.Class("has-action"u8); h.Set(Attr.Role, _problem ? "alert" : "status");
+        Toast.Sign(ref h, _problem ? Ic.Alert : Ic.Check, !_problem);
         h.Open(Tag.Span); h.Class("toast-text"u8);
         if (named) h.T(key, WordsOf(_values, _name!));
         else if (_values.Length > 0) h.T(key, _values);
         else h.T(key);
         h.Close(Tag.Span);
         if (action is { } link) Toast.WriteAction(ref h, link);
+        if (_problem) Toast.CloseKey(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
