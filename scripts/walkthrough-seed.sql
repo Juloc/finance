@@ -535,3 +535,12 @@ insert into transfer_plan_parts (user_id, plan_id, sort, to_account_id, currency
 select u.id, ('00000000-0000-7000-8000-000000000b9' || x.n)::uuid, x.sort, ('00000000-0000-7000-8000-00000000020' || x.account)::uuid, 'EUR', x.kind, x.amount, x.percent
 from (values (1, 0, 2, 'fixed', 300.00, null::numeric), (1, 1, 4, 'percent', null::numeric, 10), (1, 2, 5, 'rest', null, null), (2, 0, 2, 'fixed', 1200.00, null)) x(n, sort, account, kind, amount, percent),
   (select id from users order by created_at limit 1) u;
+
+-- "Hat es sich gelohnt?" (/worth): a few purchases of the last weeks, some answered and two that wait (invented)
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000000e9' || x.n)::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walkw' || x.n, 'booked', current_date - x.n * 3, x.amount, 'EUR', x.name, upper(x.name), 'Einkauf', now(), now()
+from (values (1, -49.90, 'Elektromarkt Beispiel'), (2, -89.00, 'Modehaus Muster'), (3, -27.50, 'Spielwaren Beispiel'), (4, -134.00, 'Modehaus Muster'), (5, -39.95, 'Buchhandlung am Eck'), (6, -74.20, 'Elektromarkt Beispiel'), (7, -22.00, 'Blumen Muster')) x(n, amount, name),
+     (select id from users order by created_at limit 1) u;
+insert into booking_ratings (user_id, booking_id, rating, created_at, updated_at)
+select b.user_id, b.id, x.rating, now(), now()
+from bookings b join (values ('walkw1', 'no'), ('walkw2', 'no'), ('walkw3', 'so'), ('walkw4', 'no'), ('walkw5', 'yes')) x(key, rating) on x.key = b.key;

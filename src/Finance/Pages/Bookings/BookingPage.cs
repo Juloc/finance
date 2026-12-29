@@ -16,7 +16,7 @@ namespace Finance.Pages;
 // the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the names 1, the account and the balance 1, the budget 4) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 10)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, TimeProvider time) : Page
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, RateBooking rate, TimeProvider time) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -41,10 +41,22 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
         if (await c.Run(around, new BookingAroundQuery(id, b.AccountId, b.Day, b.Currency, b.Status == "booked")) is { Ok: true } near) _around = near.Value;
     }
 
-    /// <summary>The note written on the page.</summary>
+    /// <summary>The note written on the page, and the answer to "Hat es sich gelohnt?": a press on the chosen one takes it away.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
+        var here = "/bookings/" + id;
+        if (WorthWords.Was(c.Query("was")) is { Said: true } was)
+        {
+            var back = await c.Run(rate, new WorthAnswer(id, was.Rating));
+            return back.Ok ? PageResult.Redirect(here, "worth.undone") : PageResult.Fail(back.Error!);
+        }
+        if (form.Get("rating") is { Length: > 0 } pressed)
+        {
+            var given = new WorthAnswer(id, pressed == form.Get("chosen") ? null : pressed);
+            var done = await c.Run(rate, given);
+            return done.Ok ? WorthWords.Saved(here, here + "?undo=1", given, done.Value.Before) : PageResult.Fail(done.Error!);
+        }
         var version = DateTimeOffset.TryParse(form.Get("version"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var v) ? v : (DateTimeOffset?)null;
         var saved = await c.Run(setNote, new NoteChange(id, form.Get("note"), version));
         return saved.Ok ? PageResult.Redirect("/bookings/" + id, "booking.updated") : saved.Error!.Code == "booking.changed" ? PageResult.Redirect("/bookings/" + id, "booking.changed_hint") : PageResult.From(saved.Error!);

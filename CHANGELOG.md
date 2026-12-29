@@ -10,6 +10,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - What is left of a budget goes off its accounts when the forecast looks at single ones and in "Reicht nicht": by what each had in the last three periods, shown as "62 % share"
 - The window of a budget has its categories and accounts; a new one starts with the accounts most budgets have, and "Accounts for several budgets" changes many at once, with an undo
 - Accounts are chosen with the same rows everywhere: bank and last digits under the name, the balance at the end; the accounts of Analysis are one field
+- "Was it worth it?": say of your own purchases with one press whether they were worth it (yes, so-so, no), on their own page or on a booking, undo it, and see how much of this year's purchases was worth it and which ones were not. The export is version 11 with these answers
 - Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there; one card on top with a bar for every month, what a month costs and what is there folded under it
 - Base 2.0.1-dev.164
 - New page "Savings tips": where your own bookings show money going out needlessly (a contract that got dearer, several contracts of one kind, fees, many small amounts), each with its evidence and what it is a year; "That is fine" hides one for a year

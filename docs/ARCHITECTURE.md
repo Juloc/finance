@@ -2337,6 +2337,10 @@ The card stands in a tray of a fixed height at the left, so nothing under it mov
 - **Hidden** tips are the setting `tips.hidden` (`TipsHidden`: key and the day it shows again, at most 200; exported and restored with the settings). A key holds its evidence: contract and new price, category with its contracts and sum, so a change is a new tip; fees and small payments by currency and payee.
 - **The default categories** are made beside rows that already hold one of their keys (the walkthrough's seed does): the key stays, the ones under it hang below it.
 
+### 16.15 "Hat es sich gelohnt?" (2026-12-29)
+
+`booking_ratings` (migration 080) holds one answer (`yes`, `so`, `no`) for a person's own booking, with a foreign key to `(bookings.id, user_id)` on delete cascade. `Worth/WorthRules` (pure) decides which bookings are asked about and what a booking cost: the split lines outside the categories that are never asked, at most what is left after the booked refunds; a booking without such a line (answered on its own page) counts whole. `ReadWorth` works it out when asked (nothing is stored beside the answer): the answered bookings are those of the calendar year and of the last 60 days that count in spending, the sums on top are those of the calendar year, other currencies converted at the day's rate. `RateBooking` sets, changes or takes away and gives back what was there, for "Rückgängig". Both are AI tools, as the answers to a hint are. A pending booking that the bank books keeps its answer; the export (version 11) carries it.
+
 ## 17. Milestone 8: sharing
 
 Designed in G0 (2026-11-30, under the owner's mandate) from DATA-03 and SEC-03 as base 0.4.12 words them, SCOPE's rule that sharing *narrows* "read and change", section 7 (the decisions it already holds), inventory data 2.11 (FullWorth's `PartialAccess`) and the contract's SEC-07 for what a key may do. FullWorth's three layers (owner and viewer per account, grants, templates) are left behind; there is one: **a share names one account and one person.** The scripts are `025_shares.sql`.
