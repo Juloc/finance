@@ -15,21 +15,12 @@ src/Finance/Pages/Accounts/AccountCards.css	#connections .list
 src/Finance/Pages/Accounts/AccountCards.css	#connections .row
 src/Finance/Pages/Accounts/AccountCards.css	#connections li:last-child:nth-child(odd)
 src/Finance/Pages/Accounts/AccountCards.css	#connections, .ak-place .card:has(> .ak-facts), .ak-place :is(.part-accounts, .part-runs) > .card:has(> .list)
-src/Finance/Pages/Accounts/AccountCards.css	.ak-big .ak-top > .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .ak-keys > .btn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button.done .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button.done::before
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button::before
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button:not(.done) .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button:not(.done)::before
 src/Finance/Pages/Accounts/AccountCards.css	.ak-eye > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-ask .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-key > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban:has(:checked) .ak-iban-hid, .ak-iban:not(:has(:checked)) .ak-iban-all, .ak-iban-key:not(.done) > .ak-iban-done, .ak-iban-key.done > :not(.ak-iban-done), .ak-iban:has(:checked) .ak-eye > .icon:first-of-type, .ak-iban:not(:has(:checked)) .ak-eye > .icon:last-of-type
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .card + .card, .ak-part > .card + .btn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-pen .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule .capsule-item
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .part-noted > .card
@@ -38,9 +29,6 @@ src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-boo
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .avatar
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rm
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-problem .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-sign .avatar
-src/Finance/Pages/Accounts/AccountCards.css	.ak-sign .avatar .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-state .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-tools > *, .ak-tools form > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.shell:not(.topbar):has(.ak-place) .shell-head

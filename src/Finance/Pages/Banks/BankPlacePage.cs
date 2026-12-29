@@ -186,16 +186,25 @@ internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> ac
     public void Write(ref Html h)
     {
         var sums = Standing.Sum(accounts.SelectMany(a => a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : a.Standings));
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(bank.Institution));
-        h.Open(Tag.Div); h.Class("ak-top"u8); new BankPlate(bank.Institution, false, pictures.AddressOf(bank.Institution)).Write(ref h); BankState.Write(ref h, bank); h.Close(Tag.Div);
-        h.Open(Tag.H2); h.Class("ak-name"u8); h.Text(bank.Institution); h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(accounts.Any(a => a.Kind == "depot") && accounts.Count > 1 ? "place.together_depot" : accounts.Count > 1 ? "place.together" : "place.balance"); h.Close(Tag.Span);
-        h.Open(Tag.B); h.Class("ak-sum"u8); if (sums.Count == 0) h.T("accounts.no_balance"); else h.Text(AccountCards.Sum(ref h, sums[0].Booked, sums[0].Currency)); h.Close(Tag.B);
-        h.Open(Tag.Span); h.Class("ak-line"u8);
-        if (sums.Count > 0 && sums[0].NotedCount > 0) h.T("place.free_noted", ("free", AccountCards.Sum(ref h, sums[0].Free, sums[0].Currency)), ("sum", AccountCards.Noted(ref h, sums[0])));
-        else h.Plural("accounts.count", accounts.Count);
-        foreach (var more in sums.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Booked, more.Currency)); }    // another currency stands beside it, never added
-        h.Close(Tag.Span);
+        new ColorCard(bank.Institution)
+        {
+            Class = "ak-card", Size = ColorCardSize.Compact, Color = BankLook.Class(bank.Institution), NameWraps = true,
+            Plate = new BankPlate(bank.Institution, false, pictures.AddressOf(bank.Institution)), State = BankState.OnCard(bank),
+            Label = new T(accounts.Any(a => a.Kind == "depot") && accounts.Count > 1 ? "place.together_depot" : accounts.Count > 1 ? "place.together" : "place.balance"),
+            Figure = new Piece((ref Html w) => { if (sums.Count == 0) w.T("accounts.no_balance"); else w.Text(AccountCards.Sum(ref w, sums[0].Booked, sums[0].Currency)); }),
+            Line = new Piece((ref Html w) =>
+            {
+                if (sums.Count > 0 && sums[0].NotedCount > 0) w.T("place.free_noted", ("free", AccountCards.Sum(ref w, sums[0].Free, sums[0].Currency)), ("sum", AccountCards.Noted(ref w, sums[0])));
+                else w.Plural("accounts.count", accounts.Count);
+                foreach (var more in sums.Skip(1)) { w.Text(" · "); w.Text(AccountCards.Sum(ref w, more.Booked, more.Currency)); }    // another currency stands beside it, never added
+            }),
+            Extra = [new Piece(Below)],
+        }.Write(ref h);
+    }
+
+    /// <summary>The key, where the card holds it, and the share of each account.</summary>
+    private void Below(ref Html h)
+    {
         if (Key is not null) { h.Open(Tag.Div); h.Class("ak-in"u8); Key.Write(ref h); h.Close(Tag.Div); }
         if (accounts.Count > 1 && BankShares.Of(accounts) is { } shares)
         {
@@ -211,7 +220,6 @@ internal sealed class BankCard(BankConnection bank, IReadOnlyList<AccountDto> ac
             }
             h.Close(Tag.Ul); h.Close(Tag.Div);
         }
-        h.Close(Tag.Section);
     }
 }
 

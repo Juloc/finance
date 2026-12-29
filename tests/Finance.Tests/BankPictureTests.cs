@@ -126,7 +126,7 @@ public sealed class BankPictureTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal($"/api/banks/pictures/n26?v={version}", Pictures.AddressOf("N26"));
         // the page itself says that the bank has a picture and how large it is, so nothing moves when the bytes come
         var sized = await (await app.Anna.RawGetAsync("/accounts", withCookie: true)).Content.ReadAsStringAsync(None);
-        Assert.Matches("<span class=\"ak-plate pic [^>]*><img src=\"/api/banks/pictures/n26\\?v=" + version + "\" alt=\"\" width=\"26\" height=\"26\">", sized);
+        Assert.Matches("<span class=\"ak-plate color-plate colc-pic [^>]*><img src=\"/api/banks/pictures/n26\\?v=" + version + "\" alt=\"\" width=\"26\" height=\"26\">", sized);
         var picture = await app.Anna.RawGetAsync($"/api/banks/pictures/n26?v={version}", withCookie: true);
         Assert.Equal(HttpStatusCode.OK, picture.StatusCode);
         Assert.Equal(png, await picture.Content.ReadAsByteArrayAsync(None));
