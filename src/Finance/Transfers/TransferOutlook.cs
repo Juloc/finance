@@ -8,6 +8,9 @@ namespace Finance.Transfers;
 /// <summary>A transfer that was booked between two of the person's own accounts: both legs, known by the outgoing one.</summary>
 public sealed record TransferDone(Guid Booking, Guid From, Guid To, DateOnly Day, decimal Amount, string Currency);
 
+/// <summary>Money that leaves an account and that the bank still reports as pending. Where it goes is not said yet.</summary>
+public sealed record TransferPending(Guid Booking, Guid From, DateOnly Day, decimal Amount, string Currency);
+
 /// <summary>A booked income of an account, with the contract it belongs to and whether its category is salary.</summary>
 public sealed record SalaryBooked(Guid Account, DateOnly Day, decimal Amount, Guid? Contract, bool Salary);
 
@@ -15,18 +18,18 @@ public sealed record SalaryBooked(Guid Account, DateOnly Day, decimal Amount, Gu
 public sealed record SalarySource(Guid Contract, Guid? Account, bool Salary, decimal PerMonth);
 
 /// <summary>What the planned transfers are worked out from. <see cref="Answers"/>: what the person answered, by the key of a run or of a refused pair.</summary>
-public sealed record TransferData(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferDone> Done, IReadOnlyList<SalaryBooked> Booked, IReadOnlyList<SalarySource> Sources, IReadOnlyDictionary<string, string> Answers)
+public sealed record TransferData(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferDone> Done, IReadOnlyList<SalaryBooked> Booked, IReadOnlyList<SalarySource> Sources, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<TransferPending>? Pending = null)
 {
     public static readonly TransferData None = new([], [], [], [], new Dictionary<string, string>());
 }
 
 /// <summary>
-/// One target in one run. <see cref="State"/>: <c>open</c>, <c>met</c> (a booked transfer is it: <see cref="Booking"/>, <see cref="Actual"/>), <c>done</c> (the person says so) or <c>skipped</c> ("this time not").
+/// One target in one run. <see cref="State"/>: <c>open</c>, <c>met</c> (a booked transfer is it: <see cref="Booking"/>, <see cref="Actual"/>), <c>pending</c> (the bank has it as pending, on <see cref="MetOn"/>: closed for as long as that row is there), <c>done</c> (the person says so) or <c>skipped</c> ("this time not").
 /// <see cref="Amount"/> is null when it cannot be known, and <see cref="Reason"/> says why.
 /// </summary>
 public sealed record TransferRunPart(int Sort, Guid To, string Kind, decimal? Amount, string? Reason, string State, Guid? Booking = null, decimal? Actual = null, DateOnly? MetOn = null)
 {
-    public const string Open = "open", Met = "met", Done = "done", Skipped = "skipped";
+    public const string Open = "open", Met = "met", Pending = "pending", Done = "done", Skipped = "skipped";
 }
 
 public sealed record TransferRun(TransferPlan Plan, DateOnly Day, decimal? Salary, IReadOnlyList<TransferRunPart> Parts);
@@ -147,6 +150,34 @@ public sealed class TransferOutlook
                     : p)],
             };
         }
+        SettlePending(runs, data);
+    }
+
+    /// <summary>
+    /// A pending row of the bank out of the account, with the amount of a fixed part to the cent and inside the window, is that part for the time being, so the money does not count twice. The nearest pairs first, one row one part.
+    /// It is read anew each time: a row that ends without a booking leaves the part open.
+    /// </summary>
+    private static void SettlePending(List<TransferRun> runs, TransferData data)
+    {
+        if (data.Pending is not { Count: > 0 } pending) return;
+        var pairs = from i in Enumerable.Range(0, runs.Count)
+                    let run = runs[i]
+                    from j in Enumerable.Range(0, run.Parts.Count)
+                    let part = run.Parts[j]
+                    where part.State == TransferRunPart.Open && part.Kind == TransferPart.Fixed
+                    from t in pending
+                    where t.From == run.Plan.From && t.Currency == run.Plan.Currency && t.Amount == part.Amount && t.Day >= run.Day.AddDays(-Before) && t.Day <= run.Day.AddDays(After)
+                        && !data.Answers.ContainsKey(RefusedKey(run.Plan.Id, run.Day, t.Booking))
+                    orderby Math.Abs(t.Day.DayNumber - run.Day.DayNumber), run.Day, i, j, t.Booking
+                    select (Run: i, Part: j, Row: t);
+        var (taken, settled) = (new HashSet<Guid>(), new HashSet<(int, int)>());
+        foreach (var x in pairs.ToList())
+        {
+            if (settled.Contains((x.Run, x.Part)) || !taken.Add(x.Row.Booking)) continue;
+            settled.Add((x.Run, x.Part));
+            var run = runs[x.Run];
+            runs[x.Run] = run with { Parts = [.. run.Parts.Select((p, j) => j == x.Part ? p with { State = TransferRunPart.Pending, MetOn = x.Row.Day } : p)] };
+        }
     }
 
     /// <summary>A fixed amount to the cent; after a salary a percentage or the rest between half and double of what is worked out; else any amount.</summary>
@@ -195,7 +226,7 @@ public sealed class TransferOutlook
         from r in Runs
         where r.Day <= today.AddDays(-MissingAfter)
         from p in r.Parts
-        where p.State != TransferRunPart.Met && p.Amount != 0
+        where p.State is not (TransferRunPart.Met or TransferRunPart.Pending) && p.Amount != 0
         select (r, p);
 
     /// <summary>The pairs of accounts a running plan covers: nothing else is guessed for them.</summary>

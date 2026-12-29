@@ -178,11 +178,12 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
 
     /// <summary>The open parts of the planned transfers, as what goes from one account to another on a day.</summary>
     private static IEnumerable<FreeTransfer> PlannedPuts(ForecastPlan plan) =>
+        from alone in new[] { Finance.Accounts.AccountStore.Alone(plan.All) }
         from run in plan.Transfers.Runs
         where run.Day >= plan.Today.AddDays(-TransferOutlook.CountsFor)
         from p in run.Parts
         where p.State == TransferRunPart.Open && p.Amount > 0
-        select new FreeTransfer(run.Plan.From, p.To, plan.All.FirstOrDefault(a => a.Id == p.To)?.Name ?? run.Plan.Name, run.Day < plan.Today ? plan.Today : run.Day, p.Amount!.Value, run.Plan.Currency);
+        select new FreeTransfer(run.Plan.From, p.To, plan.All.FirstOrDefault(a => a.Id == p.To) is { } to ? alone(to) : run.Plan.Name, run.Day < plan.Today ? plan.Today : run.Day, p.Amount!.Value, run.Plan.Currency);
 
     private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);
 

@@ -26,6 +26,14 @@ public static class TransferPlanStore
           and exists (select 1 from transfer_plans p where p.user_id = $1 and p.deleted_at is null and p.from_account_id = b.account_id)
         """;
 
+    // what leaves an account of a plan and is still pending at the bank; a payment of a contract is never a planned transfer
+    private const string PendingSql =
+        """
+        select b.id, b.account_id, coalesce(b.day, $2), -b.amount, b.currency from bookings b
+        where b.user_id = $1 and b.status = 'pending' and b.ended_at is null and not b.is_ignored and b.amount < 0 and b.contract_id is null
+          and exists (select 1 from transfer_plans p where p.user_id = $1 and p.deleted_at is null and p.from_account_id = b.account_id)
+        """;
+
     // whether the category of a row is the salary one or a part of it; k is the row's category, u the one above
     private const string IsSalary = "coalesce(k.key = 'income.salary' or u.key = 'income.salary', false)";
 
@@ -58,11 +66,12 @@ public static class TransferPlanStore
         var done = batch.Add(DoneSql, r => new TransferDone(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.GetFieldValue<DateOnly>(3), r.GetDecimal(4), r.GetString(5)), userId, today.AddDays(-TransferOutlook.ReadBack));
         var booked = batch.Add(BookedSql, r => new SalaryBooked(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), Ref(r, 3), r.GetBoolean(4)), userId, today.AddDays(-TransferOutlook.ReadBack), alsoFrom);
         var sources = batch.Add(SourcesSql, r => new SalarySource(r.GetGuid(0), Ref(r, 1), r.GetBoolean(2), ContractCycle.PerMonth(r.GetDecimal(3), r.GetString(4), r.GetInt32(5))), userId);
+        var pending = batch.Add(PendingSql, r => new TransferPending(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4)), userId, today);
         var answers = batch.Add(AnswersSql, r => (Key: r.GetString(0), Answer: r.GetString(1)), userId);
         return () =>
         {
             var of = parts.Items.ToLookup(x => x.Plan, x => x.Part);
-            return new([.. plans.Items.Select(p => p with { Parts = [.. of[p.Id]] })], done.Items, booked.Items, sources.Items, answers.Items.ToDictionary(x => x.Key, x => x.Answer, StringComparer.Ordinal));
+            return new([.. plans.Items.Select(p => p with { Parts = [.. of[p.Id]] })], done.Items, booked.Items, sources.Items, answers.Items.ToDictionary(x => x.Key, x => x.Answer, StringComparer.Ordinal), pending.Items);
         };
     }
 

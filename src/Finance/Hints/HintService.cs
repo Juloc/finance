@@ -136,9 +136,13 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
             HintRules.Args(("name", s.Name), ("day", s.Day.ToString("yyyy-MM-dd")), ("amount", MoneyJson.Text(s.Missing)), ("currency", s.Currency)), new ForecastAddress(30, Accounts: [s.AccountId]).Href()))];
 
     /// <summary>A planned transfer whose money did not move (14.17): one for each target and run.</summary>
-    private static async Task<List<Hint>> TransferPlansAsync(DateOnly today, Lazy<Task<ForecastPlan?>> plan) => await plan.Value is not { } p ? [] :
-        [.. p.Transfers.Missing(today).Select(m => new Hint(TransferOutlook.Key(m.Run.Plan.Id, m.Run.Day, m.Part.To), HintRules.Transfers, "hint.transfer_missing",
-            HintRules.Args(("name", p.All.FirstOrDefault(a => a.Id == m.Part.To)?.Name ?? m.Run.Plan.Name), ("day", m.Run.Day.ToString("yyyy-MM-dd"))), "/transfers"))];
+    private static async Task<List<Hint>> TransferPlansAsync(DateOnly today, Lazy<Task<ForecastPlan?>> plan)
+    {
+        if (await plan.Value is not { } p) return [];
+        var alone = AccountStore.Alone(p.All);
+        return [.. p.Transfers.Missing(today).Select(m => new Hint(TransferOutlook.Key(m.Run.Plan.Id, m.Run.Day, m.Part.To), HintRules.Transfers, "hint.transfer_missing",
+            HintRules.Args(("name", p.All.FirstOrDefault(a => a.Id == m.Part.To) is { } to ? alone(to) : m.Run.Plan.Name), ("day", m.Run.Day.ToString("yyyy-MM-dd"))), "/transfers"))];
+    }
 
     /// <summary>A category whose spending in the month so far is far above its usual (the median of its last six closed months).</summary>
     private async Task<List<Hint>> SpendingAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
