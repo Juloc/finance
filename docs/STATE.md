@@ -32,7 +32,8 @@ As of 29 Dec 2026.
 
 - A backup needs both: the database and the data folder with `secret.key`. Tried on 29 Dec 2026 with made-up data: with both everything comes back; with the database alone every figure and the sign-in are right, but the bank application and the sessions of the banks do not open, the app says so and the key file is entered again.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a debit the bank reports as pending counts beside the purchase until it is booked; more than 45 days apart they are not matched.
-- The import's peak memory is above its target of 256 MB.
+- The import of 100 000 rows peaks at 285 MB, above its target of 256 MB, and no longer runs at a heap ceiling of 160 MB (docs/DECISIONS.md, 29 Dec 2026): the dry run needs less memory, not a lower ceiling.
+- `dev/measure.sh`: the parts for the second page of a dry run, the restore's dry run and the tax run still read pages as they were and say FAIL without a fault of the app being shown.
 
 ## Not checked
 
