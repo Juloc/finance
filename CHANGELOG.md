@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The page of a property says what it really cost (price and side costs), what of it is yours and how that grew year by year, what it costs a month and, when it is rented, what it brings and its yield; link its contracts under "Contracts of this property". New facts: side costs, plot, rooms; the use is a choice. Export format 9
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns

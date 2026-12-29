@@ -22,13 +22,28 @@ internal static class AssetForm
             AmountField.Currency("currency", "asset.currency", state, [], currency),
             new FormControl("sharePercent", "asset.share", state, ControlKind.Text, 8, a?.SharePercent ?? "100").Hints("off", "decimal").Hint("asset.share_hint"),
         ];
+        string Start(string key) => a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture).Replace('.', ',') : f.GetString() ?? "") : "";
         foreach (var (key, type) in AssetFacts.Of(kind))
         {
-            var start = a is not null && a.Facts.TryGetProperty(key, out var f) ? (f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture).Replace('.', ',') : f.GetString() ?? "") : "";
+            if (key == "purchaseCosts") continue;      // an amount: it stands after the price
+            var start = Start(key);
+            if (key == "usage")
+            {
+                // what was written before the choice stays a choice of its own, so saving never loses it
+                var old = start.Length > 0 && !AssetFacts.Usages.Contains(start);
+                fields.Add(new FormSelect("fact_usage", WealthText.FactKey(key), state,
+                    [new Choice("", "asset.usage.none"), .. AssetFacts.Usages.Select(u => new Choice(u, "asset.usage." + u)), .. old ? [new Choice(start, "asset.usage.none", Text: start)] : Array.Empty<Choice>()], start) { Dropdown = true });
+                continue;
+            }
             fields.Add(new FormControl("fact_" + key, WealthText.FactKey(key), state, type switch { FactType.Number => ControlKind.Text, FactType.Day => ControlKind.Date, _ => ControlKind.Text }, 100, start));
         }
         fields.Add(new FormControl("acquiredOn", "asset.acquired_on", state, ControlKind.Date, start: Day(a?.AcquiredOn)));
         fields.Add(new AmountField("purchasePrice", "asset.purchase_price", state, currency, a?.PurchasePrice is { } p ? FormAmount.Show(PlanText.Num(p), currency) : ""));
+        if (AssetFacts.Of(kind).Any(f => f.Key == "purchaseCosts"))
+        {
+            var costs = a is not null && a.Facts.TryGetProperty("purchaseCosts", out var f) && f.ValueKind == JsonValueKind.Number ? f.GetDecimal().ToString(CultureInfo.InvariantCulture) : null;
+            fields.Add(new AmountField("fact_purchaseCosts", WealthText.FactKey("purchaseCosts"), state, currency, costs is null ? "" : FormAmount.Show(PlanText.Num(costs), currency)) { HintKey = "asset.purchase_costs_hint" });
+        }
         if (a is null)
         {
             fields.Add(new AmountField("amount", "asset.first_value", state, currency) { HintKey = "asset.first_value_hint" });
@@ -56,7 +71,8 @@ internal static class AssetForm
         {
             var text = f.Get("fact_" + key).Trim();
             if (text.Length == 0) continue;
-            if (type == FactType.Number) { if (PlainNumber.Quantity(text, out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
+            if (key == "purchaseCosts") { if (Money("fact_" + key) is { } amount) facts[key] = amount; }
+            else if (type == FactType.Number) { if (PlainNumber.Quantity(text, out var notNumber) is { } n && !notNumber) facts[key] = n; else bad ??= "fact_" + key; }
             else facts[key] = text;
         }
         var share = f.Get("sharePercent").Trim();
@@ -111,11 +127,13 @@ public sealed class AssetNewPage(CreateAsset create) : Page
 /// </summary>
 [Page("/wealth/assets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class AssetPage(ReadAsset read, TimeProvider time) : Page
+public sealed class AssetPage(ReadAsset read, ReadHouse house, TimeProvider time) : Page
 {
     private AssetRow _asset = null!;
     private bool _write;
     private DateOnly _today;
+    private HouseData? _house;
+    private HouseFigures? _figures;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -124,17 +142,22 @@ public sealed class AssetPage(ReadAsset read, TimeProvider time) : Page
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _asset = r.Value;
+        if (_asset.Kind != "real_estate") return;
+        var h = await c.Run(house, new ById(_asset.Id));
+        if (!h.Ok) { c.Fail(h.Error!); return; }
+        (_house, _figures) = (h.Value, HouseFigures.Of(_asset, h.Value, _today));
     }
 
     public override void Define(PageBody page)
     {
         var here = "/wealth/assets/" + _asset.Id;
         page.TitleOf(_asset.Name).Back("/wealth").HeadUnseen();
-        page.Add(new ResultScreen(Head(), [.. Course(), .. Loans()], [.. History(here)], [Facts()]));
+        page.Add(new ResultScreen(Head(), [.. Course(), .. House(), .. Loans()], [.. History(here)], [Facts()]));
         if (_write) page.Add(new ActionBar(null, null, [
             new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },
             new LinkButton(here + "/value", "asset.add_value", ButtonKind.Quiet) { IconName = Ic.Plus, Dialog = true },
             new LinkButton(here + "/debts", "asset.loans", ButtonKind.Quiet) { IconName = Sym.Debt, Dialog = true },
+            .. _figures is null ? Array.Empty<LinkButton>() : [new LinkButton(here + "/contracts", "asset.contracts", ButtonKind.Quiet) { IconName = Sym.Receipt, Dialog = true }],
             new LinkButton(here + "/delete", "common.delete", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true }]) { Pill = true });
     }
 
@@ -149,12 +172,26 @@ public sealed class AssetPage(ReadAsset read, TimeProvider time) : Page
             w.T("asset.valued_at", "day", PlanText.Day(value.ValuedOn));
             if (value.Stale) { w.Text(" · "); w.T("asset.stale"); }
         }))];
-        if (AssetCourse.SinceBought(a) is { } gain)
+        // a property with its side costs entered is measured against price and side costs, and says so
+        var withSide = _figures?.Gain is { WithSideCosts: true };
+        var since = _figures?.Gain is { } g ? (g.Amount, g.Percent) : AssetCourse.SinceBought(a);
+        if (since is { } gain)
             figures.Add(new("asset.since_bought", new Piece((ref Html w) => w.Text((gain.Amount > 0 ? "+" : "") + PlanText.Whole(w, gain.Amount, a.Currency))),
-                new Piece((ref Html w) => w.Text((gain.Percent > 0 ? "+" : gain.Percent < 0 ? "−" : "") + PlanText.Number(w.Texts.Language == "de", Math.Abs(gain.Percent), "0.#") + " %"))));
-        if (a.Equity is { } equity) figures.Add(new("asset.equity_label", Whole(PlanText.Num(equity)), new T("asset.equity_under")));
+                new Piece((ref Html w) =>
+                {
+                    w.Text((gain.Percent > 0 ? "+" : gain.Percent < 0 ? "−" : "") + PlanText.Number(w.Texts.Language == "de", Math.Abs(gain.Percent), "0.#") + " %");
+                    if (withSide) { w.Text(" · "); w.T("house.with_side_costs"); }
+                })));
+        var ownPercent = _figures?.OwnPercent;
+        if (a.Equity is { } equity) figures.Add(new("asset.equity_label", Whole(PlanText.Num(equity)), ownPercent is { } own
+            ? new Piece((ref Html w) => w.T("house.own_under", "n", PlanText.Number(w.Texts.Language == "de", own, "0.#").Replace('-', '−')))
+            : new T("asset.equity_under")));
         return new ResultHead(new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5 }, a.Name, new T("asset.kind." + a.Kind), [.. figures]);
     }
+
+    /// <summary>What only a property has: what it costs, what of it is the person's own and, when it is rented or brings money in, what it brings.</summary>
+    private List<IComponent> House() => _figures is not { } f ? [] :
+        [HouseParts.Costs(_asset, f, _house!), HouseParts.Own(_asset, f), .. f.Rented || f.Income.Count > 0 ? [HouseParts.Earnings(_asset, f)] : Array.Empty<IComponent>()];
 
     /// <summary>The line of the value; a single day is no line.</summary>
     private List<IComponent> Course()
@@ -195,12 +232,22 @@ public sealed class AssetPage(ReadAsset read, TimeProvider time) : Page
         List<(string, IComponent?)> facts = [("asset.acquired_on", Day(a.AcquiredOn)), ("asset.purchase_price", a.PurchasePrice is { } price ? Whole(PlanText.Num(price)) : null)];
         foreach (var (key, type) in AssetFacts.Of(a.Kind))
             facts.Add((WealthText.FactKey(key), !a.Facts.TryGetProperty(key, out var f) ? null
+                : key == "purchaseCosts" && f.ValueKind == JsonValueKind.Number ? Whole(f.GetDecimal())
+                : key == "usage" && f.ValueKind == JsonValueKind.String && AssetFacts.Usages.Contains(f.GetString()) ? new T("asset.usage." + f.GetString())
                 : f.ValueKind == JsonValueKind.Number ? new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", f.GetDecimal(), "0.###")))
                 : type == FactType.Day ? Day(PlanText.ReadDay(f.GetString())) : new Text(f.GetString() ?? "")));
+        if (_figures is { } house)
+        {
+            facts.Add((a.SharePercent != "100" ? "house.cost_share" : "house.cost", house.CostOfBuying is { } cost ? Whole(cost) : null));
+            facts.Add(("house.per_m2", house.PerSquareMetre is { } m2 ? Whole(m2) : null));
+        }
         if (a.SharePercent != "100") facts.Add(("asset.share", new Piece((ref Html w) => w.Text(PlanText.Number(w.Texts.Language == "de", PlanText.Num(a.SharePercent), "0.###") + " %"))));
         facts.Add(("asset.in_net_worth", new T(a.InNetWorth ? "contract.yes" : "contract.no_word")));
         facts.Add(("asset.note", a.Note.Length > 0 ? new Text(a.Note) : null));
-        return new ResultPart("contract.details", new ResultFacts(facts));
+        List<IComponent> body = [new ResultFacts(facts)];
+        if (_figures is { CostOfBuying: null }) body.Add(new Muted("house.need_cost"));
+        if (_figures is { PerSquareMetre: null }) body.Add(new Muted("house.need_area"));
+        return new ResultPart("contract.details", [.. body]);
     }
 }
 
