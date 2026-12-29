@@ -19,10 +19,12 @@ public class ReserveSumTests
         Reserve.Of(choice ?? ReserveChoice.Usual, "EUR", [Account(held)], goals ?? [], need, saving is null ? [] : [new SavingsFigures("EUR", saving)], RateBook.Empty, Today);
 
     [Fact]
-    public void The_months_are_the_last_six_closed_ones_from_the_first_booking_on()
+    public void The_months_are_the_last_six_closed_ones_from_the_first_whole_month_on()
     {
         Assert.Equal((new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), 6), Reserve.Window(Today, new(2020, 3, 4)));
-        Assert.Equal((new DateOnly(2026, 5, 1), new DateOnly(2026, 6, 30), 2), Reserve.Window(Today, new(2026, 5, 20)));
+        Assert.Equal((new DateOnly(2026, 5, 1), new DateOnly(2026, 6, 30), 2), Reserve.Window(Today, new(2026, 5, 1)));
+        Assert.Equal((new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), 1), Reserve.Window(Today, new(2026, 5, 20)));      // May began halfway: it would make the need too small
+        Assert.Null(Reserve.Window(Today, new(2026, 6, 15)));
         Assert.Null(Reserve.Window(Today, new(2026, 7, 1)));
         Assert.Null(Reserve.Window(Today, null));
     }
@@ -36,6 +38,10 @@ public class ReserveSumTests
         var (largest, rest) = Reserve.Largest(need, 4);
         Assert.Equal([300m, 250m, 200m, 150m], largest.Select(p => p.PerMonth));
         Assert.Equal(150m, rest);
+        // what pays a loan back is no spending, but it falls due: it is in the month and a part of its own, not in the rest
+        var owing = Reserve.Spending("EUR", 2, 2100m, categories, [], repaid: 500m);
+        Assert.Equal((1300m, 250m), (owing.PerMonth, owing.Repaid));
+        Assert.Equal(150m, Reserve.Largest(owing, 4).Left);
         Assert.Null(Reserve.Spending("EUR", 0, 0m, [], []).PerMonth);
         Assert.Null(Reserve.Spending("EUR", 6, 100m, [], ["CHF"]).PerMonth);
     }
@@ -54,15 +60,23 @@ public class ReserveSumTests
     }
 
     [Fact]
-    public void Open_goals_are_taken_off_and_the_months_are_rounded_down()
+    public void What_goals_hold_is_taken_off_also_of_a_reached_one_and_the_months_are_rounded_down()
     {
         List<ReserveGoal> goals = [new(Guid.NewGuid(), "Urlaub", 2000m, 500m, "EUR"), new(Guid.NewGuid(), "Fahrrad", 800m, 800m, "EUR")];
         var r = Of(4699m, Month(1000m), saving: 250m, goals: goals);
-        Assert.Equal((4699m, 500m, 4199m), (r.OnAccounts, r.InGoals, r.Held));
-        Assert.Equal(4.1m, r.Covered);
+        Assert.Equal((4699m, 1300m, 3399m), (r.OnAccounts, r.InGoals, r.Held));
+        Assert.Equal(3.3m, r.Covered);
         Assert.Equal(0m, r.Missing);
         Assert.Null(r.ReachedIn);
-        Assert.Equal("Urlaub", Assert.Single(r.TakenByGoals).Name);
+        Assert.Equal(["Urlaub", "Fahrrad"], r.TakenByGoals.Select(t => t.Name));
+
+        // a goal that is the reserve itself is what is counted: by its name, or as the person said
+        ReserveGoal own = new(Guid.NewGuid(), "Mein Notgroschen", 5000m, 3000m, "EUR");
+        Assert.Equal(3399m, Of(4699m, Month(1000m), saving: 250m, goals: [.. goals, own]).Held);
+        Assert.False(new ReserveChoice { Goals = [] }.IsReserve(own.Id, own.Name));
+        Assert.True(new ReserveChoice { Goals = [goals[0].Id] }.IsReserve(goals[0].Id, "Urlaub"));
+        Assert.Equal([goals[0].Id], ReserveChoice.Read(new ReserveChoice { Goals = [goals[0].Id] }.Write()).Goals);
+        Assert.Empty(ReserveChoice.Read(new ReserveChoice { Goals = [] }.Write()).Goals!);
     }
 
     [Fact]
@@ -135,7 +149,7 @@ public class ReservePageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = await SavingsAsync(mine, "Ruecklage Eins", 3210m);
         var foreign = await SavingsAsync(other, "Fremdes Konto", 98765m);
         var current = await mine.AccountAsync();
-        var lastMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1).AddDays(-10);
+        var lastMonth = new DateOnly(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
         await mine.BookingAsync(current, lastMonth.ToString("yyyy-MM-dd"), -1000m);
 
         foreach (var look in new[] { "", "?look=b", "?look=c", "?look=zzz" })

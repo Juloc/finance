@@ -17,7 +17,7 @@ internal static class ReserveWords
 
     public static string At(string address, string look) => look == "a" ? address : address + "?look=" + look;
 
-    public static string Money(in Html h, decimal? value, string currency) => value is { } v ? PlanText.Money(h, v, currency) : "–";
+    public static string Money(in Html h, decimal? value, string currency) => value is { } v ? PlanText.Whole(h, v, currency) : "–";
 
     private static string Count(in Html h, decimal value) => PlanText.Number(h.Texts.Language == "de", value, "0.#");
 
@@ -109,7 +109,7 @@ public sealed class ReservePage(ReadReserve read) : Page
         if (r.Held is { } held && r.Aim is > 0 and var aim)
         {
             var percent = Math.Floor(Math.Min(held, aim) * 100 / aim).ToString("0", CultureInfo.InvariantCulture);
-            progress.Add(new Meter((double)Math.Min(held, aim), (double)aim) { Cat = 1, LabelKey = "reserve.to_aim", Text = percent + " %" });
+            progress.Add(new Meter((double)Math.Min(held, aim), (double)aim) { Cat = 1, LabelKey = "reserve.held", Text = percent + " %" });
         }
         if (r.Missing is > 0) progress.Add(new ResultFacts([("reserve.missing", Words(ReserveWords.Money(h, r.Missing, c)))]));
         if (ReserveWords.Reached(h, r) is { Length: > 0 } reached) progress.Add(new Muted(new Piece((ref Html w) => w.Text(reached))));
@@ -119,11 +119,10 @@ public sealed class ReservePage(ReadReserve read) : Page
             Row("receipt", 3, new T("reserve.per_month"), ReserveWords.Basis(h, r), ReserveWords.Money(h, r.Need.PerMonth, c)),
             Row("calendar", 4, new T("reserve.aim"), ReserveWords.Months(h, r.Choice.Months) + " × " + ReserveWords.Money(h, r.Need.PerMonth, c), ReserveWords.Money(h, r.Aim, c)),
             Row("bank", 5, new T("reserve.on_accounts"), null, ReserveWords.Money(h, r.OnAccounts, c)),
-            Row("piggy", 6, new T("reserve.in_goals"), null, ReserveWords.Money(h, -r.InGoals, c)),
             Row("coins", 1, new T("reserve.held"), null, ReserveWords.Money(h, r.Held, c)),
-            Row("flag", 0, new T("reserve.missing"), null, ReserveWords.Money(h, r.Missing, c)),
         ];
-        if (r.Saving is { } saving) rows.Add(Row("arrows", 2, new T("reserve.saving"), h.Plain("reserve.saving_sub"), ReserveWords.Money(h, saving, c)));
+        if (r.InGoals is not 0) rows.Insert(3, Row("piggy", 6, new T("reserve.in_goals"), string.Join(", ", r.TakenByGoals.Select(g => g.Name)), ReserveWords.Money(h, -r.InGoals, c)));
+        if (r.Saving is > 0 and var saving) rows.Add(Row("arrows", 2, new T("reserve.saving"), h.Plain("reserve.saving_sub"), ReserveWords.Money(h, saving, c)));
 
         new ResultScreen(Head(h, r, false, new ResultFigure("reserve.held", Words(ReserveWords.Money(h, r.Held, c))), AimFigure(h, r)),
             [new ResultPart("reserve.to_aim", [.. progress])],
@@ -134,12 +133,12 @@ public sealed class ReservePage(ReadReserve read) : Page
     private static void Months(ref Html h, Reserve r)
     {
         var (c, months) = (r.Currency, r.Choice.Months);
-        var filled = r.Covered is { } covered ? (int)Math.Min(Math.Floor(covered), months) : 0;
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("rv-months"u8);
         h.Open(Tag.H2); h.Text(ReserveWords.Lasts(h, r)); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8); h.T("reserve.aim_line", ("months", ReserveWords.Months(h, months)), ("amount", ReserveWords.Money(h, r.Aim, c))); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("rv-segments"u8); h.Set(Attr.Role, "img"); h.Set(Attr.AriaLabel, ReserveWords.Lasts(h, r));
-        for (var i = 0; i < months; i++) { h.Open(Tag.I); if (i < filled) h.Class("rv-on"u8); h.Close(Tag.I); }
+        // how far a month is covered: the one the savings end in is filled in part
+        for (var i = 0; i < months; i++) new El(Tag.Div, new Meter((double)Math.Clamp((r.Covered ?? 0) - i, 0, 1), 1.0) { Cat = 1, Bare = true, MinPercent = 0 }).Write(ref h);
         h.Close(Tag.Div);
         if (ReserveWords.Reached(h, r) is { Length: > 0 } reached) { h.Open(Tag.Span); h.Text(reached); h.Close(Tag.Span); }
         h.Close(Tag.Section);
@@ -164,6 +163,7 @@ public sealed class ReservePage(ReadReserve read) : Page
         var at = 0;
         foreach (var p in largest)
             cost.Add(Row("tag", GoalsScreen.Colours[at++ % GoalsScreen.Colours.Length], p.Category is { } id && _view.Categories.TryGetValue(id, out var name) ? Words(name) : new T("reserve.no_category"), null, ReserveWords.Money(h, p.PerMonth, c)));
+        if (r.Need.Repaid > 0) cost.Add(Row(Sym.Debt, 0, new T("reserve.repaid"), null, ReserveWords.Money(h, r.Need.Repaid, c)));
         if (rest > 0) cost.Add(Row("list", 8, new T("reserve.rest"), null, ReserveWords.Money(h, rest, c)));
 
         new ResultScreen(Head(h, r, true, AimFigure(h, r), new ResultFigure("reserve.missing", Words(ReserveWords.Money(h, r.Missing, c)))),
@@ -177,7 +177,7 @@ public sealed class ReservePage(ReadReserve read) : Page
 [Budget(Calls = 2, Trips = 16)]
 public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
 {
-    private const string MonthsField = "months", BasisField = "basis", AccountField = "account", FormId = "dialog-form";
+    private const string MonthsField = "months", BasisField = "basis", AccountField = "account", GoalField = "goal", FormId = "dialog-form";
     private ReserveView _view = null!;
     private string _look = "a";
 
@@ -199,7 +199,9 @@ public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
             return PageResult.From(FormAmount.Refused(AccountField));
         // an account the form did not show (switched off for now) stays left out
         List<Guid> off = [.. (_view.Reserve.Choice.Off ?? []).Where(id => accounts.All(a => a.Id != id)), .. accounts.Where(a => !ticked.Contains(a.Id.ToString("D"))).Select(a => a.Id)];
-        var done = await c.Run(save, new ReserveChoice(months, form.Get(BasisField), off.Count == 0 ? null : [.. off.TakeLast(ReserveChoice.MostOff)]));
+        var goals = _view.Reserve.Goals;
+        if (!CheckList.TryRead(form, GoalField, [.. goals.Select(g => new CheckRow(g.Id.ToString("D"), null))], out var reserve)) return PageResult.From(FormAmount.Refused(GoalField));
+        var done = await c.Run(save, new ReserveChoice(months, form.Get(BasisField), off.Count == 0 ? null : [.. off.TakeLast(ReserveChoice.MostOff)]) { Goals = goals.Count == 0 ? _view.Reserve.Choice.Goals : [.. reserve.Select(Guid.Parse)] });
         return done.Ok ? PageResult.Redirect(ReserveWords.At(ReserveWords.Href, _look), "reserve.saved") : PageResult.From(done.Error!);
     }
 
@@ -213,6 +215,8 @@ public sealed class ReserveEditPage(ReadReserve read, SaveReserve save) : Page
             foreach (var a in r.Accounts)
                 accounts.Add(new CheckRow(a.Id.ToString("D"), null, a.Counts, a.Name, End: a.HasBalance ? ReserveWords.Money(h, a.Amount, r.Currency) : h.Plain("reserve.no_balance"), Icon: "bank"));
             if (accounts.Count > 0) new CheckList(AccountField, "reserve.accounts", Form, [.. accounts]).Write(ref h);
+            // a goal that is not ticked holds money for something else: it is taken off
+            if (r.Goals.Count > 0) new CheckList(GoalField, "reserve.goals", Form, [.. r.Goals.Select(g => new CheckRow(g.Id.ToString("D"), null, g.IsReserve, g.Name, Icon: "piggy"))]).Write(ref h);
         });
         IComponent[] fields =
         [

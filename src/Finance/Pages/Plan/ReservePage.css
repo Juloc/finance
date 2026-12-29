@@ -1,6 +1,5 @@
-/* The months of the "Notgroschen" (look b): a segment for every month of the aim, the covered ones filled. Tokens only. */
+/* The months of the "Notgroschen" (look b): a bar for every month of the aim side by side. Tokens only. */
 .rv-months { display: grid; gap: var(--s3); grid-template-columns: minmax(0, 1fr); margin: 0; }
 .rv-months h2 { margin: 0; font-size: 32px; letter-spacing: -.02em; line-height: 1.15; }
-.rv-segments { display: flex; gap: var(--s1); }
-.rv-segments > i { flex: 1 1 0; min-width: 0; height: 40px; border-radius: var(--r-s); background: var(--set-in-fill-deep); box-shadow: var(--set-in); }
-.rv-segments > i.rv-on { background: var(--accent); box-shadow: var(--raised-small); }
+.rv-segments { display: flex; gap: var(--s2); }
+.rv-segments > * { flex: 1 1 0; min-width: 0; }

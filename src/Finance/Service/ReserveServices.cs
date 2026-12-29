@@ -64,7 +64,7 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
         if (answer is null) return ReserveNeed.NoMonth;
         static decimal Read(string amount) => ImportNumber.Parse(amount, ImportNumber.ThreeDigitTail.Decimal);
         return Reserve.Spending(currency, window.Months, Read(answer.Figures.Spending.Amount),
-            [.. answer.Categories.Select(n => (n.Id, Read(n.Total.Amount)))], [.. answer.Figures.Spending.Missing.Keys]);
+            [.. answer.Categories.Select(n => (n.Id, Read(n.Total.Amount)))], [.. answer.Figures.Spending.Missing.Keys.Union(answer.Figures.Debt?.Missing.Keys ?? [])], answer.Figures.Debt is { } debt ? Read(debt.Amount) : 0);
     }
 }
 
@@ -80,6 +80,7 @@ public sealed class SaveReserve : Service<ReserveChoice, None>
         if (input.Months is < ReserveChoice.LeastMonths or > ReserveChoice.MostMonths) v.Fail("months", Validator.OutOfRange);
         v.OneOf("basis", input.Basis, ReserveChoice.Bases);
         if (input.Off is { Count: > ReserveChoice.MostOff }) v.Fail("account", Validator.OutOfRange);
+        if (input.Goals is { Count: > ReserveChoice.MostOff }) v.Fail("goal", Validator.OutOfRange);
         return v.Error;
     }
 

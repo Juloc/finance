@@ -18,6 +18,9 @@ public sealed record ReservePart(Guid? Category, decimal PerMonth);
 /// </summary>
 public sealed record ReserveNeed(decimal? PerMonth, int Months, IReadOnlyList<ReservePart> Parts, IReadOnlyList<string> Missing)
 {
+    /// <summary>What of the month pays loans back: no spending on Auswertung, but it falls due all the same, so a month costs it.</summary>
+    public decimal Repaid { get; init; }
+
     public static readonly ReserveNeed NoMonth = new(null, 0, [], []);
 }
 
@@ -39,26 +42,29 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
     /// <summary>The goals with their names, as they are taken off.</summary>
     public IReadOnlyList<(string Name, decimal? Amount)> TakenByGoals { get; init; } = [];
 
+    /// <summary>Every goal that holds something, and whether it is the reserve itself.</summary>
+    public IReadOnlyList<(Guid Id, string Name, bool IsReserve)> Goals { get; init; } = [];
+
     /// <summary>
-    /// The closed months the average is over: the last six before today's, and none before the month of the first booking. Null when there is none.
+    /// The closed months the average is over: the last six before today's, and none before the first whole month there are bookings of (a month that began halfway would make the need too small). Null when there is none.
     /// </summary>
     public static (DateOnly From, DateOnly To, int Months)? Window(DateOnly today, DateOnly? firstDay)
     {
         if (firstDay is not { } first) return null;
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(-ClosedMonths);
-        var began = new DateOnly(first.Year, first.Month, 1);
+        var began = first.Day == 1 ? first : new DateOnly(first.Year, first.Month, 1).AddMonths(1);
         if (began > from) from = began;
         var months = (thisMonth.Year - from.Year) * 12 + thisMonth.Month - from.Month;
         return months <= 0 ? null : (from, thisMonth.AddDays(-1), months);
     }
 
     /// <summary>The month's need from the spending of the closed months as Auswertung counts it (the total and its main categories, already in the report currency).</summary>
-    public static ReserveNeed Spending(string currency, int months, decimal total, IReadOnlyList<(Guid? Category, decimal Total)> categories, IReadOnlyList<string> missing)
+    public static ReserveNeed Spending(string currency, int months, decimal total, IReadOnlyList<(Guid? Category, decimal Total)> categories, IReadOnlyList<string> missing, decimal repaid = 0)
     {
         if (months <= 0) return ReserveNeed.NoMonth;
         if (missing.Count > 0) return new(null, months, [], missing);
-        return new(Round(total / months, currency), months, [.. categories.Select(c => new ReservePart(c.Category, Round(c.Total / months, currency))).Where(p => p.PerMonth > 0).OrderByDescending(p => p.PerMonth)], []);
+        return new(Round((total + repaid) / months, currency), months, [.. categories.Select(c => new ReservePart(c.Category, Round(c.Total / months, currency))).Where(p => p.PerMonth > 0).OrderByDescending(p => p.PerMonth)], []) { Repaid = Round(repaid / months, currency) };
     }
 
     /// <summary>The month's need from the fixed costs of the contracts (<see cref="ContractFigures.Shares"/>: a monthly amount per category and currency).</summary>
@@ -86,7 +92,7 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
     public static (IReadOnlyList<ReservePart> Largest, decimal Left) Largest(ReserveNeed need, int most)
     {
         List<ReservePart> largest = [.. need.Parts.Take(most)];
-        return (largest, Math.Max(0, (need.PerMonth ?? 0) - largest.Sum(p => p.PerMonth)));
+        return (largest, Math.Max(0, (need.PerMonth ?? 0) - need.Repaid - largest.Sum(p => p.PerMonth)));
     }
 
     public static Reserve Of(ReserveChoice choice, string currency, IReadOnlyList<ReserveAccount> accounts, IReadOnlyList<ReserveGoal> goals, ReserveNeed need, IReadOnlyList<SavingsFigures> savings, RateBook book, DateOnly today)
@@ -115,10 +121,10 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
             shares.Add(new(a.Id, a.Name, counts, a.Balances.Count > 0, a.Balances.Count > 0 && sum.Complete ? sum.Rounded : null));
         }
 
-        // an open goal has not reached its target: what it holds is spoken for
+        // what a goal holds is spoken for, also when it is reached and not spent yet; a goal that is the reserve itself is what is counted here
         var spoken = new Sum(currency);
         List<(string, decimal?)> taken = [];
-        foreach (var g in goals.Where(g => g.Saved < g.Target && g.Saved > 0))
+        foreach (var g in goals.Where(g => g.Saved > 0 && !choice.IsReserve(g.Id, g.Name)))
         {
             var converted = book.Convert(g.Saved, g.Currency, currency, today);
             spoken.Add(converted);
@@ -140,7 +146,7 @@ public sealed record Reserve(string Currency, ReserveChoice Choice, IReadOnlyLis
         if (lacking is > 0 and var left && saving is > 0 and var rate && Math.Ceiling(left / rate) is var count && count <= FarthestMonths)
             reached = new DateOnly(today.Year, today.Month, 1).AddMonths((int)count);
 
-        return new(currency, choice, shares, onAccounts, inGoals, held, need, aim, covered, lacking, saving, reached, [.. missing]) { TakenByGoals = taken };
+        return new(currency, choice, shares, onAccounts, inGoals, held, need, aim, covered, lacking, saving, reached, [.. missing]) { TakenByGoals = taken, Goals = [.. goals.Where(g => g.Saved > 0).Select(g => (g.Id, g.Name, choice.IsReserve(g.Id, g.Name)))] };
     }
 
     private static decimal Round(decimal amount, string currency) => Math.Round(amount, Money.Digits(currency), MidpointRounding.AwayFromZero);

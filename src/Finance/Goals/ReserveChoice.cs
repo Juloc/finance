@@ -10,6 +10,14 @@ namespace Finance.Goals;
 /// </summary>
 public sealed record ReserveChoice(int Months = ReserveChoice.UsualMonths, string Basis = ReserveChoice.All, IReadOnlyList<Guid>? Off = null)
 {
+    /// <summary>The savings goals that ARE the reserve, so what they hold is not taken off. Null: the person has not said, then a goal whose name says so (<see cref="IsReserve"/>).</summary>
+    public IReadOnlyList<Guid>? Goals { get; init; }
+
+    private static readonly string[] Names = ["notgroschen", "notfall", "rücklage", "ruecklage", "puffer", "emergency", "rainy day"];
+
+    /// <summary>Whether a goal belongs to the reserve: as the person said, else by its name.</summary>
+    public bool IsReserve(Guid id, string name) => Goals is { } said ? said.Contains(id) : Names.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase));
+
     public const string Key = "reserve.choice";
     public const string All = "all", Fixed = "fixed";
     public static readonly string[] Bases = [All, Fixed];
@@ -44,7 +52,7 @@ public sealed record ReserveChoice(int Months = ReserveChoice.UsualMonths, strin
                     if (p.Value.ValueKind != JsonValueKind.String || !Bases.Contains(p.Value.GetString())) return null;
                     c = c with { Basis = p.Value.GetString()! };
                     break;
-                case "off":
+                case "off" or "goals":
                     if (p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() > MostOff) return null;
                     var off = new List<Guid>();
                     foreach (var x in p.Value.EnumerateArray())
@@ -52,7 +60,8 @@ public sealed record ReserveChoice(int Months = ReserveChoice.UsualMonths, strin
                         if (x.ValueKind != JsonValueKind.String || !Guid.TryParseExact(x.GetString(), "D", out var id)) return null;
                         off.Add(id);
                     }
-                    c = c with { Off = off.Count == 0 ? null : [.. off.Distinct()] };
+                    // no goal at all is an answer, no account left out is none
+                    c = p.Name == "goals" ? c with { Goals = [.. off.Distinct()] } : c with { Off = off.Count == 0 ? null : [.. off.Distinct()] };
                     break;
                 default: return null;
             }
@@ -69,6 +78,7 @@ public sealed record ReserveChoice(int Months = ReserveChoice.UsualMonths, strin
             w.WriteNumber("months", Months);
             w.WriteString("basis", Basis);
             if (Off is { } off) { w.WriteStartArray("off"); foreach (var x in off) w.WriteStringValue(x.ToString("D")); w.WriteEndArray(); }
+            if (Goals is { } goals) { w.WriteStartArray("goals"); foreach (var x in goals) w.WriteStringValue(x.ToString("D")); w.WriteEndArray(); }
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
