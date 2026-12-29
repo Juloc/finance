@@ -150,7 +150,7 @@ public sealed class TaxGroupPage(ReadTaxGroup read, DecideTaxGroup decide, UndoT
     }
 }
 
-/// <summary>The form of a group: what it is and why, its bookings, and what is decided about them. It stands in the window of a group and, in the look with two sides, beside the list.</summary>
+/// <summary>The form of a group: what it is and why, its bookings, and what is decided about them. It stands in the window of a group.</summary>
 internal sealed class TaxGroupForm(TaxGroupView view, int year, string back, FormState state, bool write) : IComponent
 {
     public const string Id = "tax-group";
@@ -191,7 +191,7 @@ internal sealed class TaxGroupForm(TaxGroupView view, int year, string back, For
             new FormControl("percent", "tax.dialog.percent", state, ControlKind.Number, 6, g.Percent is { } p ? p.ToString("0.##", CultureInfo.InvariantCulture) : "").Range("0", "100"),
         };
         new Form(TaxText.Year(year) + "/group/" + g.Key, new HiddenField("back", back), why, new FormGrid([.. fields]), new FormCheck("learn", g.Status == "rejected" ? "tax.group.learn_again" : "tax.group.learn", state),
-            new El(Tag.Div, new CheckList("ids", "tax.group.bookings", state, rows)).Class("tax-scroll")) { Id = Id }.Write(ref h);
+            new CheckList("ids", "tax.group.bookings", state, rows)) { Id = Id }.Write(ref h);
     }
 }
 

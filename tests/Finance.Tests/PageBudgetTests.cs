@@ -78,7 +78,7 @@ public partial class PageBudgetTests
         string[] withIds =
         [
             "/analysis", "/analysis/flow", "/analysis/flow/p%3Dyear", "/analysis/flow/p%3Dyear?in=rest", "/analysis/flow/p%3Dyear?in=none", "/analysis/p%3Dquarter", "/analysis/p%3Dyear", "/analysis/p%3Dlast12", "/analysis/p%3Dcustom%26from%3D2026-01-01%26to%3D2026-06-30", "/analysis/p%3Dmonth%26col%3D" + collection.ToString("N"),
-            "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=rejected", "/tax?look=b", "/tax?look=c", $"/tax/{taxYear}/print", taxGroup, $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
+            "/tax", $"/tax/{taxYear}", $"/tax/{taxYear}?code=spenden", $"/tax/{taxYear}?status=rejected", $"/tax/{taxYear}/print", taxGroup, $"/tax/{taxYear}/add?q=Einkauf", $"/tax/{taxYear}/add/{taxBooking}", $"/tax/{taxYear}/check", $"/tax/{taxYear}/export",
             $"/tax/case/{taxCase}", $"/tax/{taxYear}/check/{Guid.NewGuid()}", $"/tax/{taxYear}/export/{Guid.NewGuid()}",
             $"/accounts/{account}", $"/accounts/{account}/edit", $"/accounts/{account}/details", $"/accounts/{account}/details?part=fetch", $"/accounts/{account}/balance", $"/accounts/{account}/delete", $"/accounts?after={cursor}",
             $"/bookings/{booking}", $"/bookings/{booking}?all=1", $"/bookings/{booking}/edit", $"/bookings/{booking}/category", $"/bookings/{booking}/split", $"/bookings/{booking}/collections", $"/bookings/{booking}/transfer", $"/bookings/{booking}/refund", $"/bookings/{pending}/delete",

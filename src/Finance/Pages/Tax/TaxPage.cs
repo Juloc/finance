@@ -21,14 +21,12 @@ internal static class TaxText
 
     public static string Year(int year) => "/tax/" + year.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The address of the year with what the page shows (its look, a code, the cases that do not count, the opened group) kept.</summary>
-    public static string Here(int year, string? code = null, string? status = null, string? look = null, string? open = null)
+    /// <summary>The address of the year with what the page shows (a code, the cases that do not count) kept.</summary>
+    public static string Here(int year, string? code = null, string? status = null)
     {
         var query = new List<string>();
-        if (look is not null) query.Add("look=" + look);
         if (code is not null) query.Add("code=" + Uri.EscapeDataString(code));
         if (status is not null) query.Add("status=" + Uri.EscapeDataString(status));
-        if (open is not null) query.Add("open=" + open);
         return Year(year) + (query.Count == 0 ? "" : "?" + string.Join('&', query));
     }
 
@@ -60,11 +58,10 @@ internal static class TaxText
 // the trips are the stopgap of the wrappers (the store opens its own connections, every one counts); M7 brings it to a handful
 [Page("/tax/{year:int?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 30, Kb = 160, Ms = 150)]
-public sealed class TaxPage(ReadTaxView read, ReadTaxGroup readGroup) : Page
+public sealed class TaxPage(ReadTaxView read) : Page
 {
     private TaxView _view = null!;
-    private TaxGroupView? _open;
-    private string? _code, _status, _look;
+    private string? _code, _status;
     private bool _write;
 
     public override async ValueTask Load(PageContext c)
@@ -72,15 +69,10 @@ public sealed class TaxPage(ReadTaxView read, ReadTaxGroup readGroup) : Page
         _write = c.Allows(FinanzenHost.Perm.Write);
         _code = c.Query("code") is { Length: > 0 } code && GermanyTax.Knows(code) ? code : null;
         _status = c.Query("status") == "rejected" ? "rejected" : null;
-        _look = c.Query("look") is "b" or "c" ? c.Query("look") : null;
         var year = int.TryParse(c.Route("year"), NumberStyles.None, CultureInfo.InvariantCulture, out var y) ? y : (int?)null;
         var r = await c.Run(read, new TaxViewQuery(year));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
-        if (_look != "c") return;
-        // the look with two sides: the group beside the list is the asked one, else the first
-        var open = _view.Groups.FirstOrDefault(g => g.Key == c.Query("open")) ?? Shown("suggested").FirstOrDefault();
-        if (open is not null && await c.Run(readGroup, new TaxGroupQuery(_view.Year, open.Key)) is { Ok: true } one) _open = one.Value;
     }
 
     private List<TaxGroup> Shown(string status) => [.. _view.Groups.Where(g => g.Status == status && (_code is null || g.Code == _code || g.Code.StartsWith(_code + ".", StringComparison.Ordinal)))];
@@ -95,8 +87,8 @@ public sealed class TaxPage(ReadTaxView read, ReadTaxGroup readGroup) : Page
             return;
         }
         var (year, overview) = (_view.Year, _view.Overview!);
-        var here = TaxText.Here(year, _code, _status, _look);
-        page.Add(new TaxHead(_view, _look));
+        var here = TaxText.Here(year, _code, _status);
+        page.Add(new TaxHead(_view));
         page.Add(Bar(year));
         if (_view.Groups.Count == 0)
         {
@@ -104,40 +96,27 @@ public sealed class TaxPage(ReadTaxView read, ReadTaxGroup readGroup) : Page
             return;
         }
         var (wait, sure, off) = (Shown("suggested"), Shown("confirmed"), Shown("rejected"));
-        IComponent rejected = off.Count == 0 || _status is not null ? new Piece((ref Html h) => { }) : new LinkButton(TaxText.Here(year, _code, "rejected", _look), "tax.rejected_list_link", ButtonKind.Quiet) { IconName = Ic.Eye };
+        IComponent rejected = off.Count == 0 || _status is not null ? new Piece((ref Html h) => { }) : new LinkButton(TaxText.Here(year, _code, "rejected"), "tax.rejected_list_link", ButtonKind.Quiet) { IconName = Ic.Eye };
         if (_status is not null)
         {
-            page.Back(TaxText.Here(year, _code, null, _look));
+            page.Back(TaxText.Here(year, _code));
             page.Add(new TaxRows("tax.status.rejected", "tax.nothing_rejected", off, year, here, _write));
             return;
         }
-        switch (_look)
+        page.Add(new Piece((ref Html h) =>
         {
-            case "b":
-                page.Add(new TaxByCode(overview, _view.Groups, year, here, _write));
-                page.Add(new TaxHints(overview));
-                page.Add(rejected);
-                break;
-            case "c":
-                page.Add(new TaxSides(wait, sure, _open, year, here, Form, _write, [new TaxHints(overview), rejected]));
-                break;
-            default:
-                page.Add(new Piece((ref Html h) =>
-                {
-                    h.Open(Tag.Div); h.Class("tax-cols"u8);
-                    h.Open(Tag.Div); h.Class("stack"u8);
-                    new TaxRows("tax.status.suggested", "tax.nothing_to_check", wait, year, here, _write).Write(ref h);
-                    new TaxRows("tax.status.confirmed", "tax.nothing_confirmed", sure, year, here, _write).Write(ref h);
-                    rejected.Write(ref h);
-                    h.Close(Tag.Div);
-                    h.Open(Tag.Div); h.Class("stack"u8);
-                    new TaxCodes(overview, year, _code, _look).Write(ref h);
-                    new TaxHints(overview).Write(ref h);
-                    h.Close(Tag.Div);
-                    h.Close(Tag.Div);
-                }));
-                break;
-        }
+            h.Open(Tag.Div); h.Class("tax-cols"u8);
+            h.Open(Tag.Div); h.Class("stack"u8);
+            new TaxRows("tax.status.suggested", "tax.nothing_to_check", wait, year, here, _write).Write(ref h);
+            new TaxRows("tax.status.confirmed", "tax.nothing_confirmed", sure, year, here, _write).Write(ref h);
+            rejected.Write(ref h);
+            h.Close(Tag.Div);
+            h.Open(Tag.Div); h.Class("stack"u8);
+            new TaxCodes(overview, year, _code).Write(ref h);
+            new TaxHints(overview).Write(ref h);
+            h.Close(Tag.Div);
+            h.Close(Tag.Div);
+        }));
     }
 
     private ActionBar Bar(int year)

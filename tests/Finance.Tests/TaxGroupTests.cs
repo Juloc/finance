@@ -47,15 +47,12 @@ public class TaxGroupTests(FinanceApp app) : IClassFixture<FinanceApp>
         return (p, Regex.Match(await PageAsync(p, "/tax/2026"), "/tax/2026/group/[0-9a-f]+").Value);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("?look=b")]
-    [InlineData("?look=c")]
-    public async Task The_cases_of_one_merchant_are_one_row_with_their_exact_sum(string look)
+    [Fact]
+    public async Task The_cases_of_one_merchant_are_one_row_with_their_exact_sum()
     {
         FinanceApp.SkipIfMissing();
         var (p, group) = await GivenAsync();
-        var html = (await PageAsync(p, "/tax/2026" + look)).Replace('\u00a0', ' ');
+        var html = (await PageAsync(p, "/tax/2026")).Replace('\u00a0', ' ');
         Assert.Contains("30,30 €", html);
         Assert.Equal(2, Regex.Matches(html, "/tax/2026/group/[0-9a-f]+").Select(m => m.Value).Distinct().Count());
         Assert.Equal(3, Regex.Matches(await PageAsync(p, group), "name=\"ids\"").Count);
