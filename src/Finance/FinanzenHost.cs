@@ -96,7 +96,7 @@ public static class FinanzenHost
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             new(Finance.Goals.ReserveChoice.Key, SettingScope.Person, Finance.Goals.ReserveChoice.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
-            MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
+            MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, Finance.Depot.IndexFunds.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
         // the menu: Planung and Analyse are one place each (their parts are tabs of the page, M4 to M6: "Also" keeps the place current on every address of the group)
         Places =

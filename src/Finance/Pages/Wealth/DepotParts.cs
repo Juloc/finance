@@ -38,7 +38,8 @@ internal sealed class DepotReturn(DepotCard card, DepotCards cards) : IComponent
             new Muted(new Piece((ref Html w) => { if (p.Missing is { Count: > 0 } gaps) w.T("depot.reason." + reason, "what", Pieces(w, gaps)); else if (!w.TryT("depot.reason." + reason)) w.T("depot.reason.other"); })).Write(ref h);
     }
 
-    private static string Pieces(in Html h, IReadOnlyList<MissingPieces> gaps)
+    /// <summary>The missing payments as words, for this card and the comparison with an index.</summary>
+    internal static string Pieces(in Html h, IReadOnlyList<MissingPieces> gaps)
     {
         var parts = new List<string>();
         foreach (var g in gaps)

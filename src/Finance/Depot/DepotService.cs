@@ -318,7 +318,10 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     private async Task<List<(Proposal M, string Text, string Name)>> MatchesAsync(Guid userId, Guid accountId, CancellationToken ct)
     {
         if (await accounts.FindAsync(userId, accountId, ct) is not { Kind: "depot" }) return [];
-        var (candidates, known, book) = (await bookings.SecurityCandidatesAsync(userId, ct), await securities.ListAsync(userId, ct), await securities.BookAsync(userId, ct));
+        var (candidates, all, book) = (await bookings.SecurityCandidatesAsync(userId, ct), await securities.ListAsync(userId, ct), await securities.BookAsync(userId, ct));
+        // a fund that is there only to be compared with is nothing the person holds: no booking is read as its purchase
+        var used = DepotPositions.Securities(await depot.AllOfPersonAsync(userId, ct), await depot.SnapshotsAsync(userId, null, ct)).ToHashSet();
+        var known = all.Where(s => !IndexFunds.OnlyCompared(s, used)).ToList();
         var (done, dismissed) = (await depot.BookedTradesAsync(userId, ct), await depot.DismissedAsync(userId, ct));
         var ctx = await LoadAsync(userId, accountId, ct);
         var holdings = new Dictionary<Guid, (decimal, decimal?)>();
@@ -354,31 +357,30 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
 
     // ---- performance
 
-    public async Task<(PerformanceResult Result, DateOnly From)> PerformanceAsync(Guid userId, Guid accountId, Guid? securityId, DateOnly from, DateOnly to, CancellationToken ct)
+    private static List<Guid> IdsOf(Ctx ctx) => [.. DepotPositions.Securities(ctx.Trades, ctx.Snapshots)];
+
+    /// <summary>The securities of a depot at the end of a day in one currency; null when one of them is unknown, unpriced or has no rate.</summary>
+    private static decimal? ValueOf(Ctx ctx, IReadOnlyList<Guid> ids, DateOnly day, PriceBook book, Func<decimal, string, DateOnly, decimal?> convert)
     {
-        var account = (await accounts.FindAsync(userId, accountId, ct))!;
-        var (ctx, book, known) = (await LoadAsync(userId, accountId, ct), await securities.BookAsync(userId, ct), (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
-        var ids = DepotPositions.Securities(ctx.Trades, ctx.Snapshots).Where(id => securityId is null || id == securityId).ToList();
-        var currency = account.Currency;
-        var rateBook = await rates.LoadAsync(book.Currencies(ids).Concat(ctx.Trades.Select(t => t.Currency)).Append(currency), from, to, ct);
-        decimal? Convert(decimal amount, string from_, DateOnly day) => rateBook.Convert(amount, from_, currency, day).Value?.Amount;
-        // a snapshot's first day starts the window when the bank held more than the ledger explains: the time before it is not computed
-        var unexplained = ids.Any(id => DepotPositions.At(id, to, ctx.Trades, ctx.Snapshots).Unexplained > 0m);
-        var start = unexplained && ctx.Snapshots.Count > 0 ? Max(from, ctx.Snapshots.Min(s => s.AsOf).AddDays(1)) : from;
-        decimal? ValueAt(DateOnly day)
+        decimal total = 0;
+        foreach (var id in ids)
         {
-            decimal total = 0;
-            foreach (var id in ids)
-            {
-                if (DepotPositions.QuantityAt(id, day, ctx.Trades, ctx.Snapshots) is not { } q) return null;
-                if (q == 0m) continue;
-                if (book.At(id, day) is not { } price || Convert(q * price.Price, price.Currency, day) is not { } v) return null;
-                total += v;
-            }
-            return total;
+            if (DepotPositions.QuantityAt(id, day, ctx.Trades, ctx.Snapshots) is not { } q) return null;
+            if (q == 0m) continue;
+            if (book.At(id, day) is not { } price || convert(q * price.Price, price.Currency, day) is not { } v) return null;
+            total += v;
         }
+        return total;
+    }
+
+    /// <summary>
+    /// What a flow is (the one definition, for the returns and the comparison with an index): a buy with its fees enters, a sale less fees and taxes and a transfer at that day's price move money, a dividend is a
+    /// return and stands apart. <c>Incomplete</c>: a flow that cannot be priced or converted.
+    /// </summary>
+    private static (List<DatedCashFlow> Flows, List<DatedCashFlow> Dividends, bool Incomplete) FlowsOf(Ctx ctx, IReadOnlyList<Guid> ids, DateOnly from, DateOnly to, PriceBook book, Func<decimal, string, DateOnly, decimal?> convert)
+    {
         var (flows, dividends, incomplete) = (new List<DatedCashFlow>(), new List<DatedCashFlow>(), false);
-        foreach (var t in ctx.Trades.Where(t => t.Day >= start && t.Day <= to && (t.SecurityId is null ? false : ids.Contains(t.SecurityId.Value))))
+        foreach (var t in ctx.Trades.Where(t => t.Day >= from && t.Day <= to && (t.SecurityId is null ? false : ids.Contains(t.SecurityId.Value))))
         {
             decimal? flow = null;
             switch (t.Type)
@@ -386,28 +388,66 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
                 case "buy" or "sell":
                     var gross = t.Amount ?? (t.Price is { } p && t.Quantity is { } q ? p * q : null);
                     // a fee or a tax with no rate leaves the flow out (and the figure incomplete), never counts as 0
-                    flow = gross is { } g && Convert(g, t.Currency, t.Day) is { } c && InDay(t.Fees, t) is { } fees && InDay(t.Taxes, t) is { } taxes ? (t.Type == "buy" ? -(c + fees) : c - fees - taxes) : null;
+                    flow = gross is { } g && convert(g, t.Currency, t.Day) is { } c && InDay(t.Fees, t) is { } fees && InDay(t.Taxes, t) is { } taxes ? (t.Type == "buy" ? -(c + fees) : c - fees - taxes) : null;
                     break;
                 case "transfer_in" or "transfer_out":
-                    flow = book.At(t.SecurityId!.Value, t.Day) is { } pp && t.Quantity is { } tq && Convert(tq * pp.Price, pp.Currency, t.Day) is { } tv ? (t.Type == "transfer_in" ? -tv : tv) : null;
+                    flow = book.At(t.SecurityId!.Value, t.Day) is { } pp && t.Quantity is { } tq && convert(tq * pp.Price, pp.Currency, t.Day) is { } tv ? (t.Type == "transfer_in" ? -tv : tv) : null;
                     break;
                 case "dividend":
-                    if (t.Amount is { } d && Convert(d, t.Currency, t.Day) is { } dv) dividends.Add(new(t.Day, dv)); else incomplete = true;
+                    if (t.Amount is { } d && convert(d, t.Currency, t.Day) is { } dv) dividends.Add(new(t.Day, dv)); else incomplete = true;
                     continue;
                 default: continue;
             }
             if (flow is null) incomplete = true; else flows.Add(new(t.Day, flow.Value));
         }
-        var result = incomplete ? new(null, null, DepotPerformance.Incomplete) : DepotPerformance.Compute(start, to, ValueAt, flows, dividends);
+        return (flows, dividends, incomplete);
+
+        decimal? InDay(decimal amount, Trade t) => amount == 0m ? 0m : convert(amount, t.Currency, t.Day);
+    }
+
+    /// <summary>The pieces of a window no payment of the ledger explains, by security.</summary>
+    private static List<(Guid Id, (decimal Pieces, bool Appeared) Gap)> GapsOf(Ctx ctx, IReadOnlyList<Guid> ids, DateOnly from, DateOnly to) =>
+        [.. ids.Select(id => (Id: id, Gap: DepotPositions.Missing(id, from, to, ctx.Trades, ctx.Snapshots))).Where(x => x.Gap.Pieces != 0m)];
+
+    private static List<MissingPieces> Named(List<(Guid Id, (decimal Pieces, bool Appeared) Gap)> gaps, IReadOnlyDictionary<Guid, Security> known) =>
+        [.. gaps.Select(x => new MissingPieces(known.TryGetValue(x.Id, out var s) ? SecurityName.Readable(s.Name) : "?", x.Gap.Pieces)).OrderBy(x => x.Name, StringComparer.Ordinal)];
+
+    public async Task<(PerformanceResult Result, DateOnly From)> PerformanceAsync(Guid userId, Guid accountId, Guid? securityId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var account = (await accounts.FindAsync(userId, accountId, ct))!;
+        var (ctx, book, known) = (await LoadAsync(userId, accountId, ct), await securities.BookAsync(userId, ct), (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
+        var ids = IdsOf(ctx).Where(id => securityId is null || id == securityId).ToList();
+        var currency = account.Currency;
+        var rateBook = await rates.LoadAsync(book.Currencies(ids).Concat(ctx.Trades.Select(t => t.Currency)).Append(currency), from, to, ct);
+        decimal? Convert(decimal amount, string from_, DateOnly day) => rateBook.Convert(amount, from_, currency, day).Value?.Amount;
+        // a snapshot's first day starts the window when the bank held more than the ledger explains: the time before it is not computed
+        var unexplained = ids.Any(id => DepotPositions.At(id, to, ctx.Trades, ctx.Snapshots).Unexplained > 0m);
+        var start = unexplained && ctx.Snapshots.Count > 0 ? Max(from, ctx.Snapshots.Min(s => s.AsOf).AddDays(1)) : from;
+        var (flows, dividends, incomplete) = FlowsOf(ctx, ids, start, to, book, Convert);
+        var result = incomplete ? new(null, null, DepotPerformance.Incomplete) : DepotPerformance.Compute(start, to, day => ValueOf(ctx, ids, day, book, Convert), flows, dividends);
         // pieces no payment of the ledger explains: the money-weighted return is a figure of the payments, so there is none; pieces that appear inside the window also spoil the time-weighted one
-        var gaps = ids.Select(id => (Id: id, Gap: DepotPositions.Missing(id, from, to, ctx.Trades, ctx.Snapshots))).Where(x => x.Gap.Pieces != 0m).ToList();
-        if (gaps.Count > 0)
-            result = new(gaps.Any(x => x.Gap.Appeared) ? null : result.Twr, null, DepotPerformance.Purchases,
-                [.. gaps.Select(x => new MissingPieces(known.TryGetValue(x.Id, out var s) ? SecurityName.Readable(s.Name) : "?", x.Gap.Pieces)).OrderBy(x => x.Name, StringComparer.Ordinal)]);
+        var gaps = GapsOf(ctx, ids, from, to);
+        if (gaps.Count > 0) result = new(gaps.Any(x => x.Gap.Appeared) ? null : result.Twr, null, DepotPerformance.Purchases, Named(gaps, known));
         return (result, start);
 
-        decimal? InDay(decimal amount, Trade t) => amount == 0m ? 0m : Convert(amount, t.Currency, t.Day);
         static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
+    }
+
+    // ---- the comparison with an index fund
+
+    /// <summary>The depot's flows and values in <paramref name="currency"/> beside the same money in the index fund (<see cref="IndexCompare"/>). A depot whose return is refused for missing purchases is refused here with the same reason.</summary>
+    public async Task<IndexComparison> CompareAsync(Guid userId, Guid accountId, IndexFund fund, string currency, CancellationToken ct)
+    {
+        var (ctx, book, known) = (await LoadAsync(userId, accountId, ct), await securities.BookAsync(userId, ct), (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
+        var ids = IdsOf(ctx);
+        var today = Today;
+        var firstDay = ctx.Trades.Select(t => t.Day).Concat(ctx.Snapshots.Select(s => s.AsOf)).DefaultIfEmpty(today).Min();
+        if (GapsOf(ctx, ids, firstDay, today) is { Count: > 0 } gaps) return new(null, DepotPerformance.Purchases, Missing: Named(gaps, known));
+        var index = known.Values.FirstOrDefault(s => s.Isin == fund.Isin)?.Id ?? Guid.Empty;
+        var rateBook = await rates.LoadAsync(book.Currencies(ids.Append(index)).Concat(ctx.Trades.Select(t => t.Currency)).Append(currency), firstDay, today, ct);
+        decimal? Convert(decimal amount, string from, DateOnly day) => rateBook.Convert(amount, from, currency, day).Value?.Amount;
+        var (flows, dividends, incomplete) = FlowsOf(ctx, ids, firstDay, today, book, Convert);
+        return incomplete ? new(null, IndexCompare.NoFlowValue) : IndexCompare.Compare(flows, dividends, book, index, rateBook, currency, day => ValueOf(ctx, ids, day, book, Convert), today);
     }
 }
 

@@ -128,6 +128,12 @@ from generate_series(1, 3) n, (select id from users order by created_at limit 1)
 insert into security_prices (user_id, security_id, day, source, price, currency)
 select u.id, '00000000-0000-7000-8000-000000000211', d, 'manual', p, 'EUR'
 from (select id from users order by created_at limit 1) u, (values (current_date - 200, 98.00), (current_date - 100, 110.00), (current_date, 124.50)) v(d, p);
+-- the comparison of that depot with an index: the choice, the fund's security (held by nobody) and a price a week
+insert into user_settings (user_id, key, value) select u.id, 'depot.index', '"world"'::jsonb from (select id from users order by created_at limit 1) u;
+insert into securities (id, user_id, isin, name, created_at)
+select '00000000-0000-7000-8000-000000000212', u.id, 'IE00B4L5Y983', 'iShares Core MSCI World', now() from (select id from users order by created_at limit 1) u;
+insert into security_prices (user_id, security_id, day, source, price, currency)
+select u.id, '00000000-0000-7000-8000-000000000212', current_date - 7 * n, 'market', 100 - n * 0.6, 'EUR' from generate_series(0, 30) n, (select id from users order by created_at limit 1) u;
 
 -- A loan made from a contract ("Ist ein Kredit"): the contract pays 480.00 a month, the loan has a stated debt of 80 000 two months ago, a rate of 3.5 % and a mortgage's long plan; a second contract is still no loan; an overdraft (invented).
 insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
