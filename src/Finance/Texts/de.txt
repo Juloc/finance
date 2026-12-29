@@ -3030,6 +3030,7 @@ merchant.merge_into = Alles von „{name}“ geht zu dem Händler, den du wähls
 account.kind_fixed = Die Art dieses Kontos kommt von der Bank und lässt sich nicht ändern.
 account.own_kind_hint = Die Bank nennt oft auch ein Sparkonto Girokonto. Was du hier wählst, bleibt so.
 accounts.no_balance = Kein Stand
+accounts.all_chosen = Alle Konten
 accounts.refresh = Bei der Bank aktualisieren
 accounts.shared = Mit mir geteilt
 accounts.shared_by = von {name}

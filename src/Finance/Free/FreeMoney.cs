@@ -12,7 +12,7 @@ public sealed record FreeLine(string Id, string Name, DateOnly Day, decimal Amou
 public sealed record FreeGroup(string Kind, bool On, decimal Sum, IReadOnlyList<FreeLine> Lines);
 
 /// <summary>An account the money can lie on, with its bank: what it holds (null: nothing is known) and whether it counts.</summary>
-public sealed record FreeAccount(Guid Id, string Name, string Bank, decimal? Amount, bool On);
+public sealed record FreeAccount(Guid Id, string Name, string Bank, decimal? Amount, bool On, string? Digits = null, string Kind = "current");
 
 /// <summary>The day on which the least is left, and how much.</summary>
 public sealed record FreeLow(DateOnly Day, decimal Amount);
@@ -169,7 +169,7 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             running += day.Sum(m => m.Amount);
             if (running < (lowest?.Amount ?? free)) lowest = new(day.Key, Cent(running));
         }
-        return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id)))], lowest, [.. missing])
+        return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id), a.IbanLast4, a.Kind))], lowest, [.. missing])
         { Course = [.. course.OrderBy(x => x.Day).ThenBy(x => Array.IndexOf(Kinds, x.Kind)).ThenBy(x => x.Amount)], Waits = waits };
     }
 

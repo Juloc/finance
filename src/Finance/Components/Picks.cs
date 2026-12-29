@@ -43,13 +43,12 @@ internal static class Picks
         { Start = chosen?.ToString() ?? "", NoneKey = noneKey, NoneIcon = Sym.Tag, Recent = [.. (recent ?? []).Select(x => x.ToString())], NewHref = "/categories/new", NewKey = "category.new", Source = CategorySource, HintKey = hintKey };
 
     /// <summary>The field for an account. A form that knows one account only has nothing to choose: it stands there and is sent.</summary>
-    public static IComponent Account(string name, string labelKey, FormState state, IReadOnlyList<ChoiceName> accounts, Guid? chosen, string? noneKey = null, string? hintKey = null) 
+    public static IComponent Account(string name, string labelKey, FormState state, IReadOnlyList<ChoiceName> accounts, Guid? chosen, string? noneKey = null, string? hintKey = null) => new Piece((ref Html h) =>
     {
-        var rows = Accounts(accounts, chosen?.ToString());
-        return noneKey is null && rows is [{ Choosable: true } one] && state.Error(name) is null
-            ? new OnlyRow(name, labelKey, one, hintKey)
-            : new PickField(name, labelKey, state, rows) { Start = chosen?.ToString() ?? "", NoneKey = noneKey, NoneIcon = "bank", HintKey = hintKey };
-    }
+        var rows = Accounts(in h, accounts, chosen is { } kept ? new HashSet<Guid> { kept } : null);
+        if (noneKey is null && rows is [{ Choosable: true } one] && state.Error(name) is null) new OnlyRow(name, labelKey, one, hintKey).Write(ref h);
+        else new PickField(name, labelKey, state, rows) { Start = chosen?.ToString() ?? "", NoneKey = noneKey, NoneIcon = "bank", HintKey = hintKey }.Write(ref h);
+    });
 
     public static List<PickRow> Categories(IReadOnlyList<ChoiceCategory> all, string? kept = null)
     {
@@ -67,21 +66,31 @@ internal static class Picks
         })];
     }
 
-    /// <summary>The person's accounts under their banks; what has no bank (cash, a wallet) stands for itself.</summary>
-    public static List<PickRow> Accounts(IReadOnlyList<ChoiceName> accounts, string? kept = null)
+    /// <summary>
+    /// The rows of the accounts, the same in every choice of accounts: under their banks (one account of a bank has no heading over it: its plate says the bank), the name, under it the bank and the last four digits, at the end
+    /// what stands on it. One that is not in use is left out, unless it is among <paramref name="kept"/> (chosen already).
+    /// </summary>
+    /// <param name="noBalance">What stands at the end of a row without a figure (a text key); null: nothing.</param>
+    public static List<PickRow> Accounts(in Html h, IReadOnlyList<ChoiceName> accounts, IReadOnlySet<Guid>? kept = null, string? noBalance = null)
     {
         List<PickRow> list = [];
-        var open = accounts.Where(a => a.Id.ToString() == kept || !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal)).ToList();
+        var open = accounts.Where(a => kept?.Contains(a.Id) == true || !(a.Extra ?? "").EndsWith(":hidden", StringComparison.Ordinal)).ToList();
         foreach (var bank in open.GroupBy(a => (a.Bank ?? "").Trim(), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            // one account of a bank needs no heading over it: the plate says the bank
             var head = bank.Key.Length > 0 && bank.Count() > 1 ? "bank-" + bank.Key : null;
             if (head is not null) list.Add(new PickRow(head, bank.Key) { Sign = new BankPlate(bank.Key, true), Choosable = false });
-            list.AddRange(bank.Select(a => new PickRow(a.Id.ToString(), a.Name, head)
+            foreach (var a in bank)
             {
-                Sign = head is null && bank.Key.Length > 0 ? new BankPlate(bank.Key, true) : null, Icon = AccountRows.KindIcon(a.Kind ?? ""), Colour = head is null ? AccountRows.Colour(a.Id) : BankLook.Tone(bank.Key),
-                Sub = a.Currency is null or "EUR" ? null : a.Currency,
-            }));
+                // a name that carries the digits already (two of one name) does not say them twice
+                var digits = a.Digits is { } last && !a.Name.EndsWith("…" + last, StringComparison.Ordinal) ? "…" + last : "";
+                var second = string.Join(" ", new[] { bank.Key, digits, a.Balance is null && a.Currency is not (null or "EUR") ? a.Currency : "" }.Where(x => x.Length > 0));
+                list.Add(new PickRow(a.Id.ToString(), a.Name, head)
+                {
+                    Sign = head is null && bank.Key.Length > 0 ? new BankPlate(bank.Key, true) : null, Icon = AccountRows.KindIcon(a.Kind ?? ""), Colour = head is null ? AccountRows.Colour(a.Id) : BankLook.Tone(bank.Key),
+                    Sub = second.Length > 0 ? second : null,
+                    End = a.Balance is { } balance ? PlanText.Money(h, balance, a.BalanceCurrency ?? a.Currency ?? "EUR") : noBalance is null ? null : h.Plain(noBalance),
+                });
+            }
         }
         return list;
     }

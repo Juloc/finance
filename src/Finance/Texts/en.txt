@@ -3030,6 +3030,7 @@ merchant.merge_into = Everything of "{name}" goes to the merchant you choose. "{
 account.kind_fixed = The kind of this account comes from the bank and cannot be changed.
 account.own_kind_hint = A bank often calls a savings account a current account too. What you choose here stays.
 accounts.no_balance = No balance
+accounts.all_chosen = All accounts
 accounts.refresh = Refresh at the bank
 accounts.shared = Shared with me
 accounts.shared_by = from {name}
