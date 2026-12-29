@@ -15,6 +15,15 @@ public sealed record TaxCheck(string Code, long Count);
 
 public sealed record TaxOverview(int Year, string RuleVersion, string Currency, bool Over, TaxFigure Confirmed, TaxFigure Suggested, long ToCheck, long Strong, IReadOnlyList<TaxCodeFigures> Codes, IReadOnlyList<TaxCheck> Checklist);
 
+/// <summary>
+/// The cases of a year that are decided together: the same merchant (else the same counterparty), code and status. <paramref name="Key"/> names it in an address; <paramref name="NoReceipt"/> is null while Belege does not answer.
+/// <paramref name="Percent"/> is the share all of them have, null when they differ.
+/// </summary>
+public sealed record TaxGroup(string Key, string Name, Guid? MerchantId, string Code, string Status, TaxFigure Figure, string Reason, bool Strong, DateOnly? First, DateOnly? Last, decimal? Percent, int? NoReceipt);
+
+/// <summary>A group with its cases, the newest first (at most <see cref="TaxStore.MaxBulk"/>, what one decision takes).</summary>
+public sealed record TaxGroupView(TaxGroup Group, IReadOnlyList<TaxCandidateDto> Items);
+
 /// <summary>A candidate as the browser sees it. Amounts are strings (the money rules); <see cref="Euro"/> is the eligible amount at the booking's own day's rate, unrounded, null when the currency has no rate that day.</summary>
 public sealed record TaxCandidateDto(Guid Id, Guid BookingId, Guid? LineId, int Year, DateOnly? Day, string Counterparty, string Purpose, Guid? MerchantId, string Merchant, string Amount, string Currency, string Code, string Status,
     string Percent, string Eligible, string? Euro, string Source, string? Score, string? Strength, string Reason, string Note, int Similar, string? Receipt, DateTimeOffset? ReviewedAt);
@@ -157,6 +166,38 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
         if (refunds > 0) list.Add(new("refund_other_year", refunds));
         if (Today <= new DateOnly(year, 12, 31)) list.Add(new("year_not_over", 0));
         return list;
+    }
+
+    // ---- the groups
+
+    private static string GroupKey(TaxCandidate c) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{c.MerchantId?.ToString() ?? c.CounterpartyNorm}\n{c.Code}\n{c.Status}")))[..12];
+
+    /// <summary>Every case of the year in its groups, the largest sum first.</summary>
+    public async Task<List<TaxGroup>> GroupsAsync(Guid userId, int year, CancellationToken ct)
+    {
+        var all = await store.AllAsync(userId, new TaxFilter(year), ct);
+        var book = await BookAsync(all, ct);
+        var confirmed = all.Where(c => c.Status == "confirmed").Select(c => c.BookingId).Distinct().ToList();
+        var answers = confirmed.Count == 0 ? null : await receipts.HaveAsync(userId, confirmed, ct);
+        return [.. all.GroupBy(GroupKey).OrderByDescending(g => g.Sum(c => InEuro(book, c).Value?.Amount ?? 0m)).Select(g => Group(g.Key, [.. g], book, answers))];
+    }
+
+    /// <summary>One group with its cases; null when the year has none of that key (it was decided meanwhile).</summary>
+    public async Task<TaxGroupView?> GroupAsync(Guid userId, int year, string key, CancellationToken ct)
+    {
+        var of = (await store.AllAsync(userId, new TaxFilter(year), ct)).Where(c => GroupKey(c) == key).ToList();
+        if (of.Count == 0) return null;
+        var book = await BookAsync(of, ct);
+        var answers = of[0].Status == "confirmed" ? await receipts.HaveAsync(userId, [.. of.Select(c => c.BookingId).Distinct()], ct) : null;
+        return new(Group(key, of, book, answers), [.. Enumerable.Reverse(of).Take(TaxStore.MaxBulk).Select(c => Dto(c, book, 0, answers))]);
+    }
+
+    private static TaxGroup Group(string key, List<TaxCandidate> of, RateBook book, IReadOnlyDictionary<Guid, bool>? answers)
+    {
+        var last = of[^1];
+        return new(key, last.MerchantName.Length > 0 ? last.MerchantName : last.Counterparty, last.MerchantId, last.Code, last.Status, Figure(book, of), last.Reason, of.All(c => c.Source != "mapping" && c.Confidence is { } s && TaxRules.Strength(s) == "strong"),
+            of[0].Day, last.Day, of.All(c => c.Percent == last.Percent) ? last.Percent : null, last.Status == "confirmed" && answers is not null ? of.Count(c => answers.TryGetValue(c.BookingId, out var have) && !have) : null);
     }
 
     // ---- the list

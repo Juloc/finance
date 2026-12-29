@@ -415,6 +415,41 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
         return (changed.Count, ids.Count - changed.Count);
     }
 
+    /// <summary>
+    /// Decides the cases of a group together: the status (and the code and the share, when the person set them), all stamped with <paramref name="at"/>, by which <see cref="UndoAsync"/> finds them again. "suggested" hands them back to the sorter.
+    /// With <paramref name="learn"/> the decision becomes a rule for the suggestions to come; Replaced says that it took the place of an older rule, which no undo can bring back.
+    /// </summary>
+    public async Task<Result<(int Changed, bool Learned, bool Replaced)>> DecideAsync(IWriteDb w, Guid userId, IReadOnlyList<Guid> ids, string status, string? code, decimal? percent, bool learn, DateTimeOffset at, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        var changed = await w.QueryAsync("""
+            update tax_candidates set status = $3, tax_code = coalesce($4, tax_code), eligible_percent = coalesce($5, eligible_percent), reviewed_at = case when $3 = 'suggested' then null else $6 end, updated_at = $6
+            where user_id = $1 and id = any($2) and (status <> $3 or tax_code <> coalesce($4, tax_code) or eligible_percent <> coalesce($5, eligible_percent)) returning id
+            """, r => r.GetGuid(0), ct, userId, ids.ToArray(), status, code, percent, at);
+        foreach (var id in changed) await audit.AddAsync(w, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, new Dictionary<string, string> { ["how"] = "bulk" }, ct);
+        if (!learn || status == "suggested" || ids.Count == 0 || await GetInAsync(w, userId, ids[0], ct) is not { } about) return (changed.Count, false, false);
+        var mapping = await WriteMappingAsync(w, userId, about, status == "confirmed" ? TaxMapping.Include : TaxMapping.Exclude, about.Code, about.Percent, at, ct);
+        if (!mapping.Ok) return mapping.Error!;
+        return (changed.Count, mapping.Value, mapping.Value && await CountAsync(w, "select count(*) from tax_mappings where user_id = $1 and created_at = $2", ct, userId, at) == 0);
+    }
+
+    /// <summary>
+    /// Takes back what was decided together at <paramref name="at"/>: those cases have <paramref name="status"/> again, with the code and the share they had when those were changed too, and the rule learned with it goes. A case touched since then
+    /// has another stamp and stays.
+    /// </summary>
+    public async Task<int> UndoAsync(IWriteDb w, Guid userId, DateTimeOffset at, string status, string? code, decimal? percent, CancellationToken ct)
+    {
+        await PersonLock.TakeAsync(w, userId, ct);
+        var back = await w.QueryAsync("""
+            update tax_candidates set status = $3, tax_code = coalesce($4, tax_code), eligible_percent = coalesce($5, eligible_percent), reviewed_at = case when $3 = 'suggested' then null else $6 end, updated_at = $6
+            where user_id = $1 and reviewed_at = $2 returning id
+            """, r => r.GetGuid(0), ct, userId, at, status, code, percent, time.GetUtcNow());
+        foreach (var id in back) await audit.AddAsync(w, userId, status == "confirmed" ? "tax.confirmed" : status == "rejected" ? "tax.rejected" : "tax.reopened", id, new Dictionary<string, string> { ["how"] = "undo" }, ct);
+        if (back.Count > 0)
+            foreach (var id in await w.QueryAsync("delete from tax_mappings where user_id = $1 and created_at = $2 returning id", r => r.GetGuid(0), ct, userId, at)) await audit.AddAsync(w, userId, "tax.forgot", id, null, ct);
+        return back.Count;
+    }
+
     // ---- what was learned
 
     public Task<List<TaxMappingRow>> MappingRowsAsync(Guid userId, CancellationToken ct) =>

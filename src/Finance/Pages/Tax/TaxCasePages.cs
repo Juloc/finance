@@ -92,53 +92,106 @@ public sealed class TaxCasePage(ReadTaxCandidate read, ChangeTaxCandidate change
     }
 }
 
-/// <summary>Several open cases at once: a list with a box each and the two decisions (confirm, not relevant). No rule is learned from them.</summary>
-[Page("/tax/{year:int}/bulk", FinanzenHost.Perm.Write)]
-public sealed class TaxBulkPage(ReadTaxCandidates read, BulkTaxCandidates bulk) : Page
+/// <summary>
+/// The cases of one merchant and one code, decided together: its bookings with a box each, the category, the share and whether it holds from now on; the keys decide what is ticked. A row of the year posts here too, for all of them.
+/// The message after it has an undo.
+/// </summary>
+[Page("/tax/{year:int}/group/{key}", FinanzenHost.Perm.Read)]
+public sealed class TaxGroupPage(ReadTaxGroup read, DecideTaxGroup decide, UndoTaxGroup undo) : Page
 {
+    private TaxGroupView _view = null!;
     private int _year;
-    private Page<TaxCandidateDto> _open = null!;
+    private string _back = "/tax";
+    private bool _write;
 
     public override async ValueTask Load(PageContext c)
     {
+        _write = c.Allows(FinanzenHost.Perm.Write);
         _year = c.RouteInt("year");
-        var r = await c.Run(read, new TaxCandidatesQuery(_year, null, "suggested", null, TaxBulkLimit, Similar: false));
+        _back = TaxBack.To(c.Query("back"), _year);
+        var r = await c.Run(read, new TaxGroupQuery(_year, c.Route("key") ?? ""));
         if (!r.Ok) { c.Fail(r.Error!); return; }
-        _open = r.Value;
-    }
-
-    private const int TaxBulkLimit = 100;
-
-    private CheckRow[] Rows(in Html h)
-    {
-        var rows = new CheckRow[_open.Items.Count];
-        for (var n = 0; n < rows.Length; n++)
-        {
-            var i = _open.Items[n];
-            rows[n] = new(i.Id.ToString("D"), null, false, i.Merchant.Length > 0 ? i.Merchant : i.Counterparty.Length > 0 ? i.Counterparty : h.Plain("tax.no_name"), End: PlanText.Money(h, PlanText.Num(i.Amount), i.Currency));
-        }
-        return rows;
+        _view = r.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var year = c.RouteInt("year");
-        var r = await c.Run(read, new TaxCandidatesQuery(year, null, "suggested", null, TaxBulkLimit, Similar: false));
-        if (!r.Ok) return PageResult.From(r.Error!);
-        var rows = r.Value.Items.Select(i => new CheckRow(i.Id.ToString("D"), null)).ToArray();
-        if (!CheckList.TryRead(form, "ids", rows, out var ticked)) return PageResult.Again(TaxInput.Fields("ids", Validator.NotValid));
-        var done = await c.Run(bulk, new TaxBulk([.. ticked.Select(Guid.Parse)], form.Get("do")));
-        return done.Ok ? PageResult.Redirect(TaxText.Year(year), "tax.bulk.done", [("n", done.Value.Changed)]) : PageResult.From(done.Error!);
+        var (year, key) = (c.RouteInt("year"), c.Route("key") ?? "");
+        var here = TaxText.Year(year) + "/group/" + key;
+        if (long.TryParse(c.Query("undo"), NumberStyles.None, CultureInfo.InvariantCulture, out var at))
+        {
+            decimal? old = PlanText.TryNum(c.Query("percent") ?? "", out var o) ? o : null;
+            var gone = await c.Run(undo, new TaxGroupUndo(at, c.Query("was") ?? "suggested", c.Query("code") is { Length: > 0 } oldCode ? oldCode : null, old));
+            return gone.Ok ? PageResult.Redirect(TaxBack.To(c.Query("back"), year), "tax.group.undone") : PageResult.Fail(gone.Error!);
+        }
+        var back = TaxBack.To(form.Get("back"), year);
+        var whole = form.Get("whole") == "1";       // the key of a row decides all of the group as it is
+        decimal? percent = null;
+        if (!whole && form.Get("percent").Length > 0)
+        {
+            if (!PlanText.TryNum(form.Get("percent").Replace(',', '.'), out var p)) return PageResult.Again(TaxInput.Fields("percent", Validator.NotValid));
+            percent = p;
+        }
+        var ids = whole ? null : form.GetAll("ids").Select(x => Guid.TryParse(x, out var id) ? id : Guid.Empty).ToArray();
+        var done = await c.Run(decide, new TaxGroupDecision(year, key, ids, form.Get("do"), whole || form.Get("code").Length == 0 ? null : form.Get("code"), percent, form.Get("learn") == "1"));
+        if (!done.Ok) return !whole && done.Error!.Fields is { Count: > 0 } ? PageResult.Again(done.Error) : done.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(back, "tax.group.gone") : PageResult.Fail(done.Error);
+        if (form.Get("do") == "reopen") return PageResult.Redirect(back, "tax.group.reopened");
+        var d = done.Value;
+        var href = $"{here}?undo={d.At.ToString(CultureInfo.InvariantCulture)}&was={d.OldStatus}&back={Uri.EscapeDataString(back)}" + (d.OldCode is { } was ? "&code=" + Uri.EscapeDataString(was) : "") + (d.OldPercent is { } share ? "&percent=" + share.ToString(CultureInfo.InvariantCulture) : "");
+        return PageResult.Redirect(back, form.Get("do") == "confirm" ? d.Changed == 1 ? "tax.group.confirmed_one" : "tax.group.confirmed" : d.Changed == 1 ? "tax.group.rejected_one" : "tax.group.rejected", [("n", d.Changed)], d.Undo ? new HintAction(href, "common.undo", Post: true) : null);
     }
 
     public override void Define(PageBody page)
     {
-        var back = TaxText.Year(_year);
-        IComponent body = _open.Items.Count == 0 ? new EmptyState(Ic.Check, "tax.empty_list.title", "tax.empty_list.text")
-            : new Form(back + "/bulk", new Piece((ref Html h) => new CheckList("ids", "tax.status.suggested", Form, Rows(h)).Write(ref h))) { Id = "tax-bulk" };
-        IComponent[] end = _open.Items.Count == 0 ? [new LinkButton(back, "common.close", ButtonKind.Quiet) { IconName = Ic.X }]
-            : [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("tax.bulk.reject", ButtonKind.Quiet) { FormId = "tax-bulk", Name = "do", Value = "reject", IconName = Ic.X }, new Button("tax.bulk.confirm", ButtonKind.Primary) { FormId = "tax-bulk", Name = "do", Value = "confirm", IconName = Ic.Check }];
-        page.Title("tax.select").AddDialog(new DialogCard("tax.select", back, [body], [], end));
+        var g = _view.Group;
+        var name = g.Name.Length > 0 ? g.Name : "–";
+        page.TitleOf(name).AddDialog(new DialogCard("tax.group.title", _back, [new TaxGroupForm(_view, _year, _back, Form, _write)], [],
+            [new LinkButton(_back, _write ? "common.cancel" : "common.close", ButtonKind.Quiet) { IconName = Ic.X }, .. _write ? TaxGroupForm.Keys(g.Status) : []], 'l') { TitleValues = [("name", name)] });
+    }
+}
+
+/// <summary>The form of a group: what it is and why, its bookings, and what is decided about them. It stands in the window of a group and, in the look with two sides, beside the list.</summary>
+internal sealed class TaxGroupForm(TaxGroupView view, int year, string back, FormState state, bool write) : IComponent
+{
+    public const string Id = "tax-group";
+
+    public static IComponent[] Keys(string status)
+    {
+        Button Do(string value, string key, ButtonKind kind, string icon) => new(key, kind) { FormId = Id, Name = "do", Value = value, IconName = icon };
+        var (confirm, reject, reopen) = (Do("confirm", "tax.dialog.confirm", ButtonKind.Primary, Ic.Check), Do("reject", "tax.dialog.reject", ButtonKind.Quiet, Ic.X), Do("reopen", "tax.dialog.reopen", ButtonKind.Quiet, Ic.Undo));
+        return status switch { "suggested" => [reject, confirm], "confirmed" => [reopen, reject, Do("confirm", "tax.dialog.save", ButtonKind.Primary, Ic.Check)], _ => [reopen, confirm] };
+    }
+
+    public void Write(ref Html h)
+    {
+        h.Use(TaxHead.Css);
+        var g = view.Group;
+        var rows = new CheckRow[view.Items.Count];
+        for (var n = 0; n < rows.Length; n++)
+        {
+            var i = view.Items[n];
+            var said = new List<string>();
+            if (i.Purpose.Length > 0 && !i.Purpose.Equals(g.Name, StringComparison.OrdinalIgnoreCase)) said.Add(i.Purpose);
+            if (i.Receipt is { } receipt) said.Add(h.Plain("tax.receipt." + receipt));
+            if (i.Note.Length > 0) said.Add(i.Note);
+            rows[n] = new(i.Id.ToString("D"), null, true, i.Day is { } day ? PlanText.Day(day) : h.Plain("tax.no_day"), said.Count > 0 ? string.Join(" · ", said) : null, PlanText.Money(h, PlanText.Num(i.Amount), i.Currency));
+        }
+        var why = new Piece((ref Html w) =>
+        {
+            w.Open(Tag.P); w.Class("tax-why"u8);
+            w.T("tax.reason." + g.Reason);
+            if (GermanyTax.Find(g.Code)?.NeedsShare == true) { w.Text(" "); w.T("tax.group.share_note"); }
+            w.Close(Tag.P);
+        });
+        if (!write) { why.Write(ref h); new CheckList("ids", "tax.group.bookings", state, rows).Write(ref h); return; }
+        var codes = GermanyTax.Catalogue.Select(e => new Choice(e.Code, "tax.code." + e.Code)).ToArray();
+        var fields = new List<IComponent>
+        {
+            new FormSelect("code", "tax.dialog.code", state, codes, g.Code) { Dropdown = true },
+            new FormControl("percent", "tax.dialog.percent", state, ControlKind.Number, 6, g.Percent is { } p ? p.ToString("0.##", CultureInfo.InvariantCulture) : "").Range("0", "100"),
+        };
+        new Form(TaxText.Year(year) + "/group/" + g.Key, new HiddenField("back", back), why, new FormGrid([.. fields]), new FormCheck("learn", g.Status == "rejected" ? "tax.group.learn_again" : "tax.group.learn", state),
+            new El(Tag.Div, new CheckList("ids", "tax.group.bookings", state, rows)).Class("tax-scroll")) { Id = Id }.Write(ref h);
     }
 }
 

@@ -26,10 +26,18 @@ public sealed record TaxMappings(IReadOnlyList<TaxMappingRow> Items);
 public sealed record TaxExportAsk(int? Year = null, string? Format = null, bool? WithSuggestions = null);
 public sealed record TaxExported(Guid Id, string Name, string Type, long Bytes, int Rows);
 public sealed record TaxDeleted(long Candidates, long Mappings);
-public sealed record TaxViewQuery(int? Year = null, string? Code = null, string? Status = null, string? After = null);
+public sealed record TaxViewQuery(int? Year = null);
+public sealed record TaxGroupQuery(int? Year = null, string Key = "");
 
-/// <summary>What the page of a tax year shows: the switches, the year, its overview, and the cases as lists (to check and confirmed first, or the one list that was asked for). Null parts while the assistant is off.</summary>
-public sealed record TaxView(TaxSettingsView Settings, int Year, TaxOverview? Overview, Page<TaxCandidateDto>? Open, Page<TaxCandidateDto>? Confirmed, Page<TaxCandidateDto>? Other, string? Status);
+/// <summary>What a person decided about a group: all its cases, or the ones in <paramref name="Ids"/>; "confirm", "reject" or "reopen", with it the code and the share, and whether it holds for the suggestions to come.</summary>
+public sealed record TaxGroupDecision(int? Year = null, string Key = "", Guid[]? Ids = null, string? Action = null, string? TaxCode = null, decimal? EligiblePercent = null, bool Learn = false);
+
+/// <summary>What was decided and what an undo needs: the moment, the status before, and the code and the share where they were changed. <paramref name="Undo"/> is false when something cannot be brought back (shares that differed, an older rule).</summary>
+public sealed record TaxGroupDecided(int Changed, bool Learned, long At, string OldStatus, string? OldCode, decimal? OldPercent, bool Undo);
+public sealed record TaxGroupUndo(long At, string Status = "suggested", string? TaxCode = null, decimal? EligiblePercent = null);
+
+/// <summary>What the page of a tax year shows: the switches, the year, its overview, and its cases in groups. Null while the assistant is off.</summary>
+public sealed record TaxView(TaxSettingsView Settings, int Year, TaxOverview? Overview, IReadOnlyList<TaxGroup> Groups);
 
 /// <summary>The checks the endpoints of 0.x made, kept as they were.</summary>
 internal static class TaxInput
@@ -144,36 +152,82 @@ public sealed class ReadTaxCandidate(TaxStore store, TaxService service) : Store
     }
 }
 
-/// <summary>
-/// Everything the page of a tax year shows in one call (decision 7): the switches and, while the assistant is on, the overview and the cases as lists: the ones to check and the confirmed ones, or only the one list that was asked for
-/// (with its cursor), narrowed to a code.
-/// </summary>
+/// <summary>Everything the page of a tax year shows in one call (decision 7): the switches and, while the assistant is on, the overview and the cases in groups.</summary>
 // stopgap (move to base 1.0): see the head of this file
 [NoTool("feeds the page; the tools read the overview and the cases one by one")]
 public sealed class ReadTaxView(TaxStore store, TaxService service, TimeProvider time) : StoreRead<TaxViewQuery, TaxView>
 {
-    public const int Rows = 20, FocusRows = 40;
-
-    protected override Error? Validate(TaxViewQuery input)
-    {
-        if (input.Year is not null && TaxInput.Year(input.Year) is { } bad) return bad;
-        if (input.Code is not null && !GermanyTax.Knows(input.Code)) return TaxInput.Fields("code", Validator.NotValid);
-        if (input.Status is not null && !TaxService.Statuses.Contains(input.Status)) return TaxInput.Fields("status", Validator.NotValid);
-        return null;
-    }
+    protected override Error? Validate(TaxViewQuery input) => input.Year is null ? null : TaxInput.Year(input.Year);
 
     protected override async ValueTask<Result<TaxView>> Run(Call<TaxViewQuery> c)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var settings = TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), today);
         var year = c.In.Year ?? TaxInput.DefaultYear(today);
-        if (!settings.Enabled) return new TaxView(settings, year, null, null, null, null, null);
+        if (!settings.Enabled) return new TaxView(settings, year, null, []);
         var overview = await service.OverviewAsync(c.UserId, year, c.Ct);
-        if (!overview.Ok) return overview.Error!;
-        TaxFilter Filter(string status) => new(year, c.In.Code, [status]);
-        if (c.In.Status is { } one)
-            return new TaxView(settings, year, overview.Value, null, null, await service.ListAsync(c.UserId, Filter(one), c.In.After, FocusRows, c.Ct), one);
-        return new TaxView(settings, year, overview.Value, await service.ListAsync(c.UserId, Filter("suggested"), null, Rows, c.Ct), await service.ListAsync(c.UserId, Filter("confirmed"), null, Rows, c.Ct), null, null);
+        return overview.Ok ? new TaxView(settings, year, overview.Value, await service.GroupsAsync(c.UserId, year, c.Ct)) : overview.Error!;
+    }
+}
+
+/// <summary>The cases of a year that are decided together (one merchant, one code, one status), with their bookings.</summary>
+[NoTool("feeds the page; the tools read the cases one by one")]
+public sealed class ReadTaxGroup(TaxStore store, TaxService service) : StoreRead<TaxGroupQuery, TaxGroupView>
+{
+    protected override Error? Validate(TaxGroupQuery input) => TaxInput.Year(input.Year);
+
+    protected override async ValueTask<Result<TaxGroupView>> Run(Call<TaxGroupQuery> c)
+    {
+        if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
+        return await service.GroupAsync(c.UserId, c.In.Year!.Value, c.In.Key, c.Ct) is { } found ? found : Error.NotFound();
+    }
+}
+
+/// <summary>Decides a group, or the chosen cases of it, at once.</summary>
+[NoTool("the tool decides cases by their ids: BulkTaxCandidates")]
+public sealed class DecideTaxGroup(TaxStore store, TaxService service, TimeProvider time) : Service<TaxGroupDecision, TaxGroupDecided>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override Error? Validate(TaxGroupDecision input) => TaxInput.Year(input.Year);
+
+    protected override async ValueTask<Result<TaxGroupDecided>> Run(Call<TaxGroupDecision> c)
+    {
+        if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
+        var v = new Validator();
+        var action = v.OneOf("action", c.In.Action, ["confirm", "reject", "reopen"]);
+        var code = TaxInput.Code(v, c.In.TaxCode, false);
+        var percent = TaxInput.Percent(v, c.In.EligiblePercent, false);
+        if (v.Error is { } error) return error;
+        if (await service.GroupAsync(c.UserId, c.In.Year!.Value, c.In.Key, c.Ct) is not { } found) return Error.NotFound();
+        var ids = found.Items.Select(i => i.Id).Where(id => c.In.Ids is null || c.In.Ids.Contains(id)).ToList();
+        if (ids.Count == 0) return TaxInput.Fields("ids", Validator.Required);
+        // whole milliseconds: the undo of the message names the moment in an address
+        var at = time.GetUtcNow().ToUnixTimeMilliseconds();
+        var done = await store.DecideAsync(new TxDb(c.Tx), c.UserId, ids, action switch { "confirm" => "confirmed", "reject" => "rejected", _ => "suggested" }, code, percent, c.In.Learn, DateTimeOffset.FromUnixTimeMilliseconds(at), c.Ct);
+        if (!done.Ok) return done.Error!;
+        var g = found.Group;
+        return new TaxGroupDecided(done.Value.Changed, done.Value.Learned, at, g.Status, code is null || code == g.Code ? null : g.Code, percent is null || percent == g.Percent ? null : g.Percent,
+            action != "reopen" && !done.Value.Replaced && (percent is null || g.Percent is not null));
+    }
+}
+
+/// <summary>"Rückgängig" of the message after a decision: the cases decided at that moment are as before.</summary>
+[NoTool("the undo of the message after a decision; the tool reopens cases by their ids")]
+public sealed class UndoTaxGroup(TaxStore store) : Service<TaxGroupUndo, int>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<int>> Run(Call<TaxGroupUndo> c)
+    {
+        if (await TaxInput.GateAsync(store, c.UserId, c.Ct) is { } off) return off;
+        var v = new Validator();
+        var code = TaxInput.Code(v, c.In.TaxCode, false);
+        var percent = TaxInput.Percent(v, c.In.EligiblePercent, false);
+        if (c.In.At is < 0 or > 253_402_300_799_999) v.Fail("at", Validator.OutOfRange);
+        var status = v.OneOf("status", c.In.Status, ["suggested", "confirmed", "rejected"]);
+        if (v.Error is { } error) return error;
+        return await store.UndoAsync(new TxDb(c.Tx), c.UserId, DateTimeOffset.FromUnixTimeMilliseconds(c.In.At), status!, code, percent, c.Ct);
     }
 }
 
