@@ -6,7 +6,6 @@
 .we-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: var(--s5) var(--s4); align-items: start; min-width: 0; }
 .we-side { min-width: 0; }
 /* a row with a tick: its name is a link over the whole row (ak-over), the tick lies above it (ak-key) */
-.we-side li { position: relative; }
 .we-side > h2 { display: flex; justify-content: space-between; gap: var(--s3); padding: 0 var(--s4); font-size: var(--text-l); }
 .we-side > h2 > b { white-space: nowrap; }
 .we-notes { display: grid; gap: var(--s2); padding: 0 var(--s4) var(--s4) var(--s5); color: var(--text-2); }

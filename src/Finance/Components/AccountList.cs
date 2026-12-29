@@ -36,11 +36,12 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         var held = sums.Where(s => s.Booked != 0m).ToList();
         var shown = held.Count > 0 ? held : sums.Take(1).ToList();
         var total = string.Join(" · ", ShownSums(ref h, shown));
-        new FoldCard("accounts.connections", new RowList(rows.Select(a => Row(a, faces[a.Id]))))
+        new FoldCard("accounts.connections", PartRow.Rows(rows.Select(a => Row(a, faces[a.Id]))))
         {
             TitleText = name, Open = true,
             Lead = kind == GroupKind.Bank ? AccountMark.Bank(name, pictures) : PartRow.Tile(kind == GroupKind.Depot ? "chart" : "wallet", 7),
-            Values = new Text(total),
+            // at the right of the head on the same line, also on a phone (the card's own values take a line of their own there)
+            Actions = [new El(Tag.B, new Text(total))],
         }.Write(ref h);
     }
 
@@ -51,9 +52,10 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         return parts;
     }
 
-    // the bank stands at the head of the group and the last digits under the name, so the name is the account's alone
-    private ListRow Row(AccountDto a, AccountFace face)
+    // the bank stands at the head of the group and the last digits under the name, so the name is the account's alone. One line: sign, name, balance, tick; the name's link covers the row
+    private PartRow Row(AccountDto a, AccountFace face)
     {
+        var name = new Piece((ref Html h) => { h.Use(AccountCards.Css); h.Open(Tag.A); h.Class("ak-over"u8); h.Set(Attr.Href, a.Kind == "depot" ? DepotPage.Address(a.Id) : AccountLinks.Page(a.Id)); h.Text(face.Name); h.Close(Tag.A); });
         var sub = new Piece((ref Html h) =>
         {
             var first = true;
@@ -64,15 +66,22 @@ public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, 
         {
             if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem) problem.Tag().Write(ref h);
         });
-        var amount = new RowAmount(new Piece((ref Html h) =>
+        var amount = new Piece((ref Html h) =>
         {
             if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
             else if (a.Standings.Count == 0) h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
             else h.Text(string.Join(" · ", ShownSums(ref h, [.. a.Standings])));
-        }), a.Standings.Count > 0 && a.Standings[0].NotedCount > 0 ? new Piece((ref Html h) => h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0]))) : null);
-        List<IComponent> end = [amount];
-        if (write) end.Add(new Piece((ref Html h) => TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", Part])));
-        end.Add(new LinkButton(a.Kind == "depot" ? DepotPage.Address(a.Id) : AccountLinks.Page(a.Id), "accounts.settings", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true });
-        return new ListRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, new Text(face.Name), sub, [.. end]) { Extra = [concern] };
+        });
+        var tick = !write ? null : new Piece((ref Html h) =>
+        {
+            h.Open(Tag.Span); h.Class("ak-key"u8);
+            TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", Part]);
+            h.Close(Tag.Span);
+        });
+        return new PartRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, name, sub, amount)
+        {
+            EndSub = a.Standings.Count > 0 && a.Standings[0].NotedCount > 0 ? new Piece((ref Html h) => h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0]))) : null,
+            Tick = tick, Extra = [concern],
+        };
     }
 }

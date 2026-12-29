@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Konten as a list on a phone: one line a row (name, balance, tick), the whole row opens the account, the bank's sum stands at its head
 - Wealth: a tick at every account, depot, thing and loan says whether it counts, the sums follow at once; one "+" for a new thing or loan; accounts show their bank's sign
 - The page of a loan: debt-free month beside what is open, repayment blue and interest amber, chart beside costs and "Pay more" on a wide window, the plan folds the years far off, and "Counts for the wealth" is a row of its own (also on a thing)
 - "What counts where": only the columns that apply, and the bank's sign at its head
