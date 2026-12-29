@@ -25,7 +25,7 @@ public sealed class Avatar(string name = "") : IComponent
     /// <summary>The name for a screen reader as a text key; wins over <see cref="Label"/>.</summary>
     public string? LabelKey { get; init; }
 
-    /// <summary>One to three letters in place of the first one of the name: the short name of a bank or a carrier ("DKB"). Longer text is cut.</summary>
+    /// <summary>One to three letters in place of the first one of the name: the short name of a bank or a carrier ("EXB"). Longer text is cut.</summary>
     public string? Letters { get; init; }
 
     /// <summary>A class of the app that sets <c>--av-own</c>, the colour of the thing itself (a brand); wins over <see cref="Cat"/>. The sign stays soft, its words in that colour.</summary>
