@@ -1,21 +1,19 @@
 /* "Steuern": tokens only, the class names start with tax- */
 .tax-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--s3) var(--s4); }
 .tax-year { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.tax-year > b { font-size: 20px; font-variant-numeric: tabular-nums; }
-.tax-head > p { grid-column: 1 / -1; margin: 0; color: var(--text-2); font-size: var(--text-s); }
+.tax-year > b { font-size: 20px; }
+.tax-head > p { grid-column: 1 / -1; color: var(--text-2); font-size: var(--text-s); }
 .tax-figure { display: grid; align-content: start; gap: 2px; min-width: 0; }
-.tax-figure > span { color: var(--text-2); font-size: var(--text-s); }
-.tax-figure > b { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.tax-note { margin: 0; color: var(--text-2); font-size: var(--text-s); }
+.tax-figure > span, .tax-note, .tax-name > small { color: var(--text-2); font-size: var(--text-s); }
+.tax-figure > b { font-size: 24px; line-height: 1.2; }
 .tax-cols { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s4); }
-.tax-rows { container-type: inline-size; display: grid; gap: 6px; min-width: 0; margin: 0; padding: 6px; list-style: none; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
+.tax-rows { container-type: inline-size; display: grid; gap: 6px; min-width: 0; padding: 6px; border-radius: 24px; background: var(--set-in-fill); box-shadow: var(--set-in); }
 .tax-row { min-width: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--sh); }
 .tax-go { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-height: 60px; padding: 8px 16px 8px 10px; border-radius: 18px; color: inherit; text-decoration: none; }
 .tax-go:hover { background: var(--surface-2); }
 .tax-go:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
-.tax-name { display: grid; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; }
-.tax-name > small { color: var(--text-2); font-size: var(--text-s); }
-.tax-sum { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tax-name { display: grid; min-width: 0; line-height: 1.3; hyphens: auto; }
+.tax-sum { font-weight: 600; white-space: nowrap; }
 .tax-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
 .tax-keys > form { display: grid; }
 .tax-row > .tax-keys { padding: 0 var(--s3) var(--s3); }
