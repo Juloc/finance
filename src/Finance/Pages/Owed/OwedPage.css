@@ -1,14 +1,12 @@
 /* "Raten und später bezahlen" on Start and its page: tokens only; the class names start with ow- */
-.ow-start { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.ow-start, .ow-part { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .ow-start > .ow-link { flex: 1 1 auto; }
 .ow-link { display: flex; flex-direction: column; justify-content: space-evenly; gap: var(--s4); min-width: 0; color: inherit; text-decoration: none; }
 .ow-note { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--warn-soft); font-size: var(--text-s); }
 .ow-note .icon { flex: none; width: 1.2em; height: 1.2em; color: var(--warn); }
-.ow-part { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-.ow-part > h2 { margin: 0; padding-inline-start: var(--s3); font-size: var(--text-l); font-weight: 700; }
+.ow-part > h2 { padding-inline-start: var(--s3); font-size: var(--text-l); font-weight: 700; }
 .ow-part > p { margin: 0; padding-inline: var(--s3); color: var(--text-2); font-size: var(--text-s); }
-.card.ow-chart { margin: 0; }
-.ow-chart .panel.chart { margin: 0; border-radius: 0; padding: 0 var(--s3) 0 0; border: 0; background: none; box-shadow: none; }
+.ow-chart .panel.chart { border-radius: 0; padding: 0 var(--s3) 0 0; background: none; box-shadow: none; }
 .ow-chart .ch-legend { display: none; }
 .ow-less { display: flex; align-items: baseline; gap: 5px; color: var(--ok); }
-.ow-less > .icon { flex: none; align-self: center; width: 14px; height: 14px; }
+.ow-less > .icon { align-self: center; width: 14px; height: 14px; }
