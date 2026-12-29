@@ -2,6 +2,7 @@ using Finance.Accounts;
 using Finance.Expected;
 using Finance.Forecast;
 using Finance.Goals;
+using Finance.Transfers;
 
 namespace Finance.Free;
 
@@ -95,7 +96,7 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
             .Aggregate((decimal?)null, (sum, x) => x is null ? sum : (sum ?? 0) + x));
         if (!held.Any(h => counted.Contains(h.Key) && h.Value is not null)) return null;
 
-        var moves = plan.Moves.Where(m => m.AccountId is not { } a || counted.Contains(a)).ToList();
+        var moves = plan.Moves.Where(m => m.Source != TransferOutlook.Source && (m.AccountId is not { } a || counted.Contains(a))).ToList();
         var (until, end, payday, salary) = Reach(moves, choice, today, plan.To);
         List<FreeWait> waits = [.. moves.Where(m => m.Source == ExpectedGenerator.ContractSource && m.Amount > 0 && (m.RefId == salary || m.Day > until) && m.Day <= until.AddMonths(1))
             .GroupBy(m => m.RefId).Select(g => g.OrderByDescending(m => m.Late).ThenBy(m => m.Day).First()).Where(m => m.RefId == salary || !moves.Any(x => x.RefId == m.RefId && x.InPlan && x.Day >= today && x.Day <= until))
@@ -129,7 +130,9 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
         }
         // money that goes to an own account that does not count is put aside: it is not free any more
         var aside = new List<(DateOnly Day, decimal Amount)>();
-        foreach (var g in transfers.Where(t => t.Day <= until && counted.Contains(t.From) && !counted.Contains(t.To)).GroupBy(t => t.To))
+        // a planned transfer takes the place of what would be guessed between the same two accounts (14.17)
+        var coveredPairs = plan.Transfers.Covered();
+        foreach (var g in transfers.Where(t => !coveredPairs.Contains((t.From, t.To))).Concat(PlannedPuts(plan)).Where(t => t.Day <= until && counted.Contains(t.From) && !counted.Contains(t.To)).GroupBy(t => t.To))
         {
             var id = g.Key.ToString("D");
             var parts = g.Select(t => (t.Day, Amount: Worth(-t.Amount, t.Currency) ?? 0)).Where(t => t.Amount != 0).ToList();
@@ -172,6 +175,15 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
         return new(currency, today, until, end, payday, free, start, choice.Keep, groups, [.. liquid.Select(a => new FreeAccount(a.Id, a.Name, a.Institution, held.GetValueOrDefault(a.Id), counted.Contains(a.Id)))], lowest, [.. missing])
         { Course = [.. course.OrderBy(x => x.Day).ThenBy(x => Array.IndexOf(Kinds, x.Kind)).ThenBy(x => x.Amount)], Waits = waits };
     }
+
+    /// <summary>The open parts of the planned transfers, as what goes from one account to another on a day.</summary>
+    private static IEnumerable<FreeTransfer> PlannedPuts(ForecastPlan plan) =>
+        from alone in new[] { Finance.Accounts.AccountStore.Alone(plan.All) }
+        from run in plan.Transfers.Runs
+        where run.Day >= plan.Today.AddDays(-TransferOutlook.CountsFor)
+        from p in run.Parts
+        where p.State == TransferRunPart.Open && p.Amount > 0
+        select new FreeTransfer(run.Plan.From, p.To, plan.All.FirstOrDefault(a => a.Id == p.To) is { } to ? alone(to) : run.Plan.Name, run.Day < plan.Today ? plan.Today : run.Day, p.Amount!.Value, run.Plan.Currency);
 
     private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);
 
