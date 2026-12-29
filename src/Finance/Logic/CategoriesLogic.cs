@@ -40,7 +40,7 @@ public static class CategoriesLogic
     /// <summary>Makes the person's default set, once: the marker goes in first (<c>on conflict do nothing</c>) and only the caller whose marker it was inserts the categories, in the person's language (the base's setting, else German). A default the person deletes never comes back.</summary>
     public static async Task SeedAsync(SqlTx tx, TimeProvider time, Guid userId, CancellationToken ct)
     {
-        var de = !string.Equals((await tx.QueryAsync("select value #>> '{}' from user_settings where user_id = $1 and key = 'lang'", r => r.TextOrNull(0), ct, userId)).FirstOrDefault(), "en", StringComparison.Ordinal);
+        var de = !string.Equals((await tx.QueryAsync("select value #>> '{}' from person_settings where user_id = $1 and key = 'lang'", r => r.TextOrNull(0), ct, userId)).FirstOrDefault(), "en", StringComparison.Ordinal);
         var now = time.GetUtcNow();
         if (await tx.ExecAsync("insert into category_seeds (user_id, seeded_at, language) values ($1, $2, $3) on conflict (user_id) do nothing", ct, userId, now, de ? "de" : "en") == 0) return;
         var all = CategoryDefaults.All;
