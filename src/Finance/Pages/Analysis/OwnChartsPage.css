@@ -6,5 +6,4 @@
   .oc-grid > :only-child { grid-column: 1 / -1; }
 }
 .oc-item { display: grid; min-width: 0; overflow-wrap: anywhere; container: sp-card-room / inline-size; }
-.oc-item .sp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.oc-item .sp-head > .sp-title { min-width: 0; }
+.oc-item .sp-title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }

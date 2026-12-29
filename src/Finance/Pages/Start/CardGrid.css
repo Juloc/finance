@@ -3,6 +3,16 @@
 .gr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
 .gr-card { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; min-width: 0; }
 .gr-card > * { min-width: 0; }
+/* what a card shows fills the height the card has: pictures grow and shrink, a list has more rows (StartPage.Rows) or scrolls, a figure stands in the middle */
+.gr-card > section, .ge-body > div > section { min-height: 0; }
+.sp-plot { flex: 1 1 auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 290px; }
+.sp-plot-l { min-height: 340px; }
+.gr-card .sp-tray li { display: grid; }
+.sp-own-plot { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* a low card keeps its picture and leaves the words around it away */
+@container sp-card-high ((height < 290px) or ((height < 400px) and (width < 300px))) {
+  .sp-note, .sp-flow-more { display: none; }
+}
 /* the figures of a row are as high as the row */
 .gr-card .fg > .trio.raised { align-content: stretch; align-items: stretch; }
 .gr-view > .gr-card:empty { display: none; }
@@ -78,7 +88,15 @@
 @media (width >= 900px) {
   .gr-view > .gr-high { grid-template-rows: minmax(0, 1fr); align-self: start; height: calc(var(--gr-h) * 40px); }
   .gr-view > .gr-high > * { min-height: 0; }
-  .gr-view > .gr-high :is(.sp-tray, section > .card) { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .gr-view > .gr-high .sp-plot { min-height: 128px; }
+  .gr-view > .gr-high > .sp-card { container: sp-card-high / size; }
+  /* the rows of a list share the height, but a few of them do not become boards */
+  .gr-view > .gr-high .sp-tray { display: grid; grid-template-rows: minmax(auto, 240px); align-content: start; }
+  .gr-view > .gr-high .sp-tray:has(li:nth-child(3)) { grid-template-rows: minmax(auto, 420px); }
+  .gr-view > .gr-high .sp-tray:has(li:nth-child(5)) { grid-template-rows: minmax(auto, 1fr); }
+  .gr-view > .gr-high .fg { container-type: size; }
+  .gr-view > .gr-high .start-hero { --sp-spark: max(44px, calc(var(--gr-h) * 40px - 124px)); }
+  .gr-view > .gr-high :is(.sp-tray, section > .card, .sp-hints) { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .gr-view > .gr-nowide { display: none; }
   /* no room for four: they follow each other in two columns */
   @container gr-room (width < 1000px) {
@@ -92,7 +110,14 @@
   .gr-view > .gr-nophone { display: none; }
   .gr-view > .gr-phigh { grid-template-rows: minmax(0, 1fr); align-self: start; height: calc(var(--gr-ph) * 40px); }
   .gr-view > .gr-phigh > * { min-height: 0; }
-  .gr-view > .gr-phigh :is(.sp-tray, section > .card) { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .gr-view > .gr-phigh .sp-plot { min-height: 128px; }
+  .gr-view > .gr-phigh > .sp-card { container: sp-card-high / size; }
+  .gr-view > .gr-phigh .sp-tray { display: grid; grid-template-rows: minmax(auto, 240px); align-content: start; }
+  .gr-view > .gr-phigh .sp-tray:has(li:nth-child(3)) { grid-template-rows: minmax(auto, 420px); }
+  .gr-view > .gr-phigh .sp-tray:has(li:nth-child(5)) { grid-template-rows: minmax(auto, 1fr); }
+  .gr-view > .gr-phigh .fg { container-type: size; }
+  .gr-view > .gr-phigh .start-hero { --sp-spark: max(44px, calc(var(--gr-ph) * 40px - 124px)); }
+  .gr-view > .gr-phigh :is(.sp-tray, section > .card, .sp-hints) { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .gr-view > .gr-pr1 { grid-row: 1; }
   .gr-view > .gr-pr2 { grid-row: 2; }
   .gr-view > .gr-pr3 { grid-row: 3; }
@@ -165,6 +190,13 @@
 .ge-phone .ge-frame { width: min(100%, 430px); margin-inline: auto; }
 .ge-card { border-radius: var(--r-card); cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ge-card.gr-high { align-self: start; height: calc(var(--gr-h) * 40px); }
+.ge-card.gr-high .sp-plot { min-height: 128px; }
+.ge-card.gr-high .sp-card { container: sp-card-high / size; }
+.ge-card.gr-high .sp-tray { display: grid; grid-template-rows: minmax(auto, 240px); align-content: start; }
+.ge-card.gr-high .sp-tray:has(li:nth-child(3)) { grid-template-rows: minmax(auto, 420px); }
+.ge-card.gr-high .sp-tray:has(li:nth-child(5)) { grid-template-rows: minmax(auto, 1fr); }
+.ge-card.gr-high .fg { container-type: size; }
+.ge-card.gr-high .start-hero { --sp-spark: max(44px, calc(var(--gr-h) * 40px - 124px)); }
 .ge-card:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 /* the keys lie on the card's upper edge, so the card is seen as it is on Start */
 .ge-tools { position: absolute; z-index: 2; inset-block-start: -10px; inset-inline: 10px -8px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; pointer-events: none; }
@@ -179,10 +211,10 @@
 .ge-add { background: var(--accent); color: var(--on-accent); }
 .ge-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; border-radius: var(--r-card); pointer-events: none; }
 .ge-body > div { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
-.ge-pulled > .ge-body, .ge-offer .ge-body { overflow: hidden; }
+.ge-offer .ge-body { overflow: hidden; }
 .ge-body section { min-height: 0; }
-:is(.ge-card.gr-high, .ge-card:is(.gr-high, .ge-pulled) > .ge-body, .ge-card:is(.gr-high, .ge-pulled) > .ge-body > div) { grid-template-rows: minmax(0, 1fr); }
-.ge-card:is(.gr-high, .ge-pulled) :is(.sp-tray, section > .card) { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+:is(.ge-card.gr-high, .ge-card.gr-high > .ge-body, .ge-card.gr-high > .ge-body > div) { grid-template-rows: minmax(0, 1fr); }
+.ge-card.gr-high :is(.sp-tray, section > .card, .sp-hints) { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
 /* the edges and the corner: seen as a handle, wider to grab than to see */
 .ge-pull { position: absolute; z-index: 1; touch-action: none; }
 .ge-pull::after { content: ""; position: absolute; border-radius: 9px; background: var(--text-3); transition: background .15s var(--ease); }
@@ -197,9 +229,9 @@
 /* the two edges are seen while the mouse is over the card; a finger takes the corner */
 @media (hover: hover) { .ge-card:not(:hover, .ge-pulled) > :is(.ge-pull-w, .ge-pull-h)::after { background: none; } }
 @media not (hover: hover) { :is(.ge-pull-w, .ge-pull-h) { display: none; } }
-/* while it is pulled the card is as large as the pointer makes it, over the place it will take */
-.ge-pulled { z-index: 3; background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-ink); }
-.ge-pulled > .ge-body { position: absolute; inset: 0 auto auto 0; background: var(--surface); box-shadow: var(--sh-float, 0 18px 40px rgb(0 0 0 / .28)); opacity: .94; }
+/* while a size is pulled a frame follows the pointer, the same for every edge; the card in it has the size it will take */
+.ge-pulled { z-index: 3; }
+.ge-line { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 100%; height: 100%; border-radius: var(--r-card); outline: 2px solid var(--accent-ink); outline-offset: 3px; background: none; pointer-events: none; }
 .ge-pulled > .ge-tools { visibility: hidden; }
 /* where the card will stand, and the card in the hand */
 .ge-card.ge-hole { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-ink); }

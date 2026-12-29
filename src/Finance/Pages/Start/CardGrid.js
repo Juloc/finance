@@ -100,10 +100,10 @@ async function anew(ge, id) {
 
 function put(ge, id, to, w, h) {
   const cards = read(ge), card = cards.find((c) => c.id === id);
-  if (!card) return;
+  if (!card) return Promise.resolve();
   paint(ge, place(cards, { ...card, w: w ?? card.w, h: h ?? card.h }, to.row, to.col, to.insert ?? false, columns(ge)).cards);
   settle(ge);
-  keep(ge, { do: 'place', id, row: to.row, col: to.col, width: w ?? card.w, height: h ?? card.h, ...(to.insert ? { insert: '1' } : {}) });
+  return keep(ge, { do: 'place', id, row: to.row, col: to.col, width: w ?? card.w, height: h ?? card.h, ...(to.insert ? { insert: '1' } : {}) });
 }
 
 // ---- carrying ----
@@ -199,51 +199,62 @@ function lift(e, ge, source, offer) {
   });
 }
 
-// an edge or the corner: the card is as large as the pointer makes it, and under it lies the place it will take, in whole columns and steps of 40 px; near the height of what it shows it is as high as that
+// an edge or the corner: a frame follows the pointer, the same in both directions, and the card itself stands in it at the size it would have, whole columns and steps of 40 px, laid out as it will be. Near the height of
+// what it shows it is as high as that
 const HIGH = 40, LOW = 3, TOP = 20;
 function pull(e, ge, el, side) {
-  const cards = read(ge), card = cards.find((c) => c.el === el), cols = columns(ge), body = el.querySelector('.ge-body'), inner = body.firstElementChild;
-  const step = boardOf(ge).getBoundingClientRect().width / cols, was = el.getBoundingClientRect(), p0 = { x: e.clientX, y: e.clientY };
+  const cards = read(ge), card = cards.find((c) => c.el === el), cols = columns(ge), frame = document.createElement('span');
+  const board = boardOf(ge), gap = parseFloat(getComputedStyle(board).columnGap) || 0, step = (board.getBoundingClientRect().width + gap) / cols;
+  const was = el.getBoundingClientRect(), p0 = { x: e.clientX, y: e.clientY };
   let { w, h } = card, all = 0;
   const show = () => paint(ge, place(cards, { ...card, w, h }, card.row, card.col, false, cols).cards);
+  frame.className = 'ge-line';
   dragGesture(e, {
     hold: 0,
     onStart() {
-      body.style.alignSelf = 'start'; body.style.height = 'max-content';
-      all = body.offsetHeight;
-      body.style.alignSelf = body.style.height = '';
+      // how high it is by itself
+      el.classList.remove('gr-high'); el.style.alignSelf = 'start';
+      all = el.offsetHeight;
+      el.classList.toggle('gr-high', card.h > 0); el.style.alignSelf = '';
       el.classList.add('ge-pulled');
-      Object.assign(body.style, { width: `${was.width}px`, height: `${was.height}px` });
+      el.append(frame);
       document.documentElement.style.cursor = getComputedStyle(e.target).cursor;
     },
     onMove(p) {
       let nw = w, nh = h;
       if (side.includes('w')) {
         const wide = Math.max(was.width + p.x - p0.x, 90);
-        body.style.width = `${wide}px`;
-        nw = Math.min(Math.max(Math.round(wide / step), 1), cols - card.col);
+        frame.style.width = `${wide}px`;
+        nw = Math.min(Math.max(Math.round((wide + gap) / step), 1), cols - card.col);
       }
-      if (side.includes('h') && Math.abs(p.y - p0.y) > 6) {
+      if (side.includes('h') && (side === 'h' || h !== card.h || Math.abs(p.y - p0.y) > 6)) {
         const high = Math.max(was.height + p.y - p0.y, 60);
-        body.style.height = `${high}px`;
+        frame.style.height = `${high}px`;
         nh = Math.abs(high - all) < HIGH / 2 ? 0 : Math.min(Math.max(Math.round(high / HIGH), LOW), TOP);
       }
       if (nw !== w || nh !== h) { w = nw; h = nh; show(); }
     },
     onEnd(p, cancelled) {
       document.documentElement.style.cursor = '';
-      const from = body.getBoundingClientRect();
       el.classList.remove('ge-pulled');
-      body.style.width = body.style.height = '';
+      frame.remove();
       if (cancelled) { ({ w, h } = card); show(); return; }
-      const to = body.getBoundingClientRect();
-      if (!still.matches) body.animate([{ width: `${from.width}px`, height: `${from.height}px` }, { width: `${to.width}px`, height: `${to.height}px` }], { duration: 170, easing: 'ease-out' });
       if (w === card.w && h === card.h) return;
       settle(ge);
       say(ge, 'sized', { name: el.dataset.name, w });
-      keep(ge, { do: 'place', id: card.id, row: card.row, col: card.col, width: w, height: h });
+      keep(ge, { do: 'place', id: card.id, row: card.row, col: card.col, width: w, height: h }).then(() => fresh(ge, card.id));
     },
   });
+}
+
+// what a card shows depends on its size (more rows, a higher picture): the server draws it anew once the size is kept
+async function fresh(ge, id) {
+  const answer = await fetch(`/?edit=1&device=${ge.dataset.device}`, { credentials: 'same-origin', headers: { Accept: 'text/html' } }).catch(() => null);
+  const at = `.ge-board [data-id="${CSS.escape(id)}"]`;
+  const next = answer?.ok && new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector(`${at} > .ge-body`);
+  const card = ge.querySelector(at);
+  // another change came meanwhile: its own answer draws the card
+  if (next && card && !card.classList.contains('ge-pulled')) card.querySelector(':scope > .ge-body').replaceWith(document.importNode(next, true));
 }
 
 document.addEventListener('pointerdown', (e) => {
@@ -269,7 +280,7 @@ document.addEventListener('submit', (e) => {
     e.preventDefault();
     const el = e.target.closest('.ge-card'), w = +e.submitter.value;
     if (+el.dataset.w === w) return;
-    put(ge, el.dataset.id, { row: +el.dataset.row, col: +el.dataset.col }, w);
+    put(ge, el.dataset.id, { row: +el.dataset.row, col: +el.dataset.col }, w).then(() => fresh(ge, el.dataset.id));
     say(ge, 'sized', { name: el.dataset.name, w });
   } else if (what === 'add') {
     e.preventDefault();
@@ -290,7 +301,7 @@ document.addEventListener('keydown', (e) => {
     const nw = Math.min(Math.max(w + (move.col ?? at.col) - at.col, 1), cols - at.col), by = (move.row ?? at.row) - at.row;
     const nh = by ? Math.min(Math.max((+card.dataset.h || Math.round(card.offsetHeight / HIGH)) + by, LOW), TOP) : +card.dataset.h;
     if (nw === w && nh === +card.dataset.h) return;
-    put(ge, card.dataset.id, at, nw, nh);
+    put(ge, card.dataset.id, at, nw, nh).then(() => fresh(ge, card.dataset.id));
     say(ge, 'sized', { name: card.dataset.name, w: nw });
   } else if (move) {
     e.preventDefault();

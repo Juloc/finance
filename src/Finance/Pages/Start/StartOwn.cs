@@ -18,6 +18,8 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
 
     /// <summary>How high a course or columns are drawn; null: as on a card of Start.</summary>
     public int? Height { get; init; }
+    /// <summary>The height in steps of the lower device, when one markup serves two.</summary>
+    public int? Room { get; init; }
 
     private void Open(ref Html h, string name) => StartFrame.Open(ref h, name, "start.w.own", "sp-own", Keys);
 
@@ -273,7 +275,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(1 - OwnDays.Months);
             var income = view.Parts.First(p => p.Id == "income");
             var spending = view.Parts.First(p => p.Id == "spending");
-            new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target, Height = Height ?? 190 }.Write(ref h);
+            StartFrame.Plot(ref h, 190, Room ?? item.Height, card.Target is not null, (ref Html w, int high) => new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target, Height = Height ?? high }.Write(ref w));
             Aim(ref h, card);
             return;
         }
@@ -324,13 +326,14 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         for (var i = 0; i < count; i++)
             points[i] = new(BudgetPieces.ShortMonth(h, months.AddMonths(first + i)), [.. lines.Select(l => Value(l.Values[first + i]))]);
         var kind = !asLines ? (stacked ? ChartKind.BarsStacked : ChartKind.Bars) : !bars && lines.Count == 1 && !negative && !holes ? ChartKind.Area : ChartKind.Lines;
-        h.Open(Tag.Div); if (lines.Count == 1) h.Class("sp-own-one"u8);
-        new Chart(id, [.. lines.Select(l => l.Series)], points)
+        var format = Format(h);
+        h.Open(Tag.Div); h.Class("sp-own-plot"u8); if (lines.Count == 1) h.Class("sp-own-one"u8);
+        StartFrame.Plot(ref h, Plot, Room ?? item.Height, card.Target is not null, (ref Html w, int high) => new Chart(id, [.. lines.Select(l => l.Series)], points)
         {
-            Kind = kind, Height = Height ?? Plot, AreaForm = AreaForm.Plate, Form = PartForm.B, Format = Format(h),
+            Kind = kind, Height = Height ?? high, AreaForm = AreaForm.Plate, Form = PartForm.B, Format = format,
             Scale = kind == ChartKind.Lines && negative ? ChartScale.Close : null,
             Targets = card.Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null,
-        }.Write(ref h);
+        }.Write(ref w));
         h.Close(Tag.Div);
         Aim(ref h, card);
     }
@@ -345,8 +348,8 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
     {
         var first = First(card, view);
-        if (view.Parts.Min(p => p.PriceOf) is { } old) { h.Open(Tag.P); h.Class("muted"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
-        if (course && card.What == OwnCard.Worth && board.WorthComputed) new Muted("start.worth_computed").Write(ref h);
+        if (view.Parts.Min(p => p.PriceOf) is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h.Texts, old));
+        if (course && card.What == OwnCard.Worth && board.WorthComputed) StartFrame.Note(ref h, h.Plain("start.worth_computed"));
         if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
         {
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(first + 1 - OwnDays.Months);

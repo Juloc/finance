@@ -65,7 +65,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         if (!_answer.HasAccounts) return;
         if (_pick is not null) _look = new(_answer.Board!.Currency, _today, _answer.Board.Own.GetValueOrDefault(_pick.What));
         // the newest booked rows, only for a board with the card. NoFuture only leaves the future apart (it is no filter), so the page asks for the days up to today, takes a few more rows than it shows (a pending card payment that already happened is a latest booking, DECISIONS); WholeDays false so that the cap holds
-        var most = _answer.Cards.Pc.Concat(_answer.Cards.Phone).Where(w => w.Kind == "recent").Select(w => Number(w, "rows")).DefaultIfEmpty(0).Max();
+        var most = _answer.Cards.Pc.Concat(_answer.Cards.Phone).Where(w => w.Kind == "recent").Select(Rows).DefaultIfEmpty(0).Max();
         // the store shows this card too
         if (_editing) most = Math.Max(most, _set?.Kind == "recent" ? 15 : 5);
         if (most == 0) return;
@@ -262,7 +262,13 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         // what can have nothing to show leaves no row of its own empty
         (pc, phone) = ([.. BoardGrid.Tidy(pc)], [.. BoardGrid.Tidy(phone)]);
         var cards = new List<GridCard>();
-        foreach (var w in pc) cards.Add(new GridCard(w.Id, Name(h, w), Widget(w, w.Id, amounts), w, phone.FirstOrDefault(x => Same(w, x))));
+        foreach (var w in pc)
+        {
+            // one markup for both devices: rows for the higher of the two, a picture that also fits the lower one
+            var twin = phone.FirstOrDefault(x => Same(w, x));
+            var both = w with { Height = Math.Max(w.Height ?? 0, twin?.Height ?? 0) is > 0 and var high ? high : null };
+            cards.Add(new GridCard(w.Id, Name(h, w), Widget(both, w.Id, amounts, twin is null ? w.Height : Math.Min(w.Height ?? Usual, twin.Height ?? Usual)), w, twin));
+        }
         foreach (var w in phone.Where(x => !pc.Any(y => Same(y, x)))) cards.Add(new GridCard(w.Id, Name(h, w), Widget(w, pc.Any(x => x.Id == w.Id) ? w.Id + "-phone" : w.Id, amounts), null, w));
         new CardGrid(cards).Write(ref h);
     }
@@ -311,29 +317,39 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
 
     private static int Number(BoardItem w, string key) => int.Parse(BoardLayout.Setting(w, key), System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>The steps of 40 px that a picture card without a height of its own has at least.</summary>
+    private const int Usual = 9;
+
+    /// <summary>
+    /// How many rows a list on a card has: as many as the person chose, and more where the card is so high that they leave room (a row is about 62 px, the title and the link under the list 88). With the two devices of one card
+    /// the higher one counts; on the other the list scrolls.
+    /// </summary>
+    internal static int Rows(BoardItem w) => Math.Max(Number(w, "rows"), w.Height is { } cells ? (cells * 40 - 88) / 62 : 0);
+
     /// <summary>The part of the page that a card is, with the choices of the card; <paramref name="dom"/> keeps the ids of its charts apart.</summary>
-    private IComponent Widget(BoardItem w, string dom, Amounts amounts)
+    private IComponent Widget(BoardItem w, string dom, Amounts amounts, int? room = null)
     {
+        room ??= w.Height;
         var board = _answer.Board!;
         return w.Kind switch
         {
             "worth" or "income" or "spending" or "left" or "balance" => new StartFigure(w.Kind, board, amounts, w.Title),
             BoardLayout.FreeCard => _answer.Free is { } free ? new StartFree(free, amounts, w.Width == 1, BoardLayout.Setting(w, "parts") == "open", dom) : new Card(null, new Muted("start.free_none")),
             BoardLayout.OwedCard => _answer.Owed is { } owed ? new StartOwed(owed, amounts, w.Width == 1) : new Card(null, new Muted("start.owed_none")),
-            "important" => new StartImportant(_answer, board, amounts, Number(w, "rows"), w.Title),
-            "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom),
-            "budgets" => new StartBudgets(board, amounts, Number(w, "rows"), w.Title),
-            "categories" => new StartCategories(board, amounts, Number(w, "rows"), w.Title),
-            "wealth" => new StartWorthLine(board, amounts, w.Title, "start-worth-" + dom),
-            "sofar" => new StartSoFar(board, amounts, w.Title, "start-sofar-" + dom),
-            "accounts" => new StartAccounts(board, amounts, Number(w, "rows"), w.Title),
-            "goals" => new StartGoals(board, amounts, Number(w, "rows"), w.Title),
+            "important" => new StartImportant(_answer, board, amounts, Rows(w), w.Title),
+            "flow" => new StartFlow(board, amounts, w.Title, "start-flow-" + dom, room),
+            "budgets" => new StartBudgets(board, amounts, Rows(w), w.Title),
+            "categories" => new StartCategories(board, amounts, Rows(w), w.Title),
+            "wealth" => new StartWorthLine(board, amounts, w.Title, "start-worth-" + dom, room),
+            "sofar" => new StartSoFar(board, amounts, w.Title, "start-sofar-" + dom, room),
+            "accounts" => new StartAccounts(board, amounts, Rows(w), w.Title),
+            "goals" => new StartGoals(board, amounts, Rows(w), w.Title),
             "available" => new StartHero(_answer, amounts),
-            "hints" => new StartHintChips(_answer.Hints, amounts, Number(w, "rows")),
-            OwnCard.Kind => new StartOwn(w, board, amounts, "start-own-" + dom),
+            "hints" => new StartHintChips(_answer.Hints, amounts, Rows(w)),
+            OwnCard.Kind => new StartOwn(w, board, amounts, "start-own-" + dom) { Room = room },
             "month" => new StartMonth(_answer, _today, amounts, w.Title),
-            "upcoming" => new StartNext(_answer, _today, amounts, Number(w, "rows"), Number(w, "days"), w.Title),
-            "recent" => new StartLast([.. _last.Take(Number(w, "rows"))], _today, amounts, w.Title),
+            "upcoming" => new StartNext(_answer, _today, amounts, Rows(w), Number(w, "days"), w.Title),
+            "recent" => new StartLast([.. _last.Take(Rows(w))], _today, amounts, w.Title),
             _ => new Piece(static (ref Html _) => { }),
         };
     }
