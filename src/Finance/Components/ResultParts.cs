@@ -63,8 +63,11 @@ public sealed class ResultPart(string titleKey, params IComponent[] body) : ICom
     /// <summary>What stands small at the right of the title: the time the figures of the rows are of.</summary>
     public IComponent? Right { get; init; }
 
+    public const string Css = "p/ResultParts.css";
+
     public void Write(ref Html h)
     {
+        h.Use(Css);
         h.Open(Tag.Div); h.Class("vc-part"u8);
         h.Open(Tag.H2); h.Class("vc-title"u8);
         h.Open(Tag.Span); h.T(titleKey); h.Close(Tag.Span);

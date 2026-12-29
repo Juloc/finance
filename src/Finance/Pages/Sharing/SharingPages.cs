@@ -48,35 +48,34 @@ public sealed class SharingPage(ReadShares read, AcceptShare accept, LeaveShare 
 
     public override void Define(PageBody page)
     {
-        page.Title("sharing.title").Sub("sharing.sub").Back("/settings").Layout("narrow stack");
+        page.Title("sharing.title").Sub("sharing.sub").Back("/settings").Layout("stack");
         if (_view.Given.Count == 0 && _view.Received.Count == 0 && _view.Incoming.Count == 0)
         {
             page.Add(new EmptyState(Ic.User, "share.empty_title", "share.empty_text", "/accounts", "share.to_accounts", Ic.List));
             return;
         }
-        if (_view.Incoming.Count > 0) page.Add(new Card("share.invitations", new RowList(_view.Incoming.Select(Invitation))) { Flush = true });
-        page.Add(new Card("share.given", _view.Given.Count > 0 ? new RowList(_view.Given.Select(Given)) : new Muted("share.given_none")) { Flush = _view.Given.Count > 0 });
-        page.Add(new Card("share.received", _view.Received.Count > 0 ? new RowList(_view.Received.Select(Received)) : new Muted("share.received_none")) { Flush = _view.Received.Count > 0 });
-        page.Add(new Muted("share.not_counted"));
+        if (_view.Incoming.Count > 0) page.Add(new ResultPart("share.invitations", PartRow.Rows(_view.Incoming.Select(Invitation))) { Bare = true });
+        if (_view.Given.Count > 0) page.Add(new ResultPart("share.given", PartRow.Rows(_view.Given.Select(Given), two: true)) { Bare = true });
+        if (_view.Received.Count > 0) page.Add(new ResultPart("share.received", PartRow.Rows(_view.Received.Select(Received), two: true)) { Bare = true, Right = new T("share.not_counted") });
     }
 
-    private ListRow Invitation(InvitationDto i) => new(new Avatar(i.Owner) { IconName = Ic.User, Cat = 4 }, new Say("share.invites_short", ("owner", i.Owner), ("account", i.Account)),
-        new Piece((ref Html h) => h.T("share.mode." + i.Mode)),
-        _write ? [new Piece((ref Html h) =>
+    private PartRow Invitation(InvitationDto i) => new(new Avatar(i.Owner) { IconName = Ic.User, Cat = 4 }, new Text(i.Account),
+        new Piece((ref Html h) => { h.T("share.invites_short", ("owner", i.Owner)); h.Text(" · "); h.T("share.mode." + i.Mode); }),
+        _write ? new Piece((ref Html h) =>
         {
             h.Open(Tag.Span); h.Class("row-end"u8);
             new PostButton("/settings/sharing", "share.accept") { Kind = ButtonKind.Tonal, IconName = Ic.Check, Fields = [("do", "accept"), ("account", i.AccountId.ToString()), ("mode", i.Mode)] }.Write(ref h);
             new PostButton("/settings/sharing", "share.decline") { IconName = Ic.X, Fields = [("do", "decline"), ("account", i.AccountId.ToString())] }.Write(ref h);
             h.Close(Tag.Span);
-        })] : []);
+        }) : new Text("")) { Edge = true, Below = true };
 
-    private ListRow Given(ShareDto s) => new(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Account),
+    private PartRow Given(ShareDto s) => new(new Avatar(s.Person) { IconName = Ic.User, Cat = 2 }, new Text(s.Account),
         new Piece((ref Html h) => { h.Text(s.Person); h.Text(" · "); h.T("share.mode." + s.Mode); if (s.State == "invited") { h.Text(" · "); h.T("share.invited_state"); } }),
-        _write ? [new Piece((ref Html h) => ShareRows.Actions(ref h, "/settings/sharing", s, "/settings/sharing"))] : []);
+        _write ? new Piece((ref Html h) => ShareRows.Actions(ref h, "/settings/sharing", s, "/settings/sharing")) : new Text("")) { Edge = true };
 
-    private ListRow Received(ReceivedDto r) => new(new Avatar(r.Owner) { IconName = Ic.User, Cat = 6 }, new Text(r.Account),
+    private PartRow Received(ReceivedDto r) => new(new Avatar(r.Owner) { IconName = Ic.User, Cat = 6 }, new Text(r.Account),
         new Piece((ref Html h) => { h.T("share.shared_by", ("owner", r.Owner)); h.Text(" · "); h.T("share.mode." + r.Mode); }),
-        _write ? [new Piece((ref Html h) => new LinkButton($"/settings/sharing/{r.AccountId}/leave", "share.leave", ButtonKind.Quiet) { IconName = Ic.X }.Write(ref h))] : []);
+        _write ? new Piece((ref Html h) => new LinkButton($"/settings/sharing/{r.AccountId}/leave", "share.leave", ButtonKind.Quiet) { IconName = Ic.X }.Write(ref h)) : new Text("")) { Edge = true };
 }
 
 /// <summary>What a share row of the owner offers, in the settings and in the dialog of the account: the other mode (the raise asks the person again, the lowering never does) and taking back.</summary>

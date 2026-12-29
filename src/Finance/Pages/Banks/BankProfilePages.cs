@@ -53,7 +53,7 @@ public sealed class BankProfilePage(ReadBanks read, SaveBankProfile save) : Page
         IComponent address = _profile.RedirectUrl.Length > 0 ? new CopyText(_profile.RedirectUrl) : new Notice("warn", new T("banks.app.redirect_missing"));
         List<IComponent> body =
         [
-            new Card("banks.app.steps_title", new El(Tag.Ol, new El(Tag.Li, new T("banks.app.step1")), new El(Tag.Li, new T("banks.app.step2"), address), new El(Tag.Li, new T("banks.app.step3"))).Class("steps-text")),
+            new Card("banks.app.steps_title", new Muted(new T("banks.app.intro")), new El(Tag.Ol, new El(Tag.Li, new T("banks.app.step1")), new El(Tag.Li, new T("banks.app.step2"), address), new El(Tag.Li, new T("banks.app.step3"))).Class("steps-text")),
         ];
         body.Add(new Form("/settings/banks/profile", new FormGrid(
             new FormControl("appId", "banks.app.id", Form, maxLength: 100, start: _profile.AppId ?? "").Required().Autofocus().Raw(),

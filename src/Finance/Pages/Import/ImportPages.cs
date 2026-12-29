@@ -55,19 +55,23 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
     private string _resumeStep = ImportWizard.Review;
     private int _resumeAsked;
 
-    private Column<ImportRun>[] Columns =>
-    [
-        new("import.col.file", static (ref Html h, ImportRun r) => { h.Text(r.FileName); if (r.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } else if (r.State is "previewed" or "expired") { h.Text(" "); Badge.Write(ref h, r.State == "previewed" ? "import.state_open" : "import.state_expired", ""); } }) { Link = (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired" && r.UploadId is { } upload) h.SetUrl(Attr.Href, "/settings/import/", upload, "?back=" + Uri.EscapeDataString("/settings")); } },
-        // an open upload shows its time too, so two uploads of one file are told apart (on a phone as well)
-        new("import.col.when", static (ref Html h, ImportRun r) => { if (r.State is "previewed" or "expired") h.At(r.CreatedAt); else h.On(r.AppliedAt ?? r.CreatedAt); }),
-        // the second line: what the run did, and how many times the kept original of this file was applied (the former card "Gespeicherte Dateien" is folded in here)
-        new("import.col.counts", (ref Html h, ImportRun r) =>
+    /// <summary>A row of "Frühere Dateien": the file, when it came in and what it did, and what can be done with it behind one key, each with its word.</summary>
+    private PartRow Row(ImportRun r)
+    {
+        List<MenuItem> what = [];
+        if (r.AccountId is not null && !_runsOf.ContainsKey(r.Id) && r.State is "applied" or "rolled_back") what.Add(MenuItem.Link("menu.bookings", "/accounts/" + r.AccountId, Ic.List));
+        if (_runsOf.ContainsKey(r.Id) && r.UploadId is { } files) what.Add(MenuItem.Link("import.details", "/settings/import/files/" + files + "?back=" + Uri.EscapeDataString(_back), Ic.List));
+        // only a file whose original is still kept can be read again
+        if (KeptOf(r) is { } original) what.Add(MenuItem.Post("import.replay", "/settings/import/replay/" + original.Id, Ic.Refresh, false, ("do", "replay"), ("next", ImportAddress.To("/settings/import", _back))));
+        if (r.State == "applied" && !_runsOf.ContainsKey(r.Id)) what.AddRange([MenuItem.Separator(), MenuItem.Link("import.rollback", "/settings/import/runs/" + r.Id + "/rollback?back=" + Uri.EscapeDataString(_back), "undo", danger: true, dialog: true)]);
+        return new(PartRow.Tile("file", r.State == "rolled_back" ? 9 : 1), new Text(r.FileName), new Piece((ref Html h) =>
         {
-            var any = false;
-            if (r.State is "applied" or "rolled_back") { h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); any = true; }
-            if (KeptOf(r) is { } kept) { if (any) h.Text(" · "); h.T("import.kept_applied", ("n", kept.RunsApplied.ToString(CultureInfo.InvariantCulture))); }
-        }) { OwnLine = true },
-    ];
+            h.On(r.AppliedAt ?? r.CreatedAt);
+            if (r.State is "applied" or "rolled_back") { h.Text(" · "); h.T("import.run_counts", ("n", r.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Counts.Enriched.ToString(CultureInfo.InvariantCulture))); }
+            if (KeptOf(r) is { } kept) { h.Text(" · "); h.T("import.kept_applied", ("n", kept.RunsApplied.ToString(CultureInfo.InvariantCulture))); }
+            if (r.State == "rolled_back") { h.Text(" · "); h.T("import.rolled_back"); }
+        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.FileName } : new Text("")) { Edge = true };
+    }
 
     /// <summary>The kept original of the file a run came from (the same file name): its id is what "Neu einlesen" takes.</summary>
     private Finance.Sources.KeptFile? KeptOf(ImportRun r) => _kept.Where(k => k.Name == r.FileName).OrderByDescending(k => k.RunsApplied).ThenByDescending(k => k.ReceivedAt).FirstOrDefault();   // the same name kept more than once: the copy that was applied
@@ -144,15 +148,14 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
         if (_resume is { UploadId: { } upload } resume && _resumeDry is { } dry)
         {
             var counts = ImportWizard.Rows(dry.Counts);
-            page.Add(new Card("import.resume",
-                new RowList(new ListRow(new Lead(Ic.Archive, "f"), new Piece((ref Html h) => h.Text(resume.FileName)),
-                    new Piece((ref Html h) => { h.T("import.resume_meta", ("rows", Fmt.Number(ref h, counts, 0)), ("accounts", Fmt.Number(ref h, dry.Accounts.Count, 0))); h.Text(" · "); h.T("import.uploaded_at"); h.Text(" "); h.At(resume.CreatedAt); }))),
+            page.Add(new ResultPart("import.resume", new El(Tag.Div,
+                PartRow.Rows([new PartRow(PartRow.Tile("file", 1), new Text(resume.FileName),
+                    new Piece((ref Html h) => { h.T("import.resume_meta", ("rows", Fmt.Number(ref h, counts, 0)), ("accounts", Fmt.Number(ref h, dry.Accounts.Count, 0))); h.Text(" · "); h.T("import.uploaded_at"); h.Text(" "); h.At(resume.CreatedAt); }), new Text(""))]),
                 new Notice("accent", new Piece((ref Html h) => { h.T("import.resume_next"); h.Text(" "); h.T("import.next." + _resumeStep); h.Text("."); })),
-                new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + upload.ToString("D"), _back, ("step", _resumeStep)), "common.next", true) { IconName = Ic.Right }).Class("cluster").Class("end")));
+                new El(Tag.Div, new LinkButton(ImportAddress.To("/settings/import/" + upload.ToString("D"), _back, ("step", _resumeStep)), "common.next", true) { IconName = Ic.Right }).Class("cluster").Class("end")).Class("stack")));
         }
-        page.Add(new Card("import.new_file",
-            new Muted(new T("import.new_file_text")),
-            new FileDrop(ImportAddress.To("/settings/import", _back), "file") { HintKey = "import.formats", Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip,.pdf", TitleKey = "import.drop" }));
+        page.Add(new ResultPart("import.new_file",
+            new El(Tag.Div, new Muted(new T("import.new_file_text")), new FileDrop(ImportAddress.To("/settings/import", _back), "file") { Accept = ".csv,.txt,.sta,.mt940,.940,.camt,.xml,.xlsx,.xls,.zip,.pdf", TitleKey = "import.drop" }).Class("stack")));
         // "Frühere Dateien": only what was applied at least once (an applied or taken back run; a kept file that was applied). An upload that was never applied is not listed: the newest is "Weitermachen" above, the others are of no use
         string? c0 = _afterCursor;
         _runsOf.Clear();
@@ -162,19 +165,7 @@ public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, Rea
             shown = [.. shown, .. _kept.Where(k => k.RunsApplied > 0 && !shown.Any(r => r.FileName == k.Name)).Select(k => new ImportRun(k.Id, null, null, k.Format, k.Name, "kept", new ImportCounts(0, 0, 0, 0, 0, 0, new Dictionary<string, int>()), k.ReceivedAt, null))];
         if (shown.Length > 0 || _runs.Next is not null)
         {
-            page.Add(new Card("import.history", new Table<ImportRun>(shown, Columns, "import.history_empty")
-            {
-                LabelKey = "import.history",
-                Actions = (ref Html h, ImportRun r) =>
-                {
-                    if (r.State is "previewed" or "expired" && r.UploadId is { } upload) RowAction.Link(ref h, "/settings/import/", upload, "?back=" + Uri.EscapeDataString(_back), "import.continue", Ic.Edit);
-                    if (r.State is "previewed" or "expired" && KeptOf(r) is { } keptFile) RowAction.Post(ref h, "/settings/import/replay/", keptFile.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
-                    if (r.AccountId is not null && !_runsOf.ContainsKey(r.Id) && r.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", r.AccountId.Value, "", "menu.bookings", Ic.List);
-                    if (r.State is "applied" or "rolled_back" or "kept") RowAction.Post(ref h, "/settings/import/replay/", KeptOf(r)?.Id ?? r.Id, "", "import.replay", Ic.Refresh, RowKind.Quiet, "do", "replay", ImportAddress.To("/settings/import", _back));
-                    if (_runsOf.ContainsKey(r.Id) && r.UploadId is { } files) RowAction.Link(ref h, "/settings/import/files/", files, "?back=" + Uri.EscapeDataString(_back), "import.details", Ic.List);
-                    else if (r.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
-                },
-            }) { Flush = true });
+            page.Add(new ResultPart("import.history", PartRow.Rows(shown.Select(Row))) { Bare = true });
             page.Add(new Pager(_runs.Next is { } next ? ImportAddress.To("/settings/import", _back, ("after", next)) : null));
         }
     }
@@ -199,19 +190,19 @@ public sealed class ImportFilePage(ReadUploadRuns read) : Page
     {
         var back = ImportAddress.To("/settings/import", _back);
         page.Title("import.details_title").Back(back).Layout("narrow stack");
-        page.Add(new Card("import.details_runs", new Table<UploadRun>(_runs,
-        [
-            new("import.col.account", static (ref Html h, UploadRun r) => { h.Text(r.Account); if (r.Run.State == "rolled_back") { h.Text(" "); Badge.Write(ref h, "import.rolled_back", ""); } }),
-            new("import.col.counts", static (ref Html h, UploadRun r) => h.T("import.run_counts", ("n", r.Run.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Run.Counts.Enriched.ToString(CultureInfo.InvariantCulture)))) { OwnLine = true },
-        ], "import.history_empty")
+        page.Add(new ResultPart("import.details_runs", PartRow.Rows(_runs.Select(Row))) { Bare = true });
+    }
+
+    private PartRow Row(UploadRun r)
+    {
+        List<MenuItem> what = [];
+        if (r.Run.AccountId is not null && r.Run.State is "applied" or "rolled_back") what.Add(MenuItem.Link("menu.bookings", "/accounts/" + r.Run.AccountId, Ic.List));
+        if (r.Run.State == "applied") what.Add(MenuItem.Link("import.rollback", "/settings/import/runs/" + r.Run.Id + "/rollback?back=" + Uri.EscapeDataString(_back), "undo", danger: true, dialog: true));
+        return new(PartRow.Tile("bank", r.Run.State == "rolled_back" ? 9 : 5), new Text(r.Account), new Piece((ref Html h) =>
         {
-            LabelKey = "import.details_runs",
-            Actions = (ref Html h, UploadRun r) =>
-            {
-                if (r.Run.AccountId is { } account && r.Run.State is "applied" or "rolled_back") RowAction.Link(ref h, "/accounts/", account, "", "menu.bookings", Ic.List);
-                if (r.Run.State == "applied") RowAction.Link(ref h, "/settings/import/runs/", r.Run.Id, "/rollback?back=" + Uri.EscapeDataString(_back), "import.rollback", Ic.Refresh, RowKind.Danger);
-            },
-        }) { Flush = true });
+            h.T("import.run_counts", ("n", r.Run.Counts.New.ToString(CultureInfo.InvariantCulture)), ("e", r.Run.Counts.Enriched.ToString(CultureInfo.InvariantCulture)));
+            if (r.Run.State == "rolled_back") { h.Text(" · "); h.T("import.rolled_back"); }
+        }), what.Count > 0 ? new Menu("common.more_choices", [.. what]) { RowName = r.Account } : new Text("")) { Edge = true };
     }
 }
 

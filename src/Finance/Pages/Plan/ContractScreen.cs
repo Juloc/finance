@@ -23,7 +23,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
     public void Write(ref Html h)
     {
-        h.Use(ContractWords.Css);
+        h.Use(ContractWords.Css); h.Use(ResultPart.Css);
         h.Open(Tag.Div); h.Class("vc"u8);
         // the card "Kündigung" says the day to cancel by itself; what else needs an answer stands on top
         var asks = detail.Hints.Where(x => _row.CancelBy is null || !x.Key.EndsWith(":deadline", StringComparison.Ordinal)).ToList();

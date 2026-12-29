@@ -68,47 +68,35 @@ public sealed class SettingsBanksPage(ReadBanks read, SaveSettings save, VerifyB
 
     public override void Define(PageBody page)
     {
-        page.Title("banks.title").Sub("banks.sub").Back("/settings").Layout("narrow stack");
-        page.Add(new Card(null, new RowList(new ListRow(new Lead("bank"), new T("banks.yours"),
-            new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); }), new Piece((ref Html h) => Icon.WriteSmall(ref h, Ic.Right))) { Href = BankLinks.All })) { Flush = true });
-        page.Add(Application());
-        page.Add(new Card("banks.auto.title", new Form("/settings/banks",
+        var app = _view.Profile;
+        page.Title("banks.title").Sub("banks.sub").Back("/settings").Layout("stack");
+        page.Add(PartRow.Rows(
+        [
+            new PartRow(PartRow.Tile("bank", 5), new T("banks.yours"), new Piece((ref Html h) => { if (_view.Connections.Count > 0) h.Plural("banks.yours_count", _view.Connections.Count); else h.T("banks.empty.title"); h.Text(" · "); h.T("banks.yours_sub"); }), new Text("")) { Href = BankLinks.All },
+            new PartRow(PartRow.Tile(Ic.Key, 2), new T("banks.app.title"), new Piece((ref Html h) => Application(ref h, app)), new Text("")) { Href = _write ? "/settings/banks/profile" : null },
+        ], two: true));
+        if (app.Active == false) page.Add(new Notice("warn", new T("banks.app.inactive")));
+        page.Add(new Card(null, new Form("/settings/banks",
             new HiddenField("do", "auto"),
             new FormSwitch(BankSettings.AutoSync, "banks.auto.label", Form, _view.AutoSync, "banks.auto.hint"),
             new El(Tag.Div, new Button("common.save") { IconName = Ic.Check }).Class("cluster").Class("end")) { Id = "auto" }));
         if (_admin)
-            page.Add(new SettingsGroup("banks.set.title", InstanceFields, _instance, Form, "/settings/banks") { Id = "instance", SaveKey = "common.save" });
-        if (_write)
+            page.Add(new FoldCard("banks.set.title", new SettingsGroup("banks.set.title", InstanceFields, _instance, Form, "/settings/banks") { Id = "instance", SaveKey = "common.save", Card = false }) { Open = Form.WasPosted("instance") });
+        if (!_write) return;
+        List<IComponent> actions = [new LinkButton(app.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect", "banks.connect", ButtonKind.Primary) { IconName = Ic.Plus }];
+        if (_view.FintsOn) actions.Add(new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock });
+        if (app.AppId is not null)
         {
-            List<IComponent> actions = [];
-            if (_view.FintsOn) actions.Add(new LinkButton("/settings/banks/fints", "banks.fints_short", ButtonKind.Quiet) { IconName = Ic.Lock });
-            actions.Add(new LinkButton(_view.Profile.AppId is null ? "/settings/banks/profile" : "/settings/banks/connect", "banks.connect", ButtonKind.Primary) { IconName = Ic.Plus });
-            page.Add(new ActionBar(null, null, [.. actions]));
+            actions.Add(new PostButton("/settings/banks", "banks.app.verify") { Fields = [("do", "verify")], Mini = false, IconName = Ic.Refresh });
+            actions.Add(new LinkButton("/settings/banks/profile/delete", "banks.app.remove", ButtonKind.QuietDanger) { IconName = Ic.Trash, InMenu = true });
         }
+        page.Add(new ActionBar(null, null, [.. actions]) { Pill = true });
     }
 
-    /// <summary>The person's own application at Enable Banking: its id and environment, when it was checked, and what to do with it.</summary>
-    private Card Application()
+    /// <summary>The person's own application at Enable Banking in one line: its id and environment and when it was checked; a tap opens it.</summary>
+    private static void Application(ref Html h, ProfileView p)
     {
-        var p = _view.Profile;
-        var has = p.AppId is not null;
-        List<IComponent> body = [];
-        if (has)
-        {
-            body.Add(new RowList(new ListRow(new Lead(Ic.Key), new Text(p.AppId!), new Piece((ref Html h) => { h.T("banks.env." + p.Environment); h.Text(" · "); new SayAt("banks.app.checked", "ago", p.VerifiedAt ?? default).Write(ref h); }))));
-            if (p.Active == false) body.Add(new Notice("warn", new T("banks.app.inactive")));
-        }
-        else { body.Add(new Muted(new T("banks.app.none"))); body.Add(new Muted(new T("banks.app.intro"))); }
-        if (_write)
-        {
-            List<IComponent> actions = [new LinkButton("/settings/banks/profile", has ? "banks.app.change" : "banks.app.enter", ButtonKind.Tonal) { IconName = Ic.Key }];
-            if (has)
-            {
-                actions.Add(new PostButton("/settings/banks", "banks.app.verify") { Fields = [("do", "verify")], Mini = false, IconName = Ic.Refresh });
-                actions.Add(new LinkButton("/settings/banks/profile/delete", "banks.app.remove", ButtonKind.QuietDanger) { IconName = Ic.Trash });
-            }
-            body.Add(new El(Tag.Div, [.. actions]).Class("cluster").Class("end"));
-        }
-        return new Card("banks.app.title", new El(Tag.Div, [.. body]).Class("stack"));
+        if (p.AppId is null) { h.T("banks.app.none"); return; }
+        h.Text(p.AppId); h.Text(" · "); h.T("banks.env." + p.Environment); h.Text(" · "); new SayAt("banks.app.checked", "ago", p.VerifiedAt ?? default).Write(ref h);
     }
 }

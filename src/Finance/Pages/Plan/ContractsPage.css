@@ -162,11 +162,6 @@
 .vc-z b { font-size: 19px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vc-cols { display: grid; gap: var(--s5); align-items: start; grid-template-columns: minmax(0, 1fr); }
 .vc-col { display: grid; gap: var(--s5); min-width: 0; align-content: start; }
-.vc-part { display: grid; gap: var(--s2); min-width: 0; }
-.vc-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; padding-inline: var(--s5); color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
-.vc-title b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.vc-cancel, .vc-price { display: grid; gap: var(--s3); }
-.vc-cancel p, .vc-price p { margin: 0; }
 .vc-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); border-top: 1px solid var(--line); padding-top: var(--s3); }
 .vc-two > div { display: grid; }
 .vc-two b { font-size: 19px; font-variant-numeric: tabular-nums; }

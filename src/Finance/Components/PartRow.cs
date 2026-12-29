@@ -19,6 +19,12 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
     /// <summary>The figure says something else than a sum that counts: quieter.</summary>
     public bool Quiet { get; init; }
 
+    /// <summary>The end holds what can be done with the row (or nothing follows it), so it stands at the edge: no room is kept for the arrow of rows that open.</summary>
+    public bool Edge { get; init; }
+
+    /// <summary>The end holds keys with words: on a narrow window they stand under the name, over the whole width.</summary>
+    public bool Below { get; init; }
+
     /// <summary>From where to where the bar goes, in per cent of the scale, and its colour.</summary>
     public (double From, double To, int Cat)? Bar { get; init; }
 
@@ -33,12 +39,15 @@ internal sealed class PartRow(IComponent? lead, IComponent name, IComponent? sub
         h.Close(Tag.Div);
     }
 
+    /// <summary>The tray as a part of a page.</summary>
+    public static IComponent Rows(IEnumerable<IComponent> rows, bool two = false) => new Piece((ref Html h) => Tray(ref h, rows, two: two));
+
     public void Write(ref Html h)
     {
         h.Use(Css);
         var tag = Body is not null ? Tag.Summary : Href is not null ? Tag.A : Tag.Div;
         h.Open(Body is null ? Tag.Div : Tag.Details); h.Class("prw"u8); if (Body is not null && Open) h.Flag(Attr.Open);
-        h.Open(tag); h.Class("prw-head"u8); if (lead is null) h.Class("prw-plain"u8); if (Href is not null) h.Set(Attr.Href, Href);
+        h.Open(tag); h.Class("prw-head"u8); if (lead is null) h.Class("prw-plain"u8); if (Edge) h.Class("prw-keys"u8); if (Below) h.Class("prw-below"u8); if (Href is not null) h.Set(Attr.Href, Href);
         lead?.Write(ref h);
         h.Open(Tag.Span); h.Class("prw-name"u8);
         h.Open(Tag.B); name.Write(ref h); h.Close(Tag.B);

@@ -393,8 +393,17 @@ public sealed class LoanSchedulePage(ReadLoan read, ReadLoanSchedule schedule) :
         body.Add(new NumberTrio(
             new TrioItem(new Piece((ref Html w) => w.Text(PlanText.Whole(w, PlanText.Num(_plan.TotalInterest), l.Currency))), new T("loan.interest_total")),
             new TrioItem(new Text(_plan.PayoffOn is { } end ? end.ToString("MM.yyyy", CultureInfo.InvariantCulture) : "–"), new T("loan.end"))));
-        body.Add(new RowList(_plan.Years.Select(y => new ListRow(new Lead(Sym.Debt), new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
-            new Piece((ref Html w) => w.T("loan.year_line", ("interest", PlanText.Money(w, PlanText.Num(y.Interest), l.Currency)), ("principal", PlanText.Money(w, PlanText.Num(y.Principal), l.Currency)))), []))));
+        static string Whole(string amount) => amount.Replace(' ', '\u00a0');   // an amount and its sign stay in one line
+        // a year: how much of what is paid pays the debt back (the bar), and what is left of it at the end of the year
+        var left = _plan.Rows.GroupBy(r => r.Day.Year).ToDictionary(g => g.Key, g => PlanText.Num(g.Last().Remaining));
+        body.Add(PartRow.Rows(_plan.Years.Select(y =>
+        {
+            var (interest, principal) = (PlanText.Num(y.Interest), PlanText.Num(y.Principal));
+            return new PartRow(null, new Text(y.Year.ToString(CultureInfo.InvariantCulture)),
+                new Piece((ref Html w) => w.T("loan.year_line", ("interest", Whole(PlanText.Money(w, interest, l.Currency))), ("principal", Whole(PlanText.Money(w, principal, l.Currency))))),
+                new Piece((ref Html w) => w.T("booking.split_rest", ("amount", PlanText.Whole(w, left.GetValueOrDefault(y.Year), l.Currency)))))
+            { Bar = interest + principal > 0 ? (0, (double)(principal / (interest + principal) * 100), 2) : null, Edge = true };
+        }), two: true));
         page.Title("loan.schedule").AddDialog(new DialogCard("loan.schedule", "/wealth/loans/" + l.Id, [.. body], [], [new LinkButton("/wealth/loans/" + l.Id, "common.close", ButtonKind.Quiet) { IconName = Ic.X }], 'l'));
     }
 }
