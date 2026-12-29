@@ -92,7 +92,7 @@ public sealed class AskAnswers(BudgetStore budgets, ContractStore contracts, Sha
             var other = new OverviewMath(then.Months, math.Any ? currency : OverviewMath.MainCurrency(then));
             return answer with
             {
-                Currency = other.Currency, Figure = math.Total, Second = other.Total, SecondQuery = earlier, Months = [],
+                Currency = other.Currency, Figure = math.Any || other.Any ? math.Total : null, Second = other.Total, SecondQuery = earlier, Months = [],
                 Others = answer.Others + then.Months.Where(m => m.Currency != other.Currency).Sum(m => m.Count),
             };
         }

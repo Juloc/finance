@@ -15,20 +15,22 @@ namespace Finance.Pages;
 /// "Fragen" (PAGES.md): a person asks about their money in their own words and gets a figure the app worked out. The question goes by POST and never stands in an address; an answer is opened by the id of its question or by
 /// the key of a ready one, and is worked out anew every time. Three looks by <c>?look=</c>: <c>a</c> the field and one large answer, <c>b</c> a conversation, <c>c</c> the ready questions as tiles with their answers.
 /// </summary>
+// every answer shown (the ready ones too: one without a figure is not offered) takes one or two trips of its own, the loan payments one more; the conversation shows ten
 [Page("/ask", FinanzenHost.Perm.Read)]
-[Budget(Calls = 3, Trips = 20)]
+[Budget(Calls = 3, Trips = 40)]
 public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, AnswerAsk answer, ReadJob readJob) : Page
 {
-    /// <summary>The questions the conversation shows with their answers; earlier ones are rows above it.</summary>
-    public const int Talked = 5;
+    /// <summary>The questions the conversation shows with their answers.</summary>
+    public const int Talked = 10;
+
+    public const string Css = "p/AskPage.css";
 
     private AskState _state = null!;
     private string _look = "a";
     private bool _write;
     private (Guid Id, JobView? View)? _job;
-    private readonly List<Shown> _answers = [];
+    private readonly List<Shown> _talk = [], _ready = [];
     private Shown? _chosen;
-    private string? _chosenKey;
 
     /// <summary>One question with its answer: of the person (<see cref="Entry"/>) or ready (<see cref="Ready"/>).</summary>
     internal sealed record Shown(string? Entry, string? Ready, string? Question, AskAnswer Answer);
@@ -38,6 +40,18 @@ public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, An
         string?[] parts = [look == "a" ? null : "look=" + look, entry is null ? null : "q=" + Uri.EscapeDataString(entry), ready is null ? null : "ready=" + Uri.EscapeDataString(ready), job is { } j ? "job=" + j.ToString("D") : null];
         return parts.All(p => p is null) ? "/ask" : "/ask?" + string.Join('&', parts.Where(p => p is not null));
     }
+
+    /// <summary>The sign and colour of a ready question; a question of the person's own has the spark.</summary>
+    internal static (string Icon, int Cat) Sign(string? ready) => ready switch
+    {
+        "largest" => ("trend-up", 0),
+        "compare" => (Sym.Arrows, 1),
+        "groceries" => ("cart", 2),
+        "contracts" => ("repeat", 3),
+        "salary" => (Sym.Briefcase, 4),
+        "year" => (Ic.Calendar, 5),
+        _ => (Ic.Spark, 6),
+    };
 
     public override async ValueTask Load(PageContext c)
     {
@@ -53,36 +67,49 @@ public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, An
         if (!state.Ok) { c.Fail(state.Error!); return; }
         _state = state.Value;
 
-        var chosen = c.Query("q") is { } id && _state.History.Find(id) is { } entry ? (Entry: entry.Id, Ready: (string?)null, Question: (string?)entry.Question, entry.Plan)
-            : c.Query("ready") is { } key && _state.Ready.FirstOrDefault(x => x.Key == key) is { } ready ? (Entry: (string?)null, Ready: (string?)ready.Key, Question: (string?)null, ready.Plan)
-            : ((string? Entry, string? Ready, string? Question, AskPlan Plan)?)null;
-        List<(string? Entry, string? Ready, string? Question, AskPlan Plan)> wanted = [];
+        List<(string? Entry, string? Ready, string? Question, AskPlan Plan)> wanted = [.. _state.Ready.Select(x => ((string?)null, (string?)x.Key, (string?)null, x.Plan))];
+        var readyCount = wanted.Count;
         if (_look == "b") wanted.AddRange(_state.History.Entries.Take(Talked).Reverse().Select(e => ((string?)e.Id, (string?)null, (string?)e.Question, e.Plan)));
-        if (_look == "c") wanted.AddRange(_state.Ready.Select(x => ((string?)null, (string?)x.Key, (string?)null, x.Plan)));
-        _chosenKey = chosen is { } one ? one.Entry ?? one.Ready : null;
-        // in the conversation a chosen one that stands there already is not said twice
-        if (chosen is { } want && !(_look == "b" && wanted.Any(w => w.Entry is not null && w.Entry == want.Entry))) wanted.Add(want);
-        if (wanted.Count == 0) return;
+        var chosen = -1;
+        if (c.Query("q") is { } id && _state.History.Find(id) is { } entry)
+        {
+            chosen = wanted.FindIndex(w => w.Entry == entry.Id);
+            if (chosen < 0) { chosen = wanted.Count; wanted.Add((entry.Id, null, entry.Question, entry.Plan)); }
+        }
+        else if (c.Query("ready") is { } key) chosen = wanted.FindIndex(w => w.Ready == key);
         var answers = await c.Run(answer, new AskPlans([.. wanted.Select(w => w.Plan)]));
         if (!answers.Ok) { c.Fail(answers.Error!); return; }
-        _answers.AddRange(wanted.Select((w, i) => new Shown(w.Entry, w.Ready, w.Question, answers.Value[i])));
-        _chosen = chosen is null || _look == "b" ? null : _answers[^1];
+        var all = wanted.Select((w, i) => new Shown(w.Entry, w.Ready, w.Question, answers.Value[i])).ToList();
+        // a ready question without a figure is not offered
+        _ready.AddRange(all.Take(readyCount).Where(a => a.Answer.Figure is not null));
+        _chosen = chosen < 0 ? null : all[chosen];
+        if (_look != "b") return;
+        _talk.AddRange(all.Skip(readyCount));
+        // a ready one that was tapped is the newest turn of the conversation
+        if (chosen >= 0 && chosen < readyCount) _talk.Add(all[chosen]);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        _look = c.Query("look") is "b" or "c" ? c.Query("look")! : "a";
         var here = Href(_look);
+        if (c.Query("undo") is not null)
+        {
+            var undone = await c.Run(forget, new AskForget(null, Undo: true));
+            return undone.Ok ? PageResult.Redirect(here, "ask.restored") : PageResult.Fail(undone.Error!);
+        }
+        var undo = new HintAction(here + (here.Contains('?') ? "&" : "?") + "undo=1", "common.undo", Post: true);
         switch (form.Get("do"))
         {
             case "forget":
             {
                 var done = await c.Run(forget, new AskForget(form.Get("id")));
-                return done.Ok ? PageResult.Redirect(here, "ask.forgotten") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, "ask.forgotten", action: undo) : PageResult.Fail(done.Error!);
             }
             case "forgetall":
             {
                 var done = await c.Run(forget, new AskForget(null));
-                return done.Ok ? PageResult.Redirect(here, "ask.forgotten_all") : PageResult.Fail(done.Error!);
+                return done.Ok ? PageResult.Redirect(here, "ask.forgotten_all", action: undo) : PageResult.Fail(done.Error!);
             }
         }
         var started = await c.Run(start, new AskQuestion(form.Get("question")));
@@ -95,9 +122,7 @@ public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, An
     {
         page.Title("ask.title").Back("/analysis").Layout("stack");
         var field = new Form(Href(_look), new FormControl("question", "ask.field", Form, maxLength: AskPrompt.MaxQuestion).LabelHidden("ask.placeholder").Hints("off"),
-            new Button("ask.send", ButtonKind.Primary) { IconName = Ic.Right });
-        var earlier = _state.History.Entries;
-        if (_write && earlier.Count > 0) page.Add(new ActionBar(null, null, new PostButton(Href(_look), "ask.forget_all") { IconName = Ic.Trash, Kind = ButtonKind.QuietDanger, Fields = [("do", "forgetall")] }));
+            new Button("ask.send", ButtonKind.Primary) { IconName = Ic.Right }) { Layout = "line" };
         var running = _job is { } j ? JobAddress.Region(j.Id, j.View, Href(_look), Href(_look)) : null;
         if (_look == "b") Conversation(page, field, running);
         else
@@ -106,19 +131,18 @@ public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, An
             AiLine(page);
             if (running is not null) page.Add(running);
             if (_chosen is { } chosen) page.Add(new AskResult(chosen, "ask-chosen"));
-            if (_look == "c") page.Add(new AskTiles(_look, _answers.Where(a => a.Ready is not null).Take(_state.Ready.Count).ToList()));
-            else page.Add(Ready());
-            if (earlier.Count > 0) { page.Add(new BlockTitle(new T("ask.earlier"))); page.Add(Rows(earlier)); }
+            if (_look == "c") page.Add(new AskTiles(_look, _ready));
+            else if (_ready.Count > 0) page.Add(ReadyRows());
+            Earlier(page);
         }
     }
 
     private void Conversation(PageBody page, Form field, IComponent? running)
     {
-        var older = _state.History.Entries.Skip(Talked).ToList();
-        if (older.Count > 0) { page.Add(new BlockTitle(new T("ask.earlier"))); page.Add(Rows(older)); }
-        for (var i = 0; i < _answers.Count; i++) page.Add(new AskResult(_answers[i], "ask-" + i.ToString(CultureInfo.InvariantCulture)) { Key = _write && _answers[i].Entry is { } id ? Forget(id) : null });
+        if (_write && _state.History.Entries.Count > 0) page.Add(new Piece((ref Html h) => { h.Use(Css); h.Open(Tag.Div); h.Class("ask-clear"u8); ForgetAll().Write(ref h); h.Close(Tag.Div); }));
+        for (var i = 0; i < _talk.Count; i++) page.Add(new AskTurn(_talk[i], _write && _talk[i].Entry is { } id ? Forget(id) : null));
         if (running is not null) page.Add(running);
-        page.Add(Ready());
+        if (_ready.Count > 0) page.Add(ReadyChips());
         AiLine(page);
         if (_write) page.Add(field);
     }
@@ -128,15 +152,51 @@ public sealed class AskPage(ReadAsk read, AskInWords start, ForgetAsk forget, An
         if (!_state.Ai) page.Add(new RowList(new ListRow(new Avatar("") { IconName = Ic.Spark, Square = true }, new T("ask.no_ai"), new T("ask.no_ai_sub")) { Href = AiCard.Address + "?next=" + Uri.EscapeDataString(Href(_look)) }) { Variant = ListVariant.Tray });
     }
 
-    private RowList Ready() => new([.. _state.Ready.Select(r => (IComponent)new ListRow(new Avatar("") { IconName = Ic.Spark, Square = true }, new T("ask.ready." + r.Key), null) { Href = Href(_look, ready: r.Key), Current = r.Key == _chosenKey })]) { Variant = ListVariant.Tray, Two = true };
+    private Chips ReadyChips() => new("ask.ready_label", [.. _ready.Select(r => new Chip(Href(_look, ready: r.Ready), "ask.ready." + r.Ready, r.Ready == _chosen?.Ready, IconName: Sign(r.Ready).Icon, Cat: Sign(r.Ready).Cat))]) { Wrap = true };
 
-    private IComponent Forget(string id) => new PostButton(Href(_look), "ask.forget") { IconName = Ic.Trash, Kind = ButtonKind.Quiet, Mini = true, Fields = [("do", "forget"), ("id", id)] };
-
-    private RowList Rows(IEnumerable<AskEntry> entries) => new([.. entries.Select(e =>
+    /// <summary>The ready questions as rows; with an answer shown they fold away behind one row.</summary>
+    private RowList ReadyRows()
     {
-        IComponent open = new LinkButton(Href(_look, e.Id), "ask.open", ButtonKind.Tonal) { IconName = Ic.Right };
-        return (IComponent)new ListRow(null, new Text(e.Question), null, new RowEnd(_write ? [open, Forget(e.Id)] : [open])) { Current = e.Id == _chosenKey };
-    })]) { Variant = ListVariant.Tray };
+        if (_chosen is not null)
+            return new RowList(new ListRow(new Avatar("") { IconName = Ic.Spark, Square = true }, new T("ask.ready_label"), null) { Fold = [ReadyChips()] }) { Variant = ListVariant.Tray };
+        return new([.. _ready.Select(r => (IComponent)new ListRow(new Avatar("") { IconName = Sign(r.Ready).Icon, Cat = Sign(r.Ready).Cat, Square = true }, new T("ask.ready." + r.Ready), null) { Href = Href(_look, ready: r.Ready) })]) { Variant = ListVariant.Tray, Two = true };
+    }
+
+    private void Earlier(PageBody page)
+    {
+        var entries = _state.History.Entries;
+        if (entries.Count == 0) return;
+        page.Add(new Piece((ref Html h) =>
+        {
+            h.Use(Css);
+            h.Open(Tag.Div); h.Class("card-head"u8);
+            new BlockTitle(new T("ask.earlier")).Write(ref h);
+            if (_write) { h.Open(Tag.Div); h.Class("ask-end"u8); ForgetAll().Write(ref h); h.Close(Tag.Div); }
+            h.Close(Tag.Div);
+        }));
+        page.Add(new RowList([.. entries.Select(e => (IComponent)new AskPast(Href(_look, e.Id), e, e.Id == _chosen?.Entry, _write ? Forget(e.Id) : null))]) { Variant = ListVariant.Tray });
+    }
+
+    private PostButton ForgetAll() => new(Href(_look), "ask.forget_all") { IconName = Ic.Trash, Kind = ButtonKind.Quiet, Mini = true, Fields = [("do", "forgetall")] };
+
+    private PostButton Forget(string id) => new(Href(_look), "ask.forget") { IconName = Ic.X, IconOnly = true, Kind = ButtonKind.Quiet, Mini = true, Fields = [("do", "forget"), ("id", id)] };
+}
+
+/// <summary>An earlier question: the whole row opens it (the link lies over the row), the small key at its end removes it. A base row cannot hold a key inside its link.</summary>
+internal sealed class AskPast(string href, AskEntry entry, bool current, IComponent? remove) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Use(AskPage.Css);
+        h.Open(Tag.Li);
+        h.Open(Tag.Div); h.Class("row"u8); h.Class("ask-past"u8);
+        h.Open(Tag.Div); h.Class("g"u8);
+        h.Open(Tag.A); h.Class("rn"u8); h.Class("ask-open"u8); h.Set(Attr.Href, href); if (current) h.Set(Attr.AriaCurrent, "true"); h.Text(entry.Question); h.Close(Tag.A);
+        h.Close(Tag.Div);
+        if (remove is not null) { h.Open(Tag.Div); h.Class("ask-end"u8); remove.Write(ref h); h.Close(Tag.Div); }
+        h.Close(Tag.Div);
+        h.Close(Tag.Li);
+    }
 }
 
 /// <summary>What an answer says in words: what was understood and the figure.</summary>
@@ -168,47 +228,118 @@ internal static class AskWords
         return string.Join(" · ", parts);
     }
 
-    public static string Figure(in Html h, AskAnswer a) => a.Figure is { } f ? PlanText.Money(h, f, a.Currency) : "–";
+    /// <summary>A sum of spending says "Ausgaben" in words and has no minus; a single booking keeps its sign.</summary>
+    public static decimal Spent(AskAnswer a, decimal sum) => a.Plan.Direction == "out" && a.Plan.Kind is AskPlan.Sum or AskPlan.AverageMonth or AskPlan.Compare ? -sum : sum;
 
-    public static string Earlier(in Html h, AskAnswer a) => PlanText.Money(h, a.Second, a.Currency);
+    public static string Money(in Html h, AskAnswer a, decimal sum) => PlanText.Money(h, Spent(a, sum), a.Currency);
+
+    public static string Figure(in Html h, AskAnswer a) => a.Figure is { } f ? Money(h, a, f) : "–";
+
+    /// <summary>Who and when a single booking was, and what a loan payment leaves out.</summary>
+    public static string Who(in Html h, AskBooking x)
+    {
+        var text = x.Who + (x.Day is { } day ? " · " + PlanText.Day(day) : "");
+        return x.Repaid is { } repaid ? text + " · " + h.Plain("booking.repaid").Replace("{principal}", PlanText.Money(h, repaid, x.Currency), StringComparison.Ordinal) : text;
+    }
+
+    public static string Count(in Html h, string key, int n) => h.Plain(key + (n == 1 ? ".one" : ".other")).Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    public static bool Unanswered(AskAnswer a) => a.Plan.Kind == AskPlan.Nothing || a.Gone;
 }
 
-/// <summary>One answer as a large result: the figure, what was understood, its months, the bookings and the way to all of them.</summary>
+/// <summary>One turn of the conversation: the question at the right, under it at the left the answer in one sentence, what was understood and the way to its bookings.</summary>
+internal sealed class AskTurn(AskPage.Shown shown, IComponent? remove) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        h.Use(AskPage.Css);
+        var a = shown.Answer;
+        h.Open(Tag.Div); h.Class("ask-turn"u8);
+        h.Open(Tag.P); h.Class("card"u8); h.Class("pad"u8); h.Class("ask-said"u8);
+        if (shown.Question is { } question) h.Text(question); else h.T("ask.ready." + shown.Ready);
+        h.Close(Tag.P);
+        h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8); h.Class("ask-reply"u8);
+        if (AskWords.Unanswered(a)) { h.Open(Tag.P); h.T(a.Gone ? "ask.gone" : "ask.cannot"); h.Close(Tag.P); }
+        else
+        {
+            Sentence(ref h, a);
+            new Muted(new Text(AskWords.Understood(h, a))).Write(ref h);
+        }
+        h.Open(Tag.Div); h.Class("ask-ways"u8);
+        if (!AskWords.Unanswered(a))
+        {
+            if (a.Plan.Kind == AskPlan.Contracts) new LinkButton("/contracts", "ask.to_contracts", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
+            if (a.Query is { } query) new LinkButton(BookingsAddress.Href("/overview", query), "ask.all", ButtonKind.Quiet) { IconName = Ic.Right }.Write(ref h);
+        }
+        if (remove is not null) { h.Open(Tag.Div); h.Class("ask-end"u8); remove.Write(ref h); h.Close(Tag.Div); }
+        h.Close(Tag.Div);
+        h.Close(Tag.Section);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>One sentence; the figure stands bold where the text has <c>{figure}</c>.</summary>
+    private static void Sentence(ref Html h, AskAnswer a)
+    {
+        h.Open(Tag.P);
+        if (a.Figure is null) h.T("ask.nothing");
+        else
+        {
+            var text = h.Plain("ask.say." + a.Plan.Kind);
+            if (a.Plan.Kind is AskPlan.Largest or AskPlan.Latest) text = text.Replace("{who}", AskWords.Who(h, a.Bookings[0]), StringComparison.Ordinal);
+            if (a.Plan.Kind == AskPlan.Compare) text = text.Replace("{before}", AskWords.Money(h, a, a.Second), StringComparison.Ordinal);
+            var at = text.IndexOf("{figure}", StringComparison.Ordinal);
+            h.Text(text[..at]);
+            h.Open(Tag.B); h.Text(AskWords.Figure(h, a)); h.Close(Tag.B);
+            h.Text(text[(at + "{figure}".Length)..]);
+        }
+        h.Close(Tag.P);
+    }
+}
+
+/// <summary>One answer as a large result: the question, what was understood and the figure; under it the months beside the bookings, with the way to all of them.</summary>
 internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
 {
-    /// <summary>A key under the answer (forget this question).</summary>
-    public IComponent? Key { get; init; }
-
     public void Write(ref Html h)
     {
         var a = shown.Answer;
         var question = shown.Question ?? h.Plain("ask.ready." + shown.Ready);
-        var sign = new Avatar("") { IconName = Ic.Spark, Square = true };
-        if (a.Plan.Kind == AskPlan.Nothing || a.Gone)
+        var (icon, cat) = AskPage.Sign(shown.Ready);
+        if (AskWords.Unanswered(a))
         {
-            new RowList(new ListRow(sign, new Text(question), new T(a.Gone ? "ask.gone" : "ask.cannot"), Key is null ? [] : [new RowEnd(Key)])) { Variant = ListVariant.Tray }.Write(ref h);
+            new RowList(new ListRow(new Avatar("") { IconName = icon, Cat = cat, Square = true }, new Text(question), new T(a.Gone ? "ask.gone" : "ask.cannot"))) { Variant = ListVariant.Tray }.Write(ref h);
             return;
         }
-        var facts = new List<IComponent>();
-        var links = new List<IComponent>();
-        if (a.Months.Count > 0) facts.Add(new ResultPart("ask.months", Columns(h, a)));
+        var left = new List<IComponent>();
+        var right = new List<IComponent>();
+        if (a.Months.Count > 0) left.Add(new ResultPart("ask.months", Columns(h, a)));
         if (a.Contracts.Count > 1)
         {
             var other = new List<(string, IComponent?)>();
             foreach (var s in a.Contracts.Skip(1)) other.Add(("ask.per_month", new Text(PlanText.Money(h, PlanText.Num(s.PerMonth), s.Currency))));
-            facts.Add(new ResultPart("ask.currencies", new ResultFacts(other)));
+            left.Add(new ResultPart("ask.currencies", new ResultFacts(other)));
         }
-        if (a.Bookings.Count > 0)
+        var rows = new List<ResultRow>();
+        foreach (var x in a.Bookings) rows.Add(new ResultRow(null, new Text(x.Who), When(h, x), new Text(PlanText.Money(h, x.Amount, x.Currency)), "/bookings/" + x.Id.ToString("D")));
+        // the ways to all of them are the last rows
+        static ResultRow Way(string href, string key) => new(null, new T(key), null, null, href);
+        if (a.Plan.Kind == AskPlan.Contracts) rows.Add(Way("/contracts", "ask.to_contracts"));
+        if (a.Query is { } query) rows.Add(Way(BookingsAddress.Href("/overview", query), "ask.all"));
+        if (a.SecondQuery is { } second) rows.Add(Way(BookingsAddress.Href("/overview", second), "ask.all_before"));
+        if (a.Bookings.Count > 0) right.Add(new ResultPart(a.Plan.Kind == AskPlan.Largest ? "ask.bookings.largest" : "ask.bookings", new ResultRows(rows)) { Bare = true });
+        else right.Add(new ResultRows(rows));
+
+        var label = "ask.figure." + a.Plan.Kind;
+        var figure = AskWords.Figure(h, a);
+        var under = Under(h, a);
+        var head = new Piece((ref Html w) =>
         {
-            var rows = new List<ResultRow>();
-            foreach (var x in a.Bookings) rows.Add(new ResultRow(null, new Text(x.Who), When(h, x), new Text(PlanText.Money(h, x.Amount, x.Currency)), "/bookings/" + x.Id.ToString("D")));
-            facts.Add(new ResultPart(a.Plan.Kind == AskPlan.Largest ? "ask.bookings.largest" : "ask.bookings", new ResultRows(rows)) { Bare = true });
-        }
-        if (a.Plan.Kind == AskPlan.Contracts) links.Add(new LinkButton("/contracts", "ask.to_contracts", ButtonKind.Quiet) { IconName = Ic.Right });
-        if (a.Query is { } query) links.Add(new LinkButton(BookingsAddress.Href("/overview", query), "ask.all", ButtonKind.Quiet) { IconName = Ic.Right });
-        if (a.SecondQuery is { } second) links.Add(new LinkButton(BookingsAddress.Href("/overview", second), "ask.all_before", ButtonKind.Quiet) { IconName = Ic.Right });
-        if (Key is not null) links.Add(Key);
-        new ResultScreen(new ResultHead(sign, question, new Text(AskWords.Understood(h, a)), Figures(h, a)), [.. facts], [.. links]).Write(ref h);
+            w.Open(Tag.Section); w.Class("card"u8); w.Class("pad"u8); w.Class("stack"u8);
+            w.Open(Tag.H2); w.Text(question); w.Close(Tag.H2);
+            new Muted(new Text(AskWords.Understood(w, a))).Write(ref w);
+            new FigureHead(icon, cat, w.Plain(label), figure, under).Write(ref w);
+            w.Close(Tag.Section);
+        });
+        new ResultScreen(head, [.. left], [.. right]).Write(ref h);
         if (a.Others > 0)
         {
             var others = (int)Math.Min(a.Others, int.MaxValue);
@@ -224,27 +355,25 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
         return new Text(day.Length == 0 ? why : day + " · " + why);
     }
 
-    private static ResultFigure[] Figures(in Html h, AskAnswer a)
+    /// <summary>The words under the figure.</summary>
+    private static string Under(in Html h, AskAnswer a)
     {
-        static IComponent Say(string text) => new Text(text);
-        var label = "ask.figure." + a.Plan.Kind;
-        if (a.Figure is null) return [new(label, Say("–"), new T("ask.nothing"))];
-        var figure = Say(AskWords.Figure(h, a));
+        if (a.Figure is null) return h.Plain("ask.nothing");
         var count = (int)Math.Min(a.Count, int.MaxValue);
         switch (a.Plan.Kind)
         {
             case AskPlan.Compare:
-                var more = Math.Abs(a.Figure.Value) - Math.Abs(a.Second);
-                return [new(label, figure), new("ask.figure.before", Say(AskWords.Earlier(h, a))), new(more > 0 ? "ask.figure.more" : "ask.figure.less", Say(PlanText.Money(h, Math.Abs(more), a.Currency)))];
+                var more = AskWords.Spent(a, a.Figure.Value) - AskWords.Spent(a, a.Second);
+                return h.Plain("ask.before").Replace("{amount}", AskWords.Money(h, a, a.Second), StringComparison.Ordinal) + " · "
+                    + h.Plain(more > 0 ? "ask.more_by" : "ask.less_by").Replace("{amount}", PlanText.Money(h, Math.Abs(more), a.Currency), StringComparison.Ordinal);
             case AskPlan.AverageMonth:
-                return [new(label, figure, Say(h.Plain("ask.average_of").Replace("{total}", PlanText.Money(h, a.Total, a.Currency), StringComparison.Ordinal).Replace("{n}", a.Span.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)))];
+                return h.Plain("ask.average_of").Replace("{total}", AskWords.Money(h, a, a.Total), StringComparison.Ordinal).Replace("{n}", a.Span.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             case AskPlan.Largest or AskPlan.Latest:
-                var first = a.Bookings[0];
-                return [new(label, figure, Say(first.Who + (first.Day is { } day ? " · " + PlanText.Day(day) : "")))];
+                return AskWords.Who(h, a.Bookings[0]);
             case AskPlan.Contracts:
-                return [new(label, figure, new Piece((ref Html w) => w.Plural("ask.contracts", count)))];
+                return AskWords.Count(h, "ask.contracts", count);
             default:
-                return [new(label, figure, new Piece((ref Html w) => w.Plural("analysis.bookings", count)))];
+                return AskWords.Count(h, "analysis.bookings", count);
         }
     }
 
@@ -262,7 +391,7 @@ internal sealed class AskResult(AskPage.Shown shown, string id) : IComponent
     }
 }
 
-/// <summary>The ready questions as tiles, each with its answer; a tile opens the large result.</summary>
+/// <summary>The ready questions as tiles, each with its figure and one line that says something more; a tile opens the large result.</summary>
 internal sealed class AskTiles(string look, IReadOnlyList<AskPage.Shown> shown) : IComponent
 {
     public void Write(ref Html h)
@@ -270,11 +399,31 @@ internal sealed class AskTiles(string look, IReadOnlyList<AskPage.Shown> shown) 
         var tiles = new List<FigureTile>();
         foreach (var s in shown)
         {
-            var sub = s.Answer.Plan.Kind == AskPlan.Compare
-                ? h.Plain("ask.before").Replace("{amount}", AskWords.Earlier(h, s.Answer), StringComparison.Ordinal)
-                : AskWords.Understood(h, s.Answer);
-            tiles.Add(new FigureTile(Ic.Spark, tiles.Count % 8 + 1, h.Plain("ask.ready." + s.Ready), AskWords.Figure(h, s.Answer), sub, AskPage.Href(look, ready: s.Ready)));
+            var a = s.Answer;
+            var (icon, cat) = AskPage.Sign(s.Ready);
+            var (line, tone, arrow) = Line(h, a);
+            tiles.Add(new FigureTile(icon, cat, h.Plain("ask.ready." + s.Ready), AskWords.Figure(h, a), line, AskPage.Href(look, ready: s.Ready)) { Tone = tone, Arrow = arrow });
         }
         foreach (var row in tiles.Chunk(3)) new FigureTiles(row).Write(ref h);
+    }
+
+    private static (string Line, string Tone, int Arrow) Line(in Html h, AskAnswer a)
+    {
+        switch (a.Plan.Kind)
+        {
+            case AskPlan.Largest or AskPlan.Latest:
+                return (AskWords.Who(h, a.Bookings[0]), "", 0);
+            case AskPlan.Compare:
+                var more = AskWords.Spent(a, a.Figure!.Value) - AskWords.Spent(a, a.Second);
+                var before = h.Plain("ask.tile.before").Replace("{day}", AnalysisWords.Day(h, a.Plan.CompareTo!.Value), StringComparison.Ordinal)
+                    .Replace("{amount}", PlanText.Whole(h.Texts.Language, AskWords.Spent(a, a.Second), a.Currency), StringComparison.Ordinal);
+                return (before, more > 0 ? "danger" : more < 0 ? "ok" : "", Math.Sign(more));
+            case AskPlan.AverageMonth:
+                return (AskWords.Count(h, "ask.tile.average", a.Span), "", 0);
+            case AskPlan.Contracts:
+                return (AskWords.Count(h, "ask.contracts", (int)Math.Min(a.Count, int.MaxValue)), "", 0);
+            default:
+                return (h.Plain("ask.tile.year"), "", 0);
+        }
     }
 }

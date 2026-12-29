@@ -154,7 +154,8 @@ public partial class AskTests(FinanceApp app) : IClassFixture<FinanceApp>
         {
             var html = await HtmlAsync(p, "/ask?q=" + await AskAsync(p, question, answer, sent));
             var list = await HtmlAsync(p, Listed().Match(html).Groups[1].Value);
-            Assert.Contains(Euro(figure), html);
+            // the answer says "Ausgaben" in words and has no minus; the page of the bookings keeps it
+            Assert.Contains(">" + Euro(Math.Abs(figure)), html);
             Assert.Contains(Euro(figure), list);
             Assert.DoesNotContain("999,00", html);
         }
@@ -170,11 +171,11 @@ public partial class AskTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains(Euro(-12.30m), latest);
         // the average is over the months since the first such booking, the comparison has both periods, the contracts are those of Verträge
         var average = await HtmlAsync(p, "/ask?q=" + await AskAsync(p, "im Schnitt", """{"kind":"average_month","direction":"out","categories":[#food.groceries]}"""));
-        Assert.Contains(Euro(-60.50m), average);
+        Assert.Contains(">" + Euro(60.50m), average);
         Assert.Contains("in Monaten:", average);
         var compared = await HtmlAsync(p, "/ask?q=" + await AskAsync(p, "im Vergleich", $$"""{"kind":"compare","direction":"out","from":"{{Day(10)}}","to":"{{Day(0)}}","compareFrom":"{{Day(50)}}","compareTo":"{{Day(30)}}"}"""));
-        Assert.Contains(Euro(-17.30m), compared);
-        Assert.Contains(Euro(-50.20m), compared);
+        Assert.Contains(">" + Euro(17.30m), compared);
+        Assert.Contains("davor " + Euro(50.20m), compared);
         await p.OkAsync(p.Post("/api/contracts", new { name = "Verein Beispiel", amount = 29.9m, currency = "EUR", cycle = "monthly", anchorOn = Day(3) }));
         Assert.Contains("29,90", await HtmlAsync(p, "/ask?ready=contracts"));
         foreach (var look in new[] { "a", "b", "c" }) Assert.Contains("Ausgaben diesen Monat", await HtmlAsync(p, "/ask?look=" + look));
@@ -220,5 +221,57 @@ public partial class AskTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("delete from user_settings where user_id = $1 and key = $2", None, p.Id, AskHistory.Key);
         await app.ApplyAsync(p, zip);
         Assert.Contains("Wie viel insgesamt?", await HtmlAsync(p, "/ask"));
+    }
+
+    [Fact]
+    public async Task A_removal_can_be_taken_back_until_a_new_question_is_asked()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, stranger) = (await PersonAsync(), await PersonAsync());
+        await AskAsync(p, "Erste Frage", """{"kind":"sum","direction":"out"}""");
+        var second = await AskAsync(p, "Zweite Frage", """{"kind":"sum","direction":"out"}""");
+        async Task<int[]> PlacesAsync()
+        {
+            var html = await HtmlAsync(p, "/ask");
+            return [html.IndexOf("Zweite Frage", StringComparison.Ordinal), html.IndexOf("Erste Frage", StringComparison.Ordinal)];
+        }
+
+        await PostAsync(p, "/ask", ("do", "forget"), ("id", second));
+        Assert.Equal(-1, (await PlacesAsync())[0]);
+        // somebody else's undo brings nothing of mine back
+        await PostAsync(stranger, "/ask?undo=1");
+        Assert.DoesNotContain("Zweite Frage", await HtmlAsync(stranger, "/ask"));
+        Assert.Equal((HttpStatusCode.SeeOther, "/ask"), await PostAsync(p, "/ask?undo=1"));
+        var back = await PlacesAsync();
+        Assert.True(back[0] >= 0 && back[0] < back[1], "the newest stands first again");
+
+        await PostAsync(p, "/ask?look=b", ("do", "forgetall"));
+        Assert.Equal(new[] { -1, -1 }, await PlacesAsync());
+        Assert.Equal((HttpStatusCode.SeeOther, "/ask?look=b"), await PostAsync(p, "/ask?look=b&undo=1"));
+        Assert.True((await PlacesAsync()).All(at => at >= 0));
+
+        await PostAsync(p, "/ask", ("do", "forgetall"));
+        await AskAsync(p, "Dritte Frage", """{"kind":"sum","direction":"out"}""");
+        await PostAsync(p, "/ask?undo=1");
+        Assert.Equal(new[] { -1, -1 }, await PlacesAsync());
+    }
+
+    [Fact]
+    public async Task A_ready_question_without_a_figure_is_not_offered()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        string[] ready = ["Teuerste Buchung diesen Monat", "Ausgaben diesen Monat gegen letzten", "Lebensmittel im Monat im Schnitt", "Verträge im Monat", "Letztes Gehalt", "Ausgaben dieses Jahr"];
+        foreach (var look in new[] { "a", "b", "c" })
+        {
+            var empty = await HtmlAsync(p, "/ask?look=" + look);
+            foreach (var question in ready) Assert.DoesNotContain(question, empty);
+        }
+        await p.BookingAsync(account, Day(0), -41.17m, "Hofladen Beispiel");
+        var page = await HtmlAsync(p, "/ask");
+        Assert.Contains("Teuerste Buchung diesen Monat", page);
+        Assert.DoesNotContain("Letztes Gehalt", page);
+        Assert.DoesNotContain("Verträge im Monat", page);
     }
 }

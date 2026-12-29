@@ -137,6 +137,7 @@ internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayC
         List(ref h, "tidyai.sent", Sent, Ic.Check, "yes");
         List(ref h, "tidyai.not_sent", Never, Ic.X, "no");
         h.Close(Tag.Div);
+        new Muted("tidyai.ask_sent").Write(ref h);
     }
 
     private static void List(ref Html h, string title, string[] what, string icon, string cls)

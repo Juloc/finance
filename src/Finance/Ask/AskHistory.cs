@@ -18,6 +18,9 @@ public sealed record AskHistory(IReadOnlyList<AskEntry> Entries)
 
     public static readonly AskHistory Empty = new([]);
 
+    /// <summary>What the last removal took away, so it can be taken back; a new question ends that.</summary>
+    public IReadOnlyList<AskEntry> Removed { get; init; } = [];
+
     /// <summary>A question as it is kept and found again: one line, trimmed, at most <see cref="AskPrompt.MaxQuestion"/> characters.</summary>
     public static string Line(string? question)
     {
@@ -32,7 +35,13 @@ public sealed record AskHistory(IReadOnlyList<AskEntry> Entries)
     /// <summary>The question on top; the same question asked before goes, and the oldest beyond <see cref="Most"/>.</summary>
     public AskHistory Add(AskEntry entry) => new([.. Entries.Where(e => !string.Equals(e.Question, entry.Question, StringComparison.OrdinalIgnoreCase)).Prepend(entry).Take(Most)]);
 
-    public AskHistory Remove(string id) => new([.. Entries.Where(e => e.Id != id)]);
+    public AskHistory Remove(string id) => Find(id) is { } gone ? new([.. Entries.Where(e => e.Id != id)]) { Removed = [gone] } : this;
+
+    public AskHistory Clear() => Entries.Count == 0 ? this : Empty with { Removed = Entries };
+
+    /// <summary>What was removed comes back in its place: an id is made from the time it was asked, so the newest stands first again.</summary>
+    public AskHistory Restore() => Removed.Count == 0 ? this
+        : new([.. Entries.Concat(Removed.Where(r => Find(r.Id) is null && Same(r.Question) is null)).OrderByDescending(e => e.Id, StringComparer.Ordinal).Take(Most)]);
 
     /// <summary>One change under the person's lock, in the caller's transaction, so two changes at once do not lose one.</summary>
     public static async Task<AskHistory> ChangeAsync(IWriteDb db, Guid userId, Func<AskHistory, AskHistory> change, CancellationToken ct)
@@ -44,10 +53,14 @@ public sealed record AskHistory(IReadOnlyList<AskEntry> Entries)
         return next;
     }
 
-    public string Write() => new JsonObject
+    public string Write()
     {
-        ["asked"] = new JsonArray([.. Entries.Select(e => (JsonNode?)new JsonObject { ["id"] = e.Id, ["q"] = e.Question, ["plan"] = e.Plan.Json() })]),
-    }.ToJsonString();
+        var o = new JsonObject { ["asked"] = Json(Entries) };
+        if (Removed.Count > 0) o["removed"] = Json(Removed);
+        return o.ToJsonString();
+    }
+
+    private static JsonArray Json(IReadOnlyList<AskEntry> entries) => new([.. entries.Select(e => (JsonNode?)new JsonObject { ["id"] = e.Id, ["q"] = e.Question, ["plan"] = e.Plan.Json() })]);
 
     /// <summary>The rule of the setting: the stored form, or null when it is not valid.</summary>
     public static string? Normalize(JsonElement value) => Check(value)?.Write();
@@ -62,7 +75,15 @@ public sealed record AskHistory(IReadOnlyList<AskEntry> Entries)
 
     private static AskHistory? Check(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 1 || !value.TryGetProperty("asked", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > Most) return null;
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("asked", out var list) || ReadList(list) is not { } asked) return null;
+        var fields = value.EnumerateObject().Count();
+        if (fields == 1) return new(asked);
+        return fields == 2 && value.TryGetProperty("removed", out var gone) && ReadList(gone) is { } removed ? new AskHistory(asked) { Removed = removed } : null;
+    }
+
+    private static List<AskEntry>? ReadList(JsonElement list)
+    {
+        if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > Most) return null;
         var entries = new List<AskEntry>();
         foreach (var item in list.EnumerateArray())
         {
@@ -73,6 +94,6 @@ public sealed record AskHistory(IReadOnlyList<AskEntry> Entries)
                 || entries.Any(e => e.Id == key)) return null;
             entries.Add(new AskEntry(key, question, plan));
         }
-        return new(entries);
+        return entries;
     }
 }

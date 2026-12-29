@@ -34,8 +34,8 @@ public sealed record AskPlans(AskPlan[] Plans);
 [NoTool("feeds the page; a tool reads the bookings and the analysis itself")]
 public sealed class AnswerAsk(AskAnswers answers) : Service<AskPlans, AskAnswer[]>
 {
-    /// <summary>Most answers a page asks for at once: the ready ones and one more.</summary>
-    public const int Most = 10;
+    /// <summary>Most answers a page asks for at once: the ready ones, the conversation and one more.</summary>
+    public const int Most = 24;
 
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -91,7 +91,7 @@ public sealed class AskInWords(HubAi hub, AskPlanner ai, JobRegistry jobs, Npgsq
 }
 
 /// <summary>The question to forget; none: all of them.</summary>
-public sealed record AskForget(string? Id);
+public sealed record AskForget(string? Id, bool Undo = false);
 
 [NoTool("the person removes their own questions on the page")]
 public sealed class ForgetAsk : Service<AskForget, None>
@@ -100,7 +100,7 @@ public sealed class ForgetAsk : Service<AskForget, None>
 
     protected override async ValueTask<Result<None>> Run(Call<AskForget> c)
     {
-        await AskHistory.ChangeAsync(new TxDb(c.Tx), c.UserId, h => c.In.Id is { } id ? h.Remove(id) : AskHistory.Empty, c.Ct);
+        await AskHistory.ChangeAsync(new TxDb(c.Tx), c.UserId, h => c.In.Undo ? h.Restore() : c.In.Id is { } id ? h.Remove(id) : h.Clear(), c.Ct);
         return new None();
     }
 }
