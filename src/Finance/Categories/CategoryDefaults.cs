@@ -97,6 +97,13 @@ public static class CategoryDefaults
         new("other", null, "Other", "Sonstiges", 999, 9, "tag"),
     ];
 
+    private static readonly Dictionary<string, string> KeyByName = All.SelectMany(e => new[] { (Name: e.De, e.Key), (Name: e.En, e.Key) }).GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Keys = [.. All.Select(e => e.Key)];
+
+    /// <summary>Which default category this one is for a rule: by its key, else (one the person made or an import brought) by a name that is a default's, in either language; null when it is none.</summary>
+    public static string? KeyOf(string? key, string name) => key is not null && Keys.Contains(key) ? key : KeyByName.GetValueOrDefault(name.Trim());
+
     /// <summary>
     /// The symbols a category, a merchant or a collection may carry: names of the base's <c>icons.js</c> (a test compares the two, so a renamed
     /// symbol turns red instead of drawing nothing).

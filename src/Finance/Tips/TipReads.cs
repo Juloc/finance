@@ -1,3 +1,4 @@
+using Finance.Categories;
 using Base.Data;
 using Finance.Contracts;
 using Finance.Imports;
@@ -23,8 +24,8 @@ public static class TipReads
              select b.contract_id, b.day, -b.amount, b.currency from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id and a.in_spending
              where b.user_id = $1 and b.contract_id is not null and b.status = 'booked' and not b.is_ignored and not b.is_transfer and b.amount < 0 and b.day between $2 and $3 and {ContractStore.Paid("b")}
              """, r => new TipPayment(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3)), userId, today.AddYears(-PaymentYears), today);
-        var categories = batch.Add("select c.id, c.key, c.name, c.parent_id, p.key, c.archived_at is not null from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1",
-            r => new TipCategory(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), userId);
+        var categories = batch.Add("select c.id, c.key, c.name, c.parent_id, p.key, c.archived_at is not null, p.name from categories c left join categories p on p.user_id = c.user_id and p.id = c.parent_id where c.user_id = $1",
+            r => new TipCategory(r.GetGuid(0), CategoryDefaults.KeyOf(r.GetString(1), r.GetString(2)) ?? r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetGuid(3), r.IsDBNull(4) ? null : CategoryDefaults.KeyOf(r.GetString(4), r.GetString(6)) ?? r.GetString(4), r.GetBoolean(5)), userId);
         var outside = batch.Add("select id from accounts where user_id = $1 and not in_spending", r => r.GetGuid(0), userId);
         var hidden = batch.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, TipsHidden.Key);
         // the counted rows and the words of their bookings are read by themselves and put together here (as the file of the analysis does): joined in one statement a new person's planner pairs every row with every row
