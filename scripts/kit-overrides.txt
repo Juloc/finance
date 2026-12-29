@@ -1,6 +1,5 @@
 src/Finance/Assets/app.css	.auth-head > .btile > svg.icon
 src/Finance/Assets/app.css	.auth-head > .btile::before
-src/Finance/Assets/app.css	.budget-spark .spark
 src/Finance/Assets/app.css	.pair-card .choice
 src/Finance/Assets/app.css	.pair-card .choice-line
 src/Finance/Assets/app.css	.pair-card .choice-title
@@ -28,7 +27,6 @@ src/Finance/Pages/Accounts/AccountCards.css	.ak-eye > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-ask .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-key > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban:has(:checked) .ak-iban-hid, .ak-iban:not(:has(:checked)) .ak-iban-all, .ak-iban-key:not(.done) > .ak-iban-done, .ak-iban-key.done > :not(.ak-iban-done), .ak-iban:has(:checked) .ak-eye > .icon:first-of-type, .ak-iban:not(:has(:checked)) .ak-eye > .icon:last-of-type
-src/Finance/Pages/Accounts/AccountCards.css	.ak-part > * + .card, .ak-part > .card + .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .card + .card, .ak-part > .card + .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-pen .icon
@@ -177,7 +175,6 @@ src/Finance/Pages/Ordnen/TidyPage.css	.tu-row-keys .btn
 src/Finance/Pages/Ordnen/TidyPage.css	.tu-row-keys:not(:has(> :nth-child(2):last-child)) > :first-child > .btn
 src/Finance/Pages/Ordnen/TidyPage.css	.tu-rows .money
 src/Finance/Pages/Ordnen/TidyPage.css	.tu-to .avatar
-src/Finance/Pages/Ordnen/TidyPage.css	.tu-who > :is(input, .avatar)
 src/Finance/Pages/Owed/OwedPage.css	.ow-chart .ch-legend
 src/Finance/Pages/Owed/OwedPage.css	.ow-chart .panel.chart
 src/Finance/Pages/Owed/OwedPage.css	.ow-less > .icon
@@ -213,7 +210,6 @@ src/Finance/Pages/Plan/ContractsPage.css	.vt-head .vt-sort .dd-button, .vt-sort 
 src/Finance/Pages/Plan/ContractsPage.css	.vt-needs > header .btn
 src/Finance/Pages/Plan/ContractsPage.css	.vt-row .avatar
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort .dd-button
-src/Finance/Pages/Plan/ContractsPage.css	.vt-sort .field
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort > .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-what .avatar, .vt-row .avatar
 src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .ch-legend
@@ -241,7 +237,6 @@ src/Finance/Pages/Settings/NoticeSettingsPage.css	.nt-days-list details[open] > 
 src/Finance/Pages/Settings/NoticeSettingsPage.css	.nt-days-list summary .icon
 src/Finance/Pages/Settings/NoticeSettingsPage.css	.nt-line > .dot
 src/Finance/Pages/Settings/NoticeSettingsPage.css	.nt-told .icon
-src/Finance/Pages/Settings/NoticeSettingsPage.css	.nt-when .field
 src/Finance/Pages/Start/CardGrid.css	.ge-key .icon
 src/Finance/Pages/Start/CardGrid.css	.ge-offer .sp-title
 src/Finance/Pages/Start/CardGrid.css	.ge-pull, .ge-store-head > .input

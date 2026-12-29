@@ -1,18 +1,16 @@
 /* "Was zählt wo" (AccountCountingPage): tokens only; the class names start with cn- */
 .cn-banks, .cn-banks > div { display: grid; align-content: start; gap: var(--s3); min-width: 0; }
-.card.cn-bank, .card.cn-legend { margin: 0; }
 .cn-name { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
-.cn-name > span:not([class]), .cn-legend li > span:not([class]) { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.cn-name > span:not([class]), .cn-legend li > span:not([class]) { display: flex; flex-direction: column; min-width: 0; }
 .cn-name small, .cn-legend small { font-size: var(--text-s); font-weight: 400; color: var(--text-2); }
-.cn-name h2 { margin: 0; font-size: var(--text-m); font-weight: 700; overflow-wrap: anywhere; }
+.cn-name h2 { font-size: var(--text-m); font-weight: 700; }
 /* what each figure is */
-.cn-legend { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--s3); padding: var(--s3) var(--s4); }
+.cn-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--s3); padding: var(--s3) var(--s4); }
 .cn-legend li { display: flex; align-items: center; gap: 10px; min-width: 0; }
 /* a table per bank */
 .card.cn-bank { padding: var(--s3) var(--s3) var(--s2); }
 .cn-line { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, minmax(0, 3.9rem)); align-items: center; padding-inline-start: var(--s2); border-radius: var(--r-row); }
 .cn-bank > form:nth-of-type(even) .cn-line { background: var(--surface-2); }
-.cn-bank form { margin: 0; }
 .cn-line > .cn-name { padding: 6px var(--s2) 6px 0; }
 .cn-head { padding-bottom: var(--s1); }
 .cn-head > span { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--mc, var(--cat)); }

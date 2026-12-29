@@ -1,6 +1,6 @@
 /* The fields of a form: two columns where the window is wide, one below the other on a phone. Only where the fields stand, never how they look */
 .ff { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
-.ff > * { min-width: 0; margin: 0; }
+.ff > * { min-width: 0; }
 .ff > input[type="hidden"] { display: none; }
 .ff-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 .ff-wide > * { margin: 0; }

@@ -1,6 +1,6 @@
 /* One part of a result (ResultPart): its title and its box; tokens only */
 .vc-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); min-width: 0; }
-.vc-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin: 0; padding-inline: var(--s5); color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
-.vc-title b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vc-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding-inline: var(--s5); color: var(--text-2); font-size: var(--text-s); font-weight: 600; }
+.vc-title b { font-weight: 600; white-space: nowrap; }
 .vc-cancel, .vc-price { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 .vc-cancel p, .vc-price p { margin: 0; }
