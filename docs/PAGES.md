@@ -783,7 +783,7 @@ The fifth entry of Analyse's capsule. A person's own charts (setting `analysis.o
 
 Where the person's own bookings show money going out needlessly, each with what it is a year: facts, no advice, no provider names, no way out of the app. Four kinds: a running contract that costs more than its own payments of a year before; two or more running contracts of one kind, with what they cost together (not a saving); fees of the last twelve months with the three largest payees; a payee without a contract paid at least six times a month, the middle amount at most 20 €, with what half as often would be. Only the report currency (the others are named). Reached from a quiet row on Auswertung and, when a tip is about it, on the contract's page; no menu entry, no notice, nothing on Start.
 
-Three looks by the address only (`?look=a|b|c`, no switch): **a** (default) a head with the number and the rows, the largest first, a tap folds the evidence, the ways and "Passt so" open; **b** one tip at a time as a large card with the evidence as bars, "Passt so" and "Weiter", and how many are left; **c** a tile per kind (Verträge, Gebühren, Kleine Beträge) with its sum, a tile opens its rows. No sum over the kinds. "Passt so" hides a tip for 12 months, with "Rückgängig"; the hidden ones are folded at the end with "Wieder zeigen". An empty page says what was looked at.
+A head with the number and the rows, the largest first; a tap folds the evidence, the ways and "Passt so" open. No sum over the kinds. "Passt so" hides a tip for 12 months, with "Rückgängig"; the hidden ones are folded at the end with "Wieder zeigen". An empty page says what was looked at.
 
 ## Rechtstexte (1.0.5)
 

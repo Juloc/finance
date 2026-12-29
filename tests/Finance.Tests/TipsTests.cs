@@ -133,9 +133,6 @@ public partial class TipsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("179,88", page);
         Assert.Contains("179,88", contracts);
 
-        Assert.Contains("Fitnesshaus Beispiel", await PageAsync(w.Person, "/tips?look=b&at=4"));
-        Assert.Contains("Kaffeebude", await PageAsync(w.Person, "/tips?look=c&group=small"));
-        Assert.DoesNotContain("Kaffeebude", await PageAsync(w.Person, "/tips?look=c"));
         Assert.Contains("href=\"/tips\"", await PageAsync(w.Person, "/contracts/" + w.Contract));
         Assert.Contains("href=\"/tips\"", await PageAsync(w.Person, "/analysis"));
 
@@ -152,7 +149,7 @@ public partial class TipsTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var w = await WorldAsync("tipshide");
         var dearer = (await TipsAsync(w.Person)).Tips.Single(t => t.Kind == TipKind.Dearer);
-        await PostAsync(w.Person, "/tips?look=a", ("do", "hide"), ("key", dearer.Key));
+        await PostAsync(w.Person, "/tips", ("do", "hide"), ("key", dearer.Key));
         var view = await TipsAsync(w.Person);
         Assert.DoesNotContain(view.Tips, t => t.Key == dearer.Key);
         Assert.Equal(dearer.Key, Assert.Single(view.Hidden).Key);
@@ -165,17 +162,17 @@ public partial class TipsTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains(dearer.Key, await app.Db.ScalarAsync<string>("select value::text from user_settings where user_id = $1 and key = 'tips.hidden'", None, copy.Id));
 
         // the undo of the message is a post to an address
-        await PostAsync(w.Person, "/tips?look=a&do=show&key=" + Uri.EscapeDataString(dearer.Key));
+        await PostAsync(w.Person, "/tips?do=show&key=" + Uri.EscapeDataString(dearer.Key));
         Assert.Contains((await TipsAsync(w.Person)).Tips, t => t.Key == dearer.Key);
 
-        await PostAsync(w.Person, "/tips?look=a", ("do", "hide"), ("key", dearer.Key));
+        await PostAsync(w.Person, "/tips", ("do", "hide"), ("key", dearer.Key));
         await app.Db.ExecAsync("update bookings set amount = -15 where user_id = $1 and contract_id = $2 and day > $3", None, w.Person.Id, w.Contract, Today.AddMonths(-2));
         await app.Db.ExecAsync("update contracts set amount = 15 where id = $1", None, w.Contract);
         var risen = (await TipsAsync(w.Person)).Tips.Single(t => t.Kind == TipKind.Dearer);
         Assert.Equal(60m, risen.PerYear);
         // "Wieder zeigen" of the folded list posts the same fields as the key
-        await PostAsync(w.Person, "/tips?look=a", ("do", "hide"), ("key", risen.Key));
-        await PostAsync(w.Person, "/tips?look=a", ("do", "show"), ("key", risen.Key));
+        await PostAsync(w.Person, "/tips", ("do", "hide"), ("key", risen.Key));
+        await PostAsync(w.Person, "/tips", ("do", "show"), ("key", risen.Key));
         Assert.Contains((await TipsAsync(w.Person)).Tips, t => t.Key == risen.Key);
         // the payments of an account outside the spending say nothing, and its contract is not looked at
         await app.Db.ExecAsync("update accounts set in_spending = false where user_id = $1 and name = 'Girokonto'", None, w.Person.Id);

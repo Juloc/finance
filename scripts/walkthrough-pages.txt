@@ -191,10 +191,5 @@
 /free/edit
 /owed
 /accounts/counting
-# Spartipps in its three looks
+# Spartipps
 /tips
-/tips?look=b
-/tips?look=b&at=2
-/tips?look=c&group=contracts
-/tips?look=c&group=fees
-/tips?look=c&group=small
