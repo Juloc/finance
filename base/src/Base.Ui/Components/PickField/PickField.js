@@ -11,11 +11,13 @@ const nameOf = (row) => row.querySelector('.pf-name > span')?.textContent ?? '';
 
 class BChoose extends HTMLElement {
   #win = null;
+  #was = null;                                             // several: the boxes as they were when the window opened
 
   connectedCallback() {
     if (this.dataset.wired !== undefined) return;       // moved in the page: the listeners came along
     this.dataset.wired = '';
     this.#win = this.querySelector(':scope > .pf-win');
+    if (this.hasAttribute('data-pf-many')) { this.#many(); return; }
     this.addEventListener('click', (e) => this.#click(e));
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('keydown', (e) => this.#key(e));
@@ -110,6 +112,95 @@ class BChoose extends HTMLElement {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();                                             // a radio button's own arrows would choose
     const seen = this.#seen(), next = find ? 0 : seen.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+    if (next < 0) this.#find?.focus(); else seen[next]?.focus();
+  }
+
+  // ---- several (PickManyField): the window holds a CheckTree, which turns the boxes and searches itself; what is ticked counts once it is applied
+  get #boxes() { return [...this.#win.querySelectorAll('.ck-list input')]; }
+  #ticked() { return this.#boxes.filter((b) => b.name && b.checked); }
+
+  #many() {
+    this.addEventListener('click', (e) => {
+      const at = e.target;
+      if (at.closest('[data-pf-open]')) this.#openMany();
+      else if (at === this.#win || at.closest('[data-pf-close]')) this.#win.close();
+      else if (at.closest('[data-pf-apply]')) { this.#was = null; this.#showMany(); this.#win.close(); }
+      else if (at.closest('[data-pf-clear]')) {
+        for (const box of this.#boxes) { box.checked = false; box.indeterminate = false; }
+        this.#count();
+        this.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    this.addEventListener('change', () => this.#count());
+    this.addEventListener('keydown', (e) => this.#keyMany(e));
+    this.#win.addEventListener('close', () => this.#closed());
+  }
+
+  #openMany() {
+    this.#was = this.#boxes.map((b) => [b, b.checked, b.indeterminate]);
+    this.#count();
+    this.#win.showModal();
+    const on = this.#ticked().find((b) => b.checkVisibility());
+    on?.scrollIntoView({ block: 'center' });
+    if (wide()) (this.#find ?? on ?? this.#boxes[0])?.focus({ preventScroll: true });
+    else { this.#win.tabIndex = -1; this.#win.focus({ preventScroll: true }); }
+  }
+
+  #count() { this.querySelector('[data-pf-count]').textContent = this.#ticked().length; }
+
+  // closed without "apply": the boxes are as before; the field shows what will be sent
+  #closed() {
+    if (this.#was) {
+      let changed = false;
+      for (const [box, checked, partly] of this.#was) {
+        changed ||= box.checked !== checked;
+        box.checked = checked;
+        box.indeterminate = partly;
+      }
+      this.#was = null;
+      if (changed) this.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const find = this.#find;
+    if (find?.value) { find.value = ''; find.dispatchEvent(new Event('input', { bubbles: true })); }
+    this.#showMany();
+    this.querySelector('[data-pf-open]').focus();
+  }
+
+  // the field as the server writes it: three of the chosen rows, how many more, or the words for none
+  #showMany() {
+    const now = this.querySelector('.pf-now'), more = now.querySelector('.pf-more'), empty = now.querySelector('.pf-empty');
+    const ticked = this.#ticked();
+    for (const old of now.querySelectorAll('.pf-one')) old.remove();
+    for (const box of ticked.slice(0, 3)) {
+      const item = box.closest('.ck-item');
+      const name = item.querySelector(':scope > label > .pf-name, :scope > details > summary > .pf-name');
+      const face = [...name.parentElement.children];
+      const one = document.createElement('span');
+      one.className = 'pf-one';
+      if (item.classList.contains('ck-gone')) one.append(...[...now.querySelector('[data-pf-gone]').children].map((n) => n.cloneNode(true)));
+      one.append(...face.slice(0, face.indexOf(name) + 1).filter((n) => n.tagName !== 'INPUT').map((n) => n.cloneNode(true)));      // its sign and name
+      one.querySelector('.pf-sub')?.remove();
+      more.before(one);
+    }
+    more.textContent = '+' + Math.max(0, ticked.length - 3);
+    more.hidden = ticked.length <= 3;
+    empty.hidden = ticked.length > 0;
+  }
+
+  // arrows walk the boxes, Enter ticks one (in the search: the first hit) and never sends the form
+  #keyMany(e) {
+    const find = e.target.matches('[data-pf-find]'), box = e.target.matches('.ck-list input');
+    if (!find && !box) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = fold(e.target.value.trim());
+      if (box) e.target.click();
+      else if (q) this.#boxes.find((b) => b.name && b.checkVisibility() && fold(b.closest('.ck-item').querySelector('.pf-name').textContent).includes(q))?.click();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const seen = this.#boxes.filter((b) => b.checkVisibility()), next = find ? 0 : seen.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
     if (next < 0) this.#find?.focus(); else seen[next]?.focus();
   }
 

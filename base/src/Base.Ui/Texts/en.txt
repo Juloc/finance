@@ -1363,3 +1363,6 @@ picklist.new = New
 picklist.new_in = New in {name}
 picklist.edit = Edit {name}
 picklist.fold = Show or hide what is in {name}
+picklist.clear = Clear all
+picklist.apply = Apply
+picklist.gone = No longer available

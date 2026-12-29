@@ -1363,3 +1363,6 @@ picklist.new = Neu
 picklist.new_in = Neu in {name}
 picklist.edit = {name} bearbeiten
 picklist.fold = {name} auf- oder zuklappen
+picklist.clear = Alle abwählen
+picklist.apply = Übernehmen
+picklist.gone = Nicht mehr wählbar

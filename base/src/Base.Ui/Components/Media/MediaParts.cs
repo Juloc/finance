@@ -216,6 +216,9 @@ public sealed partial class MediaHero(string title, string text) : IComponent
     /// <summary>The poster is a square (the cover of an album) instead of upright.</summary>
     public bool SquarePoster { get; init; }
 
+    /// <summary>Wide look: the sign (an icon's name) in the poster's place when there is no poster or it cannot be loaded; null: no poster, no place.</summary>
+    public string? PosterSign { get; init; }
+
     /// <summary>What is not one of the few keys: ONE key "More" (icon and word) after them opens these lines (from the start, trailer, all seen, search, manage). A head has at most three keys and this one. Empty: no key.</summary>
     public MenuItem[] MenuItems { get; init; } = [];
 

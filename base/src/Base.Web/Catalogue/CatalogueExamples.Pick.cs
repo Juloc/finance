@@ -33,6 +33,27 @@ internal static partial class CatalogueExamples
         // end
     }
 
+    [Example("Choose and tidy", "Pick field, several", "Several of many: closed, the field shows the signs and names of the chosen rows, three and then \"+2\", or what stands for none. The window has a check box at every row, a heading's box for its group, \"Clear all\" and \"Apply\". A chosen row that can no longer be chosen stays and says so. Every ticked box posts its id under one name; without script the choices stand open.", typeof(PickManyField))]
+    private static IComponent PickManyExample()
+    {
+        // show
+        PickRow[] rows =
+        [
+            new("north", "Example Bank") { Choosable = false, Icon = "bank", Colour = 1 },
+            new("everyday", "Everyday account", "north") { Icon = "cart", Colour = 1, End = "2 410.00" },
+            new("bills", "Bills", "north") { Icon = "bolt", Colour = 1, End = "380.00" },
+            new("travel_card", "Travel card", "north") { Icon = "bus", Colour = 1, End = "-120.00" },
+            new("closed", "Old account", "north") { Icon = "file", Colour = 1, Choosable = false },
+            new("south", "Sample Savings") { Choosable = false, Icon = "bank", Colour = 3 },
+            new("buffer", "Rainy day", "south") { Icon = "shield", Colour = 3, End = "5 000.00" },
+            new("trip", "Travel pot", "south") { Icon = "bus", Colour = 3, End = "640.00" },
+            new("taxes", "Taxes", "south") { Icon = "file", Colour = 3, End = "900.00" },
+            new("cash", "Cash") { Icon = "cart", Colour = 7, Sub = "Wallet" },
+        ];
+        return new PickManyField("budget_accounts", "catalog.pick.accounts", FormState.Empty, rows) { Start = ["everyday", "closed", "buffer", "trip"], NoneKey = "catalog.pick.all_accounts" };
+        // end
+    }
+
     [Example("Choose and tidy", "Check tree", "Several of a tree: the box of a row that holds others ticks all of them and shows a dash while only some are ticked. Folding is the browser's own details; from eight rows there is a search.", typeof(CheckTree))]
     private static IComponent CheckTreeExample()
     {
