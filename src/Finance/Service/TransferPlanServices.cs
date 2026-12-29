@@ -17,12 +17,13 @@ namespace Finance.Services;
 public sealed record TransferPlansView(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferRun> Runs, IReadOnlyDictionary<Guid, TransferAccount> Accounts, IReadOnlyDictionary<Guid, string> Contracts);
 
 /// <summary>An account as a plan names it: by itself (<c>AccountStore.Alone</c>), with the bank and kind of its sign.</summary>
-public sealed record TransferAccount(string Name, string Bank, string Kind)
+public sealed record TransferAccount(string Name, AccountFace Face)
 {
     internal static Dictionary<Guid, TransferAccount> Of(IReadOnlyList<Account> all)
     {
         var alone = AccountStore.Alone(all);
-        return all.ToDictionary(a => a.Id, a => new TransferAccount(alone(a), a.Institution.Trim(), a.Kind));
+        var faces = AccountFaces.Of(all.Select(a => (a.Id, new AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4))));
+        return all.ToDictionary(a => a.Id, a => new TransferAccount(alone(a), faces[a.Id]));
     }
 }
 

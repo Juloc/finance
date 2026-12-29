@@ -1,3 +1,4 @@
+using Base.Web.Settings;
 using Base.Core;
 using Base.Service;
 using Base.Ui;
@@ -15,7 +16,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures, SaveSettings save) : Page
 {
     private BankPictures Pictures => pictures;
     private AccountsView _view = new([], [], []);
@@ -46,6 +47,12 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     /// <summary>The check mark of a card (<c>count</c>), or hide and show an account.</summary>
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
+        // cards or list: kept for the person
+        if (form.Get("do") == "view")
+        {
+            var kept = await c.Run(save, new SaveSettingsInput([SettingChange.Text(AccountsLayout.Key, form.Get("view"))]));
+            return kept.Ok ? PageResult.Redirect("/accounts") : PageResult.Fail(kept.Error!);
+        }
         if (!Guid.TryParse(form.Get("id"), out var id)) return PageResult.Fail(Error.Invalid("invalid", "Unknown action."));
         switch (form.Get("do"))
         {
@@ -108,7 +115,9 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             h.Open(Tag.Div); h.Class("accounts-page"u8);
             if (p._later) new LinkButton("/accounts", "accounts.first", ButtonKind.Quiet) { IconName = Ic.Left }.Write(ref h);
             else if (shown.Count > 0) p.Sum(ref h, shown);
-            if (shown.Count > 0)
+            if (shown.Count > 0 && !p._later) p.ViewKeys(ref h);
+            if (shown.Count > 0 && p._view.AsList) new AccountList(shown, p._write, p.Pictures).Write(ref h);
+            else if (shown.Count > 0)
             {
                 h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Class("w" + AccountCards.ColumnsBig(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (shown.Count <= 8) h.Class("few"u8);
                 foreach (var a in shown) new AccountCard(a, p._write, p._today, p.Pictures).Write(ref h);
@@ -122,12 +131,20 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             {
                 h.Open(Tag.Div); h.Class("accounts-rest"u8); h.Class("stack"u8);
                 if (p._view.Shared.Count > 0) new SharedCard(p._view.Shared).Write(ref h);
-                if (hidden.Count > 0) new HiddenAccounts(hidden).Write(ref h);
+                if (hidden.Count > 0) new HiddenAccounts(hidden, p.Pictures).Write(ref h);
                 if (p._view.Next is { } next) new LinkButton("/accounts?after=" + Uri.EscapeDataString(next), "accounts.next_page", ButtonKind.Quiet) { Wide = true, Rel = "next" }.Write(ref h);
                 h.Close(Tag.Div);
             }
             h.Close(Tag.Div);
         }
+    }
+
+    /// <summary>"Karten | Liste": the base's two keys, each posts the choice.</summary>
+    private void ViewKeys(ref Html h)
+    {
+        var list = _view.AsList;
+        new Form("/accounts", new HiddenField("do", "view"), new SegmentPost("view", "accounts.view", null,
+            [new SegmentKey(AccountsLayout.Cards, h.Plain("accounts.view.cards"), "card", !list), new SegmentKey(AccountsLayout.List, h.Plain("accounts.view.list"), Ic.List, list)])) { Layout = "" }.Write(ref h);
     }
 
     /// <summary>The sum of the accounts that count, large, and what is available and noted under it; one such pair for each currency.</summary>

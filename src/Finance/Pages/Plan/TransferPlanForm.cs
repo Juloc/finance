@@ -123,13 +123,6 @@ internal static class TransferFields
     }
 }
 
-/// <summary>The sign of an account in a narrow row: its bank's picture, else the sign of its kind; both of one size, so that the names stand under each other and have room.</summary>
-internal static class AccountSign
-{
-    public static IComponent Of(TransferAccount? a, BankPictures pictures) =>
-        new Avatar(a?.Bank ?? "") { Image = a is { Bank.Length: > 0 } ? pictures.AddressOf(a.Bank) : null, IconName = AccountRows.KindIcon(a?.Kind ?? ""), Cat = 0, Square = true };
-}
-
 /// <summary>
 /// The window of a planned transfer (PAGES.md): at the left what is entered (from which account, when, where to, one block a target, and the rest behind "Mehr Angaben"), at the right where every euro would go; on a phone one under the other.
 /// "Weiteres Ziel", the sign that removes a target and "Vorschau" send the form to the server, so all of it works without script.
@@ -148,7 +141,7 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
         // every condition is registered as the page is built, before the choice that marks it is written (ShownWhen); there is room for 16, four of "when" and two a target
         var rows = TransferFields.Rows(Value("rows"));
         var accounts = choices.Accounts.ToDictionary(a => a.Id.ToString(), a => a.Currency ?? "EUR");
-        var from = Picks.Account("fromId", "transfer.from", state, choices.Accounts, Guid.TryParse(Start("fromId"), out var f) ? f : null, "transfer.choose_account");
+        var from = Picks.Account("fromId", "transfer.from", state, choices.Accounts, Guid.TryParse(Start("fromId"), out var f) ? f : null, "transfer.choose_account", pictures: pictures);
         var when = When();
         var targets = Enumerable.Range(0, rows).Select(i => Target(i, rows)).ToList();
         var more = More();
@@ -209,7 +202,7 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
         // the rest goes to one target only
         if (mine || !taken) ways.Add(new(TransferPart.Rest, "transfer.what.rest"));
         var what = new FormSegmented("what" + n, "transfer.what", state, [.. ways], start.GetValueOrDefault("what" + n, TransferPart.Fixed));
-        var account = Picks.Account("to" + n, "transfer.to", state, choices.Accounts, Guid.TryParse(Start("to" + n), out var id) ? id : null, "transfer.choose_account");
+        var account = Picks.Account("to" + n, "transfer.to", state, choices.Accounts, Guid.TryParse(Start("to" + n), out var id) ? id : null, "transfer.choose_account", pictures: pictures);
         return new Piece((ref Html h) =>
         {
             h.Use("p/AmountField.css");     // am-two: what stretches, and a figure beside it
@@ -288,7 +281,7 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
             foreach (var x in p.Parts)
             {
                 var account = choices.Named.GetValueOrDefault(x.To);
-                rows.Add(new PartRow(AccountSign.Of(account, pictures), account is null ? new T("transfer.gone") : new Text(account.Name), null, Money(x.Amount, p.Currency)) { Bar = Share(x.Amount, p.Whole, ++cat) });
+                rows.Add(new PartRow(account is null ? PartRow.Tile("bank", 0) : new AccountMark(account.Face, pictures), account is null ? new T("transfer.gone") : new Text(AccountMark.NameOf(account.Face)), null, Money(x.Amount, p.Currency)) { Bar = Share(x.Amount, p.Whole, ++cat) });
             }
             if (p.Stays is { } stays)
                 rows.Add(new PartRow(PartRow.Tile(Ic.Repeat, 0), new T(stays < 0 ? "transfer.short_row" : "transfer.stays_row"), null, Money(Math.Abs(stays), p.Currency)) { Bar = stays < 0 ? null : Share(stays, p.Whole, 0) });

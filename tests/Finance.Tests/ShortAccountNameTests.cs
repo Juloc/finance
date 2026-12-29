@@ -96,7 +96,8 @@ public class ShortAccountNameTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains(Named, await HtmlAsync(p, "/"));
 
         var page = await HtmlAsync(p, hint.Link);
-        foreach (var said in new[] { "Girokonto", "Beispielbank · …9012", "Reparatur Fahrrad", "href=\"/forecast?q=h%3D30\"" }) Assert.Contains(said, page);
+        // the head says the bank by its sign, not in a line of its own
+        foreach (var said in new[] { "Girokonto", "title=\"Girokonto · Beispielbank …9012\"", "Reparatur Fahrrad", "href=\"/forecast?q=h%3D30\"" }) Assert.Contains(said, page);
         var sheet = (await RunAsync<ReadForecastSheet, ForecastQuestion, ForecastSheet>(p, new("acc=" + account))).Value;
         Assert.Equal((Today.AddDays(3), 50m, -50m), (sheet.Ahead!.Short!.Day, sheet.Ahead.Short.Missing, sheet.Ahead.Lines.Single().Left!.Value));
         Assert.DoesNotContain("ab- und eingeht", await HtmlAsync(p, "/forecast"));      // the list of one account is not on the page of all

@@ -1,0 +1,78 @@
+using Base.Ui;
+using Finance.Accounts;
+using Finance.Balances;
+using Finance.Banks;
+
+namespace Finance.Pages;
+
+/// <summary>
+/// Konten as a list: a group per bank with its sign, its name and what its accounts that count hold, under it a row per account; the depots and the accounts without a bank in groups of their own. The groups add up to the
+/// figure on top. The tick is the one of the card, and saving it swaps the figure and the list in place.
+/// </summary>
+public sealed class AccountList(IReadOnlyList<AccountDto> accounts, bool write, BankPictures pictures) : IComponent
+{
+    public const string Part = "list";
+
+    private enum GroupKind { Bank, Depot, Without }
+
+    public void Write(ref Html h)
+    {
+        var faces = AccountFaces.Of(accounts.Select(a => (a.Id, new AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4))));
+        var groups = accounts.GroupBy(a => a.Kind == "depot" ? (GroupKind.Depot, "") : a.Institution.Trim().Length == 0 ? (GroupKind.Without, "") : (GroupKind.Bank, a.Institution.Trim().ToUpperInvariant()))
+            .OrderBy(g => g.Key.Item1).ThenBy(g => g.Key.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+        h.Open(Tag.Div); h.Class("stack"u8); h.Set(Swap.PartAttr, Part);
+        foreach (var g in groups) Group(ref h, g.Key.Item1, [.. g], faces);
+        h.Close(Tag.Div);
+    }
+
+    /// <summary>What the accounts of a group that count hold together, per currency: a balance, and a depot's value.</summary>
+    public static IReadOnlyList<Standing> Sum(IEnumerable<AccountDto> rows) => Standing.Sum([.. rows.Where(a => a.InSum).SelectMany(a =>
+        a.Kind != "depot" ? a.Standings : a.Depot is { } d ? [new Standing(d.Currency, d.Amount, 0m, 0)] : [])]);
+
+    private void Group(ref Html h, GroupKind kind, List<AccountDto> rows, IReadOnlyDictionary<Guid, AccountFace> faces)
+    {
+        var name = kind switch { GroupKind.Depot => h.Plain("accounts.list.depots"), GroupKind.Without => h.Plain("accounts.list.no_bank"), _ => rows[0].Institution.Trim() };
+        var sums = Sum(rows);
+        var held = sums.Where(s => s.Booked != 0m).ToList();
+        var shown = held.Count > 0 ? held : sums.Take(1).ToList();
+        var total = string.Join(" · ", ShownSums(ref h, shown));
+        new FoldCard("accounts.connections", new RowList(rows.Select(a => Row(a, faces[a.Id]))))
+        {
+            TitleText = name, Open = true,
+            Lead = kind == GroupKind.Bank ? AccountMark.Bank(name, pictures) : PartRow.Tile(kind == GroupKind.Depot ? "chart" : "wallet", 7),
+            Values = new Text(total),
+        }.Write(ref h);
+    }
+
+    private static List<string> ShownSums(ref Html h, List<Standing> sums)
+    {
+        var parts = new List<string>(sums.Count);
+        foreach (var s in sums) parts.Add(AccountCards.Sum(ref h, s.Booked, s.Currency));
+        return parts;
+    }
+
+    // the bank stands at the head of the group and the last digits under the name, so the name is the account's alone
+    private ListRow Row(AccountDto a, AccountFace face)
+    {
+        var sub = new Piece((ref Html h) =>
+        {
+            var first = true;
+            if (a.IbanLast4 is { } last) { PlanText.Dot(ref h, ref first); h.Text("…" + last); }
+            if (!a.InSum) { PlanText.Dot(ref h, ref first); h.T("accounts.card.left_out"); }
+        });
+        var concern = new Piece((ref Html h) =>
+        {
+            if (a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } problem) problem.Tag().Write(ref h);
+        });
+        var amount = new RowAmount(new Piece((ref Html h) =>
+        {
+            if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
+            else if (a.Standings.Count == 0) h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
+            else h.Text(string.Join(" · ", ShownSums(ref h, [.. a.Standings])));
+        }), a.Standings.Count > 0 && a.Standings[0].NotedCount > 0 ? new Piece((ref Html h) => h.T("accounts.noted", "sum", AccountCards.Noted(ref h, a.Standings[0]))) : null);
+        List<IComponent> end = [amount];
+        if (write) end.Add(new Piece((ref Html h) => TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", Part])));
+        end.Add(new LinkButton(a.Kind == "depot" ? DepotPage.Address(a.Id) : AccountLinks.Page(a.Id), "accounts.settings", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true });
+        return new ListRow(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = AccountRows.Colour(a.Id), Square = true }, new Text(face.Name), sub, [.. end]) { Extra = [concern] };
+    }
+}

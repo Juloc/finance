@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// the accounts stand beside the rest and take the height there is.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 64 * 1024)]
-public sealed class TidyAiPage(ReadTidyAiSettings read, SaveTidyAiSettings save, BaseAppOptions options, Permissions permissions) : Page
+public sealed class TidyAiPage(ReadTidyAiSettings read, SaveTidyAiSettings save, BaseAppOptions options, Permissions permissions, Finance.Banks.BankPictures pictures) : Page
 {
     public const string Address = "/settings/tidy-ai";
     internal const string See = "see", Shown = "shown", Weekly = "weekly", FormId = "tidy-ai";
@@ -47,13 +47,13 @@ public sealed class TidyAiPage(ReadTidyAiSettings read, SaveTidyAiSettings save,
         page.Title("ai.title").Back("/settings").Layout("stack");
         page.Add(AiTabs.Bar(options, Address));
         IEnumerable<IComponent> shown = _now.Accounts.Select(a => new HiddenField(Shown, a.Id.ToString("D")));
-        page.Add(new Form(Address, [.. shown, new TidyAiParts(_now, Form, _mayChange)]) { Id = FormId, Layout = "" });
+        page.Add(new Form(Address, [.. shown, new TidyAiParts(_now, Form, _mayChange, pictures)]) { Id = FormId, Layout = "" });
         if (_write) page.Add(new ActionBar(null, null, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = FormId }) { Pill = true });
     }
 }
 
 /// <summary>The parts of the page.</summary>
-internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayChange) : IComponent
+internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayChange, Finance.Banks.BankPictures pictures) : IComponent
 {
     private const string Css = "p/TidyAiPage.css";
     private static readonly string[] Sent = ["payee", "purpose", "amount", "categories", "merchants"], Never = ["iban", "card", "mail", "balance"];
@@ -125,7 +125,7 @@ internal sealed class TidyAiParts(TidyAiSettings now, FormState state, bool mayC
     private void Accounts(ref Html h)
     {
         if (now.Accounts.Count == 0) return;
-        new AccountChecks(TidyAiPage.See, "tidyai.accounts", state, now.Choices, now.Accounts.Where(a => a.Seen).Select(a => a.Id).ToHashSet()) { Titled = false }.Write(ref h);
+        new AccountChecks(TidyAiPage.See, "tidyai.accounts", state, now.Choices, now.Accounts.Where(a => a.Seen).Select(a => a.Id).ToHashSet(), pictures) { Titled = false }.Write(ref h);
     }
 
     private void Week(ref Html h) => new FormSwitch(TidyAiPage.Weekly, "tidyai.weekly", state, now.Weekly, "tidyai.weekly_hint").Write(ref h);

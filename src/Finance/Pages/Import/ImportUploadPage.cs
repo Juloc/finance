@@ -17,7 +17,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportRunRows readRunRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
-    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones) : Page
+    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones, Finance.Banks.BankPictures pictures) : Page
 {
     /// <summary>The value of "Nicht übernehmen" in the choice list of Zuordnen: none of the file account's rows are taken in.</summary>
     private const string SkipChoice = "skip";
@@ -299,7 +299,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         }
         IComponent account = _accounts.Count == 0
             ? new El(Tag.Div, new El(Tag.P, new T("import.csv_no_account")), new LinkButton("/accounts/new", "account.new", false) { IconName = Ic.Plus }).Class("stack")
-            : Picks.Account("account", "import.csv_account", Form, _accounts, c.AccountId, "import.choose_account", hintKey: "import.csv_account_hint");
+            : Picks.Account("account", "import.csv_account", Form, _accounts, c.AccountId, "import.choose_account", hintKey: "import.csv_account_hint", pictures: pictures);
         page.Add(new Card("import.columns", new Form(here, [.. fields, account]) { Id = "columns" }));
         page.Add(new FootBar(null, new LinkButton(ImportAddress.To("/settings/import", _back), "common.back", false) { IconName = Ic.Left }, new Button("common.next") { IconName = Ic.Right, FormId = "columns" }));
     }

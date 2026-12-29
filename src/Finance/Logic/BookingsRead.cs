@@ -112,6 +112,8 @@ public static class BookingsRead
         var lookCategories = ahead is null ? null : batch.Add("select c.id, c.name, coalesce(c.color, p.color), coalesce(c.icon, p.icon) from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id where c.user_id = $1",
             r => (Id: r.GetGuid(0), Look: new CategoryLook(r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3))), userId);
         var lookAccounts = ahead is null ? null : batch.Add("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId);
+        // a list of one account says it at its head; over several, each row says which, by the bank's sign
+        var faces = q.AccountId is null && q.AccountIds is not { Length: 1 } ? Finance.Accounts.AccountFaces.Add(batch, userId) : null;
         await batch.RunAsync(ct);
 
         // an account, category, merchant, collection or contract that is not the person's own is "not found", never an empty list (DATA-03)
@@ -203,7 +205,7 @@ public static class BookingsRead
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
         var look = lookCategories is null ? null : new PlanLook(lookCategories.Items.ToDictionary(x => x.Id, x => x.Look), lookAccounts!.Items.ToDictionary(x => x.Id, x => x.Name));
-        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look };
+        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look, Faces = faces?.Faces ?? Finance.Accounts.AccountFaces.None };
     }
 
     /// <summary>

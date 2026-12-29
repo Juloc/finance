@@ -51,6 +51,7 @@
 /settings/tax
 # Planung (M5): Verträge with a contract's page and its forms, Budgets with a budget's page, its scope and its suggestion, Prognose with a year, a scenario and the choices
 /contracts
+/contracts?group=account
 /contracts/new
 /contracts/merge
 /contracts/00000000-0000-7000-8000-000000000601

@@ -11,6 +11,9 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
     /// <summary>Whether the head of this row's day carries the warning that not every account has a balance: one day of the whole list does.</summary>
     public bool Warn { get; init; }
 
+    /// <summary>The account's small sign and name, when it is one of the person's own.</summary>
+    public AccountMark? Mark { get; init; }
+
     public DateOnly Day => B.Day ?? DateOnly.MinValue;
 
     /// <summary>A row of what contracts and budgets expect: the booking it stands for is drawn from the item (nothing is stored of it), and it opens its contract or budget.</summary>
@@ -132,7 +135,16 @@ public static class BookingRows
     }
 
 
-    private static void AccountCell(ref Html h, BRow r) { if (AccountOf(r) is { } account) new QuietMark(account).Write(ref h); }
+    private static void AccountCell(ref Html h, BRow r)
+    {
+        if (AccountOf(r) is not { } account) return;
+        if (r.Mark is { } mark) mark.Write(ref h); else new QuietMark(account).Write(ref h);
+    }
+
+    /// <summary>The rows with their accounts' signs; the column of the account stands only where more than one account can be in the list.</summary>
+    public static BRow WithAccount(BRow row, BookingsView view, Finance.Banks.BankPictures pictures) =>
+        view.Faces.Count < 2 ? row with { ShowAccount = false }
+        : view.Faces.TryGetValue(row.B.AccountId, out var face) ? row with { Mark = new AccountMark(face, pictures) { Named = true } } : row;
 
     private static void Dot(ref Html h, ref bool first)
     {

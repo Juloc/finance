@@ -97,6 +97,10 @@ public sealed record AccountsView(IReadOnlyList<AccountGroup> Groups, IReadOnlyL
     /// <summary>The shown depots that count: the page adds their values to <see cref="Sum"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Guid> DepotsInSum { get; init; } = [];
+
+    /// <summary>Whether the person reads Konten as a list grouped by bank (<see cref="AccountsLayout"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AsList { get; init; }
 }
 
 /// <summary>An account for its form (edit, balance, delete) with the groups to choose from; for a new account only the groups.</summary>
@@ -108,3 +112,11 @@ public sealed record AccountLookup(Guid? Id);
 
 public sealed record DayEndDto(DateOnly Day, string? Amount, bool Complete);
 public sealed record DayEndsDto(string Currency, IReadOnlyList<DayEndDto> Days);
+
+/// <summary>How the person reads Konten: cards (the default) or a list grouped by bank.</summary>
+public static class AccountsLayout
+{
+    public const string Key = "accounts.view", Cards = "cards", List = "list";
+
+    public static readonly Base.Web.Settings.SettingRule Rule = Base.Web.Settings.SettingRule.OneOf(Key, Base.Web.Settings.SettingScope.Person, Cards, List);
+}

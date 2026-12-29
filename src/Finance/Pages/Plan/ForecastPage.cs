@@ -97,7 +97,7 @@ public sealed class ForecastPage(ReadForecastSheet read, PlanPayment plan, Finan
             page.Add(new Card(null, new EmptyState(Ic.Clock, "forecast.empty.title", "forecast.empty.text", "/accounts", "nav.accounts", Ic.Right)));
             return;
         }
-        if (_sheet.Ahead is { } one) page.Add(new ForecastAccountHead(one, _sheet.Today, pictures.AddressOf(one.Bank)));
+        if (_sheet.Ahead is { } one) page.Add(new ForecastAccountHead(one, _sheet.Today, pictures));
         page.Add(new Form("/forecast", new ForecastPicturePart(_sheet), new ForecastPlayPart(_sheet, _write)) { Id = "forecast", Layout = "forecast", Autosave = true, SwapParts = ["picture", "play"] });
         page.Add(TransferLink.Row);
         List<IComponent> keys = [new LinkButton(Choose("once", a), "forecast.once_payment", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },

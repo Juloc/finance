@@ -24,11 +24,16 @@ public sealed record BalanceEntry(Guid Id, BalanceRequest Balance);
 /// <summary>Konten, one page of it (LIST-01): the groups, the accounts after a cursor with their balances per currency, what the accounts that count hold together, and the accounts shared with the person. One trip.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadAccounts(ToolReach reach) : Service<AccountsQuery, AccountsView>
+public sealed class ReadAccounts(ToolReach reach, SettingRules rules) : Service<AccountsQuery, AccountsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c) => await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+    protected override async ValueTask<Result<AccountsView>> Run(Call<AccountsQuery> c)
+    {
+        var view = await AccountsRead.LoadAsync(c.Sql, c.UserId, c.In, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+        var stored = await c.Sql.PersonAsync(rules, c.UserId, c.Ct);
+        return view with { AsList = stored.GetValueOrDefault(AccountsLayout.Key) == "\"" + AccountsLayout.List + "\"" };
+    }
 }
 
 /// <summary>One account of the person for its form (edit, balance, delete), looked up by its id and not in a page of the list, with the groups to choose from; none for the form of a new one. One trip.</summary>

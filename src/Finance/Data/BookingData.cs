@@ -128,6 +128,10 @@ public sealed record BookingsView(
     /// <summary>The names, colour and symbol the rows of <see cref="Plan"/> are drawn with (category and account): for a page only.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public PlanLook? Look { get; init; }
+
+    /// <summary>The faces of the person's accounts, for a list over more than one of them: for a page only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace> Faces { get; init; } = Finance.Accounts.AccountFaces.None;
 }
 
 public sealed record CategoryLook(string Name, int? Color, string? Icon);
