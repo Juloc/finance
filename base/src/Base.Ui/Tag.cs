@@ -56,7 +56,7 @@ public sealed class Tag
         I = E("i"), Small = E("small"), Code = E("code"), Aside = E("aside"), Dialog = E("dialog"), Select = E("select"), Option = E("option"), Optgroup = E("optgroup"), Datalist = E("datalist"), Dl = E("dl"), Dt = E("dt"), Dd = E("dd"), Pre = E("pre"), Kbd = E("kbd");
 
     // the SVG elements a page may write (a drawn icon, a QR code). They close like the others: in HTML a foreign element needs no self-closing tag.
-    public static readonly Tag Svg = E("svg"), Path = E("path"), Circle = E("circle"), Rect = E("rect"), Ellipse = E("ellipse"), Use = E("use"), Line = E("line"), SvgText = E("text");
+    public static readonly Tag Svg = E("svg"), Path = E("path"), Circle = E("circle"), Rect = E("rect"), Ellipse = E("ellipse"), Use = E("use"), Line = E("line"), SvgText = E("text"), Group = E("g");
 
     // the script of a page (a module file under the build id; never inline, SEC-02) and the custom elements of the parts that need script (CODE-06: the element wraps working markup, no shadow DOM)
     public static readonly Tag Script = E("script"), Noscript = E("noscript"), BDropdown = E("b-dropdown"), BDate = E("b-date"), BTable = E("b-table"), BColor = E("b-color"), BRange = E("b-range");

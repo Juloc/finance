@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Base 2.0.1-dev.161
 - Import, bank access, sharing and the plan of a loan are raised rows; what can be done with an earlier file stands with words behind one key, and "read again" only where the original is still kept
 - Possible transfers, learned tax assignments and the settings of taxes and data are raised rows over the whole width; an answer about a possible transfer can be taken back
 - Taxes: the cases of one merchant are one row and are decided at once, with an undo; the year, its sums and its keys stand on top
