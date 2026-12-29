@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Start page arranged with a frame, lists search with Enter, capital income of a year, a property in detail, right figures for loan payments, own analyses
 - The page of a property says what it really cost (price and side costs), what of it is yours and how that grew year by year, what it costs a month and, when it is rented, what it brings and its yield; link its contracts under "Contracts of this property". New facts: side costs, plot, rooms; the use is a choice. Export format 9
 - Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
 - Fixed: the overview of a period that is over divided its monthly average by the months up to today
