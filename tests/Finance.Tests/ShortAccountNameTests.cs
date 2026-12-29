@@ -104,4 +104,31 @@ public class ShortAccountNameTests(FinanceApp app) : IClassFixture<FinanceApp>
         var ben = await app.NewPersonAsync("sb" + Guid.NewGuid().ToString("N")[..8]);
         Assert.Equal(HttpStatusCode.NotFound, (await ben.RawGetAsync(hint.Link, withCookie: true)).StatusCode);
     }
+
+    [Fact]
+    public async Task Warnings_says_on_top_about_this_device_and_Start_has_a_line_until_it_is_put_away()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("sd" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync();
+        await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 100m, currency = "EUR", asOf = Today.ToString("yyyy-MM-dd") }));
+        Assert.True((await RunAsync<PlanPayment, Finance.Planned.PlannedRequest, Guid>(p, new("expense", "Reparatur Fahrrad", 150m, Day: Today.AddDays(3), AccountId: account))).Ok);
+        async Task<string> OffAsync(string url) => WebUtility.HtmlDecode(await (await p.RawGetAsync(url, "fin_push=off")).Content.ReadAsStringAsync(None));
+
+        // no address: push cannot work, the page says why and Start keeps quiet
+        var page = await OffAsync("/settings/notices");
+        Assert.Contains("https-Adresse", page);
+        Assert.Contains("href=\"/notifications\"", page);
+        Assert.DoesNotContain("nicht als Mitteilung", await OffAsync("/"));
+
+        app.Services.GetRequiredService<Base.Accounts.PasskeySite>().Apply("\"https://finance.example.com\"");
+        Assert.Contains("<b-push", await OffAsync("/settings/notices"));
+        Assert.Contains("nicht als Mitteilung", await OffAsync("/"));
+        using var request = Person.Request(HttpMethod.Post, "/", null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([new("do", "noline")]);
+        var put = await p.SendRawAsync(request);
+        var cookie = put.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("fin_push_line=0", StringComparison.Ordinal)).Split(';')[0];
+        var without = await (await p.RawGetAsync("/", "fin_push=off; " + cookie)).Content.ReadAsStringAsync(None);
+        Assert.DoesNotContain("nicht als Mitteilung", WebUtility.HtmlDecode(without));
+    }
 }
