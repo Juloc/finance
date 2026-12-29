@@ -59,6 +59,10 @@ public partial class OverviewTests(FinanceApp app) : IClassFixture<FinanceApp>
         // the total, the count and the average are those of the set (-126 in three bookings)
         Assert.Contains("126,00", html);
         Assert.Contains("overview", html);
+        // a period that is over: its average is over its own months, not over those up to today (-82 in two months)
+        var (_, over, _) = await GetAsync(p, $"/overview?accountId={giro}&from=2026-09-01&to=2026-10-04");
+        Assert.Contains("82,00", over);
+        Assert.Contains("41,00", over);
         // a booking without a twin is alone in its overview
         var (_, alone, _) = await GetAsync(p, $"/bookings/{others[0]}/overview");
         Assert.True(Listed(alone).SetEquals([others[0]]));

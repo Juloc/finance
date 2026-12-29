@@ -1,0 +1,15 @@
+/* Fragen: layout only; the look of the rows and cards is the base's */
+.ask-past { position: relative; }
+.ask-name { flex: 1 1 auto; min-width: 0; }
+.ask-open { display: block; color: inherit; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.ask-open::after { content: ""; position: absolute; inset: 0; }
+.ask-end { position: relative; margin-inline-start: auto; }
+.ask-clear { display: flex; justify-content: flex-end; }
+.ask-turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.ask-said { justify-self: end; max-width: 85%; margin: 0; overflow-wrap: anywhere; }
+.ask-reply { justify-self: start; max-width: min(36rem, 92%); }
+.ask-answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.ask-reply { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.ask-text { display: grid; gap: var(--s1); overflow-wrap: anywhere; }
+.ask-text > * { margin: 0; }
+.ask-ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

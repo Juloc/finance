@@ -11,7 +11,7 @@ namespace Finance.Pages;
 /// The overview of the bookings behind a figure (<c>/overview?direction=out&amp;from=…&amp;categoryIds=…&amp;counted=1</c>): the address is the one of Buchungen (the analysis, a budget, a contract and an account link with the query of the rows they
 /// count), so the set is exactly the rows of the figure, and the sum of its rows is that figure. The page says in words which set it is, and has one way on to the plain list. Two trips (the checks and sums, the rows).
 /// </summary>
-// the names, sums and rows of the set (one trip; a budget's set takes two more to find its rows) with the shell
+// the names, sums and rows of the set (one trip; a budget's set takes two more to find its rows, counted money that went out one more for the loan payments) with the shell
 [Page("/overview", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 4)]
 public sealed class OverviewPage(ReadOverview read, TimeProvider time) : Page
@@ -39,7 +39,7 @@ public sealed class OverviewPage(ReadOverview read, TimeProvider time) : Page
         page.Add(new Piece((ref Html h) => Says(ref h)));
         var keep = BookingsAddress.Pairs(_query);
         if (_budget is { } budget) keep.Add(("budget", budget.ToString()));
-        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false));
+        page.Add(new AmountOverview(_view, "/overview", keep, _all, _today, false) { Until = _query.To });
         if (_budget is null) page.Add(new LinkButton(BookingsAddress.Href("/bookings", _query, account: true), "overview.open_list", ButtonKind.Quiet) { IconName = Ic.Right });
     }
 

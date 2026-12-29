@@ -7,6 +7,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Notgroschen: how many months the savings would last, what is missing to the aim and when it is reached, with an aim of your own; a row on top of the savings goals leads there (three looks to choose from)
 - A depot can be compared with an index: what the same money on the same days would be worth in a broad index fund you choose
 - Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
+- Fixed: the overview behind a spending figure counted a whole loan payment, while Auswertung and Start count its interest only; both now count the same, and the row says what it leaves out
+- Fixed: the overview of a period that is over divided its monthly average by the months up to today
+- Ask (under Analysis): ask about your money in your own words and get a figure the app worked out, with what was understood, the months, the bookings and the way to all of them; six ready questions need no AI; a removed question can be taken back
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns
 - Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start

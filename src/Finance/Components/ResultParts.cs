@@ -42,7 +42,7 @@ public sealed class ResultScreen(IComponent head, params IComponent[][] columns)
         var shown = columns.Where(c => c.Length > 0).ToList();
         h.Open(Tag.Div); h.Class("vc"u8);
         head.Write(ref h);
-        h.Open(Tag.Div); h.Class("vc-cols"u8); if (shown.Count == 2) h.Class("vc-n2"u8);
+        h.Open(Tag.Div); h.Class("vc-cols"u8); if (shown.Count is 1 or 2) h.Class(shown.Count == 1 ? "vc-n1"u8 : "vc-n2"u8);
         foreach (var column in shown)
         {
             h.Open(Tag.Div); h.Class("vc-col"u8);

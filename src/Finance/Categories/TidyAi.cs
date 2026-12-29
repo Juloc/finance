@@ -88,6 +88,16 @@ public static partial class TidyPrompt
     }
 }
 
+/// <summary>The active categories of a person as an AI is told them: id and path ("Wohnen › Strom"), in the order of the pages.</summary>
+internal static class CategoryPaths
+{
+    public const string Sql =
+        """
+        select c.id, case when p.id is null then c.name else p.name || ' › ' || c.name end from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id
+        where c.user_id = $1 and c.archived_at is null order by coalesce(p.sort, c.sort), coalesce(p.name, c.name), p.id nulls first, c.sort, c.name, c.id limit 300
+        """;
+}
+
 /// <summary>Asks the AI for a person; in the app it is <see cref="HubAi"/>, in a test a made-up answer.</summary>
 public delegate Task<Result<string>> AskTidyAi(Guid userId, string system, string text, CancellationToken ct);
 
@@ -127,11 +137,8 @@ public sealed class TidyAi(NpgsqlDataSource db, AskTidyAi ask, TimeProvider time
     /// <summary>The people who want the look once a week.</summary>
     public Task<List<Guid>> WeeklyPeopleAsync(CancellationToken ct) => db.QueryAsync("select s.user_id from user_settings s where s.key = $1 and s.value = 'true'::jsonb order by s.user_id", r => r.GetGuid(0), ct, Finance.Services.TidyAiWeekly.Key);
 
-    private async Task<IReadOnlyList<TidyTarget>> TargetsAsync(Guid userId, CancellationToken ct) => await db.QueryAsync(
-        """
-        select c.id, case when p.id is null then c.name else p.name || ' › ' || c.name end from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id
-        where c.user_id = $1 and c.archived_at is null order by coalesce(p.sort, c.sort), coalesce(p.name, c.name), p.id nulls first, c.sort, c.name, c.id limit 300
-        """, r => new TidyTarget(r.GetGuid(0), r.GetString(1)), ct, userId) is { Count: > 0 } own ? [.. own, TidyTarget.Move] : [];
+    private async Task<IReadOnlyList<TidyTarget>> TargetsAsync(Guid userId, CancellationToken ct) =>
+        await db.QueryAsync(CategoryPaths.Sql, r => new TidyTarget(r.GetGuid(0), r.GetString(1)), ct, userId) is { Count: > 0 } own ? [.. own, TidyTarget.Move] : [];
 
     private async Task<IReadOnlyList<TidyQuestion>> QuestionsAsync(Guid userId, IReadOnlyList<TidyTarget> targets, CancellationToken ct)
     {

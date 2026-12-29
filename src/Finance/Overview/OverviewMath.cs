@@ -17,6 +17,9 @@ public sealed class OverviewMath
         foreach (var m in months.Where(m => m.Currency == currency)) _months[m.Month] = _months.TryGetValue(m.Month, out var have) ? (have.Sum + m.Sum, have.Count + m.Count) : (m.Sum, m.Count);
     }
 
+    /// <summary>The currency the figures of an overview are in: the one most rows are in (sums are never added across currencies).</summary>
+    public static string MainCurrency(OverviewView view) => view.Months.GroupBy(m => m.Currency).OrderByDescending(g => g.Sum(m => m.Count)).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault() ?? view.Rows.FirstOrDefault()?.Currency ?? "EUR";
+
     public string Currency { get; }
     public decimal Total => _months.Values.Sum(x => x.Sum);
     public long Count => _months.Values.Sum(x => x.Count);
