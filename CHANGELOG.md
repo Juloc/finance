@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start
 - Base 2.0.1-dev.166
 - One place to tidy up: Categories and Merchants are for looking things up; bookings without a category, categories that are there twice and frequent payees without a merchant are put in order under "Tidy up"

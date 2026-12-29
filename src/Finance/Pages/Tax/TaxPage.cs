@@ -58,9 +58,10 @@ internal static class TaxText
 // the trips are the stopgap of the wrappers (the store opens its own connections, every one counts); M7 brings it to a handful
 [Page("/tax/{year:int?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 30, Kb = 160, Ms = 150)]
-public sealed class TaxPage(ReadTaxView read) : Page
+public sealed class TaxPage(ReadTaxView read, ReadCapitalIncome capital) : Page
 {
     private TaxView _view = null!;
+    private CapitalView? _capital;
     private string? _code, _status;
     private bool _write;
 
@@ -73,6 +74,10 @@ public sealed class TaxPage(ReadTaxView read) : Page
         var r = await c.Run(read, new TaxViewQuery(year));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;
+        if (!_view.Settings.Enabled || _status is not null) return;
+        var earned = await c.Run(capital, new CapitalQuery(_view.Year));
+        if (!earned.Ok) { c.Fail(earned.Error!); return; }
+        if (earned.Value.Shown) _capital = earned.Value;
     }
 
     private List<TaxGroup> Shown(string status) => [.. _view.Groups.Where(g => g.Status == status && (_code is null || g.Code == _code || g.Code.StartsWith(_code + ".", StringComparison.Ordinal)))];
@@ -90,6 +95,7 @@ public sealed class TaxPage(ReadTaxView read) : Page
         var here = TaxText.Here(year, _code, _status);
         page.Add(new TaxHead(_view));
         page.Add(Bar(year));
+        if (_capital is { } earned) page.Add(new CapitalRow(earned));
         if (_view.Groups.Count == 0)
         {
             page.Add(new Card(null, new EmptyState(Ic.Search, "tax.empty.title", "tax.empty.text", _write ? TaxText.Year(year) + "/check" : null, "tax.run", Ic.Refresh)));
