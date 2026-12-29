@@ -75,7 +75,7 @@ public sealed class PickManyField(string name, string labelKey, FormState state,
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("sheet-body"u8); h.Class("pf-body"u8); if (roots.Count > 11) h.Class("long"u8);
         new CheckTree(name, labelKey, list) { Selected = [.. chosen], Titled = false, Gone = gone, OpenTicked = true }.Write(ref h);
-        if (NewHref is not null) PickList.Key(ref h, NewHref, NewKey, Ic.Plus, "go", "pf-new", Source is not null);      // not at the foot: beside "clear all" and "apply" a phone has no room for it
+        if (NewHref is not null) PickList.Key(ref h, NewHref, NewKey, Ic.Plus, "neutral", "pf-new", Source is not null);      // not at the foot: beside "clear all" and "apply" a phone has no room for it; quiet: "apply" is the key of this window
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("sheet-foot"u8);
         h.Open(Tag.Div); h.Class("sheet-foot-start"u8);
