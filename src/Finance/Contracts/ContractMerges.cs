@@ -97,6 +97,8 @@ public sealed partial class ContractStore
             """, ct, userId, ids, survivorId, now);
         // what was planned for them goes on: the single payments with the one that stays (14.13), and like the amount the changes ahead are those of the one with the newest payment (14.14)
         await db.ExecAsync("update planned_payments set contract_id = $3 where user_id = $1 and contract_id = any($2)", ct, userId, ids, survivorId);
+        // a property's contracts go on with the one that stays (15.13)
+        await db.ExecAsync("insert into asset_contracts (user_id, asset_id, contract_id, created_at) select user_id, asset_id, $3, min(created_at) from asset_contracts where user_id = $1 and contract_id = any($2) group by user_id, asset_id on conflict do nothing", ct, userId, ids, survivorId);
         await db.ExecAsync("delete from contract_changes_ahead where user_id = $1 and contract_id = any($2) and contract_id is distinct from $3", ct, userId, all, newest.Id);
         await db.ExecAsync("update contract_changes_ahead set contract_id = $3 where user_id = $1 and contract_id = $2", ct, userId, newest.Id, survivorId);
         await db.ExecAsync("delete from contracts where user_id = $1 and id = any($2)", ct, userId, ids);
@@ -119,6 +121,7 @@ public sealed partial class ContractStore
           'prices', (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from contract_price_changes p where p.user_id = $1 and p.contract_id = any($2)),
           'changes', (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from contract_changes h where h.user_id = $1 and h.contract_id = any($2)),
           'merges', (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from contract_merges m where m.user_id = $1 and m.contract_id = any($2) and m.contract_id <> $4),
+          'properties', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from asset_contracts x where x.user_id = $1 and x.contract_id = any($2)),
           'planned', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'contract_id', p.contract_id)), '[]') from planned_payments p where p.user_id = $1 and p.contract_id = any($2)),
           'ahead', (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from contract_changes_ahead h where h.user_id = $1 and h.contract_id = any($2)),
           'loans', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'contract_id', l.contract_id)), '[]') from loans l where l.user_id = $1 and l.contract_id = any($2)),
@@ -189,6 +192,18 @@ public sealed partial class ContractStore
             update loans l set contract_id = (e->>'contract_id')::uuid, updated_at = $4
             from jsonb_array_elements(($2::text::jsonb)->'loans') e where l.user_id = $1 and l.id = (e->>'id')::uuid and l.contract_id = $3
             """, ct, userId, s, survivor, now);
+        // the properties: what the merge gave the one that stayed goes, then every link is back as it was
+        await db.ExecAsync(
+            """
+            delete from asset_contracts c where c.user_id = $1 and c.contract_id = $3
+              and exists (select 1 from jsonb_array_elements(coalesce(($2::text::jsonb)->'properties', '[]')) e where (e->>'asset_id')::uuid = c.asset_id and (e->>'contract_id')::uuid <> $3)
+              and not exists (select 1 from jsonb_array_elements(coalesce(($2::text::jsonb)->'properties', '[]')) e where (e->>'asset_id')::uuid = c.asset_id and (e->>'contract_id')::uuid = $3)
+            """, ct, userId, s, survivor);
+        await db.ExecAsync(
+            """
+            insert into asset_contracts select r.* from jsonb_populate_recordset(null::asset_contracts, coalesce(($2::text::jsonb)->'properties', '[]')) r
+            where r.user_id = $1 and exists (select 1 from assets a where a.user_id = $1 and a.id = r.asset_id) on conflict do nothing
+            """, ct, userId, s);
         await db.ExecAsync(
             """
             update planned_payments p set contract_id = (e->>'contract_id')::uuid

@@ -192,7 +192,7 @@ select '00000000-0000-7000-8000-000000000f31', u.id, 'own', 100, true, 'counterp
 from (select id from users order by created_at limit 1) u;
 
 insert into assets (id, user_id, kind, name, currency, share_percent, in_net_worth, acquired_on, purchase_price, facts, note, created_at, updated_at)
-select '00000000-0000-7000-8000-000000000f41', u.id, 'real_estate', 'Wohnung Beispiel', 'EUR', 100, true, current_date - 900, 200000, '{}', '', now(), now()
+select '00000000-0000-7000-8000-000000000f41', u.id, 'real_estate', 'Wohnung Beispiel', 'EUR', 100, true, current_date - 900, 200000, '{"areaM2": 72, "rooms": 3, "builtYear": 1996, "usage": "let", "purchaseCosts": 21000}', '', now(), now()
 from (select id from users order by created_at limit 1) u;
 insert into asset_valuations (id, user_id, asset_id, amount, valued_on, recorded_at, method, note)
 select ('00000000-0000-7000-8000-000000000f4' || (1 + n))::uuid, u.id, '00000000-0000-7000-8000-000000000f41', 200000 + n * 8000, current_date - (n * 200), now(), 'estimate', ''
@@ -507,3 +507,15 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walkcoffee' || m || '-' || d, 'booked', (date_trunc('month', current_date) - make_interval(months => m))::date + d * 3, -1.80, 'EUR',
        'Kaffeeautomat Beispiel', 'KAFFEEAUTOMAT BEISPIEL', 'Kaffee', now(), now()
 from generate_series(1, 3) m, generate_series(1, 7) d, (select id from users order by created_at limit 1) u;
+-- The flat of above with its contracts (Verträge dieser Immobilie): the management fee and the rent of thirteen months, on an account that counts in no sum, analysis or forecast (invented).
+insert into accounts (id, user_id, kind, name, currency, source, in_net_worth, in_sum, in_forecast, in_spending, created_at, updated_at)
+select '00000000-0000-7000-8000-00000000a550', u.id, 'current', 'Mietkonto Beispiel', 'EUR', 'manual', false, false, false, false, now(), now() from (select id from users order by created_at limit 1) u;
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, account_id, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-00000000a55' || n)::uuid, u.id, way, who, upper(who), amount, 'EUR', 'monthly', 1, date_trunc('month', current_date)::date + 2, '00000000-0000-7000-8000-00000000a550', true, false, false, false, 'none', '', '', '', now() - interval '2 years', now(), who
+from (values (1, 'expense', 'Hausgeld Beispiel', 210.00), (2, 'income', 'Mieteinnahme Beispiel', 850.00)) v(n, way, who, amount), (select id from users order by created_at limit 1) u;
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, contract_id, contract_source, first_seen_at, updated_at)
+select ('00000000-0000-7000-8000-000000a55' || v.n || lpad(m::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-00000000a550', 'walkh' || v.n || '-' || m, 'booked', (date_trunc('month', current_date) - make_interval(months => m))::date + 2, v.amount, 'EUR',
+       v.who, upper(v.who), v.who, '00000000-0000-7000-8000-000000000402', 'manual', ('00000000-0000-7000-8000-00000000a55' || v.n)::uuid, 'manual', now(), now()
+from generate_series(1, 13) m, (values (1, -210.00, 'Hausgeld Beispiel'), (2, 850.00, 'Mieteinnahme Beispiel')) v(n, amount, who), (select id from users order by created_at limit 1) u;
+insert into asset_contracts (user_id, asset_id, contract_id)
+select u.id, '00000000-0000-7000-8000-000000000f41', ('00000000-0000-7000-8000-00000000a55' || n)::uuid from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;

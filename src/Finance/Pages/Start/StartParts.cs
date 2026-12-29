@@ -68,6 +68,9 @@ internal sealed class StartHero(StartAnswer a, Amounts amounts) : IComponent
 /// <summary>The hints as a row of chips under the hero: the sentence of the hint with its words filled in, a mark by its rank, and the link to where it is handled. A chip wraps to a second line and is never cut.</summary>
 internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amounts, int rows = 5) : IComponent
 {
+    /// <summary>The line about notifications on this device (<see cref="StartDeviceLine"/>); null for none.</summary>
+    public bool? DeviceLine { get; init; }
+
     public void Write(ref Html h)
     {
         StartWindows.Use(ref h, hints);
@@ -85,6 +88,7 @@ internal sealed class StartHintChips(Finance.Start.StartHints hints, Amounts amo
             new Chips("start.hints", [.. chips]) { Wrap = true }.Write(ref h);
         }
         if (hints.Incomplete) { new Muted("start.hints_incomplete").Write(ref h); }
+        if (hints.Items.Count > 0 && DeviceLine is { } shown) new StartDeviceLine(shown).Write(ref h);
         h.Close(Tag.Div);
     }
 }

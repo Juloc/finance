@@ -9,7 +9,7 @@ As of 29 Dec 2026.
 
 ## On `dev`, not yet live
 
-- Base 2.0.1-dev.169.
+- Base 2.0.1-dev.176.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
@@ -17,6 +17,10 @@ As of 29 Dec 2026.
 
 ## Open
 
+- Next, in this order (the owner, 29 Dec 2026): a warning names the account; the window of a budget and the choice of accounts; planned transfers (after the salary, on a day, free; fixed amounts and the rest; several targets); budgets with one or more accounts, counting and ahead; notifications that are easy to find; then the waiting pages and less CSS.
+- Five pages wait for the owner's choice of a look, each on a branch of its own and only on the dev server: the reserve (`feat/reserve-page`), a depot beside an index (`feat/depot-index`), questions in words (`feat/ask`, 39 declarations of CSS above the limit until the other looks are out), savings tips (`feat/tips`), worth it (`feat/worth-it`). `feat/worth-it` writes export format 8 and migration 080; `dev` is at format 9 and migration 081: when it is merged its kind joins format 10.
+- Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
+- The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
 - Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.
 - Savings goals: how they are used, in three looks; waits for answers of the owner.
 - Pages not reworked yet: some forms and windows.
@@ -24,14 +28,13 @@ As of 29 Dec 2026.
 - Receipts at bookings.
 - Stopgaps that wait for base parts (`docs/BASE-SWITCH.md`); no release while one is left.
 - Owner question: commit author and bank names in the public repository (`docs/ARCHITECTURE.md`, open points).
-- To tidy up: the branches `feat/ai-access`, `feat/budget-kinds`, `feat/free-accounts`, `feat/free-card`, `feat/new-booking`, `feat/one-bank-overview`, `feat/tidy-one-list`, `feat/warnings` and `fix/walk-through` are wholly in `dev`.
 
 ## Known faults and gaps
 
 - A backup needs both: the database and the data folder with `secret.key`. Tried on 29 Dec 2026 with made-up data: with both everything comes back; with the database alone every figure and the sign-in are right, but the bank application and the sessions of the banks do not open, the app says so and the key file is entered again.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a debit the bank reports as pending counts beside the purchase until it is booked; more than 45 days apart they are not matched.
-- The export-job page answers 500 on `/api/live/jobs` in the walkthrough.
-- The import's peak memory is above its target of 256 MB.
+- The import of 100 000 rows peaks at 285 MB, above its target of 256 MB, and no longer runs at a heap ceiling of 160 MB (docs/DECISIONS.md, 29 Dec 2026): the dry run needs less memory, not a lower ceiling.
+- `dev/measure.sh`: the parts for the second page of a dry run, the restore's dry run and the tax run still read pages as they were and say FAIL without a fault of the app being shown.
 
 ## Not checked
 

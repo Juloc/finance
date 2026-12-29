@@ -17,7 +17,7 @@ public static class AssetFacts
 
     private static readonly Dictionary<string, Dictionary<string, FactType>> Keys = new()
     {
-        ["real_estate"] = new() { ["areaM2"] = FactType.Number, ["builtYear"] = FactType.Number, ["usage"] = FactType.Text },
+        ["real_estate"] = new() { ["areaM2"] = FactType.Number, ["plotM2"] = FactType.Number, ["rooms"] = FactType.Number, ["builtYear"] = FactType.Number, ["usage"] = FactType.Text, ["purchaseCosts"] = FactType.Number },
         ["vehicle"] = new() { ["make"] = FactType.Text, ["year"] = FactType.Number, ["plate"] = FactType.Text },
         ["precious_metal"] = new() { ["metal"] = FactType.Text, ["weightGrams"] = FactType.Number },
         ["collectible"] = new() { ["item"] = FactType.Text, ["year"] = FactType.Number },
@@ -28,6 +28,9 @@ public static class AssetFacts
     };
 
     public static readonly string[] Kinds = [.. Keys.Keys];
+
+    /// <summary>What a property's <c>usage</c> is chosen from. The fact stays a text: what was written before the choice is kept as it is.</summary>
+    public static readonly string[] Usages = ["own", "let", "both", "empty"];
 
     /// <summary>The keys a kind has, in the order a form shows them, each with the kind of value it takes.</summary>
     public static IReadOnlyList<(string Key, FactType Type)> Of(string kind) => Keys.TryGetValue(kind, out var keys) ? [.. keys.Select(k => (k.Key, k.Value))] : [];

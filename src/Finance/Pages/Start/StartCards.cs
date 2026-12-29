@@ -130,6 +130,9 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
 /// </summary>
 internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amounts amounts, int rows, string? title) : IComponent
 {
+    /// <summary>The line about notifications on this device (<see cref="StartDeviceLine"/>); null for none.</summary>
+    public bool? DeviceLine { get; init; }
+
     private sealed record Line(string Icon, int Colour, string Href, Draw Title, Draw? Sub, Draw? End);
 
     private delegate void Draw(ref Html h);
@@ -152,6 +155,7 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
             StartFrame.Tray(ref h, list);
         }
         if (answer.Hints.Incomplete) new Muted("start.hints_incomplete").Write(ref h);
+        if (items.Count > 0 && DeviceLine is { } shown) new StartDeviceLine(shown).Write(ref h);
         StartFrame.Close(ref h);
     }
 

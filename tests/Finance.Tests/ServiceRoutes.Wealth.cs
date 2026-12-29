@@ -21,13 +21,14 @@ public sealed partial class ServiceRoutes
     [
         "GET /api/wealth?currency", "GET /api/wealth/history?from&to&step&currency&parts", "GET /api/rates/status", "GET /api/rates?on&currencies",
         "GET /api/assets", "GET /api/assets/{id:guid}", "POST /api/assets", "PUT /api/assets/{id:guid}", "DELETE /api/assets/{id:guid}", "POST /api/assets/{id:guid}/valuations",
-        "DELETE /api/assets/{id:guid}/valuations/{valuationId:guid}", "PUT /api/assets/{id:guid}/debts",
+        "DELETE /api/assets/{id:guid}/valuations/{valuationId:guid}", "PUT /api/assets/{id:guid}/debts", "PUT /api/assets/{id:guid}/contracts",
         "GET /api/loans", "GET /api/loans/{id:guid}", "POST /api/loans", "PUT /api/loans/{id:guid}", "DELETE /api/loans/{id:guid}", "POST /api/loans/{id:guid}/balances", "GET /api/loans/{id:guid}/schedule", "POST /api/loans/{id:guid}/contract",
     ];
 
     private sealed record DebtsBody(DebtRequest[]? Debts);
+    private sealed record ContractsBody(Guid[]? Contracts);
 
-    [GeneratedRegex(@"^/api/(?:(wealth|rates)(?:/(history|status))?|(assets|loans)(?:/([0-9a-fA-F-]{36})(?:/(valuations|debts|balances|schedule|contract)(?:/([0-9a-fA-F-]{36}))?)?)?)$")]
+    [GeneratedRegex(@"^/api/(?:(wealth|rates)(?:/(history|status))?|(assets|loans)(?:/([0-9a-fA-F-]{36})(?:/(valuations|debts|contracts|balances|schedule|contract)(?:/([0-9a-fA-F-]{36}))?)?)?)$")]
     private static partial Regex WealthPath();
 
     private Task<(HttpStatusCode Status, JsonElement Body)>? TryWealth(string cookie, HttpMethod method, string path, NameValueCollection query, JsonElement b)
@@ -56,6 +57,7 @@ public sealed partial class ServiceRoutes
             "DELETE assets/{id}" => Call<DeleteAsset, ById, None>(cookie, new(id!.Value), null),
             "POST assets/{id}/valuations" => WriteThenRead<AddAssetValuation, ValuationChange, None, ReadAsset, ById, AssetRow>(cookie, new(id!.Value, In<ValuationRequest>()), _ => new(id.Value)),
             "DELETE assets/{id}/valuations/{vid}" => WriteThenRead<DeleteAssetValuation, ValuationRef, None, ReadAsset, ById, AssetRow>(cookie, new(id!.Value, Guid.Parse(m.Groups[6].Value)), _ => new(id.Value)),
+            "PUT assets/{id}/contracts" => WriteThenRead<SetAssetContracts, ContractsChange, None, ReadAsset, ById, AssetRow>(cookie, new(id!.Value, In<ContractsBody>().Contracts), _ => new(id.Value)),
             "PUT assets/{id}/debts" => WriteThenRead<SetAssetDebts, DebtsChange, None, ReadAsset, ById, AssetRow>(cookie, new(id!.Value, In<DebtsBody>().Debts), _ => new(id.Value)),
 
             "GET loans" => Call<ReadLoans, None, List<LoanRow>>(cookie, new(), items => new { items }),

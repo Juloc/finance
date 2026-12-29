@@ -44,6 +44,8 @@ internal static class PageDocument
         h.Set(Attr.DataElevation, Look.Word(steps.Elevation)); h.Set(Attr.DataFont, Look.Word(steps.Font));
         h.Set(Attr.DataCards, Look.Word(steps.Cards)); h.Set(Attr.DataLists, Look.Word(steps.Lists));     // the default variants of cards and lists (decision 387)
         if (steps.Side == Side.Narrow) h.Set(Attr.DataSide, Look.Word(steps.Side));      // opt-in: written only for an app that names it
+        // for a person who came through the hub: what counts for them now, so an open window can ask whether that changed (decision 1138, dock.js)
+        if (caller is { Hub: not null }) h.Set(Attr.Data("look"), string.Join('|', caller.Language, caller.Theme, caller.Accent, caller.Density, caller.Zone));
         h.Open(Tag.Head);
         h.Open(Tag.Meta); h.Set(Attr.Charset, "utf-8");
         h.Open(Tag.Meta); h.Set(Attr.NameOf, "viewport"); h.Set(Attr.Content, (keyboardResizes, appTouch) switch
@@ -102,6 +104,8 @@ internal static class PageDocument
         {
             h.Open(Tag.Link); h.Set(Attr.Rel, "stylesheet"); h.Set(Attr.Href, "/accent/" + accent + ".css");
         }
+        // the mark of a pull to refresh (decision 1132): a page that names a desk may stand in the phone shell's frame, where dock.js loads FramePull.js
+        if (deskOrigin is not null && assets.Has("dock.js")) Style(ref h, assets, "c/FramePull.css");
         // the look of the printed page (decision 951), last, so it wins on paper. Its rules stand in "@media print" and the file is linked like the others (decision 1086): with media="print" it arrived after the first
         // paint, and the browser then laid the page out again with the font that had come meanwhile
         if (assets.Has("print.css")) Style(ref h, assets, "print.css");
