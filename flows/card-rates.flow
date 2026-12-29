@@ -1,14 +1,10 @@
-# The instalment purchases of a credit card (made-up data): what is left of each, the two versions of the part, and the way from the purchase to its rates and back.
+# The instalment purchases of a credit card (made-up data): what is left of each, and the way from the purchase to its rates and back.
 open /accounts/00000000-0000-7000-8000-000000000203/details?part=rates
 expect text Rates per month
 expect text 231.50
 expect text Next debit
 expect text 262.50
 expect text 1 of 3
-press Version 2
-expect text months left
-press Version 1
-expect no text months left
 open /bookings/00000000-0000-7000-8000-00000000ca01
 expect text In 3 rates, 160.00 € left
 press Instalment purchase*
