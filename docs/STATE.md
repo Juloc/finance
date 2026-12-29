@@ -17,6 +17,9 @@ As of 29 Dec 2026.
 
 ## Open
 
+- Five pages wait for the owner's choice of a look, each on a branch of its own and only on the dev server: the reserve (`feat/reserve-page`), a depot beside an index (`feat/depot-index`), questions in words (`feat/ask`, 39 declarations of CSS above the limit until the other looks are out), savings tips (`feat/tips`), worth it (`feat/worth-it`). `feat/worth-it` writes export format 8 and migration 080; `dev` is at format 9 and migration 081: when it is merged its kind joins format 10.
+- Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
+- The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
 - Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.
 - Savings goals: how they are used, in three looks; waits for answers of the owner.
 - Pages not reworked yet: some forms and windows.
@@ -24,13 +27,11 @@ As of 29 Dec 2026.
 - Receipts at bookings.
 - Stopgaps that wait for base parts (`docs/BASE-SWITCH.md`); no release while one is left.
 - Owner question: commit author and bank names in the public repository (`docs/ARCHITECTURE.md`, open points).
-- To tidy up: the branches `feat/ai-access`, `feat/budget-kinds`, `feat/free-accounts`, `feat/free-card`, `feat/new-booking`, `feat/one-bank-overview`, `feat/tidy-one-list`, `feat/warnings` and `fix/walk-through` are wholly in `dev`.
 
 ## Known faults and gaps
 
 - A backup needs both: the database and the data folder with `secret.key`. Tried on 29 Dec 2026 with made-up data: with both everything comes back; with the database alone every figure and the sign-in are right, but the bank application and the sessions of the banks do not open, the app says so and the key file is entered again.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a debit the bank reports as pending counts beside the purchase until it is booked; more than 45 days apart they are not matched.
-- The export-job page answers 500 on `/api/live/jobs` in the walkthrough.
 - The import's peak memory is above its target of 256 MB.
 
 ## Not checked
