@@ -207,6 +207,18 @@ public sealed record BoardLayout
         return (next.Width(phone, name, width) with { Before = before }, name);
     }
 
+    /// <summary>An own card at the end of both devices, with one id, so a later change of it holds on both. "Zurück" takes it off again. Null: one of them is full.</summary>
+    public (BoardLayout Board, string Id)? PutBoth(string? title, IReadOnlyDictionary<string, string> settings)
+    {
+        var card = OwnCard.Parse(settings)!;
+        if (Pc.Count >= MaxCards || Phone.Count >= MaxCards) return null;
+        var name = OwnCard.Kind;
+        for (var n = 2; Pc.Concat(Phone).Any(c => c.Id == name); n++) name = OwnCard.Kind + "-" + n;
+        var width = card.How == OwnCard.Number && !card.Apart ? 1 : 2;
+        BoardItem At(IReadOnlyList<BoardItem> cards) => new(name, OwnCard.Kind, width, title, settings) { Row = cards.Count == 0 ? 0 : cards[^1].Row!.Value + 1, Col = 0 };
+        return (new BoardLayout([.. Pc, At(Pc)], [.. Phone, At(Phone)]) { Before = new(false, Pc, Phone) }, name);
+    }
+
     public BoardLayout Reset(bool phone) => With(phone, DefaultOf(phone)).Renamed(phone) with { Before = new(phone, Of(phone)) };
 
     // a default card whose id the other device uses for another kind gets a free one

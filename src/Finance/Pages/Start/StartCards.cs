@@ -30,11 +30,14 @@ internal readonly record struct Amounts(bool Hidden)
 /// <summary>The heading above a card of the draft, and the link under it.</summary>
 internal static class StartFrame
 {
-    public static void Open(ref Html h, string? title, string key, string? cls = null)
+    /// <param name="keys">What can be done with the card, beside its name.</param>
+    public static void Open(ref Html h, string? title, string key, string? cls = null, IComponent? keys = null)
     {
         h.Open(Tag.Section); h.Class("sp-card"u8); if (cls is not null) h.Class(cls);
         if ((title ?? h.Plain(key)).Length > 18) h.Class("sp-longtitle"u8);
+        if (keys is not null) { h.Open(Tag.Div); h.Class("sp-head"u8); }
         h.Open(Tag.H2); h.Class("sp-title"u8); if (title is null) h.T(key); else h.Text(title); h.Close(Tag.H2);
+        if (keys is not null) { keys.Write(ref h); h.Close(Tag.Div); }
     }
 
     public static void Close(ref Html h) => h.Close(Tag.Section);

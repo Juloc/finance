@@ -13,6 +13,14 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     /// <summary>More parts than this in a picture are shown as the largest and "the others".</summary>
     private const int Most = 8, Plot = 210;
 
+    /// <summary>The keys of a chart of Analyse › Eigene: with them every picture, a single figure too, has the name over it and the keys beside the name.</summary>
+    public IComponent? Keys { get; init; }
+
+    /// <summary>How high a course or columns are drawn; null: as on a card of Start.</summary>
+    public int? Height { get; init; }
+
+    private void Open(ref Html h, string name) => StartFrame.Open(ref h, name, "start.w.own", "sp-own", Keys);
+
     private static (string Icon, string Href) Source(string what) => what switch
     {
         OwnCard.Accounts => ("bank", "/accounts"), OwnCard.Worth => ("coins", "/wealth"), OwnCard.InOut => ("arrows", "/analysis"), OwnCard.Spending => ("cart", "/analysis"),
@@ -38,16 +46,24 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var view = OwnView.Of(card, data);
         if (view.Parts.Count == 0) { Say(ref h, name, card.Ids.Count > 0 ? "start.own.gone" : "start.own.none"); return; }
 
-        if (card.How == OwnCard.Number && (!card.Apart || view.Parts.Count == 1)) { Tile(ref h, card, view, name); return; }
+        if (card.How == OwnCard.Number && (!card.Apart || view.Parts.Count == 1))
+        {
+            if (Keys is null) { Tile(ref h, card, view, name); return; }
+            // the name stands over the card: the tile says what the figure is of
+            Open(ref h, name);
+            Tile(ref h, card, view, h.Plain("start.own.what." + card.What));
+            StartFrame.Close(ref h);
+            return;
+        }
         if (card.How == OwnCard.Meters)
         {
-            StartFrame.Open(ref h, name, "start.w.own", "sp-own");
+            Open(ref h, name);
             Bars(ref h, card, view);
             Notes(ref h, card, view, course: false);
             StartFrame.Close(ref h);
             return;
         }
-        StartFrame.Open(ref h, name, "start.w.own", "sp-own");
+        Open(ref h, name);
         h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8); h.Class("stack"u8);
         switch (card.How)
         {
@@ -60,9 +76,9 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         StartFrame.Close(ref h);
     }
 
-    private static void Say(ref Html h, string name, string key)
+    private void Say(ref Html h, string name, string key)
     {
-        StartFrame.Open(ref h, name, "start.w.own", "sp-own");
+        Open(ref h, name);
         h.Open(Tag.Div); h.Class("card"u8); h.Class("pad"u8);
         new Muted(key).Write(ref h);
         h.Close(Tag.Div);
@@ -257,7 +273,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
             var month = new DateOnly(board.Today.Year, board.Today.Month, 1).AddMonths(1 - OwnDays.Months);
             var income = view.Parts.First(p => p.Id == "income");
             var spending = view.Parts.First(p => p.Id == "spending");
-            new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target }.Write(ref h);
+            new MonthsChart(id, [.. Enumerable.Range(from, card.Months).Select(i => new MonthFlow(month.AddMonths(i), income.Months[i] ?? 0, spending.Months[i] ?? 0))], board.Currency, amounts) { Target = card.Target, Height = Height ?? 190 }.Write(ref h);
             Aim(ref h, card);
             return;
         }
@@ -311,7 +327,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         h.Open(Tag.Div); if (lines.Count == 1) h.Class("sp-own-one"u8);
         new Chart(id, [.. lines.Select(l => l.Series)], points)
         {
-            Kind = kind, Height = Plot, AreaForm = AreaForm.Plate, Form = PartForm.B, Format = Format(h),
+            Kind = kind, Height = Height ?? Plot, AreaForm = AreaForm.Plate, Form = PartForm.B, Format = Format(h),
             Scale = kind == ChartKind.Lines && negative ? ChartScale.Close : null,
             Targets = card.Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null,
         }.Write(ref h);
