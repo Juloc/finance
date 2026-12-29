@@ -53,8 +53,9 @@ public class IndexCompareTests
         var r = Run([In("2026-01-05", 1000m), Out("2026-02-28", 1500m), In("2026-03-10", 200m)], Flat(100m), _ => 200m).Result!;
         Assert.Equal((D("2026-02-28"), 200m), (r.Floored!.Value, r.Index));                        // 0 after the sale, then 2 new pieces
         Assert.Equal(0m, r.Course.Single(p => p.Day == D("2026-02-28")).Index);
-        // 500 came out of the depot that the index did not have: the depot is ahead by them, and the years say the same
-        Assert.Equal((500m, 500m, 500m), (r.Short, r.Difference, r.Years.Sum(y => y.Depot!.Value - y.Index!.Value)));
+        // 500 came out of the depot that the index did not have: the depot is ahead by them, in the figure and on the line
+        Assert.Equal((500m, 500m), (r.Short, r.Difference));
+        Assert.Equal(700m, r.Course[^1].Depot);                                                     // 200 held and the 500
     }
 
     [Fact]
@@ -106,12 +107,39 @@ public class IndexCompareTests
     }
 
     [Fact]
-    public void A_year_brought_the_change_of_the_value_less_the_money_put_in()
+    public void Both_lines_start_with_the_same_money_and_a_deposit_is_no_gain()
     {
-        var book = Book("EUR", ("2025-11-03", 100m), ("2025-11-30", 100m), ("2025-12-31", 110m), ("2026-01-31", 110m), ("2026-02-02", 110m), ("2026-02-28", 120m), ("2026-03-10", 120m));
-        var values = new Dictionary<string, decimal> { ["2025-12-31"] = 1200m, ["2026-03-10"] = 2400m };
-        var r = Run([In("2025-11-03", 1000m), In("2026-02-02", 1100m)], book, d => values.GetValueOrDefault(d.ToString("yyyy-MM-dd"), 1000m), [new(D("2026-01-10"), 30m)]).Result!;
-        // 2025: depot 1200 - 1000, index 10 pieces at 110. 2026: depot 2400 - 1200 - 1100 + 30, index 20 pieces at 120 = 2400
-        Assert.Equal([new CompareYear(2025, 200m, 100m), new CompareYear(2026, 130m, 200m)], r.Years);
+        // the price never moves; the depot is worth 5 less than was paid (a fee) on the day of the first purchase
+        var flows = new[] { In("2026-01-05", 1005m), In("2026-02-02", 1000m) };
+        var book = Book("EUR", ("2026-01-05", 100m), ("2026-02-01", 100m), ("2026-02-02", 100m), ("2026-03-10", 100m));
+        var course = Run(flows, book, day => day < D("2026-02-02") ? 1000m : 2000m).Result!.Course;
+        Assert.Equal((1005m, 1005m), (course[0].Depot, course[0].Index));
+        Assert.Equal([-5m, -5m, -5m], course.Skip(1).Select(p => p.Depot - p.Index));               // before, on and after the deposit: the same gap
+    }
+
+    [Fact]
+    public void A_day_without_a_price_of_its_own_takes_the_last_one_and_before_the_first_price_there_is_no_line()
+    {
+        var book = Book("EUR", ("2026-01-05", 100m), ("2026-01-07", 110m), ("2026-01-09", 120m));
+        var r = Run([In("2026-01-05", 1000m)], book, day => day < D("2026-01-07") ? null : 1000m, today: "2026-01-12").Result!;
+        Assert.Equal(D("2026-01-05"), r.From);
+        Assert.Equal([D("2026-01-07"), D("2026-01-09"), D("2026-01-12")], r.Course.Select(p => p.Day));
+        Assert.Equal((1100m, 1200m), (r.Course[0].Index, r.Course[^1].Index));                      // today has no price: the one of the 9th
+        Assert.Equal(1000m, r.Course[0].Depot);
+    }
+
+    [Fact]
+    public void A_long_course_is_thinned_evenly_and_keeps_its_ends_and_its_order()
+    {
+        var all = Enumerable.Range(0, 1000).ToList();
+        var kept = IndexCompare.Thin(all, IndexCompare.MaxPoints);
+        Assert.Equal((IndexCompare.MaxPoints, 0, 999), (kept.Count, kept[0], kept[^1]));
+        Assert.All(kept.Zip(kept.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, 5, 6));
+        Assert.Equal(all.Take(180), IndexCompare.Thin(all.Take(180).ToList(), IndexCompare.MaxPoints));
+
+        var days = Enumerable.Range(0, 400).Select(n => D("2025-01-01").AddDays(n)).ToList();
+        var book = Book("EUR", [.. days.Select(d => (d.ToString("yyyy-MM-dd"), 100m))]);
+        var course = Run([In("2025-01-01", 1000m)], book, _ => 1000m, today: "2026-02-04").Result!.Course;
+        Assert.Equal((IndexCompare.MaxPoints, days[0], days[^1]), (course.Count, course[0].Day, course[^1].Day));
     }
 }

@@ -24,6 +24,9 @@ public sealed class PriceBook
 
     public IEnumerable<string> Currencies(IEnumerable<Guid> securities) => securities.SelectMany(CurrenciesOf).Distinct();
 
+    /// <summary>The days a security has a price of its own on, from <paramref name="from"/> to <paramref name="to"/>.</summary>
+    public IEnumerable<DateOnly> Days(Guid security, DateOnly from, DateOnly to) => _by.TryGetValue(security, out var rows) ? rows.Select(r => r.Day).Where(d => d >= from && d <= to).Distinct() : [];
+
     public PricePoint? At(Guid security, DateOnly day)
     {
         if (!_by.TryGetValue(security, out var rows)) return null;

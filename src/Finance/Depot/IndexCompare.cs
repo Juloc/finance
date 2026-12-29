@@ -4,16 +4,15 @@ namespace Finance.Depot;
 
 /// <summary>One day of the course: the depot (its securities plus the dividends received up to it) beside the index, both in the report currency.</summary>
 public sealed record ComparePoint(DateOnly Day, decimal Depot, decimal Index);
-/// <summary>What a year brought on each side (value at its end less value at its start less the money put in, the depot with its dividends); null when a value at one end is unknown.</summary>
-public sealed record CompareYear(int Year, decimal? Depot, decimal? Index);
-
 /// <param name="Earlier">Flows before <paramref name="From"/>, which had no price of the index: amounts as the investor sees them (negative: paid in).</param>
 /// <param name="Floored">The first day a sale was more than the index holding was worth: the holding is 0 from there.</param>
 /// <param name="Short">What such sales paid out of the depot and the index could not: the investor has it from the depot only, so it counts for the depot.</param>
 public sealed record IndexResult(DateOnly From, decimal Depot, decimal Dividends, decimal Index, decimal PaidIn, IReadOnlyList<DatedCashFlow> Earlier, DateOnly? Floored, decimal Short,
-    IReadOnlyList<ComparePoint> Course, IReadOnlyList<CompareYear> Years)
+    IReadOnlyList<ComparePoint> Course)
 {
-    public decimal Difference => Depot + Dividends + Short - Index;
+    /// <summary>What the person has from the depot: its securities, the dividends, and what sales paid out that the index did not have.</summary>
+    public decimal DepotSide => Depot + Dividends + Short;
+    public decimal Difference => DepotSide - Index;
     /// <summary>The difference as a fraction of what was paid in; null when nothing was.</summary>
     public decimal? Share => PaidIn > 0m ? Difference / PaidIn : null;
 }
@@ -25,10 +24,13 @@ public sealed record IndexComparison(IndexResult? Result, string? Reason, string
 /// The same money on the same days in an index fund (ARCHITECTURE 15.4), pure. The flows are the depot's own (<see cref="DepotPerformance"/>): money paid in buys pieces of the fund at its price of that day, money taken out sells
 /// pieces for the same amount, and a holding that would fall below zero is 0. <b>A price counts for a day when it is the last one at or before it and at most <see cref="PriceDays"/> days old</b>, converted at the day's rate.
 /// The comparison starts at the first flow with such a price; what the depot held the evening before is put into the index that day with its value. Dividends are not invested again: they are added to the depot's side.
+/// The course has the days the index has a price on (and the first and the last day), at most <see cref="MaxPoints"/> of them, thinned evenly. Its first point is the same money on both sides.
 /// </summary>
 public static class IndexCompare
 {
     public const int PriceDays = 7;
+    /// <summary>The most points of the course: more are not seen on a screen.</summary>
+    public const int MaxPoints = 180;
     public const string NoFlows = "compare.no_flows", NoPrice = "compare.no_price", PriceGap = "compare.price_gap", NoRate = "compare.rate", NoFlowValue = "compare.flows", NoDepotValue = "compare.depot_value";
 
     private sealed record Priced(decimal? Value, string? Reason, string? Currency = null);
@@ -59,15 +61,13 @@ public static class IndexCompare
         var startPrice = PriceOn(start);
         if (startPrice.Value is null) return new(null, startPrice.Reason, startPrice.Currency);
 
-        var days = new SortedSet<DateOnly> { start, today };
-        for (var month = new DateOnly(start.Year, start.Month, 1); month <= today; month = month.AddMonths(1))
-            if (month.AddMonths(1).AddDays(-1) is var end && end >= start && end < today) days.Add(end);
+        var candidates = new SortedSet<DateOnly>(book.Days(index, start, today)) { start, today };
+        // before the depot can be valued there is no line
+        var days = Thin([.. candidates.SkipWhile(day => day < today && depotValue(day) is null)], MaxPoints);
 
-        var (units, paidIn, netIn, floored, next) = (opening / startPrice.Value.Value, opening, 0m, (DateOnly?)null, 0);
+        var (units, paidIn, floored, next, missing) = (opening / startPrice.Value.Value, opening, (DateOnly?)null, 0, 0m);
         var course = new List<ComparePoint>();
-        // per day of the course: the depot's value without dividends, the index, and the money and dividends up to it
-        var at = new Dictionary<DateOnly, (decimal? Depot, decimal Index, decimal DepotIn, decimal IndexIn, decimal Dividends)>();
-        var (depotIn, missing) = (0m, 0m);
+        var (depotNow, received, worth) = ((decimal?)null, 0m, 0m);
         foreach (var day in days)
         {
             while (next < counted.Count && counted[next].Date <= day)
@@ -76,42 +76,33 @@ public static class IndexCompare
                 var p = PriceOn(flow.Date);
                 if (p.Value is not { } price) return new(null, p.Reason, p.Currency);
                 var money = -flow.Amount;
-                depotIn += money;
                 if (money >= 0m)
                 {
                     units += money / price;
-                    (paidIn, netIn) = (paidIn + money, netIn + money);
+                    paidIn += money;
                 }
                 else
                 {
                     var wanted = -money / price;
                     // a rounding of the division is not a shortfall
-                    if (wanted > units + 0.000001m) { floored ??= flow.Date; missing += -money - units * price; netIn -= units * price; units = 0m; }
-                    else { units = Math.Max(0m, units - wanted); netIn += money; }
+                    if (wanted > units + 0.000001m) { floored ??= flow.Date; missing += -money - units * price; units = 0m; }
+                    else units = Math.Max(0m, units - wanted);
                 }
             }
             var quote = PriceOn(day);
             if (quote.Value is not { } now) return new(null, quote.Reason, quote.Currency);
-            var received = dividends.Where(d => d.Date >= start && d.Date <= day).Sum(d => d.Amount);
-            var value = depotValue(day);
-            var worth = units * now;
-            at[day] = (value, worth, depotIn, netIn, received);
-            // a month end the depot cannot be valued on is left out of the line, never guessed
-            if (value is { } known) course.Add(new(day, known + received, worth));
+            received = dividends.Where(d => d.Date >= start && d.Date <= day).Sum(d => d.Amount);
+            worth = units * now;
+            depotNow = depotValue(day);
+            // a day the depot cannot be valued on is left out of the line, never guessed
+            if (depotNow is { } known) course.Add(new(day, day == start && start < today ? worth : known + received + missing, worth));
         }
 
-        var last = at[today];
-        if (last.Depot is not { } depotNow) return new(null, NoDepotValue);
-        var years = new List<CompareYear>();
-        var before = (Depot: (decimal?)opening, Index: opening, DepotIn: 0m, IndexIn: 0m, Dividends: 0m);
-        for (var year = start.Year; year <= today.Year; year++)
-        {
-            var end = year == today.Year ? today : new DateOnly(year, 12, 31);
-            var now = at[end];
-            decimal? depot = before.Depot is { } a && now.Depot is { } b ? b - a - (now.DepotIn - before.DepotIn) + (now.Dividends - before.Dividends) : null;
-            years.Add(new(year, depot, depot is null ? null : now.Index - before.Index - (now.IndexIn - before.IndexIn)));
-            before = (now.Depot, now.Index, now.DepotIn, now.IndexIn, now.Dividends);
-        }
-        return new(new(start, depotNow, last.Dividends, last.Index, paidIn, earlier, floored, missing, course, years), null);
+        if (depotNow is not { } last) return new(null, NoDepotValue);
+        return new(new(start, last, received, worth, paidIn, earlier, floored, missing, course), null);
     }
+
+    /// <summary>At most <paramref name="most"/> of them, evenly spread, in their order, the first and the last always among them.</summary>
+    public static List<T> Thin<T>(IReadOnlyList<T> all, int most) => all.Count <= most ? [.. all]
+        : [.. Enumerable.Range(0, most).Select(i => all[(int)Math.Round((double)i * (all.Count - 1) / (most - 1), MidpointRounding.AwayFromZero)])];
 }
