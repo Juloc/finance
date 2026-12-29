@@ -93,7 +93,7 @@ public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimePr
         CheckKey(v, input.Key);
         v.OneOf("answer", input.Answer, HintStore.Answers);
         var key = input.Key?.Trim() ?? "";
-        if (key.Length > 0 && !Finance.Contracts.ContractHints.Answerable(key) && !SamePayment.TryKey(key, out _, out _)) v.Fail("key", Validator.NotValid);
+        if (key.Length > 0 && !Finance.Contracts.ContractHints.Answerable(key) && !SamePayment.TryKey(key, out _, out _) && !Finance.Transfers.TransferOutlook.TryKey(key, out _, out _, out _)) v.Fail("key", Validator.NotValid);
         return v.Error ?? Proposed(key);
     }
 
@@ -109,6 +109,8 @@ public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimePr
             return done.Ok ? new None() : done.Error!;
         }
         await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
+        // an answer about a planned transfer is about a plan of the person's own
+        if (Finance.Transfers.TransferOutlook.TryKey(key, out var plan, out _, out _) && (await db.QueryAsync("select 1 from transfer_plans where user_id = $1 and id = $2", r => r.GetInt32(0), c.Ct, c.UserId, plan)).Count == 0) return Error.NotFound();
         await SamePaymentAnswers.StoreAsync(db, c.UserId, key, answer, time.GetUtcNow(), c.Ct);
         return new None();
     }

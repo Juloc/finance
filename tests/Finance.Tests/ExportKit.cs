@@ -90,7 +90,7 @@ internal static class ExportKit
     public static async Task EraseAsync(this FinanceApp app, Guid id)
     {
         foreach (var table in new[] { "budgets", "accounts", "securities", "contracts", "loans", "assets", "category_rules", "categories", "merchants", "collections", "account_groups", "category_seeds", "transfer_rules",
-                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows", "asset_contracts" })
+                                      "net_worth_parts", "import_runs", "contract_dismissals", "hint_answers", "user_settings", "app_audit", "tax_mappings", "tax_settings", "savings_goals", "planned_payments", "contract_changes_ahead", "card_statements", "card_statement_rows", "asset_contracts", "transfer_plans", "transfer_plan_parts" })
             await app.Db.ExecAsync($"delete from {table} where user_id = $1", CancellationToken.None, id);
     }
 
@@ -156,6 +156,9 @@ internal static class ExportKit
         var statement = Guid.NewGuid();
         await db.ExecAsync("insert into card_statements (id, user_id, account_id, starts_on, ends_on, currency, owed_before, owed_after, debit_on, debit_amount, debit_last4, read_at) values ($1, $2, $3, '2026-09-24', '2026-10-23', 'EUR', -300, -240.50, '2026-11-02', 60.50, '2051', now())", ct, statement, p.Id, a1);
         await db.ExecAsync("insert into card_statement_rows (user_id, statement_id, sort, kind, merchant, amount, paid, months, day, interest) values ($1, $2, 0, 'rate', 'MOEBELHAUS BEISPIEL', 40.25, 3, 12, null, 0), ($1, $2, 1, 'start', 'LAMPENLADEN BEISPIEL', 90, null, 3, '2026-10-20', 0)", ct, p.Id, statement);
+        var moving = Guid.NewGuid();
+        await db.ExecAsync("insert into transfer_plans (id, user_id, name, from_account_id, currency, kind, income_contract_id, delay_days, starts_on, keep_amount, created_at, updated_at) values ($1, $2, 'Verteilen Beispiel', $3, 'EUR', 'after_income', null, 2, '2026-10-01', 50, now(), now())", ct, moving, p.Id, a1);
+        await db.ExecAsync("insert into transfer_plan_parts (user_id, plan_id, sort, to_account_id, currency, kind, amount) values ($1, $2, 0, $3, 'EUR', 'fixed', 25)", ct, p.Id, moving, depot);
         await db.ExecAsync("insert into net_worth_parts (user_id, day, kind, account_id, currency, amount, captured_at) values ($1, '2026-11-01', 'account', $2, 'EUR', 500.50, now())", ct, p.Id, a1);
         return a1;
     }

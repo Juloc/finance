@@ -533,3 +533,13 @@ select ('00000000-0000-7000-8000-000000a55' || v.n || lpad(m::text, 2, '0'))::uu
 from generate_series(1, 13) m, (values (1, -210.00, 'Hausgeld Beispiel'), (2, 850.00, 'Mieteinnahme Beispiel')) v(n, amount, who), (select id from users order by created_at limit 1) u;
 insert into asset_contracts (user_id, asset_id, contract_id)
 select u.id, '00000000-0000-7000-8000-000000000f41', ('00000000-0000-7000-8000-00000000a55' || n)::uuid from generate_series(1, 2) n, (select id from users order by created_at limit 1) u;
+
+-- planned transfers (/transfers, invented): one that is paused, shared out after the salary, and a single one half a year ahead, beyond what the other pages look at
+insert into transfer_plans (id, user_id, name, from_account_id, currency, kind, once_on, starts_on, keep_amount, is_active, created_at, updated_at)
+select ('00000000-0000-7000-8000-000000000b9' || x.n)::uuid, u.id, x.name, '00000000-0000-7000-8000-000000000201', 'EUR', x.kind, x.once, coalesce(x.once, current_date), x.keep, x.active, now(), now()
+from (values (1, 'Gehalt verteilen: Sparen, Urlaubsrücklage und Haushalt', 'after_income', null::date, 150.00, false), (2, 'Rücklage für die Heizung', 'once', current_date + 200, 0, true)) x(n, name, kind, once, keep, active),
+  (select id from users order by created_at limit 1) u;
+insert into transfer_plan_parts (user_id, plan_id, sort, to_account_id, currency, kind, amount, percent)
+select u.id, ('00000000-0000-7000-8000-000000000b9' || x.n)::uuid, x.sort, ('00000000-0000-7000-8000-00000000020' || x.account)::uuid, 'EUR', x.kind, x.amount, x.percent
+from (values (1, 0, 2, 'fixed', 300.00, null::numeric), (1, 1, 4, 'percent', null::numeric, 10), (1, 2, 5, 'rest', null, null), (2, 0, 2, 'fixed', 1200.00, null)) x(n, sort, account, kind, amount, percent),
+  (select id from users order by created_at limit 1) u;
