@@ -25,32 +25,52 @@ internal static class WorthWords
 }
 
 /// <summary>
-/// "Hat es sich gelohnt?" (PAGES.md): a person says of their own purchases whether they were worth it, one press each. Three looks by <c>?look=</c>: <c>a</c> (one purchase at a time, and the year's sums under it), <c>b</c> (all that wait
-/// in one tray), <c>c</c> (the sums and what was not worth it first). The next one is there after each answer, and the message takes it back. Without script.
+/// "Hat es sich gelohnt?" (PAGES.md): on top this year's answers as one card (how much was worth it, and each answer, which leads to its purchases by <c>?answer=</c>), under it the purchases that wait, each with three keys, and the answered ones
+/// folded by month. A row that was just answered stays where it is while the address names it (<c>?keep=</c>), so no other row moves and the answer is changed in place. Without script every press loads the page again.
 /// </summary>
-// one call (the bookings, the lines and the categories in one trip, the rates) with the shell; the report currency reads on connections of its own
+// one call (the bookings, the lines, the accounts and the categories in one trip, the rates) with the shell; the report currency reads on connections of its own
 [Page(WorthWords.Href, FinanzenHost.Perm.Read)]
-[Budget(Calls = 1, Trips = 8, Kb = 150)]
+[Budget(Calls = 1, Trips = 8, Kb = 250)]
 public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
 {
+    private const string Part = "worth";
+    private const int MostKept = 60;
+
     private WorthView _view = null!;
-    private string _look = "a";
-    private (DateOnly Day, Guid Id)? _after;
+    private Shown _shown = new(null, null, []);
     private bool _write;
 
-    private static string Look(string? text) => text is "b" or "c" ? text : "a";
+    /// <summary>What the address says: the answer whose purchases are asked for, the month that is open, the rows that stay.</summary>
+    private sealed record Shown(string? Answer, string? Month, IReadOnlyList<Guid> Keep)
+    {
+        public static Shown Of(PageContext c)
+        {
+            var answer = c.Query("answer");
+            var month = DateOnly.TryParseExact(c.Query("month"), "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var m) ? MonthKey(m) : null;
+            var keep = (c.Query("keep") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).Distinct().TakeLast(MostKept);
+            return new(WorthRules.Ratings.Contains(answer) ? answer : null, month, [.. keep]);
+        }
 
-    private static (DateOnly, Guid)? After(string? text) =>
-        text?.Split('_') is [var day, var id] && DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && Guid.TryParse(id, out var g) ? (d, g) : null;
+        public Shown With(Guid id) => Keep.Contains(id) ? this : this with { Keep = [.. Keep, id] };
 
-    private static string Cursor((DateOnly Day, Guid Id) at) => at.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "_" + at.Id.ToString("D");
+        public string Address
+        {
+            get
+            {
+                List<string> query = [];
+                if (Answer is not null) query.Add("answer=" + Answer);
+                if (Month is not null) query.Add("month=" + Month);
+                if (Keep.Count > 0) query.Add("keep=" + string.Join(',', Keep.Select(x => x.ToString("D"))));
+                return query.Count == 0 ? WorthWords.Href : WorthWords.Href + "?" + string.Join('&', query);
+            }
+        }
+    }
 
-    private static string Address(string look, (DateOnly Day, Guid Id)? after) => WorthWords.Href + "?look=" + look + (after is { } at ? "&after=" + Cursor(at) : "");
+    private static string MonthKey(DateOnly day) => day.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     public override async ValueTask Load(PageContext c)
     {
-        _look = Look(c.Query("look"));
-        _after = After(c.Query("after"));
+        _shown = Shown.Of(c);
         _write = c.Allows(FinanzenHost.Perm.Write);
         var r = await c.Run(read, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
@@ -59,131 +79,106 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var look = Look(c.Query("look"));
-        var here = Address(look, After(c.Query("after")));
+        var here = Shown.Of(c).Address;
         if (Guid.TryParse(c.Query("undo"), out var undone) && WorthWords.Was(c.Query("was")) is { Said: true } was)
         {
             var back = await c.Run(rate, new WorthAnswer(undone, was.Rating));
             return back.Ok ? PageResult.Redirect(here, "worth.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(here, "worth.gone") : PageResult.Fail(back.Error);
         }
-        if (!Guid.TryParse(form.Get("booking"), out var id) || !WorthRules.Ratings.Contains(form.Get("rating"))) return PageResult.Redirect(here);
-        var given = new WorthAnswer(id, form.Get("rating"));
+        if (!Guid.TryParse(form.Get("booking"), out var id) || form.Get("rating") is not { } pressed || !WorthRules.Ratings.Contains(pressed)) return PageResult.Redirect(here);
+        // a press on the chosen key takes the answer away
+        var given = new WorthAnswer(id, pressed == form.Get("chosen") ? null : pressed);
         var done = await c.Run(rate, given);
         if (!done.Ok) return done.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(here, "worth.gone") : PageResult.Fail(done.Error);
-        return WorthWords.Saved(here, here + "&undo=" + id.ToString("D"), given, done.Value.Before);
+        return WorthWords.Saved(here, here + (here.Contains('?') ? "&" : "?") + "undo=" + id.ToString("D"), given, done.Value.Before);
     }
 
     public override void Define(PageBody page)
     {
-        page.Title("worth.title").Back("/analysis").Layout("stack");
+        page.Title("worth.title").Back(_shown.Answer is null ? "/analysis" : WorthWords.Href).Layout("stack");
         page.Add(new Piece((ref Html h) => h.Use(FigureTile.Css)));
-        switch (_look)
-        {
-            case "b": Tray(page); break;
-            case "c": Result(page); break;
-            default: One(page); break;
-        }
-    }
-
-    private static Card Nothing() => new(null, new EmptyState(Ic.Check, "worth.none_title", "worth.none_text"));
-
-    /// <summary>(a) One purchase at a time, large, and under it the year's three sums.</summary>
-    private void One(PageBody page)
-    {
-        var waiting = _view.Waiting;
-        if (waiting.Count == 0) page.Add(Nothing());
+        List<IComponent> parts = [Result()];
+        if (_shown.Answer is { } answer) parts.AddRange(OfAnswer(answer));
         else
         {
-            // past the last one that was skipped it begins again
-            var at = 0;
-            if (_after is { } a)
-                for (var i = 0; i < waiting.Count; i++)
-                    if (waiting[i].Day < a.Day || waiting[i].Day == a.Day && waiting[i].Id.CompareTo(a.Id) < 0) { at = i; break; }
-            var item = waiting[at];
-            var facts = new Piece((ref Html h) =>
-            {
-                h.Open(Tag.B); h.Text(PlanText.Money(h, item.Amount, item.Currency)); h.Close(Tag.B);
-                h.Text(" · " + Days.Long(h, item.Day) + " · " + (item.Category ?? h.Plain("worth.no_category")));
-            });
-            var keys = _write ? WorthRules.Ratings.Select(r => (IComponent)new Button(WorthWords.Key(r), ButtonKind.Tonal) { IconName = WorthWords.Icon(r), Name = "rating", Value = r }).ToList() : [];
-            // the fourth key, so they stand two by two
-            if (waiting.Count > 1) keys.Add(new LinkButton(Address("a", (item.Day, item.Id)), "worth.skip", ButtonKind.Quiet) { IconName = Ic.Right });
-            var one = new OneAtATime(item.Payee, facts, keys)
-            {
-                At = new Say(waiting.Count == 1 ? "worth.left_one" : "worth.left", ("n", waiting.Count.ToString(CultureInfo.InvariantCulture))),
-                Under = [new LinkButton("/bookings/" + item.Id.ToString("D"), "worth.open", ButtonKind.Quiet) { IconName = Ic.List }],
-            };
-            page.Add(new Card(null, new Form(Address("a", _after), new HiddenField("booking", item.Id.ToString("D")), one)));
+            parts.Add(Open());
+            if (_view.Answered.Any(x => !_shown.Keep.Contains(x.Id))) parts.Add(new Piece(Folded));
         }
-        page.Add(new ResultPart("worth.this_year", Sums()) { Bare = true, Right = new Text(_view.Year.ToString(CultureInfo.InvariantCulture)) });
+        page.Add(new SwapPart(Part, new El(Tag.Div, [.. parts]).Class("stack")));
     }
 
-    /// <summary>(b) Every purchase that waits, each with the three small keys (the sign; the word on a wide window).</summary>
-    private void Tray(PageBody page)
-    {
-        if (_view.Waiting.Count == 0) { page.Add(Nothing()); return; }
-        var here = Address("b", null);
-        var write = _write;
-        var today = _view.Today;
-        static IComponent Open(WorthItem item) => new LinkButton("/bookings/" + item.Id.ToString("D"), "worth.open", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true };
-        page.Add(new Muted(new Say(_view.Waiting.Count == 1 ? "worth.left_one" : "worth.left", ("n", _view.Waiting.Count.ToString(CultureInfo.InvariantCulture)))));
-        page.Add(new RowList(_view.Waiting.Select(item => (IComponent)new ListRow(
-            new Avatar(item.Payee) { Square = true },
-            new Text(item.Payee),
-            new Piece((ref Html h) =>
-            {
-                h.Open(Tag.B); h.Text(PlanText.Money(h, item.Amount, item.Currency)); h.Close(Tag.B);
-                h.Text(" · " + ContractWords.Short(h, item.Day, today));
-            }),
-            // the three keys are one piece, so they never part on a phone
-            write ? [Keys(here, item.Id), Open(item)] : [Open(item)]))) { Variant = ListVariant.Tray });
-    }
+    // ---- this year, one card
 
-    private static Piece Keys(string here, Guid id) => new((ref Html h) =>
+    private IComponent Result() => new Piece((ref Html h) =>
     {
-        var keys = new List<SegmentKey>(3);
-        foreach (var r in WorthRules.Ratings) keys.Add(new(r, h.Plain(WorthWords.Key(r)), WorthWords.Icon(r)));
-        new Form(here, new HiddenField("booking", id.ToString("D")), new SegmentPost("rating", "worth.title", null, keys)) { Layout = "" }.Write(ref h);
-    });
-
-    /// <summary>(c) The result first: the year's sums, what was not worth it by payee and category, and the way to what waits.</summary>
-    private void Result(PageBody page)
-    {
-        page.Add(new ResultPart("worth.this_year", Sums()) { Bare = true, Right = new Text(_view.Year.ToString(CultureInfo.InvariantCulture)) });
-        if (_view.Payees.Count > 0) page.Add(new ResultPart("worth.by_payee", Bars(_view.Payees, false)) { Bare = true });
-        if (_view.Categories.Count > 0) page.Add(new ResultPart("worth.by_category", Bars(_view.Categories, true)) { Bare = true });
-        var n = _view.Waiting.Count;
-        if (n == 0) { page.Add(Nothing()); return; }
-        page.Add(new RowList(new ListRow(new Lead(Ic.Check), new Say(n == 1 ? "worth.waiting_one" : "worth.waiting", ("n", n.ToString(CultureInfo.InvariantCulture))), new T("worth.waiting_sub"))
-        { Href = Address("a", null) }) { Variant = ListVariant.Tray });
-    }
-
-    // the same colour for all three: an answer is not praised or blamed
-    private IComponent Sums() => new Piece((ref Html h) =>
-    {
+        var (yes, so, no) = (_view.Yes, _view.So, _view.No);
+        if (yes.Count + so.Count + no.Count == 0) { new Card(null, new Muted(new T("worth.no_answer"))).Write(ref h); return; }
+        var total = yes.Amount + so.Amount + no.Amount;
+        var (worth, of) = (PlanText.Money(h, yes.Amount, _view.Currency), PlanText.Money(h, total, _view.Currency));
         var german = h.Texts.Language == "de";
         var tiles = new List<FigureTile>(3);
-        foreach (var (rating, sum) in new[] { (WorthRules.Yes, _view.Yes), (WorthRules.So, _view.So), (WorthRules.No, _view.No) })
-            tiles.Add(new FigureTile(WorthWords.Icon(rating), 9, h.Plain("worth.sum_" + rating), PlanText.Money(german, sum.Amount, _view.Currency), CountWords(h, sum.Count)));
-        new FigureTiles([.. tiles]).Write(ref h);
+        // the same colour for all three: an answer is not praised or blamed
+        foreach (var (rating, sum) in new[] { (WorthRules.Yes, yes), (WorthRules.So, so), (WorthRules.No, no) })
+            tiles.Add(new FigureTile(WorthWords.Icon(rating), 9, h.Plain("worth.sum_" + rating), PlanText.Money(german, sum.Amount, _view.Currency), CountWords(h, sum.Count), new Shown(rating, null, []).Address));
+        var words = h.Plain("worth.of_spent").Replace("{total}", of, StringComparison.Ordinal);
+        h.Use("c/ShareBar.css");
+        new Card("worth.this_year", new Piece((ref Html w) =>
+        {
+            // the base's large total with what stands beside it
+            w.Open(Tag.Div); w.Class("share-total"u8);
+            w.Open(Tag.B); w.Text(worth); w.Close(Tag.B);
+            w.Open(Tag.Span); w.Text(words); w.Close(Tag.Span);
+            w.Close(Tag.Div);
+        }), new Meter(total > 0 ? (double)(yes.Amount / total) : 0, 1.0) { Bare = true, MinPercent = 0 }, new FigureTiles([.. tiles])).Write(ref h);
     });
 
     private static string CountWords(in Html h, int n) => n == 1 ? h.Plain("worth.count_one") : h.Plain("worth.count").Replace("{n}", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
-    /// <summary>A row for each with its sum and a bar against the largest.</summary>
-    private IComponent Bars(IReadOnlyList<WorthTop> rows, bool categories) => new Piece((ref Html h) =>
+    // ---- the lists
+
+    private IComponent Open()
     {
-        var largest = rows.Max(r => r.Amount);
-        var parts = new List<IComponent>(rows.Count);
-        foreach (var r in rows)
+        var kept = _view.Answered.Where(x => _shown.Keep.Contains(x.Id));
+        var rows = _view.Waiting.Concat(kept).OrderByDescending(x => x.Day).ThenByDescending(x => x.Id).ToList();
+        if (rows.Count == 0) return new Card(null, new EmptyState(Ic.Check, "worth.none_title", "worth.none_text"));
+        List<IComponent> body = [Rows(rows, x => _shown.With(x.Id))];
+        var more = _view.Open - _view.Waiting.Count;
+        if (more > 0) body.Add(new Muted(new Say("worth.more", ("n", more.ToString(CultureInfo.InvariantCulture)))));
+        return new ResultPart("worth.open_title", [.. body]) { Bare = true, Right = new Text(_view.Open.ToString(CultureInfo.InvariantCulture)) };
+    }
+
+    /// <summary>This year's purchases with one answer.</summary>
+    private IEnumerable<IComponent> OfAnswer(string answer)
+    {
+        var rows = _view.Answered.Where(x => x.Day.Year == _view.Year && x.Rating == answer || _shown.Keep.Contains(x.Id)).ToList();
+        // one whose answer was just taken away stays too
+        rows.AddRange(_view.Waiting.Where(x => _shown.Keep.Contains(x.Id)));
+        rows = [.. rows.OrderByDescending(x => x.Day).ThenByDescending(x => x.Id)];
+        if (rows.Count == 0) yield return new Card(null, new Muted(new T("worth.none_with")));
+        else yield return new ResultPart("worth.sum_" + answer, Rows(rows, x => _shown.With(x.Id))) { Bare = true };
+        yield return new LinkButton(WorthWords.Href, "worth.all", ButtonKind.Quiet) { IconName = Ic.Left, Back = true };
+    }
+
+    /// <summary>The answered ones, a fold for each month.</summary>
+    private void Folded(ref Html h)
+    {
+        var folds = new List<IComponent>();
+        foreach (var month in _view.Answered.Where(x => !_shown.Keep.Contains(x.Id)).GroupBy(x => MonthKey(x.Day)).OrderByDescending(g => g.Key, StringComparer.Ordinal))
         {
-            var name = r.Name ?? h.Plain("worth.no_category");
-            var icon = categories ? r.Icon is { } own && IconSprite.Has(own) ? own : Sym.Tag : Ic.X;
-            var color = categories ? r.Color : 9;
-            var amount = r.Amount;
-            parts.Add(new PartRow(PartRow.Tile(icon, color), new Piece((ref Html w) => w.Text(name)), new Text(CountWords(h, r.Count)),
-                new Piece((ref Html w) => w.Text(PlanText.Money(w, amount, _view.Currency)))) { Bar = (0, largest == 0 ? 0 : (double)(amount / largest) * 100, color) });
+            var rows = month.OrderByDescending(x => x.Day).ThenByDescending(x => x.Id).ToList();
+            var at = _shown with { Month = month.Key };
+            folds.Add(new FoldCard("", Rows(rows, _ => at))
+            {
+                TitleText = ContractWords.Month(h, rows[0].Day, _view.Today),
+                SubText = CountWords(h, rows.Count),
+                Id = "m" + month.Key,
+                Open = _shown.Month == month.Key,
+            });
         }
-        PartRow.Tray(ref h, parts);
-    });
+        new ResultPart("worth.answered", [.. folds]) { Bare = true }.Write(ref h);
+    }
+
+    /// <summary>The rows; <paramref name="after"/> says what the address is after an answer of a row.</summary>
+    private RowList Rows(IEnumerable<WorthItem> items, Func<WorthItem, Shown> after) =>
+        new(items.Select(x => (IComponent)new WorthRow(x, _view.Today, _write ? after(x).Address : null, Part))) { Variant = ListVariant.Tray };
 }

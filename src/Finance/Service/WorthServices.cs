@@ -1,3 +1,4 @@
+using Finance.Accounts;
 using Finance.Categories;
 using Base.Core;
 using Base.Service;
@@ -7,20 +8,29 @@ using Finance.Worth;
 
 namespace Finance.Services;
 
-/// <summary>One booking that waits for an answer: who was paid, the day, what it cost and its category.</summary>
-public sealed record WorthItem(Guid Id, DateOnly Day, string Payee, decimal Amount, string Currency, string? Category, string? Icon, int Color);
+/// <summary>One booking as the page shows it: who was paid, the day, what it cost in the report currency and its category, and what helps to remember it.</summary>
+public sealed record WorthItem(Guid Id, DateOnly Day, string Payee, decimal Amount, string Currency, string? Category, string? Icon, int Color)
+{
+    /// <summary>The answer; null: it waits.</summary>
+    public string? Rating { get; init; }
+
+    /// <summary>The account as it is named alone (with its bank where the name does not say which); null when the person has only one.</summary>
+    public string? Account { get; init; }
+
+    public string Note { get; init; } = "";
+
+    /// <summary>The first of its collections.</summary>
+    public string? Collection { get; init; }
+}
 
 /// <summary>What the bookings with one answer cost, and how many they are.</summary>
 public sealed record WorthSum(decimal Amount, int Count);
 
-/// <summary>A payee or a category with what was answered "no" there; the name null: bookings without a category.</summary>
-public sealed record WorthTop(string? Name, decimal Amount, int Count, string? Icon, int Color);
-
 /// <summary>
-/// "Hat es sich gelohnt?": the bookings that wait (newest first, at most <see cref="WorthRules.Most"/>), and of the year so far what was answered. All sums in <see cref="Currency"/>; a booking of another currency is converted at its day's
-/// rate and left out without one. <see cref="Waiting"/> is empty when nothing waits.
+/// "Hat es sich gelohnt?": the bookings that wait (newest first, at most <see cref="WorthRules.Most"/> of <see cref="Open"/>), the answered ones (of the year so far, and of the last <see cref="WorthRules.Days"/> days), and the sums of
+/// this year's answers. All amounts in <see cref="Currency"/>; an answered booking of another currency is converted at its day's rate and left out without one.
 /// </summary>
-public sealed record WorthView(IReadOnlyList<WorthItem> Waiting, int Year, string Currency, WorthSum Yes, WorthSum So, WorthSum No, IReadOnlyList<WorthTop> Payees, IReadOnlyList<WorthTop> Categories)
+public sealed record WorthView(IReadOnlyList<WorthItem> Waiting, int Open, IReadOnlyList<WorthItem> Answered, int Year, string Currency, WorthSum Yes, WorthSum So, WorthSum No)
 {
     /// <summary>The day the answer is of.</summary>
     public DateOnly Today { get; init; }
@@ -33,24 +43,23 @@ public sealed record WorthAnswer(Guid Id, string? Rating);
 public sealed record WorthDone(string? Before);
 
 /// <summary>
-/// The bookings that are asked about and the year's answers, of the person's own bookings only. Nothing is stored here: what a booking cost is what the sums count of it (split lines, refunds).
+/// The bookings that are asked about and the answered ones, of the person's own bookings only. Nothing is stored here: what a booking cost is what the sums count of it (split lines, refunds).
 /// </summary>
 [Tool]
 public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvider time) : Service<None, WorthView>
 {
-    private const int TopRows = 3;
-
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    private sealed record Row(Guid Id, string? Rating, string Payee, WorthBooking Booking);
+    private sealed record Row(Guid Id, string? Rating, string Payee, Guid Account, string Note, string? Collection, WorthBooking Booking);
 
     protected override async ValueTask<Result<WorthView>> Run(Call<None> c)
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         var january = new DateOnly(today.Year, 1, 1);
         var since = today.AddDays(-WorthRules.Days);
+        var answeredFrom = since < january ? since : january;
         var currency = await report.ResolveAsync(c.UserId, null, c.Ct);
-        // the bookings that can wait and the answered ones of the year
+        // the bookings that can wait and the answered ones
         const string answers = "bookings b left join booking_ratings w on w.user_id = $1 and w.booking_id = b.id";
         const string wanted = """
             b.user_id = $1 and b.amount < 0 and b.status = 'booked'
@@ -61,7 +70,9 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
             $"""
              select b.id, w.rating, coalesce(m.name, ''), b.counterparty, b.purpose, b.status, b.amount, b.currency, b.day, b.contract_id is not null, b.is_transfer or b.transfer_id is not null,
                     b.is_ignored, b.refund_of_id is not null, b.category_id, a.in_spending,
-                    coalesce((select sum(r.amount) from bookings r where r.user_id = $1 and r.refund_of_id = b.id and r.currency = b.currency and r.status = 'booked' and not r.is_ignored and not r.is_transfer), 0)
+                    coalesce((select sum(r.amount) from bookings r where r.user_id = $1 and r.refund_of_id = b.id and r.currency = b.currency and r.status = 'booked' and not r.is_ignored and not r.is_transfer), 0),
+                    b.account_id, b.note,
+                    (select c.name from booking_collections m join collections c on c.user_id = $1 and c.id = m.collection_id where m.user_id = $1 and m.booking_id = b.id order by c.name limit 1)
              from {answers}
                join accounts a on a.user_id = $1 and a.id = b.account_id
                left join merchants m on m.user_id = $1 and m.id = b.merchant_id
@@ -70,10 +81,12 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
              """,
             r => (Id: r.GetGuid(0), Rating: r.IsDBNull(1) ? null : r.GetString(1), Merchant: r.GetString(2), Counterparty: r.GetString(3), Purpose: r.GetString(4), Status: r.GetString(5), Amount: r.GetDecimal(6), Currency: r.GetString(7),
                 Day: r.IsDBNull(8) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(8), Contract: r.GetBoolean(9), Transfer: r.GetBoolean(10), Ignored: r.GetBoolean(11), Refund: r.GetBoolean(12),
-                Category: r.IsDBNull(13) ? (Guid?)null : r.GetGuid(13), InSpending: r.GetBoolean(14), Refunded: r.GetDecimal(15)),
-            c.UserId, since, january, today);
+                Category: r.IsDBNull(13) ? (Guid?)null : r.GetGuid(13), InSpending: r.GetBoolean(14), Refunded: r.GetDecimal(15),
+                Account: r.GetGuid(16), Note: r.IsDBNull(17) ? "" : r.GetString(17), Collection: r.IsDBNull(18) ? null : r.GetString(18)),
+            c.UserId, since, answeredFrom, today);
         var lines = batch.Add($"select l.booking_id, l.category_id, l.amount from booking_lines l where l.user_id = $1 and l.booking_id in (select b.id from {answers} where {wanted})",
-            r => (Booking: r.GetGuid(0), Part: new WorthPart(r.IsDBNull(1) ? null : r.GetGuid(1), Math.Abs(r.GetDecimal(2)))), c.UserId, since, january, today);
+            r => (Booking: r.GetGuid(0), Part: new WorthPart(r.IsDBNull(1) ? null : r.GetGuid(1), Math.Abs(r.GetDecimal(2)))), c.UserId, since, answeredFrom, today);
+        var accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1", AccountStore.Read, c.UserId);
         var categories = batch.Add("select id, parent_id, key, name, color, icon from categories where user_id = $1",
             r => (Id: r.GetGuid(0), ParentId: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), Key: r.IsDBNull(2) ? null : r.GetString(2), Name: r.GetString(3), Color: r.IsDBNull(4) ? (int?)null : r.GetInt16(4), Icon: r.IsDBNull(5) ? null : r.GetString(5)),
             c.UserId);
@@ -91,29 +104,33 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
         var split = lines.Items.ToLookup(x => x.Booking, x => x.Part);
         var all = rows.Items.Select(x => new Row(x.Id, x.Rating,
             x.Merchant.Length > 0 ? x.Merchant : x.Counterparty.Length > 0 ? CounterpartyName.Shown(null, x.Counterparty) : Banks.EnableBanking.TransactionPurpose.Readable(x.Purpose),
+            x.Account, x.Note, x.Collection,
             new WorthBooking(x.Status, x.Amount, x.Currency, x.Day, x.Contract, x.Transfer, x.Ignored, x.Refund, x.Refunded, x.InSpending,
                 split[x.Id].Any() ? [.. split[x.Id]] : [new WorthPart(x.Category, Math.Abs(x.Amount))]))).ToList();
 
-        var waiting = all.Where(x => x.Rating is null && WorthRules.Waits(x.Booking, never, currency, today)).Take(WorthRules.Most).Select(x =>
+        var alone = AccountStore.Alone(accounts.Items);
+        var named = accounts.Items.Count > 1 ? accounts.Items.ToDictionary(x => x.Id, alone) : [];
+        WorthItem Item(Row x, decimal amount)
         {
             var category = Named(WorthRules.Category(x.Booking, never));
-            return new WorthItem(x.Id, x.Booking.Day!.Value, x.Payee, WorthRules.Cost(x.Booking, never), currency, category.Name, category.Icon, category.Color);
-        }).ToList();
+            return new WorthItem(x.Id, x.Booking.Day!.Value, x.Payee, amount, currency, category.Name, category.Icon, category.Color)
+            { Rating = x.Rating, Account = named.GetValueOrDefault(x.Account), Note = x.Note.Trim(), Collection = x.Collection };
+        }
 
-        var answered = all.Where(x => x.Rating is not null && WorthRules.Counts(x.Booking, never)).ToList();
-        var book = await rates.LoadAsync(c.Sql, answered.Select(x => x.Booking.Currency).Append(currency), january, today, c.Ct);
-        var counted = answered.Select(x => (x.Rating, x.Payee, Category: WorthRules.Category(x.Booking, never), Value: book.Convert(WorthRules.Cost(x.Booking, never), x.Booking.Currency, currency, x.Booking.Day!.Value).Value))
-            .Where(x => x.Value is not null).Select(x => (x.Rating, x.Payee, x.Category, Amount: x.Value!.Value.Rounded)).ToList();
-        WorthSum Of(string rating) => new(counted.Where(x => x.Rating == rating).Sum(x => x.Amount), counted.Count(x => x.Rating == rating));
-        var no = counted.Where(x => x.Rating == WorthRules.No).ToList();
-        var payees = no.GroupBy(x => x.Payee, StringComparer.Ordinal).Select(g => new WorthTop(g.Key, g.Sum(x => x.Amount), g.Count(), null, 0));
-        var places = no.GroupBy(x => x.Category).Select(g =>
+        var waiting = all.Where(x => x.Rating is null && WorthRules.Waits(x.Booking, never, currency, today)).ToList();
+        var rated = all.Where(x => x.Rating is not null && WorthRules.Counts(x.Booking, never)).ToList();
+        var book = await rates.LoadAsync(c.Sql, rated.Select(x => x.Booking.Currency).Append(currency), answeredFrom, today, c.Ct);
+        var answered = new List<WorthItem>(rated.Count);
+        foreach (var x in rated)
+            if (book.Convert(WorthRules.Cost(x.Booking, never), x.Booking.Currency, currency, x.Booking.Day!.Value).Value is { } value)
+                answered.Add(Item(x, value.Rounded));
+        WorthSum Of(string rating)
         {
-            var (name, icon, color) = Named(g.Key);
-            return new WorthTop(name, g.Sum(x => x.Amount), g.Count(), icon, color);
-        });
-        static List<WorthTop> Top(IEnumerable<WorthTop> all) => [.. all.OrderByDescending(x => x.Amount).ThenByDescending(x => x.Count).ThenBy(x => x.Name, StringComparer.Ordinal).Take(TopRows)];
-        return new WorthView(waiting, today.Year, currency, Of(WorthRules.Yes), Of(WorthRules.So), Of(WorthRules.No), Top(payees), Top(places)) { Today = today };
+            var with = answered.Where(x => x.Rating == rating && x.Day.Year == today.Year).ToList();
+            return new(with.Sum(x => x.Amount), with.Count);
+        }
+        return new WorthView([.. waiting.Take(WorthRules.Most).Select(x => Item(x, WorthRules.Cost(x.Booking, never)))], waiting.Count, answered, today.Year, currency,
+            Of(WorthRules.Yes), Of(WorthRules.So), Of(WorthRules.No)) { Today = today };
     }
 }
 

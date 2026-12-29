@@ -44,8 +44,7 @@
 /analysis/flow
 # Hat es sich gelohnt?: the three looks, the second one after a skip, and a booking that has an answer
 /worth
-/worth?look=b
-/worth?look=c
+/worth?answer=no
 /bookings/{{select booking_id from booking_ratings order by booking_id limit 1}}
 /settings/sharing
 /settings/banks
