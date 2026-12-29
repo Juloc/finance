@@ -41,7 +41,7 @@ internal static class TransferFields
 
     public static int Rows(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, TransferPlanInput.MaxParts) : 1;
 
-    /// <summary>What was posted, as the window shows it again, after "Weiteres Ziel" or the sign that removes a target (<paramref name="what"/>).</summary>
+    /// <summary>What was posted, as the window shows it again, after "Weiteres Ziel", the sign that removes a target or "Vorschau" (<paramref name="what"/>).</summary>
     public static Dictionary<string, string> Typed(FormData form, string what)
     {
         var typed = All.ToDictionary(n => n, n => form.Get(n));
@@ -55,6 +55,9 @@ internal static class TransferFields
             rows--;
         }
         typed["rows"] = rows.ToString(CultureInfo.InvariantCulture);
+        // a new target starts with an amount: without a choice there would be no field for it
+        for (var i = 0; i < rows; i++)
+            if (typed["what" + i].Length == 0) typed["what" + i] = TransferPart.Fixed;
         return typed;
     }
 
@@ -120,11 +123,11 @@ internal static class TransferFields
     }
 }
 
-/// <summary>The sign of an account: its bank's plate, else the sign of its kind.</summary>
+/// <summary>The sign of an account in a narrow row: its bank's picture, else the sign of its kind; both of one size, so that the names stand under each other and have room.</summary>
 internal static class AccountSign
 {
     public static IComponent Of(TransferAccount? a, BankPictures pictures) =>
-        a is { Bank.Length: > 0 } ? new BankPlate(a.Bank, true, pictures.AddressOf(a.Bank)) : new Lead(AccountRows.KindIcon(a?.Kind ?? ""));
+        new Avatar(a?.Bank ?? "") { Image = a is { Bank.Length: > 0 } ? pictures.AddressOf(a.Bank) : null, IconName = AccountRows.KindIcon(a?.Kind ?? ""), Cat = 0, Square = true };
 }
 
 /// <summary>
@@ -211,11 +214,11 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
         {
             h.Use("p/AmountField.css");     // am-two: what stretches, and a figure beside it
             h.Open(Tag.Li); h.Open(Tag.Div); h.Class("row"u8); h.Open(Tag.Div); h.Class("g"u8); h.Class("stack"u8);
-            h.Open(Tag.Div); h.Class("cluster"u8);
-            new El(Tag.Div, account).Class("grow").Write(ref h);
+            h.Open(Tag.Div); if (rows > 1) { h.Class("am-two"u8); h.Class("am-end"u8); }
+            account.Write(ref h);
             if (rows > 1) new Button("transfer.remove_target", ButtonKind.Quiet) { IconName = Ic.X, IconOnly = true, Name = "do", Value = TransferFields.Remove + n, NoValidate = true }.Write(ref h);
             h.Close(Tag.Div);
-            h.Open(Tag.Div); h.Class("am-two"u8);
+            h.Open(Tag.Div); h.Class("am-two"u8); h.Class("am-wide"u8);
             what.Write(ref h);
             new El(Tag.Div, fixedValue, percent, rest).Write(ref h);
             h.Close(Tag.Div);
@@ -352,6 +355,7 @@ public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransfe
             var r = wrong.Count == 0 ? await c.Run(preview, whole) : FormAmount.Refused(wrong[0]);
             if (!r.Ok) return PageResult.From(TransferFields.Marked(r.Error!, wrong));
             _preview = r.Value;
+            _typed = FormState.Failed(TransferFields.Typed(form, what), new Dictionary<string, string>(), focus: false);
             return PageResult.Render();
         }
         if (wrong.Count > 0) return PageResult.From(wrong.Skip(1).Aggregate(FormAmount.Refused(wrong[0]), FormAmount.Wrong));

@@ -211,8 +211,13 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         var more = await PostAsync(p, "/transfers/new", [.. fields, ("do", "more")]);
         Assert.Equal(HttpStatusCode.OK, more.Status);
         Assert.Contains("name=\"to2\"", more.Html);
+        Assert.Matches("name=\"what2\"[^>]*value=\"fixed\"[^>]*checked|value=\"fixed\"[^>]*name=\"what2\"[^>]*checked|checked[^>]*name=\"what2\"[^>]*value=\"fixed\"", more.Html);
         var preview = await PostAsync(p, "/transfers/new", [.. fields, ("do", "preview")]);
         Assert.Contains("987,50", preview.Html);
+        // the preview takes nothing away from what was entered
+        Assert.Contains("value=\"12,50\"", preview.Html);
+        Assert.Contains("value=\"Sparen Beispiel\"", preview.Html);
+        Assert.Contains("name=\"to1\"", preview.Html);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/transfers/new", fields)).Status);
 
         var id = Assert.Single((await ViewAsync(p)).Plans).Id.ToString();

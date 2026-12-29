@@ -86,7 +86,13 @@ public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan 
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         page.Title("transfer.title").Back("/forecast").Layout("stack");
         if (_view.Plans.Count == 0) page.Add(new EmptyState(Ic.Repeat, "transfer.empty.title", "transfer.empty.text", _write ? TransferWords.New : null, "transfer.plan") { Dialog = true });
-        if (_view.Plans.Count > 0) page.Add(new Base.Ui.CardGrid([.. _view.Plans.Select(p => (IComponent)new TransferPlanCard(_view, p, today, _write, pictures))]));
+        if (_view.Plans.Count > 0)
+        {
+            // two columns at most, so that a name and its amount have room; the first half at the left keeps the order on a phone
+            var cards = _view.Plans.Select(p => (IComponent)new TransferPlanCard(_view, p, today, _write, pictures)).ToList();
+            var left = (cards.Count + 1) / 2;
+            page.Add(new CardColumns(new CardColumn([.. cards.Take(left)]), new CardColumn([.. cards.Skip(left)])));
+        }
         if (_write) page.Add(new ActionBar(null, null, new LinkButton(TransferWords.New, "transfer.plan", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
