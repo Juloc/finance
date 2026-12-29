@@ -17,6 +17,9 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
 
     private readonly ContractRow _row = detail.Contract;
 
+    /// <summary>The tips about this contract: a quiet row to Spartipps, only when there is one.</summary>
+    public IReadOnlyList<Finance.Tips.Tip> Tips { get; init; } = [];
+
     private string Here => "/contracts/" + _row.Id.ToString("D");
 
     private Dictionary<Guid, ContractCategory> Categories => choices.Categories.ToDictionary(c => c.Id, c => new ContractCategory(c.Name, c.ParentId, c.Color, c.Icon));
@@ -37,11 +40,25 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         Coming(ref h);
         Price(ref h);
         Changes(ref h);
+        if (Tips.Count > 0) TipRow(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("vc-col"u8); Planned(ref h); Payments(ref h); h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("vc-col"u8); Facts(ref h); h.Close(Tag.Div);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+    }
+
+    private void TipRow(ref Html h)
+    {
+        var words = new TipWords(_row.Currency, today);
+        new RowList(new ListRow(TipWords.Sign(Tips[0]), new T("tips.title"), new Piece((ref Html w) => w.Text(string.Join(" · ", Words(w))))) { Href = "/tips" }) { Variant = ListVariant.Tray }.Write(ref h);
+
+        IEnumerable<string> Words(Html w)
+        {
+            var list = new List<string>();
+            foreach (var t in Tips) list.Add(words.Title(w, t));
+            return list;
+        }
     }
 
     /// <summary>The hints of "Braucht dich" about this contract, the same sentences and the same two answers.</summary>

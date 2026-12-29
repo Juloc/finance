@@ -492,3 +492,24 @@ insert into bookings (id, user_id, account_id, key, status, booking_day, amount,
 select ('00000000-0000-7000-8000-000000000d5' || x.n)::uuid, u.id, '00000000-0000-7000-8000-000000000202', x.key, 'booked', current_date - x.ago, x.amount, 'EUR', x.name, upper(x.name), x.purpose, now() - x.ago * interval '1 minute', now()
 from (values (1, 'manual:walk-twin2', 41, -86.40, 'Autowerkstatt Beispiel', 'Reifen'), (2, 'er:walk-twin2', 39, -86.40, 'Autowerkstatt Beispiel', 'Rechnung zur Jahresinspektion mit Reifenwechsel und Einlagerung der Sommerreifen bis zum Frühjahr'),
              (3, 'manual:walk-twin3', 62, -240.00, 'Reisebüro Beispiel', 'Anzahlung'), (4, 'er:walk-twin3', 61, -240.00, 'Reisebüro Beispiel', 'Anzahlung')) x(n, key, ago, amount, name, purpose), (select id from users order by created_at limit 1) u;
+
+-- Spartipps (/tips): every kind shows. Two streaming services of one kind (no payments, not fixed costs, so no other figure moves), two small fees, and a coffee machine paid seven times a month in the last three months.
+-- The keys are those of the default categories, which the tips look for; the default set made later keeps these rows.
+insert into categories (id, user_id, key, name, color, icon, sort, is_default, created_at, updated_at)
+select ('00000000-0000-7000-8000-0000000004e' || n)::uuid, u.id, (array['subscriptions', 'fees'])[n], (array['Abonnements', 'Gebühren'])[n], (array[9, 0])[n], (array['refresh', 'receipt'])[n], 90 + n, true, now(), now()
+from generate_series(1, 2) n, (select id from users order by created_at limit 1) u on conflict (user_id, key) do nothing;
+insert into categories (id, user_id, key, name, sort, is_default, parent_id, created_at, updated_at)
+select '00000000-0000-7000-8000-0000000004e3', c.user_id, 'subscriptions.streaming', 'Streaming', 91, true, c.id, now(), now()
+from categories c where c.key = 'subscriptions' and c.user_id = (select id from users order by created_at limit 1) on conflict (user_id, key) do nothing;
+insert into contracts (id, user_id, direction, name, provider_key, amount, currency, cycle, interval, anchor_on, is_active, counts_as_fixed_cost, auto_detected, auto_renews, cancel_state, customer_number, contact, note, category_id, created_at, updated_at, match_text)
+select ('00000000-0000-7000-8000-000000000a4' || x.n)::uuid, c.user_id, 'expense', x.name, upper(x.name), x.amount, 'EUR', 'monthly', 1, current_date + 9 + x.n, true, false, false, false, 'none', '', '', '', c.id, now(), now(), x.name
+from (values (1, 'Filmkiste Beispiel', 9.99), (2, 'Serienturm Beispiel', 7.49)) x(n, name, amount),
+     categories c where c.key = 'subscriptions.streaming' and c.user_id = (select id from users order by created_at limit 1);
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
+select gen_random_uuid(), c.user_id, '00000000-0000-7000-8000-000000000201', 'walkfee' || x.n, 'booked', current_date - x.ago, x.amount, 'EUR', x.who, upper(x.who), x.what, c.id, 'manual', now(), now()
+from (values (1, 35, -14.90, 'Musterbank', 'Kontofuehrung'), (2, 95, -5.50, 'Kartenhaus Beispiel', 'Auslandsentgelt')) x(n, ago, amount, who, what),
+     categories c where c.key = 'fees' and c.user_id = (select id from users order by created_at limit 1);
+insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, first_seen_at, updated_at)
+select gen_random_uuid(), u.id, '00000000-0000-7000-8000-000000000201', 'walkcoffee' || m || '-' || d, 'booked', (date_trunc('month', current_date) - make_interval(months => m))::date + d * 3, -1.80, 'EUR',
+       'Kaffeeautomat Beispiel', 'KAFFEEAUTOMAT BEISPIEL', 'Kaffee', now(), now()
+from generate_series(1, 3) m, generate_series(1, 7) d, (select id from users order by created_at limit 1) u;

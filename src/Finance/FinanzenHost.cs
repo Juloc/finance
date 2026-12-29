@@ -92,6 +92,8 @@ public static class FinanzenHost
             new(BoardLayout.Key, SettingScope.Person, BoardLayout.Normalize),
             // the person's own charts of Analyse
             new(Finance.Analysis.OwnCharts.Key, SettingScope.Person, Finance.Analysis.OwnCharts.Normalize),
+            // the tips of /tips the person said are fine
+            new(Finance.Tips.TipsHidden.Key, SettingScope.Person, Finance.Tips.TipsHidden.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
             new(Finance.Goals.ReserveChoice.Key, SettingScope.Person, Finance.Goals.ReserveChoice.Normalize),
@@ -109,6 +111,7 @@ public static class FinanzenHost
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
             new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/ask"]),
+            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/tips"]),
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),

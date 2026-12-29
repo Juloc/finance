@@ -80,6 +80,7 @@ internal sealed class AnalysisBody(AnalysisLookData look, AnalysisView view, Ana
         new AnalysisLargest(look, address, words).Write(ref h);
         new AnalysisDiffers(look, words).Write(ref h);
         new AnalysisMerchants(look, address, words).Write(ref h);
+        new RowList(new ListRow(new Lead(Ic.Search), new T("tips.title"), new T("tips.row_sub")) { Href = "/tips" }) { Variant = ListVariant.Tray }.Write(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
     }
