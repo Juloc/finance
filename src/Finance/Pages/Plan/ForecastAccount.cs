@@ -14,7 +14,7 @@ internal sealed class ForecastAccountHead(AccountAhead one, DateOnly today, stri
         var digits = one.Digits is { Length: > 0 } last ? "…" + last : "";
         var row = new ListRow(one.Bank.Length > 0 ? new BankPlate(one.Bank, true, picture) : new Lead("bank"), new Text(one.Name),
             new Text(string.Join(" · ", new[] { one.Bank, digits }.Where(x => x.Length > 0))),
-            new RowAmount(new Piece((ref Html w) => { if (one.Balance is { } balance) MoneyText.Write(ref w, balance, one.Currency); else w.T("accounts.no_balance"); }),
+            new RowAmount(new Piece((ref Html w) => { if (one.Balance is { } balance) w.Text(PlanText.Money(w, balance, one.Currency)); else w.T("accounts.no_balance"); }),
                 new Piece((ref Html w) =>
                 {
                     if (one.Balance is null) return;
