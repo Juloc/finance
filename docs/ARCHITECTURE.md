@@ -550,7 +550,7 @@ The address rules are one place, `BankUrls` (6.2 "Targets" uses the same): `bank
 | Case | Request |
 |---|---|
 | First read (`latest_booking_day` is null) | `strategy=longest`, **no dates**: the bank's whole history |
-| Later reads | `strategy=default`, `date_from = latest_booking_day − bank.overlap_days`, `date_to = today` (a `date_from` in the future is pulled back to `today − overlap`) |
+| Later reads | `strategy=default`, `date_from = latest_booking_day − bank.overlap_days`, or the day of the oldest row that is still pending when that is earlier (at most 90 days back), `date_to = today` (a `date_from` in the future is pulled back to `today − overlap`) |
 | `WRONG_TRANSACTIONS_PERIOD` on the first page of a later read with `date_from` older than 90 days | narrow **once** to `today − 90`, ask again once, never loop |
 | Pages | follow `continuation_key` one after another, through empty pages, **at most 250 pages** an account |
 | The cap is reached | the read is `partial` (`history_page_limit`), `latest_booking_day` is **not** advanced and pending is not resolved; what was written stays. A first read that hit the cap repeats as a first read next time (it would add nothing; the person sees the code) |
@@ -604,21 +604,21 @@ Four things, in this order, inside one account.
 **What "untouched" means.** One definition, `BookingStore.Untouched`: a pending row with an empty `note`, not `is_ignored`, no `transfer_id`, no `refund_of_id`, no split lines, and no other booking pointing at it as its refund. **Every later milestone adds its owner fields to this one definition** (a category the person chose, a collection, a contract link); the guard test of 6.5.3 covers it. A row that is not untouched is never deleted by a sync.
 
 1. **A pending row the bank keeps reporting is updated in place** (the same key, a new status, 6.5.3). This is the normal case with an `er:` reference or an `fp:` key: the booking arrives under the **same key** and nothing needs pairing.
-2. **The complete-sync rule.** After a **complete** read of an account (no page fuse hit, no error, no refused page) the rows the read **did not see** are resolved: every pending row of the account whose day lies **inside the window** (`day >= date_from`; with no `date_from`, every pending row; **a pending row with no day is outside**, FullWorth's rule) and whose key is not among the keys seen:
+2. **The complete-sync rule.** After a **complete** read of an account (no page fuse hit, no error, no refused page) the rows the read **did not see** are resolved: every pending row of the account whose day lies **inside the window** (`day >= date_from`; with no `date_from`, every pending row; a pending row the bank gave no day has the day it was first seen; one older than 90 days goes too, since no bank answers for it) and whose key is not among the keys seen:
    - untouched: **deleted**, and `booking_successors (old_id, new_id = null, old_key)` written: the bank dropped it, it either booked under another key (step 3 pairs those first) or was cancelled;
    - touched: kept and marked `ended_at = now`. It is not counted anywhere (a pending row never is) and the person decides.
 
-   An incomplete read resolves **nothing**: a truncated history may simply not have reached the row. A pending row that comes back clears its mark.
+   The window always reaches back to the oldest open pending row (6.5.1). Until 29 December 2026 it did not: a row that stayed pending longer than the overlap was never asked about again and stayed for good. An incomplete read resolves **nothing**, with one exception: a read that reached the end of the list but had single rows it could not read lets go of rows older than 14 days, or one unreadable row would keep every old one for ever: a truncated history may simply not have reached the row. A pending row that comes back clears its mark.
 3. **Supersession: pending that the bank keeps reporting although it booked.** Run after step 2's read, on stored rows (also after a partial read: it only looks at what is in the database). `PendingSupersession.Pair` is **ported unchanged with its tests**. A pending row `P` and a booked row `B` of one account match when **all** hold:
    - the same amount **to the cent** and the same currency;
    - `B.day − P.day` is from **−1 to +10** days. *(FullWorth's code and its tests say −1; the first text of this document said "0 to 10, never before". The code is right: a bank's pending day and booking day differ by one across midnight. Corrected here.)*
-   - `B.first_seen_at >= P.first_seen_at` (a booking that was already there cannot be the end of a pending row that came later: yesterday's coffee and today's);
+   - `B.first_seen_at >= P.first_seen_at`, less ten minutes for the pages of one read (a booking that was already there cannot be the end of a pending row that came later: yesterday's coffee and today's);
    - the **first word, at least three letters,** of `counterparty_norm` is equal; an empty or shorter word never matches.
 
    One booking replaces **at most one** pending row. The pendings choose in the order oldest day, oldest `first_seen_at`, id; each takes the booking nearest in days, then the older `first_seen_at`, then the id: so two runs decide the same. **Better a duplicate than a lost payment:** when in doubt nothing is paired.
    - `P` untouched: **deleted**, and `booking_successors (P.id → B.id, old_key = P.key)` written.
    - `P` not untouched: kept, `ended_at = now`, `ended_by_id = B.id`.
-4. **The remembered key.** The next read may hand over `P`'s key again. A candidate that is **pending** and whose key is in `booking_successors.old_key` for this account within the last **90 days** is **skipped**. After 90 days the row is read as new; a bank does not repeat a pending entry that long.
+4. **The remembered key.** The next read may hand over `P`'s key again. A candidate that is **pending** and whose key is in `booking_successors.old_key` for this account within the last **90 days** is **skipped**. A payment the bank lists as pending **and** as booked under one reference in the same read is booked, in whatever order or page the two come, and the read stays complete. Kept answers that are read again (a replay) add no pending row and make no booked row pending: what was pending then says nothing about today. After 90 days the row is read as new; a bank does not repeat a pending entry that long.
 
 **A booking id stays valid** (3.2): every delete of a booking a person's data once had (by hand, rollback, the steps above) writes `booking_successors`. This changes the manual delete and the import rollback of milestone 1 in B4 (their tests get the line). `BookingStore.ResolveAsync(userId, id)` answers `Found`, `ReplacedBy(id)` (it follows the chain, at most 5 links), `Gone` or `NeverExisted`; the capability of milestone 8 reads it.
 
