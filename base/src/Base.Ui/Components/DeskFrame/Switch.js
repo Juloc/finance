@@ -40,6 +40,7 @@ class BSwitch extends HTMLElement {
     this.#strip = this.querySelector('.d-altab');
     if (!this.#desk || !this.#work || !this.#strip) return;
     this.#mq = matchMedia(PHONE);
+    if (!this.#mq.matches) this.#desk.classList.remove('sw-app');      // the server wrote it for a phone that is wide now (a turned phone, decision 1132)
     this.#mq.addEventListener('change', this.#resized);
     this.#desk.addEventListener('click', this.#click);
     this.#desk.addEventListener('pointerdown', this.#down);

@@ -6,7 +6,8 @@
 // policy allows (SEC-02). At most MAX windows (on a phone at most PHONE_MAX: the oldest leaves the recents like on Android). The switcher (Switch.js, decision 395) shows the windows as thumbnails and cards by classes of this element and
 // calls the few public methods below. An app in a window may ask for another window of its own origin or set its title (decision 501, D3) through ONE message listener that takes a message only from that window's own frame and exact origin
 // (DeskOpenFilter.js) and draws text only; a frame that moves in the document is loaded again, so no window is ever moved out of the work area.
-import { acceptOpen, acceptAsk, acceptBack, allowOf, placeAllowed } from './DeskOpenFilter.js';
+import { acceptOpen, acceptAsk, acceptAt, acceptBack, allowOf, placeAllowed } from './DeskOpenFilter.js';
+import { frontCookie } from './DeskFront.js';
 import { FrameKeys } from './FrameKeys.js';
 import { programBar } from './ProgramBar.js';
 import { FrameSessions } from './FrameSessions.js';
@@ -126,6 +127,10 @@ class BDesk extends HTMLElement {
   #frames = new FrameSessions();      // the sessions programs told from their frames (base.desk.session), each bound to its window: only that frame is asked about it
   #groups = null;               // the remote groups of the taskbar (DeskGroupsView.js, decision 969)
 
+  #watch = null;
+  #inFront = null;              // the program in front of the phone, as last kept
+  #saidFront = '';
+
   get #all() { return [...this.querySelectorAll('.d-work > .d-win')]; }
 
   connectedCallback() {
@@ -147,8 +152,11 @@ class BDesk extends HTMLElement {
     document.addEventListener('fullscreenchange', this.#fullscreenChange);
     addEventListener('pagehide', this.#leave);
     addEventListener('message', this.#message);
-    // a phone keeps few programs alive: what is over the cap (the oldest first, the order the server wrote) is let go
-    if (matchMedia(PHONE).matches) for (const win of this.#all.slice(0, Math.max(0, this.#all.length - PHONE_MAX))) win.remove();
+    // a phone keeps few programs alive: what is over the cap (the oldest first, the order the server wrote) is let go, never the one in front
+    if (matchMedia(PHONE).matches) for (const win of this.#all.filter((w) => !w.classList.contains('focus')).slice(0, Math.max(0, this.#all.length - PHONE_MAX))) win.remove();
+    // the program in front is kept for the next load as soon as it changes (decision 1132): the classes are the switcher's (Switch.js), the page is what its frame says
+    this.#watch = new MutationObserver(() => this.#keepFront());
+    this.#watch.observe(this, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-at'] });
     for (const win of this.#all) this.#adopt(win);
     this.#groups ??= new DeskGroupsView(this, this.#ports(), new Map(Object.entries(savedOrder().remote)));
     this.#picker = this.querySelector('.d-snaps');
@@ -187,10 +195,25 @@ class BDesk extends HTMLElement {
     removeEventListener('pagehide', this.#leave);
     removeEventListener('message', this.#message);
     this.#allKeys.end();
+    this.#watch?.disconnect();
     removeEventListener('resize', this.#resized);
     clearTimeout(this.#timer);
     clearTimeout(this.#pickTimer);
     document.removeEventListener('click', this.#placeClick);
+  }
+
+  // ---- the program in front, for the next load (decision 1132) ----
+
+  #keepFront() {
+    if (!matchMedia(PHONE).matches) return;
+    const cls = this.classList;
+    // the open apps: what was in front stays kept until its card is closed
+    if ((cls.contains('sw-cards') || cls.contains('sw-over')) && this.#inFront?.isConnected) return;
+    const win = cls.contains('sw-app') ? this.#all.find((w) => w.classList.contains('focus')) ?? null : null;
+    if (win && win !== this.#inFront && this.#timer) { clearTimeout(this.#timer); this.#save(false); }      // the server must have the window when the page is asked for again
+    this.#inFront = win;
+    const cookie = frontCookie(win && { app: win.dataset.app, href: this.#kept(win.dataset.href ?? ''), at: win.dataset.at }, location.protocol === 'https:');
+    if (cookie !== this.#saidFront) document.cookie = this.#saidFront = cookie;
   }
 
   // ---- what the switcher may ask (Switch.js) ----
@@ -312,7 +335,7 @@ class BDesk extends HTMLElement {
     const href = win.dataset.href ?? '';
     if (!body || !win.hasAttribute('data-frame') || win.hasAttribute('data-own') || body.querySelector('iframe') || !web(href)) return;
     const frame = document.createElement('iframe');
-    frame.src = href;
+    frame.src = win.dataset.at ?? href;      // a phone that came back: the page it showed (decision 1132, the server checked its origin)
     frame.name = frameName(matchMedia(PHONE).matches);      // the phone shell's frames say so (PhoneBack.js): no second window there
     frame.title = win.getAttribute('aria-label') ?? '';
     frame.setAttribute('sandbox', SANDBOX);
@@ -1133,6 +1156,8 @@ class BDesk extends HTMLElement {
 
   #message = (e) => {
     if (this.#appAsk(e)) return;      // on a phone too
+    // the page a program shows (decision 1132): a phone keeps it for the next load
+    if (e.data?.t === 'base.desk.at') { this.#standsAt(e); return; }
     if (matchMedia(PHONE).matches) return;      // the phone's desk is for a later round
     // the window is found by the source of the message: the frame this desk made, never a name in the message
     const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow && f.contentWindow === e.source; });
@@ -1148,6 +1173,16 @@ class BDesk extends HTMLElement {
     if (ask.kind === 'title') this.#retitle(win, ask.title);
     else this.#openUrl(win, ask.url, ask.title);
   };
+
+  #standsAt(e) {
+    if (!matchMedia(PHONE).matches) return;
+    const win = this.#all.find((w) => { const f = this.#frameOf(w); return f && f.contentWindow === e.source; });
+    const said = win && acceptAt(e, this.#frameOf(win).contentWindow, this.#originOf(win));
+    if (!said) return;
+    // a page of this server: only one that may be a window at all (the server refuses the same)
+    const at = this.#originOf(win) === location.origin ? this.#placeAt(said.url) : said.url;
+    if (at) win.dataset.at = at;
+  }
 
   // ---- back means back: the arrow in the title bar (decision 1065) ----
 
@@ -1243,6 +1278,7 @@ class BDesk extends HTMLElement {
 
   #showAt(win, url) {
     win.dataset.href = url;
+    delete win.dataset.at;
     const frame = this.#frameOf(win);
     if (frame) frame.src = url;
     this.#apartAt(win, url);
