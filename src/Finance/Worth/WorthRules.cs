@@ -23,10 +23,10 @@ public static class WorthRules
     public const string Yes = "yes", So = "so", No = "no";
     public static readonly string[] Ratings = [Yes, So, No];
 
-    /// <summary>The default categories that are never asked about: rent, energy, food for every day, pharmacy, loan payments, savings, cash, fees, taxes, transfers.</summary>
+    /// <summary>The default categories that are never asked about: housing with rent and energy, insurance, food for every day, pharmacy, loan payments, savings, cash, fees, taxes, transfers.</summary>
     public static readonly IReadOnlySet<string> NeverKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "housing.rent", "housing.mortgage", "housing.electricity", "housing.heating", "food.groceries", "health.pharmacy", "debt", "savings", "cash", "fees", "taxes", "transfers",
+        "housing", "insurance", "food.groceries", "food.bakery", "health.pharmacy", "debt", "savings", "cash", "fees", "taxes", "transfers",
     };
 
     /// <summary>The ids of the categories of <see cref="NeverKeys"/> and of all that stand under them.</summary>

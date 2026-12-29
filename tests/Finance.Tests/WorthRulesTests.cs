@@ -1,3 +1,4 @@
+using Finance.Categories;
 using Finance.Worth;
 
 namespace Finance.Tests;
@@ -47,11 +48,13 @@ public class WorthRulesTests
         var never = WorthRules.NeverKeys.ToDictionary(k => k, k => Add(k));
         var child = Add("custom.1", never["cash"]);
         var grandchild = Add("custom.2", child);
-        var (housing, restaurants) = (Add("housing"), Add("food.restaurants"));
+        var (home, restaurants) = (Add("home"), Add("food.restaurants"));
         var found = WorthRules.Never(all);
-        Assert.Equal(new[] { "cash", "debt", "fees", "food.groceries", "health.pharmacy", "housing.electricity", "housing.heating", "housing.mortgage", "housing.rent", "savings", "taxes", "transfers" }, WorthRules.NeverKeys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "cash", "debt", "fees", "food.bakery", "food.groceries", "health.pharmacy", "housing", "insurance", "savings", "taxes", "transfers" }, WorthRules.NeverKeys.Order(StringComparer.Ordinal));
         Assert.All(never.Values.Append(child).Append(grandchild), id => Assert.Contains(id, found));
-        Assert.DoesNotContain(housing, found);
+        Assert.DoesNotContain(home, found);
+        // a category the person made or an import brought is known by its name, the default's own key goes first
+        Assert.Equal(("food.groceries", "food.groceries", "housing", null), (CategoryDefaults.KeyOf(null, "Lebensmittel"), CategoryDefaults.KeyOf("custom.7", " groceries "), CategoryDefaults.KeyOf("housing", "Kino"), CategoryDefaults.KeyOf("custom.8", "Kino")));
         Assert.DoesNotContain(restaurants, found);
     }
 

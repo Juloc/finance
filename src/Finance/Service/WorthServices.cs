@@ -1,3 +1,4 @@
+using Finance.Categories;
 using Base.Core;
 using Base.Service;
 using Finance.Bookings;
@@ -19,7 +20,11 @@ public sealed record WorthTop(string? Name, decimal Amount, int Count, string? I
 /// "Hat es sich gelohnt?": the bookings that wait (newest first, at most <see cref="WorthRules.Most"/>), and of the year so far what was answered. All sums in <see cref="Currency"/>; a booking of another currency is converted at its day's
 /// rate and left out without one. <see cref="Waiting"/> is empty when nothing waits.
 /// </summary>
-public sealed record WorthView(IReadOnlyList<WorthItem> Waiting, int Year, string Currency, WorthSum Yes, WorthSum So, WorthSum No, IReadOnlyList<WorthTop> Payees, IReadOnlyList<WorthTop> Categories);
+public sealed record WorthView(IReadOnlyList<WorthItem> Waiting, int Year, string Currency, WorthSum Yes, WorthSum So, WorthSum No, IReadOnlyList<WorthTop> Payees, IReadOnlyList<WorthTop> Categories)
+{
+    /// <summary>The day the answer is of.</summary>
+    public DateOnly Today { get; init; }
+}
 
 /// <summary>An answer of a person about one booking: <c>yes</c>, <c>so</c>, <c>no</c>, or null to take it away.</summary>
 public sealed record WorthAnswer(Guid Id, string? Rating);
@@ -74,7 +79,7 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
             c.UserId);
         await batch.RunAsync(c.Ct);
 
-        var never = WorthRules.Never([.. categories.Items.Select(x => new WorthCategory(x.Id, x.ParentId, x.Key))]);
+        var never = WorthRules.Never([.. categories.Items.Select(x => new WorthCategory(x.Id, x.ParentId, CategoryDefaults.KeyOf(x.Key, x.Name)))]);
         var byId = categories.Items.ToDictionary(x => x.Id);
         (string? Name, string? Icon, int Color) Named(Guid? id)
         {
@@ -108,7 +113,7 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
             return new WorthTop(name, g.Sum(x => x.Amount), g.Count(), icon, color);
         });
         static List<WorthTop> Top(IEnumerable<WorthTop> all) => [.. all.OrderByDescending(x => x.Amount).ThenByDescending(x => x.Count).ThenBy(x => x.Name, StringComparer.Ordinal).Take(TopRows)];
-        return new WorthView(waiting, today.Year, currency, Of(WorthRules.Yes), Of(WorthRules.So), Of(WorthRules.No), Top(payees), Top(places));
+        return new WorthView(waiting, today.Year, currency, Of(WorthRules.Yes), Of(WorthRules.So), Of(WorthRules.No), Top(payees), Top(places)) { Today = today };
     }
 }
 

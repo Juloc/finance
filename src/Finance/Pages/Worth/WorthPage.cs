@@ -102,14 +102,16 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
             var item = waiting[at];
             var facts = new Piece((ref Html h) =>
             {
-                h.Open(Tag.B); MoneyText.Write(ref h, item.Amount, item.Currency); h.Close(Tag.B);
+                h.Open(Tag.B); h.Text(PlanText.Money(h, item.Amount, item.Currency)); h.Close(Tag.B);
                 h.Text(" · " + Days.Long(h, item.Day) + " · " + (item.Category ?? h.Plain("worth.no_category")));
             });
             var keys = _write ? WorthRules.Ratings.Select(r => (IComponent)new Button(WorthWords.Key(r), ButtonKind.Tonal) { IconName = WorthWords.Icon(r), Name = "rating", Value = r }).ToList() : [];
+            // the fourth key, so they stand two by two
+            if (waiting.Count > 1) keys.Add(new LinkButton(Address("a", (item.Day, item.Id)), "worth.skip", ButtonKind.Quiet) { IconName = Ic.Right });
             var one = new OneAtATime(item.Payee, facts, keys)
             {
                 At = new Say(waiting.Count == 1 ? "worth.left_one" : "worth.left", ("n", waiting.Count.ToString(CultureInfo.InvariantCulture))),
-                Under = waiting.Count > 1 ? [new LinkButton(Address("a", (item.Day, item.Id)), "worth.skip", ButtonKind.Quiet) { IconName = Ic.Right }] : [],
+                Under = [new LinkButton("/bookings/" + item.Id.ToString("D"), "worth.open", ButtonKind.Quiet) { IconName = Ic.List }],
             };
             page.Add(new Card(null, new Form(Address("a", _after), new HiddenField("booking", item.Id.ToString("D")), one)));
         }
@@ -122,20 +124,27 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
         if (_view.Waiting.Count == 0) { page.Add(Nothing()); return; }
         var here = Address("b", null);
         var write = _write;
+        var today = _view.Today;
+        static IComponent Open(WorthItem item) => new LinkButton("/bookings/" + item.Id.ToString("D"), "worth.open", ButtonKind.Quiet) { IconName = Ic.Right, IconOnly = true };
         page.Add(new Muted(new Say(_view.Waiting.Count == 1 ? "worth.left_one" : "worth.left", ("n", _view.Waiting.Count.ToString(CultureInfo.InvariantCulture)))));
         page.Add(new RowList(_view.Waiting.Select(item => (IComponent)new ListRow(
             new Avatar(item.Payee) { Square = true },
-            new Piece((ref Html h) => h.Text(item.Payee)),
+            new Text(item.Payee),
             new Piece((ref Html h) =>
             {
-                h.Open(Tag.B); MoneyText.Write(ref h, item.Amount, item.Currency); h.Close(Tag.B);
-                h.Text(" · " + Days.Long(h, item.Day) + " · " + (item.Category ?? h.Plain("worth.no_category")));
+                h.Open(Tag.B); h.Text(PlanText.Money(h, item.Amount, item.Currency)); h.Close(Tag.B);
+                h.Text(" · " + ContractWords.Short(h, item.Day, today));
             }),
-            write ? [.. WorthRules.Ratings.Select(r => (IComponent)new PostButton(here, WorthWords.Key(r))
-            {
-                IconName = WorthWords.Icon(r), Mini = true, PhoneRound = true, Fields = [("booking", item.Id.ToString("D")), ("rating", r)],
-            })] : []))) { Variant = ListVariant.Tray });
+            // the three keys are one piece, so they never part on a phone
+            write ? [Keys(here, item.Id), Open(item)] : [Open(item)]))) { Variant = ListVariant.Tray });
     }
+
+    private static Piece Keys(string here, Guid id) => new((ref Html h) =>
+    {
+        var keys = new List<SegmentKey>(3);
+        foreach (var r in WorthRules.Ratings) keys.Add(new(r, h.Plain(WorthWords.Key(r)), WorthWords.Icon(r)));
+        new Form(here, new HiddenField("booking", id.ToString("D")), new SegmentPost("rating", "worth.title", null, keys)) { Layout = "" }.Write(ref h);
+    });
 
     /// <summary>(c) The result first: the year's sums, what was not worth it by payee and category, and the way to what waits.</summary>
     private void Result(PageBody page)
@@ -173,7 +182,7 @@ public sealed class WorthPage(ReadWorth read, RateBooking rate) : Page
             var color = categories ? r.Color : 9;
             var amount = r.Amount;
             parts.Add(new PartRow(PartRow.Tile(icon, color), new Piece((ref Html w) => w.Text(name)), new Text(CountWords(h, r.Count)),
-                new Piece((ref Html w) => MoneyText.Write(ref w, amount, _view.Currency))) { Bar = (0, largest == 0 ? 0 : (double)(amount / largest) * 100, color) });
+                new Piece((ref Html w) => w.Text(PlanText.Money(w, amount, _view.Currency)))) { Bar = (0, largest == 0 ? 0 : (double)(amount / largest) * 100, color) });
         }
         PartRow.Tray(ref h, parts);
     });
