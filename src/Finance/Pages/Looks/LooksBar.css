@@ -1,0 +1,3 @@
+/* the bar of a page in one of its looks: tokens only */
+.lk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--s4); background: var(--surface-2); border-radius: var(--r-l); }
+.lk-bar > a { margin-left: auto; }

@@ -1,0 +1,19 @@
+/* the looks B and C of a loan: tokens only */
+.lk-ring-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s5); }
+.lk-ring-card > .stack { flex: 1 1 18rem; min-width: 0; }
+.lk-ring { position: relative; flex: 0 0 auto; width: min(100%, 17rem); }
+.lk-ring svg { display: block; width: 100%; transform: rotate(-90deg); }
+.lk-ring circle { fill: none; stroke-width: 12px; }
+.lk-ring-rest { stroke: var(--surface-2); }
+.lk-ring-paid { stroke: var(--ok); stroke-linecap: round; }
+.lk-ring-mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.lk-ring-mid b { font-size: 24px; }
+.lk-way { display: grid; gap: var(--s2); margin: 0; padding: 0 0 0 var(--s4); list-style: none; }
+.lk-way li { position: relative; min-width: 0; }
+.lk-way li::before { content: ""; position: absolute; left: calc(var(--s3) * -1); top: 0; bottom: calc(var(--s2) * -1); border-left: 3px solid var(--text-3); }
+.lk-way li.lk-past::before { border-color: var(--ok); }
+.lk-way li.lk-today::before { border-color: var(--accent); }
+.lk-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lk-table :is(th, td) { padding: var(--s2) var(--s1); text-align: right; border-bottom: 1px solid var(--surface-2); }
+.lk-table tr > :first-child { text-align: left; }
+.lk-table tr.lk-now { background: var(--accent-soft); }
