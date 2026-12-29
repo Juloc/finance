@@ -53,6 +53,8 @@ public class IndexCompareTests
         var r = Run([In("2026-01-05", 1000m), Out("2026-02-28", 1500m), In("2026-03-10", 200m)], Flat(100m), _ => 200m).Result!;
         Assert.Equal((D("2026-02-28"), 200m), (r.Floored!.Value, r.Index));                        // 0 after the sale, then 2 new pieces
         Assert.Equal(0m, r.Course.Single(p => p.Day == D("2026-02-28")).Index);
+        // 500 came out of the depot that the index did not have: the depot is ahead by them, and the years say the same
+        Assert.Equal((500m, 500m, 500m), (r.Short, r.Difference, r.Years.Sum(y => y.Depot!.Value - y.Index!.Value)));
     }
 
     [Fact]

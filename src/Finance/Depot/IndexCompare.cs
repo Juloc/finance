@@ -9,10 +9,11 @@ public sealed record CompareYear(int Year, decimal? Depot, decimal? Index);
 
 /// <param name="Earlier">Flows before <paramref name="From"/>, which had no price of the index: amounts as the investor sees them (negative: paid in).</param>
 /// <param name="Floored">The first day a sale was more than the index holding was worth: the holding is 0 from there.</param>
-public sealed record IndexResult(DateOnly From, decimal Depot, decimal Dividends, decimal Index, decimal PaidIn, IReadOnlyList<DatedCashFlow> Earlier, DateOnly? Floored,
+/// <param name="Short">What such sales paid out of the depot and the index could not: the investor has it from the depot only, so it counts for the depot.</param>
+public sealed record IndexResult(DateOnly From, decimal Depot, decimal Dividends, decimal Index, decimal PaidIn, IReadOnlyList<DatedCashFlow> Earlier, DateOnly? Floored, decimal Short,
     IReadOnlyList<ComparePoint> Course, IReadOnlyList<CompareYear> Years)
 {
-    public decimal Difference => Depot + Dividends - Index;
+    public decimal Difference => Depot + Dividends + Short - Index;
     /// <summary>The difference as a fraction of what was paid in; null when nothing was.</summary>
     public decimal? Share => PaidIn > 0m ? Difference / PaidIn : null;
 }
@@ -66,7 +67,7 @@ public static class IndexCompare
         var course = new List<ComparePoint>();
         // per day of the course: the depot's value without dividends, the index, and the money and dividends up to it
         var at = new Dictionary<DateOnly, (decimal? Depot, decimal Index, decimal DepotIn, decimal IndexIn, decimal Dividends)>();
-        var depotIn = 0m;
+        var (depotIn, missing) = (0m, 0m);
         foreach (var day in days)
         {
             while (next < counted.Count && counted[next].Date <= day)
@@ -85,7 +86,7 @@ public static class IndexCompare
                 {
                     var wanted = -money / price;
                     // a rounding of the division is not a shortfall
-                    if (wanted > units + 0.000001m) { floored ??= flow.Date; netIn -= units * price; units = 0m; }
+                    if (wanted > units + 0.000001m) { floored ??= flow.Date; missing += -money - units * price; netIn -= units * price; units = 0m; }
                     else { units = Math.Max(0m, units - wanted); netIn += money; }
                 }
             }
@@ -111,6 +112,6 @@ public static class IndexCompare
             years.Add(new(year, depot, depot is null ? null : now.Index - before.Index - (now.IndexIn - before.IndexIn)));
             before = (now.Depot, now.Index, now.DepotIn, now.IndexIn, now.Dividends);
         }
-        return new(new(start, depotNow, last.Dividends, last.Index, paidIn, earlier, floored, course, years), null);
+        return new(new(start, depotNow, last.Dividends, last.Index, paidIn, earlier, floored, missing, course, years), null);
     }
 }

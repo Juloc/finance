@@ -232,7 +232,7 @@ internal sealed class IndexNotes(IndexResult r, string currency) : IComponent
                 if (r.Earlier.Count > Named) named.Add(w.Plain("index.more_flows").Replace("{n}", (r.Earlier.Count - Named).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
                 w.T("index.earlier", "what", string.Join(", ", named));
             })).Write(ref h);
-        if (r.Floored is { } day) new Muted(new Piece((ref Html w) => w.T("index.floored", "day", PlanText.Day(day)))).Write(ref h);
+        if (r.Floored is { } day) new Muted(new Piece((ref Html w) => w.T("index.floored", ("day", PlanText.Day(day)), ("amount", PlanText.Money(w, r.Short, currency))))).Write(ref h);
         if (r.Dividends != 0m) new Muted("index.dividends").Write(ref h);
         h.Close(Tag.Div);
     }
