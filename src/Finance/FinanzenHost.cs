@@ -94,6 +94,8 @@ public static class FinanzenHost
             new(Finance.Analysis.OwnCharts.Key, SettingScope.Person, Finance.Analysis.OwnCharts.Normalize),
             new(Finance.Notices.NoticeChoice.Key, SettingScope.Person, Finance.Notices.NoticeChoice.Normalize),
             new(Finance.Free.FreeChoice.Key, SettingScope.Person, Finance.Free.FreeChoice.Normalize),
+            // the questions of Fragen with the plans they were understood as, never a figure
+            new(Finance.Ask.AskHistory.Key, SettingScope.Person, Finance.Ask.AskHistory.Normalize),
             SettingRule.Bool(TidyAiWeekly.Key, SettingScope.Person),
             MerchantSettings.Rule, Finance.Loans.LoanSettings.Rule, .. BankSettings.Rules(development), .. RateSettings.Rules(development), .. PriceSettings.Rules(development), .. ShareSettings.Rules,
         ],
@@ -105,7 +107,7 @@ public static class FinanzenHost
             new("/bookings", "nav.bookings", "list", Perm.Read, Also: ["/tidy", "/history", "/categories", "/rules", "/merchants"]),
             new("/contracts", "nav.plan", "clock", Perm.Read, Also: ["/budgets", "/forecast", "/goals", "/planned"]),
             new("/wealth", "nav.wealth", "coins", Perm.Read),
-            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax"]),
+            new("/analysis", "nav.analysis", "chart", Perm.Read, Also: ["/collections", "/tax", "/ask"]),
             new Place("/settings", "settings.title", "sliders", Permissions.Session, Foot: true) { NotInSettingsMenu = true },
             // the settings areas (decision 422): on a wide screen the side menu under /settings lists them, a phone gets them as the list on /settings; the sub pages of each stand under its address
             new("/settings/banks", "settings.banks", "bank", Perm.Read, SettingsGroup: "settings.group.finance", SubKey: "settings.banks_sub"),
@@ -187,11 +189,15 @@ public static class FinanzenHost
         services.AddSingleton<RuleStore>();
         services.AddSingleton<TidyWork>();
         // the questions Finanzen asks an AI: through the base (the hub, or an AI of the installation's own), under a purpose a model can be chosen for
-        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"), new AiPurpose(MerchantAi.Purpose, AiPurposeKind.Text, "Händler erkennen", "Recognise merchants"));
+        services.AddAiPurposes(new AiPurpose(TidyAi.Purpose, AiPurposeKind.Text, "Buchungen ordnen", "Sort bookings"), new AiPurpose(MerchantAi.Purpose, AiPurposeKind.Text, "Händler erkennen", "Recognise merchants"),
+            new AiPurpose(Finance.Ask.AskPlanner.Purpose, AiPurposeKind.Text, "Fragen verstehen", "Understand questions"));
         services.AddSingleton<AskTidyAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, TidyAi.Purpose, system, text, ct, TidyAi.MostTokens); });
         services.AddSingleton<TidyAi>();
         services.AddSingleton<AskMerchantAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, MerchantAi.Purpose, system, text, ct, TidyAi.MostTokens); });
         services.AddSingleton<MerchantAi>();
+        services.AddSingleton<Finance.Ask.AskQuestionAi>(sp => { var ai = sp.GetRequiredService<HubAi>(); return (person, system, text, ct) => ai.AskAsync(person, Finance.Ask.AskPlanner.Purpose, system, text, ct, TidyAi.MostTokens); });
+        services.AddSingleton<Finance.Ask.AskPlanner>();
+        services.AddSingleton<Finance.Ask.AskAnswers>();
         services.AddSingleton<BookingCategories>();
         services.AddSingleton<MerchantStore>();
         services.AddSingleton<CollectionExists>();

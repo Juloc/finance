@@ -104,13 +104,18 @@ public static class OverviewRead
         var contractAsked = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
         object?[] Args(int limit, Guid? id = null, DateOnly? day = null) => BookingStore.Arguments(userId, q.AccountId, id, day, limit, filter);
         var figures = batch.Add(Figures, r => (Kind: r.GetString(0), Name: r.GetString(1), Month: r.IsDBNull(2) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(2), Currency: r.GetString(3), Sum: r.GetDecimal(4), Count: r.GetInt64(5)), Args(1));
+        // the largest first: what is spent is the most negative, what came in the most positive
+        var largest = q.Direction == "in" ? "desc" : "asc";
+        var (number, inner, outer) = query.ByAmount
+            ? ("count(*) over (partition by currency)", $"(status = 'booked' and day is not null) desc, n desc, currency, camt {largest}, id", $"(p.status = 'booked' and p.day is not null) desc, p.n desc, p.currency, p.camt {largest}, p.id")
+            : ("0", "day desc nulls last, id desc", "p.day desc nulls last, p.id desc");
         var rows = batch.Add(
             $"""
              {BookingStore.With}, {Kept},
-               page as (select {BookingStore.Columns}, case when $19 then coalesce(k.amt, 0) else amount end as camt from bookings left join cr k on k.booking_id = bookings.id where {BookingStore.Conditions} and {BookingsRead.CursorOlder}
-               order by day desc nulls last, id desc limit $5)
-             {BookingsRead.Joined} order by p.day desc nulls last, p.id desc
-             """, r => BookingsRead.ReadRowAt(r, 27) with { Value = r.GetDecimal(26) }, Args(PageRows + 1, afterId, afterDay));
+               page as (select {BookingStore.Columns}, case when $19 then coalesce(k.amt, 0) else amount end as camt, {number} as n from bookings left join cr k on k.booking_id = bookings.id where {BookingStore.Conditions} and {BookingsRead.CursorOlder}
+               order by {inner} limit $5)
+             {BookingsRead.Joined} order by {outer}
+             """, r => BookingsRead.ReadRowAt(r, 28) with { Value = r.GetDecimal(26) }, Args(PageRows + 1, afterId, afterDay));
         await batch.RunAsync(ct);
 
         // a category, account, merchant, collection or contract that is not the person's own is "not found", never an empty overview (DATA-03)
@@ -120,7 +125,7 @@ public static class OverviewRead
         var list = rows.Items;
         var more = list.Count > PageRows;
         if (more) list = [.. list.Take(PageRows)];
-        var older = more && list.Count > 0 ? BookingCursor.Of(list[^1].Day, list[^1].Id) : null;
+        var older = more && !query.ByAmount && list.Count > 0 ? BookingCursor.Of(list[^1].Day, list[^1].Id) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contractAsked?.Items.FirstOrDefault());
         var all = figures.Items;
         List<FlowItem> Of(string kind) => [.. all.Where(x => x.Kind == kind).Select(x => new FlowItem(x.Name, x.Sum, x.Count))];
