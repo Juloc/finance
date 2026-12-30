@@ -21,17 +21,4 @@ public sealed class AccountGroupStore(NpgsqlDataSource db)
         await db.ExecAsync("insert into account_groups (id, user_id, name, sort, is_default) values ($1, $2, '', 0, true) on conflict (user_id) where is_default do nothing", ct, Ids.New(), userId);
         return (await db.FirstAsync($"select {Columns} from account_groups where user_id = $1 and is_default", Read, ct, userId))!;
     }
-
-    /// <summary>In the order the person sorted them, page by page (LIST-01): the cursor is the (sort, id) of the last group.</summary>
-    public async Task<Page<AccountGroup>> ListAsync(Guid userId, PageRequest page, CancellationToken ct = default)
-    {
-        int? afterSort = null;
-        Guid? afterId = null;
-        if (Cursor.TryDecode(page.Cursor, 2, out var parts) && int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sort) && Guid.TryParseExact(parts[1], "N", out var id))
-            (afterSort, afterId) = (sort, id);
-        var rows = await db.QueryAsync(
-            $"select {Columns} from account_groups where user_id = $1 and ($3::uuid is null or (sort, id) > ($2, $3)) order by sort, id limit $4",
-            Read, ct, userId, afterSort, afterId, page.Limit + 1);
-        return Page<AccountGroup>.From(rows, page.Limit, g => Cursor.Encode(g.Sort.ToString(CultureInfo.InvariantCulture), g.Id.ToString("N")));
-    }
 }

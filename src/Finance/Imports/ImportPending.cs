@@ -40,6 +40,12 @@ public sealed class ImportPending(TimeProvider time)
         lock (_kept) _kept.Remove((userId, id));
     }
 
+    public void ForgetAll(Guid userId)
+    {
+        lock (_kept)
+            foreach (var key in _kept.Keys.Where(k => k.User == userId).ToArray()) _kept.Remove(key);
+    }
+
     private void Sweep()
     {
         var old = time.GetUtcNow() - Lifetime;

@@ -435,7 +435,7 @@ public class BankFlowTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     // --- the callback page and the secrets
 
-    // The callback page of the bank was a file of the 0.x frontend (wwwroot/bank/callback.html); its test goes with it and comes back with the page in M3 (docs/MOVE-1.0.md).
+    // The callback page of the bank was a file of the 0.x frontend (wwwroot/bank/callback.html); its test goes with it and comes back with the page in M3.
 
     [Fact]
     public async Task No_secret_is_in_any_answer_the_audit_the_database_or_a_log()

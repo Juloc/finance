@@ -123,8 +123,6 @@ public static class Ingest
 
     private readonly record struct Meaning(DateOnly? Day, decimal Amount, string Currency, string Counterparty);
 
-    private static Meaning MeaningOf(Candidate c) => new(c.Day, c.Money.Amount, c.Money.Currency, Counterparty.Normalise(c.Counterparty));
-
     /// <summary>
     /// The plan of the candidates of <paramref name="source"/> for the account against what is stored (<paramref name="today"/> is the day of the person):
     /// <list type="bullet">

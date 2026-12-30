@@ -80,21 +80,4 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
             AnalysisMath.Buckets(buckets, book, currency, range.Through), AnalysisMath.Categories(byCategory, all, savings, book, currency, range.Through, now.Spending),
             AnalysisMath.Merchants(byMerchant, book, currency, range.Through), pending, new(missing));
     }
-
-    /// <summary>The figures of the month that holds today against the same days of the one before (the report currency and the set-aside categories of a caller that has them already; the start page does): the same <see cref="AnalysisMath"/> as <see cref="AnalyzeAsync"/> over the same cells, so the two agree to the cent.</summary>
-    public async Task<PeriodFigures> MonthFiguresAsync(Guid userId, CancellationToken ct, string? reportCurrency = null, Guid[]? savingsIds = null)
-    {
-        var range = Periods.Resolve("month", null, days.Today)!;
-        var currency = reportCurrency ?? await report.ResolveAsync(userId, null, ct);
-        var savings = savingsIds ?? [.. await categories.SavingsIdsAsync(userId, ct)];
-        var filter = new AnalysisFilter(null, null);
-        var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;
-        var split = await LoanSplitsAsync(userId, ct);      // the same split as the analysis: "out" counts the interest, the principal is saved (ARCHITECTURE 15.12)
-        var now = await store.CellsAsync(userId, unit, range.From, range.Through, filter, currency, savings, ct, split);
-        var before = await store.CellsAsync(userId, unit, range.PreviousFrom!.Value, range.PreviousThrough!.Value, filter, currency, savings, ct, split);
-        var book = await rates.LoadAsync(now.Concat(before).Select(c => c.Currency).Append(currency), range.PreviousFrom!.Value, range.Through, ct);
-        var (a, b) = (AnalysisMath.Totals(now, book, currency, range.Through), AnalysisMath.Totals(before, book, currency, range.PreviousThrough!.Value));
-        var missing = a.Income.Missing.Keys.Concat(a.Spending.Missing.Keys).Concat(a.SetAside.Missing.Keys).Distinct().Order(StringComparer.Ordinal).ToList();
-        return new(new(range.Kind, range.From, range.To, range.Through, range.Partial), AnalysisMath.Dto(a), AnalysisMath.Dto(b), AnalysisMath.Change(a, b), new(missing));
-    }
 }

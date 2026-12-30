@@ -27,7 +27,7 @@ public sealed class NoticeService(DataSources data, HintService hints, ForecastS
           and exists (select 1 from booking_origins o where o.user_id = b.user_id and o.booking_id = b.id and o.kind = 'bank' and o.effect = 'created')
         """;
 
-    public Task<List<Guid>> PeopleAsync(CancellationToken ct) => data.Read.QueryAsync("select distinct user_id from accounts order by user_id", r => r.GetGuid(0), ct);
+    public Task<List<Guid>> PeopleAsync(CancellationToken ct) => data.Read.QueryAsync("select distinct user_id from accounts where not access_halted(user_id) order by user_id", r => r.GetGuid(0), ct);
 
     /// <summary>Looks at one person; how many notifications were sent.</summary>
     public async Task<int> RunAsync(Guid userId, CancellationToken ct)

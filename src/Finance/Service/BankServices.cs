@@ -8,10 +8,9 @@ using Finance.Banks.FinTs;
 
 namespace Finance.Services;
 
-// The bank connections as services (docs/MOVE-1.0.md M3, ARCHITECTURE 6). What only reads the database is a real read over the request's connection (the page's one trip); what asks a bank is Op.Execute by nature (a call to another
+// The bank connections as services (ARCHITECTURE 6). What only reads the database is a real read over the request's connection (the page's one trip); what asks a bank is Op.Execute by nature (a call to another
 // server must not sit in a transaction or hold the request's connection, SVC-01). What changes the database and is not a call to a bank (the choice of accounts, marking a connection removed, the application's row) is Execute over the
-// stores of 0.x until the accounts and the audit take the call's transaction (stopgap, marked at each). Step-up (AUTH-15, decision 10) is declared on connect, renew, the application's key and the FinTS login and PIN: what lets the app into
-// a bank is not a thing a session alone may do.
+// stores of 0.x until the accounts and the audit take the call's transaction (stopgap, marked at each). No step-up is declared (docs/DECISIONS.md, "Bank connections ask for no confirmation").
 
 /// <summary>The country of the list of banks to choose from (two letters).</summary>
 public sealed record InstitutionsQuery(string? Country);

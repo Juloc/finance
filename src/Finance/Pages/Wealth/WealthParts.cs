@@ -22,8 +22,6 @@ internal static class WealthText
         "business_interest" => Sym.Briefcase, "insurance_pension" => Sym.Shield, _ => Sym.Safe,
     };
 
-    public static string GroupIcon(string group) => group switch { "accounts" => "bank", "depots" => Sym.Chart, "assets" => Sym.HouseLoan, _ => Sym.Debt };
-
     /// <summary>A text as a string, for a part that takes words and no key (a title of a table group).</summary>
     public static string Say(TextSet t, string key) => Encoding.UTF8.GetString(t.Get(key));
 

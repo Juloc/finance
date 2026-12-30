@@ -10,7 +10,6 @@ public static class LegalTemplates
     public const string Privacy = "privacy", Terms = "terms", De = "de", En = "en";
 
     public static bool IsKind(string? kind) => kind is Privacy or Terms;
-    public static bool IsLang(string? lang) => lang is De or En;
 
     /// <summary>The prepared text of a kind in a language, with its placeholders still in it.</summary>
     public static string Default(string kind, string lang) => (kind, lang) switch

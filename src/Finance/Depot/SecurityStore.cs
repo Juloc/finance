@@ -20,8 +20,6 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
     public Task<List<Security>> ListAsync(Guid userId, CancellationToken ct = default) =>
         db.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
 
-    public Task<Security?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => db.FirstAsync($"select {Columns} from securities where user_id = $1 and id = $2", Read, ct, userId, id);
-
     /// <summary>The securities of the person on the request's own read connection (the page's read).</summary>
     public static async Task<List<Security>> ListAsync(SqlScope sql, Guid userId, CancellationToken ct) =>
         await 
@@ -57,7 +55,7 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
         return Result.Success;
     }
 
-    /// <summary>A price the person typed, in the caller's transaction (see <see cref="AddManualPriceAsync(Guid, Guid, DateOnly, decimal, string, CancellationToken)"/>).</summary>
+    /// <summary>A price the person typed, in the caller's transaction (one per security and day, a new one replaces it; at most <see cref="MaxManualPrices"/> a person).</summary>
     public async Task<Result> AddManualPriceAsync(IWriteDb w, Guid userId, Guid securityId, DateOnly day, decimal price, string currency, CancellationToken ct)
     {
         await PersonLock.TakeAsync(w, userId, ct);
@@ -95,17 +93,6 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
             return await FindOrCreateAsync(conn, tx, userId, isin, wkn, name, ct);
         }, ct);
 
-    public Task<int> UpdateAsync(Guid userId, Guid id, string name, string? symbol, CancellationToken ct = default) =>
-        // a corrected symbol is asked again: the old error no longer says anything
-        db.ExecAsync("update securities set name = $3, price_symbol = $4, price_error = case when price_symbol is distinct from $4 then null else price_error end where user_id = $1 and id = $2", ct, userId, id, name, symbol);
-
-    /// <summary>Deletes a security nothing names; false when a trade or a snapshot still does (the foreign keys restrict), null when it is not the person's.</summary>
-    public async Task<bool?> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default)
-    {
-        try { return await db.ExecAsync("delete from securities where user_id = $1 and id = $2", ct, userId, id) > 0 ? true : null; }
-        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation) { return false; }
-    }
-
     public Task SetOutcomeAsync(Guid userId, Guid id, string? symbol, string? error, CancellationToken ct) =>
         db.ExecAsync("update securities set price_symbol = coalesce($3, price_symbol), symbol_checked_on = case when $3::text is not null then $5 else symbol_checked_on end, price_error = $4 where user_id = $1 and id = $2",
             ct, userId, id, symbol, error, days.Today);
@@ -123,23 +110,6 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
                     """, ct, userId, securityId, r.Day, source, r.Price, r.Currency);
         }, ct);
 
-    /// <summary>A price the person typed, one per security and day (a new one for the same day replaces it). At most <see cref="MaxManualPrices"/> a person: the table of a person must not grow without end through a loop of requests; a security of somebody else is "not found".</summary>
-    public Task<Result> AddManualPriceAsync(Guid userId, Guid securityId, DateOnly day, decimal price, string currency, CancellationToken ct) =>
-        db.InTransactionAsync<Result>(async (conn, tx) =>
-        {
-            await PersonLock.TakeAsync(conn, tx, userId, ct);
-            if (await conn.Cmd(tx, "select 1 from securities where user_id = $1 and id = $2", userId, securityId).ExecuteScalarAsync(ct) is null) return Error.NotFound();
-            var replaces = await conn.Cmd(tx, "select 1 from security_prices where user_id = $1 and security_id = $2 and day = $3 and source = 'manual'", userId, securityId, day).ExecuteScalarAsync(ct) is not null;
-            if (!replaces && Convert.ToInt64(await conn.Cmd(tx, "select count(*) from security_prices where user_id = $1 and source = 'manual'", userId).ExecuteScalarAsync(ct)) >= MaxManualPrices)
-                return Error.Conflict("security.too_many_prices", "There are too many prices.");
-            await conn.ExecAsync(tx,
-                """
-                insert into security_prices (user_id, security_id, day, source, price, currency) values ($1, $2, $3, 'manual', $4, $5)
-                on conflict (security_id, day, source) do update set price = excluded.price, currency = excluded.currency
-                """, ct, userId, securityId, day, price, currency);
-            return Result.Success;
-        }, ct);
-
     public async Task<PriceBook> BookAsync(Guid userId, CancellationToken ct = default) =>
         new(await db.QueryAsync("select security_id, day, source, price, currency from security_prices where user_id = $1", r => new PriceRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4)), ct, userId));
 
@@ -151,5 +121,5 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
     public async Task<DateOnly?> OldestMarketDayAsync(Guid userId, Guid securityId, CancellationToken ct = default) =>
         (await db.QueryAsync("select min(day) from security_prices where user_id = $1 and security_id = $2 and source = 'market' having count(*) > 0", r => r.GetFieldValue<DateOnly>(0), ct, userId, securityId)) is [var day] ? day : null;
 
-    public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities", r => r.GetGuid(0), ct);
+    public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities where not access_halted(user_id)", r => r.GetGuid(0), ct);
 }

@@ -179,7 +179,7 @@ public static class ExportKinds
     [
         new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
         new("import_effects", "*", Runs), new("import_dropped", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("tidy_steps", "*", Undo), new("tidy_step_bookings", "*", Undo), new("tidy_offers", "*", "what the AI proposed; it can be asked again"), new("tidy_name_offers", "*", "what the AI proposed; it can be asked again"), new("tidy_name_steps", "*", Undo), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
-        new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account),
+        new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account), new("access_ended", "*", Account),
         new("contract_merges", "*", Undo), new("merges", "*", Undo), new("merge_journal", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("card_plans", "*", Derived), new("job_state", "*", Derived), new("notices_told", "*", Derived), new("legal_texts", "*", Legal),
     ];
 

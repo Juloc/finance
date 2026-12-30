@@ -55,5 +55,5 @@ public sealed class LegalStore(NpgsqlDataSource db)
         db.ExecAsync(kind == LegalTemplates.Privacy ? "update legal_texts set privacy = null, updated_at = now() where user_id = $1" : "update legal_texts set terms = null, updated_at = now() where user_id = $1", ct, userId);
 
     /// <summary>20 characters of 0-9a-f from the system's random source: 80 bits, not derived from anything of the person.</summary>
-    private static string NewSlug() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(10));
+    internal static string NewSlug() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(10));
 }

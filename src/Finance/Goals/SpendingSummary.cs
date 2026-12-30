@@ -13,7 +13,7 @@ public sealed record SpendingGroup(string Key, string Label, string Sum, string 
 public sealed record SpendingSummary(DateOnly From, DateOnly To, string Group, string Direction, IReadOnlyList<SpendingGroup> Groups, bool Truncated = false);
 
 /// <summary>
-/// The spending summary of a tool (docs/plans/AI-TOOLS-GOALS.md): ONE statement over <c>counted_rows</c> (no transfers, no ignored rows, no pending), of the person's own rows only. Sums are per currency and never added across currencies.
+/// The spending summary of a tool: ONE statement over <c>counted_rows</c> (no transfers, no ignored rows, no pending), of the person's own rows only. Sums are per currency and never added across currencies.
 /// The most that is returned is <see cref="MaxGroups"/> groups of EACH currency, the largest by sum first (a currency with small numbers never loses its groups to one with large ones); <c>Truncated</c> says that groups were left out (AI-8).
 /// </summary>
 public static class SpendingSummaries

@@ -23,7 +23,7 @@ public sealed record ProposalBody(string? Spelling, bool? Accept);
 public sealed record DomainBody(string? Domain);
 public sealed record UnlinkBody(Guid? Id);
 
-/// <summary>The addresses of 0.x that M4 (Ordnen) took over, as the services the pages call (docs/MOVE-1.0.md, decision 11).</summary>
+/// <summary>The addresses of 0.x that M4 (Ordnen) took over, as the services the pages call.</summary>
 public sealed partial class ServiceRoutes
 {
     private static IEnumerable<string> Ordered() =>

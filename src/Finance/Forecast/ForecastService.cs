@@ -64,7 +64,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     /// <summary>The accounts that are liquid by default: current, savings, cash and wallet accounts that are active and counted in the net worth. A credit card is settled by a transfer from the current account (it would count twice); depots and loans are no cash.</summary>
     public static bool Liquid(Account a) => WealthSources.Counts(a) && a.Kind is "current" or "savings" or "cash" or "wallet";
 
-    // the balance each account has on a day, as the booked figures say (the rule of BalanceStore.BookedOnAsync), asked for every account of the person at once; $1 person, $2 the day, $3 the booked types
+    // the balance each account has on a day, as the booked figures say (the newest booked figure up to that day and the booked rows after it), asked for every account of the person at once; $1 person, $2 the day, $3 the booked types
     private const string BookedSql =
         """
         with a as (
@@ -92,7 +92,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         where c.user_id = $1 and c.status = 'booked' and c.day between $2 and $3 and c.account_id = any($4)
         """;
 
-    // the rows that have not moved the booked balance yet (BookingStore.ComingAsync) for every account; $1 person, $2 today, $3 the most
+    // the rows that have not moved the booked balance yet (BookingStore.Coming) for every account; $1 person, $2 today, $3 the most
     private const string ComingSql =
         """
         select id, account_id, day, amount, currency, label, pending, merchant from (
@@ -338,22 +338,12 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         return all.GroupBy(a => a.Currency).OrderByDescending(g => g.Count()).ThenByDescending(g => held.GetValueOrDefault(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key;
     }
 
-    /// <summary><see cref="ForecastAsync(SqlScope, Guid, ForecastQuery, CancellationToken, ForecastShared?)"/> for a part that has not moved yet (the start page, the hints): on a scope of its own.</summary>
-    public async Task<ForecastAnswer> ForecastAsync(Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null)
-    {
-        await using var sql = new SqlScope(sources.Read);
-        return await ForecastAsync(sql, userId, q, ct, shared);
-    }
-
     /// <summary>The plan itself, for a part that asks two things of it (the hints), on a scope of its own.</summary>
     public async Task<ForecastPlan> PlanAsync(Guid userId, ForecastQuery q, CancellationToken ct)
     {
         await using var sql = new SqlScope(sources.Read);
         return await PlanAsync(sql, userId, q, ct);
     }
-
-    public async Task<ForecastAnswer> ForecastAsync(SqlScope sql, Guid userId, ForecastQuery q, CancellationToken ct, ForecastShared? shared = null) =>
-        Answer(await PlanAsync(sql, userId, q, ct, shared), q.Step);
 
     /// <summary>
     /// What the page of the forecast shows, from one plan: the series, the moves of the day (<paramref name="day"/>, or the first day that has any) and the names of the accounts and contracts a chip or a choice speaks of. The horizon grows to the day asked for.

@@ -28,7 +28,7 @@ internal sealed class CutStream : MemoryStream
 }
 
 /// <summary>
-/// What the addresses of the import, the export and the jobs were in 0.x (M2 of docs/MOVE-1.0.md), as the services and the jobs the pages of 1.0 use: a test host starts the same service as a person with the same session, waits for the job the
+/// What the addresses of the import, the export and the jobs were in 0.x (the second step of the move), as the services and the jobs the pages of 1.0 use: a test host starts the same service as a person with the same session, waits for the job the
 /// page would show the progress of, and answers in the shape the test was written against. Nothing is weaker than before: the guard is the framework's, the rules under it are the ones the endpoints had, and the jobs are the real jobs.
 /// </summary>
 public sealed partial class ServiceRoutes

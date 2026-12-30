@@ -7,7 +7,7 @@ using Finance.Secrets;
 namespace Finance.Imports;
 
 /// <summary>
-/// The work of an import that is a job beside the request (docs/MOVE-1.0.md, decision 6) and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
+/// The work of an import that is a job beside the request and what the pages read of it: the upload that makes a dry run from a file, a new mapping of its accounts, the apply of its runs, the rollback of a
 /// run, and the dry run as the page shows it. The services of <c>ImportServices</c> start these in the registry of jobs; the stores below keep the plans and the rules (ARCHITECTURE 3).
 /// </summary>
 public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRunLists lists, IbanToken tokens, ImportPending pending, AccountIdStore ids, Banks.BankStore banks, Finance.Sources.SourceStore keptFiles, Base.Ocr.IOcr ocr, ILogger<ImportFlow> log)

@@ -18,6 +18,12 @@ public sealed class FinTsOnce(ContentMac mac, TimeProvider time)
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new();
 
+    /// <summary>The person's access ended: no answer of theirs is kept.</summary>
+    public void Forget(Guid userId)
+    {
+        foreach (var key in _entries.Keys.Where(k => k.Split(':')[1] == userId.ToString())) _entries.TryRemove(key, out _);
+    }
+
     /// <param name="flow">What is done (<c>relogin</c>, <c>pin</c>, <c>connect</c>).</param>
     /// <param name="scope">The connection id, or the bank code of a connect.</param>
     /// <param name="secret">The PIN, or for a connect the login and the PIN: only its hash is kept.</param>

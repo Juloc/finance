@@ -23,7 +23,7 @@ public sealed class NoScriptRefresh(int seconds) : IComponent
 }
 
 /// <summary>
-/// What a job looks like on its page (docs/MOVE-1.0.md, decision 6; the owner's rule: every wait shows live progress, every end is visible): while it runs the step it is on and how far it is (a bar when it can say, 3 of 5), when it
+/// What a job looks like on its page: while it runs the step it is on and how far it is (a bar when it can say, 3 of 5), when it
 /// ended the way on, when it failed the reason in words and a way to try again. The same markup is the page's own state and the answer of <see cref="JobPart"/>, so the live region swaps only what changed. <c>data-job</c> says
 /// <c>running</c>, <c>done</c>, <c>failed</c> or <c>gone</c>; the page's script (<c>JobPanel.js</c>) reads the page again when it says <c>done</c>.
 /// </summary>

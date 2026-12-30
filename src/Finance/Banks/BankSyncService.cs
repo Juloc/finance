@@ -19,7 +19,7 @@ public sealed record SyncSummary(string Result, string? ErrorCode, JsonElement C
 /// read), pending that a booking replaced paired, the balances written last. <b>An incomplete read resolves nothing</b>: a truncated history may simply
 /// not have reached the row. A page that was applied stays applied whatever happens later in the same read.
 /// </summary>
-public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, Finance.Sources.SourceStore dumps, TimeProvider time, ILogger<BankSyncService> log, PersonDay days)
+public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, Finance.Sources.SourceStore dumps, TimeProvider time, ILogger<BankSyncService> log, PersonDay days, Finance.Jobs.PersonStop stops)
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
@@ -29,7 +29,16 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
 
     private sealed record AccountOutcome(bool Complete, EbFailure? ConnectionFailure, EbFailure? AccountFailure);
 
+    /// <summary>One read of one connection. A person whose access ends meanwhile stops it: nothing more is asked of the bank.</summary>
     public async Task<Result<SyncSummary>> SyncAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct, JobProgress? progress = null)
+    {
+        var stop = stops.Of(userId);
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
+        try { return await ReadAsync(userId, connectionId, trigger, psu, onlyBankAccount, both.Token, progress); }
+        catch (Exception) when (stop.IsCancellationRequested && !ct.IsCancellationRequested) { return Error.Conflict("bank.sync_failed", "The read failed."); }
+    }
+
+    private async Task<Result<SyncSummary>> ReadAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct, JobProgress? progress = null)
     {
         using var zone = days.As(await days.ZoneOfAsync(userId, ct));       // a read of the runner asks the bank for the days of the person
         progress?.Step("connecting");

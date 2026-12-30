@@ -95,9 +95,6 @@ public sealed class RuleStore(NpgsqlDataSource db, Assigner assigner, IbanToken 
         return learned.Count == 0 ? null : learned[0];
     }
 
-    public Task<Guid?> LearnAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid? merchantId, string counterpartyNorm, decimal amount, Guid categoryId, CancellationToken ct) =>
-        LearnAsync(new Finance.Logic.ConnDb(conn, tx), userId, merchantId, counterpartyNorm, amount, categoryId, ct);
-
     /// <summary>
     /// "Erneut anwenden" (ARCHITECTURE 13.3): every booking that is not protected is decided again by <see cref="Categorizer"/>. A dry run only counts; the
     /// apply is one transaction per account under that account's lock. It is in the request, not in the runner: a miss of the measured target would move it.

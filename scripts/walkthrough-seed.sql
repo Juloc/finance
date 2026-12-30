@@ -1,5 +1,5 @@
 -- Rows for the walkthrough (base/tools/walkthrough.sh) and the README pictures (dev/screenshots.sh): run once in its throwaway database, after the test account exists.
--- Made-up data only (SEC-06): invented banks, merchants and amounts. The pages of the move (docs/MOVE-1.0.md) add their rows here as they come.
+-- Made-up data only (SEC-06): invented banks, merchants and amounts. The pages of the move add their rows here as they come.
 insert into account_groups (id, user_id, name, sort, is_default)
 select '00000000-0000-7000-8000-000000000101', u.id, 'Konten', 0, true from (select id from users order by created_at limit 1) u;
 
@@ -65,7 +65,7 @@ select '00000000-0000-7000-8000-000000000a01', u.id, 'Lebensmittel', 350, 'EUR',
 insert into budget_categories (user_id, budget_id, category_id, include_children)
 select u.id, '00000000-0000-7000-8000-000000000a01', '00000000-0000-7000-8000-000000000401', true from (select id from users order by created_at limit 1) u;
 
--- Start (docs/plans/START-B.md): rows relative to today so every card of the start page shows. Seven booked rows in this month (one income, four on Lebensmittel to bring the budget to about 85 %, two others) and one pending row in two days.
+-- Start: rows relative to today so every card of the start page shows. Seven booked rows in this month (one income, four on Lebensmittel to bring the budget to about 85 %, two others) and one pending row in two days.
 insert into bookings (id, user_id, account_id, key, status, booking_day, amount, currency, counterparty, counterparty_norm, purpose, category_id, category_source, first_seen_at, updated_at)
 select ('00000000-0000-7000-8000-0000000009' || lpad(n::text, 2, '0'))::uuid, u.id, '00000000-0000-7000-8000-000000000201', 'walks' || n, 'booked',
        least(current_date, date_trunc('month', current_date)::date + (n - 1) * 2),

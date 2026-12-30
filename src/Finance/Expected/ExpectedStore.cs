@@ -37,7 +37,7 @@ public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOn
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
 /// A read asks in the batches of its caller (<see cref="AddContracts"/>, then <see cref="BudgetStore.AddSnapshot"/> and <see cref="BudgetStore.AddSnapshotLedger"/>), so a page that shows the future costs no trip of its own.
 /// </summary>
-public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, PersonDay days)
+public sealed class ExpectedStore(BudgetStore budgets, PersonDay days)
 {
     public const int Years = 10;
     private DateOnly Today => days.Today;
@@ -84,30 +84,6 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Pers
 
     /// <summary>The budgets of a snapshot with their figures (what the forecast plays through with other amounts).</summary>
     public IReadOnlyList<PlanFigures> Plans(BudgetStore.Snapshot snapshot) => budgets.Plans(snapshot);
-
-    /// <summary>The rows from today to <paramref name="to"/>, on a read of their own (two trips): the forecast and the future of a part that has not moved yet.</summary>
-    public async Task<ExpectedRows> RowsAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
-    {
-        var first = sql.Batch();
-        var contracts = AddContracts(first, userId, today);
-        var basics = snapshot is null ? BudgetStore.AddPlanSnapshot(first, userId, today, days.Zone) : null;
-        await first.RunAsync(ct);
-        if (snapshot is null)
-        {
-            var second = sql.Batch();
-            var asked = BudgetStore.AddSnapshotLedger(second, userId, basics!, today, to);
-            await second.RunAsync(ct);
-            snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked, today, ct);
-        }
-        return Compose(contracts, snapshot, skip, today);
-    }
-
-    /// <summary><see cref="RowsAsync(SqlScope, Guid, DateOnly, DateOnly, ISet{Guid}?, CancellationToken, BudgetStore.Snapshot?)"/> for a part that has not moved yet (the start page): on a scope of its own.</summary>
-    public async Task<ExpectedRows> RowsAsync(Guid userId, DateOnly today, DateOnly to, ISet<Guid>? skip, CancellationToken ct = default, BudgetStore.Snapshot? snapshot = null)
-    {
-        await using var sql = new SqlScope(sources.Read);
-        return await RowsAsync(sql, userId, today, to, skip, ct, snapshot);
-    }
 
     /// <summary>The rows that stay after a filter (the account, words, the direction, categories with their subcategories, one contract): what the future of a list narrowed by the person shows.</summary>
     public static Func<ExpectedItem, bool> Keeps(AheadFilter filter, IReadOnlyDictionary<Guid, ScopeSet> scopes, Guid[]? categories) => r =>

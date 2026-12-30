@@ -120,8 +120,6 @@ internal sealed class OwedCourse(OwedMoney o) : IComponent
 
 internal static class OwedRows
 {
-    public static string Rest(in Html h, OwedItem i) => PlanText.Whole(h, i.Rest, i.Currency);
-
     /// <summary>What was paid for the last time in a month: its name, of several how many.</summary>
     public static string Ended(in Html h, OwedMonth m)
     {

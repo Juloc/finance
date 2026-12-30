@@ -41,8 +41,8 @@ using Finance;
 namespace Finance;
 
 /// <summary>
-/// The app's definition (what it is, its menu, its roles with their permissions, its settings and migrations) and the four calls of the base, on 1.0 (docs/MOVE-1.0.md, docs/DESIGN-1.0.md of the base).
-/// The stores and background services are registered as before; the endpoints of 0.x stay mapped as JSON for now (<see cref="Legacy"/>) and become services area by area (M1 to M7).
+/// The app's definition (what it is, its menu, its roles with their permissions, its settings and migrations) and the four calls of the base (docs/DESIGN-1.0.md of the base).
+/// The two picture addresses are mapped in Legacy.cs.
 /// </summary>
 public static class FinanzenHost
 {
@@ -146,8 +146,8 @@ public static class FinanzenHost
         var app = builder.Build();
         app.UseBase();
         app.MapBase();
-        app.MapLegacy();      // the JSON of 0.x, still mapped for the tests and the stores (stopgap of the move)
-        // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore: docs/MOVE-1.0.md decision 6) and the one answer that is a file
+        app.MapLegacy();      // the picture addresses (Legacy.cs)
+        // the live progress of the jobs of a person (an import's dry run and apply, an export, a restore) and the one answer that is a file
         app.MapLiveStream(JobAddress.Stream, Perm.Read, caller => JobRegistry.Topic(caller.UserId));
         // the streams the pages of the banks follow: a read a person started and the wait for an approval (the topic holds the person, so nobody can listen to another's)
         app.MapLiveStream("/api/live/bank/read/{job}", Perm.Read, call => BankReads.Topic(call.Caller.UserId, Guid.ParseExact(call["job"], "D")), [LiveValue.Id("job", optional: false)]);
@@ -168,11 +168,14 @@ public static class FinanzenHost
     private static void AddFinance(WebApplicationBuilder builder)
     {
         var services = builder.Services;
-        // the JSON of the 0.x endpoints (still mapped, Legacy.cs): nothing is written for a null, as the 0.x base set it for every app (the services of 1.0 have their own options)
+        // minimal-API JSON (the errors of Legacy.cs): nothing is written for a null; the services have their own options
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull);
         services.AddHttpContextAccessor();
         services.AddSingleton<PersonDay>();       // "today" is the person's day, everywhere (IMP-11)
         services.AddSingleton<JobRegistry>();
+        // what a person whose access ends loses here beside what the base ends (AUTH-14), and the stop of the work that runs for them
+        services.AddSingleton<PersonStop>();
+        services.AddSingleton<IAccessEnding, AccessEnd>();
         // a file of an upload page (an import of up to 20 MB, a restore of up to 256 MB): a bank file stays in memory up to the largest one (ARCHITECTURE 5) and a larger one waits on the disk, the form only counts what it reads
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
         {
@@ -214,7 +217,6 @@ public static class FinanzenHost
         services.AddSingleton<PictureFetcher>();
         // the pictures of the banks, fetched by the runner from the websites of BankLook's table and held in memory as key and version
         services.AddSingleton<BankPictures>();
-        services.AddSingleton<BalanceHistory>();
         services.AddSingleton<ImportStore>();
         services.AddSingleton<DryRunLists>();
         services.AddSingleton<ImportPending>();

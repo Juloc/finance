@@ -2,42 +2,16 @@ using Base.Accounts;
 using Base.Core;
 using Base.Service;
 using Base.Web;
-using Finance.Accounts;
-using Finance.Analysis;
-using Finance.Audit;
-using Finance.Balances;
 using Finance.Banks;
-using Finance.Bookings;
-using Finance.Budgets;
-using Finance.Categories;
-using Finance.Collections;
-using Finance.Contracts;
-using Finance.Depot;
-using Finance.Expected;
-using Finance.Export;
-using Finance.Forecast;
-using Finance.Imports;
-using Finance.Jobs;
-using Finance.Loans;
 using Finance.Merchants;
-using Finance.Rates;
-using Finance.Shares;
-using Finance.Tax;
-using Finance.Transfers;
-using Finance.Wealth;
 
 namespace Finance;
 
-// STOPGAP of the move to base 1.0 (docs/MOVE-1.0.md, decision 4): the JSON endpoints of 0.x stay mapped while their areas move into services and pages (M1 to M7). 1.0 has no guard for them any
-// more (ApiGuard, RequireRole and WithMaxBody are gone with the 0.x kit), so this file brings the same checks back for exactly these endpoints and nothing else: SEC-04 (X-Base and the Origin of a changing
-// request), the size of the body, the session and the permission (finance.read for a read, finance.write for a change), then the person for the handler. Each step of the move deletes what it moved;
-// the file goes with the last one.
+// STOPGAP: the base has no guarded raw door for bytes (C-14), so the two picture addresses of Finanzen are mapped here, with the checks a service gets: security headers, the session, the permission
+// (finance.read; finance.write and the checks of SEC-04 for anything that would change), then the person for the handler. It goes when the base has that door (docs/BASE-SWITCH.md).
 
 /// <summary>Marks an endpoint that the guard below covers (every endpoint mapped by <see cref="LegacyApi.MapLegacy"/>).</summary>
 internal sealed record LegacyEndpoint;
-
-/// <summary>The largest body an endpoint takes instead of the default of 64 KiB (an upload): counts only behind a session and the permission.</summary>
-internal sealed record LegacyBodyLimit(long Bytes);
 
 internal static class LegacyApi
 {
@@ -51,28 +25,17 @@ internal static class LegacyApi
         api.MapBankPictures();
     }
 
-    /// <summary>The signed-in person of the guard (what <c>ctx.Person()</c> was in 0.x). Only behind the guard.</summary>
+    /// <summary>The signed-in person of the guard. Only behind the guard.</summary>
     public static SessionIdentity Person(this HttpContext ctx) =>
         ctx.Items[IdentityKey] as SessionIdentity ?? throw new InvalidOperationException("No session: this path is not guarded by the legacy guard.");
 
-    public static string ClientIp(this HttpContext ctx) => ClientAddress.Key(ctx.Connection.RemoteIpAddress);
-
     internal static void SetPerson(HttpContext ctx, Caller c) =>
         ctx.Items[IdentityKey] = new SessionIdentity(c.UserId, c.Name, [c.Role], "", null, c.SessionId, c.ViaHub ? "hub" : null);
-
-    /// <summary>The body limit of an upload (0.x <c>WithMaxBody</c>): from 1 byte to 1 GiB.</summary>
-    public static T WithMaxBody<T>(this T builder, long bytes) where T : IEndpointConventionBuilder
-    {
-        if (bytes is <= 0 or > 1L << 30) throw new ArgumentOutOfRangeException(nameof(bytes), bytes, "A body limit is more than 0 and at most 1 GiB.");
-        return builder.WithMetadata(new LegacyBodyLimit(bytes));
-    }
 }
 
-/// <summary>The guard of the 0.x endpoints (SEC-03, SEC-04), as <c>ApiGuard</c> was: the order is the same as the base's service endpoints, the answers are the same shape.</summary>
+/// <summary>The guard of these addresses (SEC-03, SEC-04): the order is the same as the base's service endpoints, the answers are the same shape.</summary>
 internal sealed class LegacyGuard(RequestDelegate next, AppId app)
 {
-    private const long MaxSmallBody = 64 * 1024;
-
     public async Task InvokeAsync(HttpContext ctx)
     {
         var endpoint = ctx.GetEndpoint();
@@ -93,27 +56,7 @@ internal sealed class LegacyGuard(RequestDelegate next, AppId app)
         if (scope.NewSessionToken is { } fresh) Cookies.WriteSession(ctx.Response, request, app, fresh, read.Framed);
         if (caller is null) { await HttpErrors.WriteAsync(ctx, Error.Unauthorized()); return; }
         if (!scope.Allows(changes ? FinanzenHost.Perm.Write : FinanzenHost.Perm.Read)) { await HttpErrors.WriteAsync(ctx, Error.Forbidden()); return; }
-        // the body limit comes after the session and the permission (as in 0.x): a larger limit the endpoint declares counts only behind them, an anonymous caller never gets it and never has a body read
-        var max = endpoint.Metadata.GetMetadata<LegacyBodyLimit>()?.Bytes ?? MaxSmallBody;
-        if (!Limit(ctx, max)) { await HttpErrors.WriteAsync(ctx, TooLarge); return; }
         LegacyApi.SetPerson(ctx, caller);
-        // a body that is too large or not the shape the endpoint reads is the JSON error of 0.x, not the page of the base's error boundary (that one is for pages)
-        try { await next(ctx); }
-        catch (BadHttpRequestException e) when (!ctx.Response.HasStarted)
-        {
-            await HttpErrors.WriteAsync(ctx, e.StatusCode == StatusCodes.Status413PayloadTooLarge ? TooLarge : Error.Invalid("invalid", "The request is not valid."));
-        }
+        await next(ctx);
     }
-
-    /// <summary>The body is cut off at the limit however it is sent (a declared length over it is refused at once).</summary>
-    private static bool Limit(HttpContext ctx, long max)
-    {
-        var request = ctx.Request;
-        if (request.ContentLength > max) return false;
-        if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature) feature.MaxRequestBodySize = max;
-        request.Body = new LimitedBody(request.Body is LimitedBody l ? l.Inner : request.Body, max);
-        return true;
-    }
-
-    private static readonly Error TooLarge = new(ErrorKind.TooLarge, "too_large", "The request is too large.");
 }

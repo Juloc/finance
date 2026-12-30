@@ -573,8 +573,6 @@ internal static class FinTsResponseParser
 
     private static string Text(FinTsGroup group, int index)
         => index >= 0 && group.Values.Count > index && group.Values[index] is FinTsValue.Text t ? t.Value : string.Empty;
-    private static int ParseInt(FinTsGroup group, int index, int fallback)
-        => int.TryParse(Text(group, index), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : fallback;
     private static string? FirstUseful(FinTsSegment segment, params int[] groups)
         => groups.Where(i => i < segment.Groups.Count).Select(i => Text(segment.Groups[i], 0)).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
     private static bool IsCurrency(string value) => value.Length == 3 && value.All(char.IsUpper);

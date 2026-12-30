@@ -40,7 +40,8 @@ public partial class PageBudgetTests
             .Select(a => a!.Route).Distinct().Order().ToList();
         Assert.NotEmpty(routes);
 
-        await using var kit = await AppKit.StartAsync();
+        // no runner: a minute in, its first tick made and remade tax cases between reading a page's link and asking for it (a group answered 404)
+        await using var kit = await AppKit.StartAsync(background: false);
         var admin = await kit.AddPersonAsync("Test Admin", "admin");
         await kit.SeedAsync("budget-seed.sql", admin.Id);
 
@@ -71,9 +72,10 @@ public partial class PageBudgetTests
         await db.ExecAsync("insert into asset_debts (user_id, asset_id, loan_id) values ($1, '00000000-0000-7000-8000-00000000a001', '00000000-0000-7000-8000-00000000b001')", CancellationToken.None, admin.Id);
         await db.ExecAsync("insert into asset_contracts (user_id, asset_id, contract_id) values ($1, '00000000-0000-7000-8000-00000000a001', '00000000-0000-7000-8000-00000000c001'), ($1, '00000000-0000-7000-8000-00000000a001', '00000000-0000-7000-8000-00000000c002')", CancellationToken.None, admin.Id);
         var valuation = await db.ScalarAsync<Guid>("select id from asset_valuations where user_id = $1 limit 1", CancellationToken.None, admin.Id);
+        // ordered, so every run seeds the same cases
         // Steuern (M6c): 600 cases of the year with most outgoing bookings, a third of each status, and what the pages with an id of one of them ask for
         var taxYear = await db.ScalarAsync<int>("select extract(year from day)::int from bookings where user_id = $1 and status = 'booked' and amount < 0 and day is not null group by 1 order by count(*) desc, 1 desc limit 1", CancellationToken.None, admin.Id);
-        await db.ExecAsync("insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, created_at, updated_at) select gen_random_uuid(), $1, $2, id, 'spenden', case n % 3 when 0 then 'confirmed' when 1 then 'suggested' else 'rejected' end, 100, 'keyword', 0.6, 'donation_keyword', $3, now(), now() from (select id, row_number() over () n from bookings where user_id = $1 and status = 'booked' and amount < 0 and extract(year from day) = $2 limit 600) b", CancellationToken.None, admin.Id, taxYear, Finance.Tax.GermanyTax.RuleVersion(taxYear));
+        await db.ExecAsync("insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, confidence, reason, rule_version, created_at, updated_at) select gen_random_uuid(), $1, $2, id, 'spenden', case n % 3 when 0 then 'confirmed' when 1 then 'suggested' else 'rejected' end, 100, 'keyword', 0.6, 'donation_keyword', $3, now(), now() from (select id, row_number() over (order by day, id) n from bookings where user_id = $1 and status = 'booked' and amount < 0 and extract(year from day) = $2 order by day, id limit 600) b", CancellationToken.None, admin.Id, taxYear, Finance.Tax.GermanyTax.RuleVersion(taxYear));
         var taxCase = await db.ScalarAsync<Guid>("select id from tax_candidates where user_id = $1 and status = 'suggested' limit 1", CancellationToken.None, admin.Id);
         var taxBooking = await db.ScalarAsync<Guid>("select booking_id from tax_candidates where user_id = $1 and status = 'rejected' limit 1", CancellationToken.None, admin.Id);
         var taxGroup = System.Text.RegularExpressions.Regex.Match(await (await kit.Client.SendAsync(kit.Get("/tax/" + taxYear, admin.Token))).Content.ReadAsStringAsync(CancellationToken.None), "/tax/[0-9]+/group/[0-9a-f]+").Value;
