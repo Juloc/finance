@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
   packages: write
+  checks: read
 
 env:
   APP_IMAGE: ghcr.io/juloc/finance
@@ -21,6 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # a release is only made from a green state (C-34): the jobs "test" and "build" of exactly this commit, the newest run of each
+      - name: Test and build of this commit were green
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          red=0
+          for name in test build; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$name&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | .conclusion // "not finished or never run"')
+            echo "$name: ${result:-never run}"
+            [ "$result" = success ] || red=1
+          done
+          [ "$red" = 0 ] || { echo "no release: push the commit to dev, wait until test and build are green, then run this job again"; exit 1; }
 
       - name: The tag is the version of the code
         run: |
