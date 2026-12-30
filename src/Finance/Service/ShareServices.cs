@@ -110,7 +110,7 @@ public sealed class RaiseShare(AppAuditStore audit) : Service<ShareRef, None>
 [Tool]
 public sealed class LowerShare(AppAuditStore audit) : Service<ShareRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<ShareRef> c) =>
         await SharesLogic.SetModeAsync(new TxDb(c.Tx), audit, c.UserId, c.In.AccountId, c.In.PersonId, Narrowing.Viewer, c.Ct) is { Ok: false } failed ? failed.Error! : new None();
@@ -120,7 +120,7 @@ public sealed class LowerShare(AppAuditStore audit) : Service<ShareRef, None>
 [Tool]
 public sealed class RevokeShare(AppAuditStore audit) : Service<ShareRef, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<ShareRef> c) =>
         await SharesLogic.RevokeAsync(new TxDb(c.Tx), audit, c.UserId, c.In.AccountId, c.In.PersonId, c.Ct) is { Ok: false } failed ? failed.Error! : new None();
@@ -142,7 +142,7 @@ public sealed class AcceptShare(ShareConfig config, AppAuditStore audit, TimePro
 [Tool]
 public sealed class LeaveShare(AppAuditStore audit) : Service<ById, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = false };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { Danger = Danger.Dangerous, GoesOut = true };
 
     protected override async ValueTask<Result<None>> Run(Call<ById> c) =>
         await SharesLogic.LeaveAsync(new TxDb(c.Tx), audit, c.UserId, c.In.Id, c.Ct) is { Ok: false } failed ? failed.Error! : new None();

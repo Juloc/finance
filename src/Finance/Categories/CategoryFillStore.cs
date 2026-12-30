@@ -26,7 +26,7 @@ public sealed class CategoryFillStore(NpgsqlDataSource db, Assigner assigner, Ti
     private const int Chunk = 5000, Batch = 2000, ListMax = 500;
 
     /// <summary>The people who have an account: the job looks at each one.</summary>
-    public Task<List<Guid>> PeopleAsync(CancellationToken ct) => db.QueryAsync("select distinct user_id from accounts order by user_id", r => r.GetGuid(0), ct);
+    public Task<List<Guid>> PeopleAsync(CancellationToken ct) => db.QueryAsync("select distinct user_id from accounts where not access_halted(user_id) order by user_id", r => r.GetGuid(0), ct);
 
     /// <summary>The open run of the person with its count, or null when there is none (or it changed nothing).</summary>
     public async Task<FillNotice?> NoticeAsync(Guid userId, CancellationToken ct)
