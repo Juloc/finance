@@ -209,7 +209,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts co
         var points = AssetCourse.Of(_asset, _today);
         if (points.Count < 2) return [];
         List<IComponent> body = [new PlanChart([.. points.Select(p => new ChartPoint(p.Day, (double)p.Amount, null, p.Computed))], int.MaxValue, points[0].Day, null, _asset.Currency, "asset.course", true,
-            new("asset.chart_summary", ("pc-sw-line", "asset.chart_valued"), ("pc-sw-faint", "asset.chart_computed"))) { Cat = 5 }];
+            new("asset.chart_summary", ("pc-sw-line", "asset.chart_valued"), ("pc-sw-faint", "asset.chart_computed"))) { Cat = 5, NoLegend = true }];
         return [new ResultPart("asset.course", [.. body])];
     }
 

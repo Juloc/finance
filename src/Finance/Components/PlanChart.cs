@@ -34,6 +34,9 @@ public sealed class PlanChart : IComponent
     /// <summary>The line in a category colour, with the space under it filled softly, on the card it stands in (without a frame of its own); null for the plain line in its frame.</summary>
     public int? Cat { get; init; }
 
+    /// <summary>No legend: the card around it says what the line is.</summary>
+    public bool NoLegend { get; init; }
+
     public void Write(ref Html h)
     {
         var n = _points.Count;
@@ -51,9 +54,12 @@ public sealed class PlanChart : IComponent
         h.Class("chart"u8); h.Class("plan-chart"u8);
         // one kind of line needs no word: the legend stands where a figure is only calculated in some places
         var mixed = Cat is null || figures.Any(p => p.Faint) && figures.Any(p => !p.Faint);
-        h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
-        if (mixed) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
+        if (!NoLegend)
+        {
+            h.Open(Tag.Div); h.Class("ch-legend"u8); h.Set(Attr.Role, "group"); h.AttrT(Attr.AriaLabel, "chart.legend");
+            if (mixed) foreach (var (swatch, key) in _words.Legend) { h.Open(Tag.Span); h.Class("ch-key"u8); h.Open(Tag.I); h.Class("ch-swatch"u8); h.Class(swatch); h.Close(Tag.I); h.T(key); h.Close(Tag.Span); }
+            h.Close(Tag.Div);
+        }
         // the sentence for a screen reader: where it starts, its lowest and its end
         h.Open(Tag.P); h.Class("sr-only"u8); h.Set(Attr.Id, "plan-chart-summary");
         if (!any) h.T("chart.empty");

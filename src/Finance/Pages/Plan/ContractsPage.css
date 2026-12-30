@@ -103,9 +103,6 @@
 .vt-z .vt-big b { font-size: 32px; }
 .vt-year { display: grid; gap: 6px; }
 .vt-says { font-size: var(--text-s); color: var(--text-2); }
-/* the base's chart stands on the card without a plate of its own; the average is named on its line */
-:is(.vt-year, .vc-price) .panel.chart { padding: 0; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
-:is(.vt-year, .vc-price) .ch-legend { display: none; }
 .vt-cats { display: grid; gap: 6px; align-content: start; }
 .vt-cats h3 { font-size: var(--text-s); font-weight: 650; }
 .vt-cats ul { display: grid; gap: 2px; margin: 0 -10px; }

@@ -197,8 +197,6 @@ src/Finance/Pages/Plan/ContractsPage.css	.vt-head .vt-sort .dd-button, .vt-sort 
 src/Finance/Pages/Plan/ContractsPage.css	.vt-needs > header .btn
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort .dd-button
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort > .icon
-src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .ch-legend
-src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .panel.chart
 src/Finance/Pages/Plan/ForecastPage.css	.fc-figure .icon
 src/Finance/Pages/Plan/ForecastPage.css	.fc-kind > .switch, .fc-add
 src/Finance/Pages/Plan/ForecastPage.css	.fc-play details .switch

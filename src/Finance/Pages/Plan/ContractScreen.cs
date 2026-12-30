@@ -261,7 +261,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         }
         var german = h.Texts.Language == "de";
         new Chart("contract-course", [ChartSeries.Keyed("contract.spark_label") with { Cat = ContractWords.Colour(_row, Categories) }], points)
-        { Kind = ChartKind.Bars, Form = PartForm.B, Height = 150, Format = v => PlanText.Number(german, (decimal)v, "#,##0.##") }.Write(ref h);
+        { Bare = true, Legend = ChartLegend.None, Kind = ChartKind.Bars, Form = PartForm.B, Height = 150, Format = v => PlanText.Number(german, (decimal)v, "#,##0.##") }.Write(ref h);
     }
 
     /// <summary>The planned payments that belong to the contract and have not come yet; nothing when there is none.</summary>

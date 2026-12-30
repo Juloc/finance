@@ -54,7 +54,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
     {
         var target = PlanText.Num(g.Target);
         new Meter((double)Math.Min(PlanText.Num(g.Saved), target), (double)target) { Cat = Cat(g), LabelKey = "goal.saved_sum" }.Write(ref h);
-        Columns(ref h, "gz-one", [g], 240, target);
+        Columns(ref h, "gz-one", [g], 240, target, onCard: true);
     }
 
     internal string Day(in Html h, DateOnly day) => day.Year == today.Year ? BudgetPieces.Day(h, day) : BudgetPieces.Day(h, day) + " " + Text(day.Year);
@@ -91,7 +91,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
     }
 
     /// <summary>The columns of six months, one series a goal (with a target it is the card of one goal; without, all goals stacked). A month no goal knows of has the value "not a number", a goal that has none while another does "minus zero": neither is drawn, and both read as "–".</summary>
-    private void Columns(ref Html h, string id, IReadOnlyList<GoalRow> goals, int height, decimal? target)
+    private void Columns(ref Html h, string id, IReadOnlyList<GoalRow> goals, int height, decimal? target, bool onCard = false)
     {
         var months = GoalSteps.LastMonths(today);
         var courses = goals.Select(Course).ToList();
@@ -108,7 +108,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
             : goals.Select(g => new ChartSeries(g.Name) { Cat = Cat(g) }).ToList();
         new Chart(id, series, points)
         {
-            Kind = target is null ? ChartKind.BarsStacked : ChartKind.Bars, Form = PartForm.B, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
+            Bare = onCard, Legend = onCard ? ChartLegend.None : ChartLegend.Over, Kind = target is null ? ChartKind.BarsStacked : ChartKind.Bars, Form = PartForm.B, Height = height, Targets = target is { } t ? [ChartTarget.Keyed("goal.target", (double)t)] : null,
             Format = v => double.IsNaN(v) || double.IsNegative(v) ? "–" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }

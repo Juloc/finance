@@ -129,7 +129,7 @@ internal sealed class ContractsScreen(ContractsView view, ContractsQuery query, 
         if (average > 0) LineName.Write(ref h, h.Plain("contracts.average_short"));
         new Chart("contracts-year-" + currency, [ChartSeries.Keyed("contracts.bar_average") with { Cat = 0 }, ChartSeries.Keyed("contracts.bar_above") with { Cat = 5 }], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 110, Targets = average > 0 ? [ChartTarget.Keyed("contracts.average_short", (double)average)] : null,
+            Bare = true, Legend = ChartLegend.None, Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = 110, Targets = average > 0 ? [ChartTarget.Keyed("contracts.average_short", (double)average)] : null,
             Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
         h.Close(Tag.Div);
