@@ -379,7 +379,10 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task PaidAsync(Person p, Guid account, Guid contract, int day, decimal amount, string who) =>
         await p.DoneAsync(p.Put($"/api/bookings/{await p.BookingAsync(account, Day(day), amount, who)}/contract", new { contractId = contract }));
 
+    private const int Delay = 5;
+
     /// <summary>A salary of 2,480.00 booked three days ago; until the next one 1,071.90 go off the account: one booked already, rent and a yearly one still to come. A standing order to savings and a payment on the next salary's day are not among them.</summary>
+    /// <remarks>With <see cref="Delay"/> the run of that salary is still to come, so what was booked since is in its period.</remarks>
     private async Task<(Person P, Guid Main, Guid Saving, Guid Shared)> SalaryWorldAsync()
     {
         var p = await PersonAsync();
@@ -403,7 +406,7 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var (p, main, saving, shared) = await SalaryWorldAsync();
-        var request = new TransferPlanRequest("Verteilen Beispiel", main, "after_income", Keep: 200, Parts: [new(saving, "fixed", 300), new(shared, "rest")], KeepContracts: true);
+        var request = new TransferPlanRequest("Verteilen Beispiel", main, "after_income", DelayDays: Delay, Keep: 200, Parts: [new(saving, "fixed", 300), new(shared, "rest")], KeepContracts: true);
         var preview = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request)).Value;
         Assert.Equal(["Streaming Beispiel", "Miete Beispiel", "Versicherung Beispiel"], preview.Contracts.Select(x => x.Name));
         Assert.Equal((2480m, 1071.90m, 0m), (preview.Whole!.Value, preview.ContractSum, preview.Short));
@@ -413,10 +416,11 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         await BackdateAsync(id);
         var view = await ViewAsync(p);
         Assert.True(view.Plans.Single().KeepContracts);
-        var run = view.Runs.Single(r => r.Day == Today.AddDays(-3));
+        var run = view.Runs.Single(r => r.Day == Today.AddDays(-3 + Delay));
         Assert.Equal((1071.90m, 908.10m), (run.Contracts!.Value, run.Parts[1].Amount!.Value));
         var card = await PageAsync(p, "/transfers");
-        foreach (var words in new[] { "nach Verträgen", "Für Verträge" }) Assert.Contains(words, card);
+        foreach (var words in new[] { "nach Verträgen", "Bleibt", "Verträge ", "zusätzlich 200,00" }) Assert.Contains(words, card);
+        Assert.DoesNotContain("Für Verträge", card);
 
         // switched off it shares out as before
         var off = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request with { KeepContracts = false })).Value;
@@ -429,9 +433,10 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var (p, main, saving, shared) = await SalaryWorldAsync();
         Assert.Matches("name=\"keepContracts\"[^>]*checked", await PageAsync(p, "/transfers/new"));
-        (string, string)[] fields = [("rows", "2"), ("fromId", main.ToString()), ("kind", "after_income"), ("to0", saving.ToString()), ("what0", "fixed"), ("value0", "300"), ("to1", shared.ToString()), ("what1", "rest"), ("keep", "200")];
+        (string, string)[] fields = [("rows", "2"), ("fromId", main.ToString()), ("kind", "after_income"), ("to0", saving.ToString()), ("what0", "fixed"), ("value0", "300"), ("to1", shared.ToString()), ("what1", "rest"), ("keep", "200"), ("delay", "5")];
         var page = WebUtility.HtmlDecode((await PostAsync(p, "/transfers/new", [.. fields, ("keepContracts", "1"), ("do", "preview")])).Html);
-        foreach (var words in new[] { "Verträge bis zum nächsten Gehalt", "3 Zahlungen", "1.071,90", "908,10", "Bleibt zusätzlich", "Miete Beispiel", "Zusätzlich behalten" }) Assert.Contains(words, page);
+        foreach (var words in new[] { "Verträge bis zum nächsten Gehalt", "3 Zahlungen", "1.071,90", "908,10", "zusätzlich 200,00", "vom ", "Miete Beispiel", "Zusätzlich behalten" }) Assert.Contains(words, page);
+        Assert.DoesNotContain("Bleibt zusätzlich", page);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/transfers/new", fields)).Status);
         var stored = Assert.Single((await ViewAsync(p)).Plans);
         Assert.False(stored.KeepContracts);
@@ -462,7 +467,7 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     private async Task<decimal> ContractSumAsync(Person p, Guid from, Guid to) =>
-        (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, new("-", from, "after_income", Parts: [new(to, "rest")], KeepContracts: true))).Value.ContractSum;
+        (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, new("-", from, "after_income", DelayDays: Delay, Parts: [new(to, "rest")], KeepContracts: true))).Value.ContractSum;
 
     [Fact]
     public async Task A_standing_order_to_an_own_account_is_kept_unless_a_plan_sends_it()
@@ -508,7 +513,7 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         var (p, main, saving, _) = await SalaryWorldAsync();
         await ContractAsync(p, main, "Zeitung Beispiel", 20, Day(4));
         await app.Db.ExecAsync("update contracts set account_id = null where user_id = $1 and name = 'Zeitung Beispiel'", None, p.Id);
-        var id = await SaveAsync(p, new("Verteilen Beispiel", main, "after_income", Parts: [new(saving, "fixed", 300)], KeepContracts: true));
+        var id = await SaveAsync(p, new("Verteilen Beispiel", main, "after_income", DelayDays: Delay, Parts: [new(saving, "fixed", 300)], KeepContracts: true));
         var page = await PageAsync(p, $"/transfers/{id}/edit");
         foreach (var words in new[] { "3 Zahlungen", "1.071,90", "Miete Beispiel", "1 Vertrag ohne Konto", "wird mit der Vorschau neu gerechnet", "TransferPlanForm" }) Assert.Contains(words, page);
 
@@ -518,5 +523,55 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         await ContractAsync(alone, only, "Miete Beispiel", 100, Day(5));
         var window = await PageAsync(alone, "/transfers/new");
         foreach (var words in new[] { "1 Zahlung", "100,00" }) Assert.Contains(words, window);
+    }
+
+    /// <summary>The preview of the stored plan and the next run on its card give the same day's amounts.</summary>
+    private async Task<TransferPreview> SameAsTheCardAsync(Person p, TransferPlanRequest request)
+    {
+        var id = await SaveAsync(p, request);
+        var run = (await ViewAsync(p)).Next[id]!;
+        var preview = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request with { PlanId = id })).Value;
+        Assert.Equal(run.Parts.Select(x => x.Amount), preview.Parts.Select(x => x.Amount));
+        Assert.Equal((run.Contracts, run.Whole), ((decimal?)preview.ContractSum, preview.Whole));
+        Assert.Equal(request.Kind == "after_income" ? run.Day.AddDays(-(request.DelayDays ?? 0)) : run.Day, preview.Day);
+        Assert.True((await RunAsync<DeleteTransferPlan, TransferPlanSwitch, None>(p, new(id, false))).Ok);
+        return preview;
+    }
+
+    [Fact]
+    public async Task The_preview_is_the_next_run_of_the_card_for_every_way_of_when()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, shared) = await SalaryWorldAsync();
+        TransferPlanRequest Request(string kind) => new("Verteilen Beispiel", main, kind, DelayDays: 2, DayOfMonth: Today.AddDays(9).Day, Weekday: 3, OnceOn: Today.AddDays(12), Keep: 200,
+            Parts: [new(saving, "fixed", 300), new(shared, "rest")], KeepContracts: true);
+        foreach (var kind in TransferPlan.Kinds) await SameAsTheCardAsync(p, Request(kind));
+        // the salary that is coming, not the one of three days ago
+        var salary = await SameAsTheCardAsync(p, Request("after_income"));
+        Assert.Equal((Today.AddDays(-3).AddMonths(1), true), (salary.Day!.Value, salary.Expected));
+    }
+
+    [Fact]
+    public async Task An_overdue_salary_is_not_the_one_that_is_shown()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 500);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        await ContractAsync(p, main, "Gehalt Beispiel", 2000, Day(-4), "income");
+        await ContractAsync(p, main, "Miete Beispiel", 700, Day(3));
+        await app.Db.ExecAsync("update contracts set created_at = now() - interval '60 days' where user_id = $1", None, p.Id);
+        var preview = await SameAsTheCardAsync(p, new("Verteilen Beispiel", main, "after_income", Parts: [new(saving, "rest")], KeepContracts: true));
+        Assert.Equal((Today.AddDays(-4).AddMonths(1), true), (preview.Day!.Value, preview.Expected));
+    }
+
+    [Fact]
+    public async Task A_yearly_contract_of_the_next_period_is_in_the_preview()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, _) = await SalaryWorldAsync();
+        await ContractAsync(p, main, "Jahresbeitrag Beispiel", 444, Today.AddDays(-3).AddMonths(1).AddDays(2).ToString("yyyy-MM-dd"), cycle: "yearly");
+        var preview = await SameAsTheCardAsync(p, new("Verteilen Beispiel", main, "after_income", Parts: [new(saving, "rest")], KeepContracts: true));
+        Assert.Contains(preview.Contracts, x => x.Name == "Jahresbeitrag Beispiel");
     }
 }

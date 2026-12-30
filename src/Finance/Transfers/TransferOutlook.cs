@@ -35,6 +35,9 @@ public sealed record TransferRunPart(int Sort, Guid To, string Kind, decimal? Am
 
 public sealed record TransferRun(TransferPlan Plan, DateOnly Day, decimal? Salary, IReadOnlyList<TransferRunPart> Parts)
 {
+    /// <summary>What the parts are worked out from: the salary, else the balance expected that day; null when it is not known.</summary>
+    public decimal? Whole { get; init; } = Salary;
+
     /// <summary>The payments this run leaves the money on the account for; null: the plan keeps none.</summary>
     public IReadOnlyList<KeptPayment>? Kept { get; init; }
     public decimal? Contracts => Kept?.Sum(k => k.Amount);
@@ -70,6 +73,9 @@ public sealed class TransferOutlook
     public Func<Guid, DateOnly, decimal?> Balance { get; }
     /// <summary>The runs by their day.</summary>
     public IReadOnlyList<TransferRun> Runs { get; }
+
+    /// <summary>The run of a plan that is to come: what its card shows as the next one, and what the preview of its window is.</summary>
+    public TransferRun? Next(Guid plan, DateOnly today) => Runs.FirstOrDefault(r => r.Plan.Id == plan && r.Day >= today && (r.Parts.Count == 0 || r.Parts.Any(p => p.State == TransferRunPart.Open)));
 
     public static string Key(Guid plan, DateOnly day, Guid to) => $"{KeyPrefix}{plan:N}:{day:yyyy-MM-dd}:{to:N}";
     public static string RefusedKey(Guid plan, DateOnly day, Guid booking) => $"{RefusedPrefix}{plan:N}:{day:yyyy-MM-dd}:{booking:N}";
@@ -226,11 +232,15 @@ public sealed class TransferOutlook
             var run = runs[i];
             var day = run.Day < today ? today : run.Day;
             var counted = run.Day >= today.AddDays(-CountsFor);
-            if (run.Plan.Kind != TransferPlan.AfterIncome && counted && run.Plan.Parts.Any(p => p.Kind != TransferPart.Fixed))
+            if (run.Plan.Kind != TransferPlan.AfterIncome && counted)
             {
                 decimal? whole = balance(run.Plan.From, day) is { } b ? b + moved.Where(m => m.Account == run.Plan.From && m.Day <= day).Sum(m => m.Amount) : null;
-                var amounts = TransferPlanMath.Amounts(run.Plan.Parts, run.Plan.Keep, whole, false, run.Contracts);
-                runs[i] = run = run with { Parts = [.. run.Parts.Select((p, j) => p with { Amount = amounts[j], Reason = amounts[j] is null ? TransferPlanMath.NoBalance : null })] };
+                runs[i] = run = run with { Whole = whole };
+                if (run.Plan.Parts.Any(p => p.Kind != TransferPart.Fixed))
+                {
+                    var amounts = TransferPlanMath.Amounts(run.Plan.Parts, run.Plan.Keep, whole, false, run.Contracts);
+                    runs[i] = run = run with { Parts = [.. run.Parts.Select((p, j) => p with { Amount = amounts[j], Reason = amounts[j] is null ? TransferPlanMath.NoBalance : null })] };
+                }
             }
             foreach (var p in run.Parts)
                 if (counted && p.State == TransferRunPart.Open && p.Amount is > 0 and var a) { moved.Add((run.Plan.From, day, -a)); moved.Add((p.To, day, a)); }

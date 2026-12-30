@@ -24,6 +24,14 @@ internal static class TransferWords
         _ => h.Plain("transfer.once").Replace("{day}", PlanText.Day(p.OnceOn!.Value), StringComparison.Ordinal),
     };
 
+    /// <summary>"Verträge 1.632,68 € · zusätzlich 200,00 €" under what stays, only what is there; null when nothing is kept.</summary>
+    public static IComponent? Held(decimal? contracts, decimal keep, string currency) => contracts is not > 0 && keep <= 0 ? null : new Piece((ref Html h) =>
+    {
+        if (contracts is > 0 and var sum) h.T("transfer.stays_contracts", "amount", PlanText.Money(h, sum, currency));
+        if (contracts is > 0 && keep > 0) h.Text(" · ");
+        if (keep > 0) h.T("transfer.stays_extra", "amount", PlanText.Money(h, keep, currency));
+    });
+
     public static string Percent(in Html h, decimal value) => PlanText.Number(h.Texts.Language == "de", value, "0.##");
 
     /// <summary>"300,00 €", "10 %", "der Rest".</summary>
@@ -105,7 +113,8 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
     public void Write(ref Html h)
     {
         var runs = view.Runs.Where(r => r.Plan.Id == plan.Id).ToList();
-        var next = runs.FirstOrDefault(r => r.Day >= today && r.Parts.Any(p => p.State == TransferRunPart.Open));
+        // the same run the preview of the window shows
+        var next = view.Next.GetValueOrDefault(plan.Id);
         var last = runs.LastOrDefault(r => r != next && (r.Day <= today || r.Parts.Any(p => p.State is TransferRunPart.Met or TransferRunPart.Pending)));
         var missing = runs.Where(r => r.Day <= today.AddDays(-TransferOutlook.MissingAfter)).SelectMany(r => r.Parts.Where(p => p.State == TransferRunPart.Open && p.Amount != 0).Select(p => (Run: r, Part: p))).ToList();
 
@@ -113,14 +122,14 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
         foreach (var part in plan.Parts) flow.Add(Target(part, next, last, missing));
         var amounts = next?.Parts.Select(p => p.Amount).ToList();
         var contracts = next?.Contracts;
-        var held = plan.Keep + (contracts ?? 0);
-        decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : held > 0 ? held : null;
-        if (contracts is { } kept)
-            flow.Add(Row(PartRow.Tile(Ic.Calendar, 0), new T("transfer.for_contracts"), null, Money(kept)));
+        var whole = next?.Whole;
+        // after a salary what stays always says something; from a balance only where the plan keeps something
+        var holds = next is { Salary: not null } || plan.Keep + (contracts ?? 0) > 0;
+        decimal? stays = holds && whole is { } there && amounts!.All(a => a is not null) ? there - amounts!.Sum(a => a!.Value) : null;
         if (stays is >= 0)
-            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.stays_row"), null, Money(stays)));
-        // after a salary with contracts kept it is also short when they and what stays on top do not fit
-        var missed = contracts is not null && next is { Salary: { } pay } ? TransferPlanMath.Short(pay, plan.Keep, contracts, amounts!) : Math.Max(0, -(stays ?? 0));
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.stays_row"), TransferWords.Held(contracts, plan.Keep, plan.Currency), Money(stays)));
+        // with contracts kept it is also short when they and what stays on top do not fit
+        var missed = contracts is not null && whole is { } all ? TransferPlanMath.Short(all, plan.Keep, contracts, amounts!) : Math.Max(0, -(stays ?? 0));
         if (missed > 0)
             flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.short_row"), null, Money(missed)));
 
