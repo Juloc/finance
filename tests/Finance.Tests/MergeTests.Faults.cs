@@ -394,4 +394,23 @@ public partial class MergeTests
         Assert.Equal(before, await StoredAsync());
         Assert.Equal(2, await DueAsync());
     }
+
+    [Theory]
+    [InlineData(7, "Kiosk Beispiel", true)]
+    [InlineData(10, "Kiosk Beispiel", true)]
+    [InlineData(7, "Laden Ganzanders", false)]
+    [InlineData(11, "Kiosk Beispiel", false)]
+    [InlineData(-4, "Kiosk Beispiel", true)]
+    [InlineData(-5, "Kiosk Beispiel", false)]
+    public async Task A_files_and_the_banks_booking_that_are_alike_are_asked_about_as_far_as_the_pairing_rule(int later, string bankName, bool asked)
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Girokonto");
+        await SeedAsync(p, account, Ago(30), -11m, "Kiosk Beispiel", bank: false);
+        await SeedAsync(p, account, Ago(30 - later), -11m, bankName, bank: true);
+        var found = await DoublesAsync(p);
+        Assert.Empty(found.Clear);
+        Assert.Equal(asked ? 1 : 0, found.Single.Count);
+    }
 }

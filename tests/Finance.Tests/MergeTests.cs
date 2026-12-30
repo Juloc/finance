@@ -88,7 +88,11 @@ public partial class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("Girokonto: 3 Zahlungen stehen doppelt", page);
         Assert.Contains("90,00", page);
         Assert.DoesNotContain("value=\"same\"", page);
-        Assert.Contains("3 zusammenlegen", await HtmlAsync(p, "/tidy/double/pairs/" + account));
+        var window = await HtmlAsync(p, "/tidy/double/pairs/" + account);
+        // the key says how many only with script, which counts the ticks
+        Assert.Contains("data-say=\"{n} zusammenlegen\"", window);
+        Assert.Contains("3 Zahlungen", window);
+        Assert.DoesNotContain("3 zusammenlegen", window);
 
         var done = await MergeAsync(p, view);
         Assert.True(done.Ok, done.Error?.Code);

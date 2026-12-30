@@ -83,13 +83,13 @@ create function merge_group(p_column text) returns text[] language sql immutable
     (array['merchant_id', 'merchant_source']), (array['keep_iban', 'iban_sealed']), (array['iban_token', 'iban_last4'])) v (g) where p_column = any (g)), array[p_column])
 $$;
 
--- takes a merge back, the last change first. A column goes back only while it still is what the merge made it, so what was changed since stays; what a bank says of a booking goes back always (the next read says it again).
-create function merge_undo(p_merge uuid, p_user uuid) returns void language plpgsql as $$
+-- takes a merge back, the last change first, one stretch of the journal at a call (from the newest down, so that no statement runs long). A column goes back only while it still is what the merge made it, so what was changed since stays; what a bank says of a booking goes back always (the next read says it again).
+create function merge_undo(p_merge uuid, p_user uuid, p_after bigint, p_upto bigint) returns void language plpgsql as $$
 declare j record; pk text[]; pk_of text; found_by text; sets text; k text; changed text[]; left_out text[]; more text[]; broken text; now_mode text; made_mode text; kept uuid; was jsonb; partial jsonb;
   bank constant text[] := array['status', 'booking_day', 'value_day', 'amount', 'currency', 'key', 'counterparty', 'counterparty_norm', 'purpose', 'mcc', 'counter_iban_token', 'counter_iban_last4', 'raw'];
 begin
   select account_id into kept from merges where id = p_merge and user_id = p_user;
-  for j in select tbl, old, new from merge_journal where merge_id = p_merge and user_id = p_user order by seq desc loop
+  for j in select tbl, old, new from merge_journal where merge_id = p_merge and user_id = p_user and seq > p_after and seq <= p_upto order by seq desc loop
     was := j.old;
     if j.new is null then
       -- a share comes back on the account that comes back only while it stands on the merged one, and with no more than it has there now
@@ -147,6 +147,7 @@ begin
       end;
     end loop;
   end loop;
+  if p_after > 0 then return; end if;
   -- a link whose other side was deleted since is none; only the links the merge touched are looked at, each once
   with links as materialized (select distinct (e.old ->> 'transfer_id')::uuid as id from merge_journal e where e.merge_id = p_merge and e.user_id = p_user and e.tbl = 'bookings' and e.old ->> 'transfer_id' is not null),
     lone as materialized (select (array_agg(b.id))[1] as id from bookings b join links l on l.id = b.transfer_id where b.user_id = p_user group by b.transfer_id having count(*) = 1)

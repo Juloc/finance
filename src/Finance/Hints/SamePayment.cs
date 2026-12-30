@@ -20,7 +20,7 @@ public enum PaymentOrigin { Unknown, Manual, File, Bank }
 public enum OwnData { None = 0, Category = 1, Note = 2, Split = 4 }
 
 /// <summary>
-/// "Ist das dieselbe Zahlung?" (ARCHITECTURE 16.4), pure: two booked bookings of one account with the same signed amount and currency, at most <see cref="MaxDays"/> days apart, with an alike counterparty
+/// "Ist das dieselbe Zahlung?" (ARCHITECTURE 16.4), pure: two booked bookings of one account with the same signed amount and currency, at most <see cref="MaxDays"/> days apart (a file's and the bank's that are alike: as far as the pairing rule), with an alike counterparty
 /// (<see cref="Likeness"/>), that came from <b>different sources</b>. A bank or a file that lists two payments one by one lists two (two tickets on one day), so those are never asked about.
 /// </summary>
 public static class SamePayment
@@ -82,11 +82,20 @@ public static class SamePayment
     {
         var oldest = today.AddMonths(-MaxMonths);
         return a.Id != b.Id && a.AccountId == b.AccountId && a.Amount == b.Amount && a.Currency == b.Currency
-            && a.Status == "booked" && b.Status == "booked" && a.Day is { } first && b.Day is { } second && first >= oldest && second >= oldest && Math.Abs(first.DayNumber - second.DayNumber) <= MaxDays
+            && a.Status == "booked" && b.Status == "booked" && a.Day is { } first && b.Day is { } second && first >= oldest && second >= oldest && Near(a, b, first, second)
             && !a.Ignored && !b.Ignored && !a.Transfer && !b.Transfer
             && a.RefundOfId != b.Id && b.RefundOfId != a.Id
             && (a.ContractId is null || b.ContractId is null || a.ContractId == b.ContractId)
             && (Alike(a, b) || FileAndBank(a, b)) && !ShareASource(a, b);
+    }
+
+    // a file's and the bank's booking with an alike name or purpose are asked about as far as the pairing rule reaches (a day of the bank up to 3 before and 10 after the file's), so that no double stays without a word
+    private static bool Near(PaymentRow a, PaymentRow b, DateOnly first, DateOnly second)
+    {
+        if (Math.Abs(first.DayNumber - second.DayNumber) <= MaxDays) return true;
+        if (!FileAndBank(a, b) || !Alike(a, b)) return false;
+        var late = Sources(a).Bank ? first.DayNumber - second.DayNumber : second.DayNumber - first.DayNumber;
+        return late >= -Ingest.WindowBefore && late <= Ingest.WindowAfter;
     }
 
     // the bank's read takes a file's booking over only when the two are clearly the same, so that no double stays silent: one that only files listed and one that only the bank listed are asked about whatever the names say

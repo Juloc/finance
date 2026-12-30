@@ -17,6 +17,13 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
 {
     public const int KeptDays = 30;
 
+    /// <summary>
+    /// Pairs of a merge, and changes of its way back, done at once. The driver gives up on a statement after 30 s and a transaction of the base cannot set its own limit, so a large merge is many short statements;
+    /// the server's limit for each is set to <see cref="Limit"/>.
+    /// </summary>
+    public const int Step = 1000;
+    private const string Limit = "set local statement_timeout = '3min'";
+
     /// <summary>Every pointer at a booking or an account that the merge moves, ends or (where noted) takes along (ARCHITECTURE 16.16). A test compares it with the database.</summary>
     public static readonly string[] Handled =
     [
@@ -41,6 +48,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
     public async Task<Guid> BeginAsync(SqlTx tx, Guid userId, string kind, Guid accountId, Guid? goneId, string name, int pairs, CancellationToken ct)
     {
         var id = Ids.New();
+        await tx.ExecAsync(Limit, ct);
         await tx.ExecAsync("insert into merges (id, user_id, kind, account_id, gone_account_id, name, pairs, created_at, rolled_back) values ($1, $2, $3, $4, $5, $6, $7, $8, array(select id from import_runs where user_id = $2 and state = 'rolled_back'))", ct, id, userId, kind, accountId, goneId, name, pairs, time.GetUtcNow());
         await tx.ExecAsync("select set_config('finance.merge', $1::text, true)", ct, id.ToString());
         return id;
@@ -54,6 +62,13 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
     public async Task PutTogetherAsync(SqlTx tx, Guid userId, IReadOnlyList<DoublePair> pairs, CancellationToken ct)
     {
         if (pairs.Count == 0) return;
+        // the transfers of all of them together, then the rows a stretch at a time, so that no statement runs long
+        await SettleTransfersAsync(tx, userId, pairs, ct);
+        foreach (var some in pairs.Chunk(Step)) await PutRowsTogetherAsync(tx, userId, some, ct);
+    }
+
+    private async Task PutRowsTogetherAsync(SqlTx tx, Guid userId, IReadOnlyList<DoublePair> pairs, CancellationToken ct)
+    {
         await tx.ExecAsync($"create temp table {Pairs} (keep uuid primary key, gone uuid unique not null, bank_is_gone boolean not null) on commit drop", ct);
         await tx.ExecAsync($"insert into {Pairs} select * from unnest($1::uuid[], $2::uuid[], $3::bool[])", ct,
             pairs.Select(p => p.Keep.Id).ToArray(), pairs.Select(p => p.Gone.Id).ToArray(), pairs.Select(p => ReferenceEquals(p.Gone, p.Bank)).ToArray());
@@ -61,7 +76,6 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         async Task Run(string sql, params object?[] args) => await tx.ExecAsync(sql, ct, [userId, .. args]);
         var now = time.GetUtcNow();
 
-        await SettleTransfersAsync(tx, userId, pairs, ct);
         await Run($"update booking_lines l set booking_id = m.keep from {Pairs} m where l.user_id = $1 and l.booking_id = m.gone");
         // a tax case: the decided one is kept (two decided ones contradict and are no pair), else the one that stays keeps its own
         await Run($"delete from tax_candidates t using {Pairs} m where t.user_id = $1 and t.booking_id = m.keep and {Decided("m.gone")}");
@@ -391,6 +405,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         var m = found[0];
         if (m.Undone) return Error.Conflict("merge.undone", "This is already taken back.");
         if (m.At < time.GetUtcNow().AddDays(-KeptDays)) return Error.Conflict("merge.too_old", "This can be taken back for 30 days.");
+        await tx.ExecAsync(Limit, ct);
         var later = await tx.QueryAsync("select 1 from merges where user_id = $1 and id <> $2 and undone_at is null and created_at >= $3 and (account_id in ($4, $5) or gone_account_id in ($4, $5)) limit 1",
             r => r.GetInt32(0), ct, userId, mergeId, m.At, m.Account, m.Gone ?? m.Account);
         if (later.Count > 0) return Error.Conflict("merge.not_latest", "Only the newest one can be taken back.");
@@ -410,7 +425,14 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
             "select distinct on (old ->> 'id') old::text from merge_journal where merge_id = $2 and user_id = $1 and tbl = 'bookings' and old is not null and (old ->> 'id')::uuid = any($3) order by old ->> 'id', seq",
             r => r.GetString(0), ct, userId, mergeId, taken.ToArray());
 
-        try { await tx.QueryAsync("select merge_undo($2, $1)", r => 0, ct, userId, mergeId); }
+        // where each stretch of the journal ends, the newest first: every <see cref="Step"/>th change
+        var ends = await tx.QueryAsync("select seq from (select seq, row_number() over (order by seq desc) - 1 as n from merge_journal where merge_id = $2 and user_id = $1) j where n % $3 = 0 order by seq desc",
+            r => r.GetInt64(0), ct, userId, mergeId, Step);
+        try
+        {
+            for (var i = 0; i < ends.Count; i++)
+                await tx.QueryAsync("select merge_undo($2, $1, $3, $4)", r => 0, ct, userId, mergeId, i + 1 < ends.Count ? ends[i + 1] : 0L, ends[i]);
+        }
         // a row that cannot be put back: nothing is taken back, and the person is told (the transaction goes with the error)
         catch (PostgresException e) when (e.SqlState.StartsWith("23", StringComparison.Ordinal)) { return Error.Conflict("merge.cannot_undo", "This cannot be taken back any more. Nothing was changed."); }
 

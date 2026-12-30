@@ -4,7 +4,7 @@ using Npgsql;
 namespace Finance.Hints;
 
 /// <summary>
-/// The bookings the question "the same payment?" looks at, in one statement: a booked booking with another of the same account, currency and signed amount within <see cref="SamePayment.MaxDays"/> days (the rule
+/// The bookings the question "the same payment?" looks at, in one statement: a booked booking with another of the same account, currency and signed amount within the widest window of the rule (<see cref="Finance.Imports.Ingest.WindowAfter"/> days; the rule
 /// decides the rest, <see cref="SamePayment"/>). A hidden one is read only when the answer "the same payment" hid it. Every part of the statement names the person (DATA-03).
 /// </summary>
 public static class SamePaymentStore
@@ -28,7 +28,7 @@ public static class SamePaymentStore
         )
         select {Columns}
         from near n
-        where n.day - n.before <= {SamePayment.MaxDays} or n.after - n.day <= {SamePayment.MaxDays}
+        where n.day - n.before <= {Finance.Imports.Ingest.WindowAfter} or n.after - n.day <= {Finance.Imports.Ingest.WindowAfter}
         """;
 
     private static readonly string ByIdSql = $"select {Columns} from bookings n where n.user_id = $1 and n.id = any($2) and n.day is not null";

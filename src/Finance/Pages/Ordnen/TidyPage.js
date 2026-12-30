@@ -15,15 +15,28 @@ document.addEventListener('change', e => {
   const n = boxesOf(all), on = n.filter(b => b.checked).length;
   all.checked = on === n.length; all.indeterminate = on > 0 && on < n.length;
 });
-// The key of the list of doubled payments says how many are ticked
+// The key of the list of doubled payments says how many are ticked, and with none ticked it cannot be pressed. Without script it says "Weiter".
+function countPairs(form) {
+  const left = form.querySelector('input[data-left]');
+  if (!left) return;
+  const n = [...form.querySelectorAll('input[name=pair]')].filter(b => b.checked).length;
+  for (const key of document.querySelectorAll(`button[form="${form.id}"]`)) {
+    texts(key).filter(t => t.nodeValue.trim()).at(-1).nodeValue = left.dataset.say.replace('{n}', n);
+    key.disabled = n === 0;
+  }
+}
 document.addEventListener('change', e => {
-  const box = e.target;
-  if (!(box instanceof HTMLInputElement) || !box.hasAttribute('data-picked') || !box.form) return;
-  const n = [...box.form.querySelectorAll('input[data-picked]')].filter(b => b.checked).length;
-  for (const key of document.querySelectorAll(`button[form="${box.form.id}"]`))
-    for (const part of texts(key))
-      part.nodeValue = part.nodeValue.replace(/\d+/, n);
+  if (e.target instanceof HTMLInputElement && e.target.name === 'pair' && e.target.form) countPairs(e.target.form);
 });
+// the window comes over the page after the script: its list is counted when it arrives
+function countNew() {
+  for (const left of document.querySelectorAll('input[data-left]:not([data-counted])')) {
+    left.dataset.counted = '';
+    countPairs(left.form);
+  }
+}
+new MutationObserver(countNew).observe(document.documentElement, { childList: true, subtree: true });
+countNew();
 // A long list is posted as what was unticked, in one field: a form holds only so many values
 document.addEventListener('submit', e => {
   const form = e.target;

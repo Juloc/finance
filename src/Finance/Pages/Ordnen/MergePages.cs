@@ -100,9 +100,8 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
             return;
         }
         var list = new List<IComponent> { MergeWords.Line("merge.list_intro"), Left, new FoldRows([.. _view.Lines.GroupBy(l => new DateOnly(l.Day.Year, l.Day.Month, 1)).Select(m => Month(m.Key, [.. m]))]) };
-        var count = _view.Lines.Count.ToString(CultureInfo.InvariantCulture);
         page.AddDialog(new DialogCard("merge.title", back, [new Form(here, [new HiddenField("do", "check"), .. list]) { Id = "merge-list", Layout = "stack" }], [],
-            [cancel, new Button("merge.n_do", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-list", Words = [("n", count)] }], 'l'));
+            [cancel, new Button("common.next", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-list" }], 'l'));
     }
 
     /// <summary>Where the script writes what is unticked (TidyPage.js).</summary>
@@ -111,26 +110,44 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
         h.Use(TidyShell.Js);
         foreach (var name in new[] { "leave", "joined" })
         {
-            h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, ""); h.Flag(Attr.Data(name == "leave" ? "left" : "joined")); h.Close(Tag.Input);
+            h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, ""); h.Flag(Attr.Data(name == "leave" ? "left" : "joined"));
+            // what the key says with script
+            if (name == "leave") h.Set(Attr.Data("say"), h.Plain("merge.n_do"));
+            h.Close(Tag.Input);
         }
     });
 
-    /// <summary>A month that can be folded away, a row per pair: its tick, the name, the day (both where they differ) and the amount.</summary>
+    /// <summary>
+    /// A month that can be folded away, a row per pair: its tick, the name, the day (both where they differ) and the amount. The rows are the base's (<c>check pick</c>); its <c>CheckList</c> would say its label in every month,
+    /// so the group is named here for a screen reader only.
+    /// </summary>
     private static IComponent Month(DateOnly month, DoubleLine[] lines) => new Piece((ref Html h) =>
     {
-        var rows = new CheckRow[lines.Length];
-        for (var i = 0; i < lines.Length; i++)
+        var said = month.Year.ToString(CultureInfo.InvariantCulture) + " · " + h.Plain(lines.Length == 1 ? "merge.payments.one" : "merge.payments.other").Replace("{n}", lines.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        new FoldRow("analysis.month" + month.Month.ToString(CultureInfo.InvariantCulture), new Piece((ref Html r) =>
         {
-            var l = lines[i];
-            var day = l.Day == l.FileDay ? AnalysisWords.Day(h, l.Day)
-                : h.Plain("merge.day_file").Replace("{day}", AnalysisWords.Day(h, l.FileDay), StringComparison.Ordinal) + ", " + h.Plain("merge.day_bank").Replace("{day}", AnalysisWords.Day(h, l.Day), StringComparison.Ordinal);
-            var name = l.BankName.Length > 0 ? l.BankName : l.FileName.Length > 0 ? l.FileName : "–";
-            var other = string.Equals(l.FileName.Trim(), name.Trim(), StringComparison.CurrentCultureIgnoreCase) ? "" : l.FileName;
-            rows[i] = new CheckRow(l.File.ToString("N"), null, true, name, TidyShell.Line(day, other), PlanText.Money(h, l.Amount, l.Currency));
-        }
-        var said = BudgetPieces.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture) + " · " + lines.Length.ToString(CultureInfo.InvariantCulture);
-        new FoldRow("merge.pairs", new CheckList("pair", "merge.pairs", FormState.Empty, rows) { Id = "pairs-" + month.ToString("yyyy-MM", CultureInfo.InvariantCulture) }) { Value = said, Icon = Ic.Calendar, Open = true }.Write(ref h);
+            r.Use("c/CheckList.css");
+            r.Open(Tag.Div); r.Class("check-rows"u8); r.Set(Attr.Role, "group"); r.AttrT(Attr.AriaLabel, "merge.pairs");
+            foreach (var l in lines) Pair(ref r, l);
+            r.Close(Tag.Div);
+        })) { Value = said, Icon = Ic.Calendar, Open = true }.Write(ref h);
     });
+
+    private static void Pair(ref Html h, DoubleLine l)
+    {
+        var day = l.Day == l.FileDay ? AnalysisWords.Day(h, l.Day)
+            : h.Plain("merge.day_file").Replace("{day}", AnalysisWords.Day(h, l.FileDay), StringComparison.Ordinal) + ", " + h.Plain("merge.day_bank").Replace("{day}", AnalysisWords.Day(h, l.Day), StringComparison.Ordinal);
+        var name = l.BankName.Length > 0 ? l.BankName : l.FileName.Length > 0 ? l.FileName : "–";
+        var other = string.Equals(l.FileName.Trim(), name.Trim(), StringComparison.CurrentCultureIgnoreCase) ? "" : l.FileName;
+        h.Open(Tag.Label); h.Class("check"u8); h.Class("pick"u8);
+        h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "pair"); h.Set(Attr.Value, l.File.ToString("N")); h.Flag(Attr.Checked);
+        h.Open(Tag.Span); h.Class("g"u8);
+        h.Open(Tag.Span); h.Class("rn"u8); h.Text(name); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("rm"u8); h.Text(TidyShell.Line(day, other)); h.Close(Tag.Span);
+        h.Close(Tag.Span);
+        Base.Ui.Money.Write(ref h, PlanText.Money(h, l.Amount, l.Currency));
+        h.Close(Tag.Label);
+    }
 }
 
 /// <summary>Two accounts that are one, a window over Aufräumen with the numbers; "Zusammenlegen" sends their fingerprint, and a change since shows the new ones and asks again (C-33).</summary>
