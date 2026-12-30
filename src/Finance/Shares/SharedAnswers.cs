@@ -12,10 +12,4 @@ public sealed class SharedAnswers(BookingStore bookings, SharedReadStore shared)
 {
     public async Task<BookingDto?> BookingAsync(Guid me, Guid bookingId, CancellationToken ct) =>
         await bookings.FindAsync(me, bookingId, ct) is { } own ? BookingDto.Of(own) : (await shared.BookingAsync(me, bookingId, ct))?.Booking;
-
-    public async Task<IResult> ErrorAsync(Guid me, Guid bookingId, Error error, CancellationToken ct)
-    {
-        if (error.Code != BookingStore.Changed.Code) return error.ToHttp();
-        return Results.Json(new { error = error.Code, message = error.Message, booking = await BookingAsync(me, bookingId, ct) }, statusCode: StatusCodes.Status409Conflict);
-    }
 }

@@ -89,7 +89,7 @@ public class LoanContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         var overview = new LoanOverview([new LoanFigure(D("2026-01-15"), 10_000m), new LoanFigure(D("2026-06-20"), 7_000m)], plan, 0m, D("2026-09-10"));
         Assert.Equal(D("2026-01-15"), overview.SinceOn);
         Assert.Equal(2, overview.Points.Count(p => p.Stated));
-        Assert.Contains(overview.ChartPoints(5), p => p.Stated && p.Amount == 7_000m);
+        Assert.Contains(overview.Points, p => p.Stated && p.Amount == 7_000m);
         // the payments of the first stretch end at the second figure; the second stretch carries on from 7 000
         Assert.Equal(5, overview.Payments.Count(p => p.Row.Day <= D("2026-06-20")));
         Assert.True(overview.Payments.Where(p => p.Row.Day > D("2026-06-20")).First().Row.Interest == Math.Round(7_000m * 5m / 100m / 12m, 2, MidpointRounding.AwayFromZero));

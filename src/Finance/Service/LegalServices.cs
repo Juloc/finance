@@ -13,12 +13,6 @@ public sealed record LegalSave(string? Lang, string? Name, string? Address, stri
 /// <summary>Which text goes back to the prepared one: <c>privacy</c> or <c>terms</c>.</summary>
 public sealed record LegalReset(string? Kind);
 
-/// <summary>Where the links are to point: the origin of the request (<c>https://host</c>), so a service that has no request can still give whole addresses. Null gives the paths only.</summary>
-public sealed record LegalLinksQuery(string? Origin = null);
-
-/// <summary>The public addresses of the person's two pages (paths, and whole addresses when an origin was given) and whether the texts were looked at once (the settings page was saved). For the setup flow.</summary>
-public sealed record LegalLinks(string PrivacyPath, string TermsPath, string PrivacyUrl, string TermsUrl, bool Reviewed);
-
 /// <summary>Which public page: the public id from the address and the kind (<c>privacy</c> or <c>terms</c>).</summary>
 public sealed record PublicLegalQuery(string? Slug, string? Kind);
 
@@ -45,7 +39,7 @@ public sealed class ReadLegal(LegalStore store) : Service<None, LegalView>
 }
 
 /// <summary>
-/// Saves the entries and the two texts. A text that is empty or the same as the prepared one of the chosen language is stored as null, so it follows the prepared text and keeps its placeholders. Saving marks the texts as looked at (<see cref="LegalLinks.Reviewed"/>).
+/// Saves the entries and the two texts. A text that is empty or the same as the prepared one of the chosen language is stored as null, so it follows the prepared text and keeps its placeholders. Saving marks the texts as looked at (the setup shows that).
 /// Only the person's own row is changed (the person is the caller's).
 /// </summary>
 [Tool]
@@ -102,21 +96,6 @@ public sealed class ResetLegal(LegalStore store) : Service<LegalReset, None>
         await store.ResetAsync(c.UserId, c.In.Kind!, c.Ct);
         c.Wrote();
         return new None();
-    }
-}
-
-/// <summary>The two public addresses of the signed-in person and whether the texts were looked at once. Made for the setup flow, which names the addresses in the application at the bank interface provider.</summary>
-[NoTool("an address the person copies from the page; no AI needs it")]
-public sealed class ReadLegalLinks(LegalStore store) : Service<LegalLinksQuery, LegalLinks>
-{
-    public override ServiceInfo Info => new(Op.Read, Permissions.Session);
-
-    protected override async ValueTask<Result<LegalLinks>> Run(Call<LegalLinksQuery> c)
-    {
-        var r = await store.GetAsync(c.UserId, c.Ct);
-        var origin = (c.In.Origin ?? "").TrimEnd('/');
-        var (privacy, terms) = (LegalPaths.Page(r.Slug, LegalTemplates.Privacy), LegalPaths.Page(r.Slug, LegalTemplates.Terms));
-        return new LegalLinks(privacy, terms, origin + privacy, origin + terms, r.Reviewed);
     }
 }
 

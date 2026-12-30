@@ -80,10 +80,6 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
             select id from tree
             """, r => r.GetGuid(0), ct, userId);
 
-    /// <summary>How many of the ids are categories of the person.</summary>
-    public async Task<long> CountOwnedAsync(Guid userId, Guid[] ids, CancellationToken ct = default) =>
-        await db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and id = any($2)", ct, userId, ids);
-
     /// <summary>A category of the person that is not archived, by key: the ones the catalogue and the writer resolve into.</summary>
     public static async Task<Dictionary<string, Guid>> ActiveByKeyAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
     {
@@ -92,8 +88,6 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
         return result;
     }
 
-    public static Task<Dictionary<string, Guid>> ActiveByKeyAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => ActiveByKeyAsync(new Finance.Logic.ConnDb(conn, tx), userId, ct);
-
     /// <summary>Whether every one of the ids is a category of the person that is not archived (a person who writes to the owner's data may pick only those).</summary>
     public static async Task<bool> AllActiveAsync(Finance.Logic.IWriteDb db, Guid userId, Guid[] ids, CancellationToken ct)
     {
@@ -101,8 +95,6 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
         if (distinct.Length == 0) return true;
         return (await db.QueryAsync("select count(*) from categories where user_id = $1 and archived_at is null and id = any($2)", r => r.GetInt64(0), ct, userId, distinct))[0] == distinct.Length;
     }
-
-    public static Task<bool> AllActiveAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid[] ids, CancellationToken ct) => AllActiveAsync(new Finance.Logic.ConnDb(conn, tx), userId, ids, ct);
 
     /// <summary>The rows <see cref="FileCategoryMap.Propose"/> reads: every category of the person, with the number of bookings and split lines for their own (<c>custom.</c>) ones only.</summary>
     public const string TidySql =

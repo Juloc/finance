@@ -258,10 +258,6 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
             from cand c left join counted k on k.tax_year = c.tax_year and k.rej = c.rej and k.mid is not distinct from c.mid and k.cn is not distinct from c.cn
             """, r => (r.GetGuid(0), r.GetInt32(1)), ct, userId, ids.ToArray())).ToDictionary(x => x.Item1, x => x.Item2);
 
-    /// <summary>The years of the person's candidates, newest first.</summary>
-    public Task<List<int>> YearsAsync(Guid userId, CancellationToken ct) =>
-        db.QueryAsync("select distinct tax_year from tax_candidates where user_id = $1 order by tax_year desc", r => r.GetInt32(0), ct, userId);
-
     /// <summary>The number of open suggestions of a year (what the December hint says).</summary>
     private const string OpenSql = "select count(*) from tax_candidates where user_id = $1 and tax_year = $2 and status = 'suggested'";
 

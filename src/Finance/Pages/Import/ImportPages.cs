@@ -30,8 +30,6 @@ internal static class ImportAddress
             new FlowStep(ImportWizard.Review, "import.step.dry", upload is not null ? To("/settings/import/" + upload, back, ("step", ImportWizard.Review)) : null));
 
     public static IComponent? Problem(FormState form) => form.Problem is { } p ? new Notice("danger", new ProblemText(p)) : null;
-
-    public static string Day(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 }
 
 /// <summary>

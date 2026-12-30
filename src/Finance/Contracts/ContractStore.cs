@@ -642,9 +642,6 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         from contract_aliases a join live l on l.user_id = a.user_id and l.id = a.contract_id where a.user_id = $1
         """;
 
-    /// <summary>The active contracts as the matcher reads them, for a writer that has its own connection and transaction (the assigner of a page of rows).</summary>
-    public static Task<ContractIndex> LoadIndexAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) => LoadIndexAsync(new ConnDb(conn, tx), userId, ct);
-
     /// <summary>
     /// Judges the <c>auto</c> and missing links of the person again against their active contracts (ARCHITECTURE 14.2): a booking whose counterparty is a provider of a
     /// contract may be linked, a link that stopped matching goes. A person's <c>manual</c> and <c>none</c> are never touched, a link to a contract that is not active

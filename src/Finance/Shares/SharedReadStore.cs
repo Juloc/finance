@@ -42,9 +42,6 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
 
     internal static Balance ReadBalance(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetFieldValue<DateOnly>(6), r.Time(7));
 
-    public async Task<List<SharedAccountDto>> AccountsAsync(Guid me, CancellationToken ct = default) =>
-        Compose(await db.QueryAsync(AccountsSql, ReadAccount, ct, me, Array.Empty<Guid>()), await db.QueryAsync(LatestBalancesSql, ReadBalance, ct, me));
-
     /// <summary>The accounts shared with the person with their current balance, from the two statements above (alone, or in the batch of a read that makes them anyway).</summary>
     internal static List<SharedAccountDto> Compose(IEnumerable<(Guid Id, string Owner, string Mode, string Kind, string Name, string Institution, string Currency, string? Last4, string Source, bool Active)> accounts, IEnumerable<Balance> balances)
     {
@@ -88,14 +85,6 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
 
     internal static readonly string BookingsSql = BookingsSqlFor(false);
 
-    /// <summary>The timeline of one shared account, newest day first: words, the direction of the money and a period of days, nothing the owner's own rows would add to it.</summary>
-    public async Task<Page<BookingDto>> BookingsAsync(Guid me, Guid accountId, string? text, string? direction, DateOnly? from, DateOnly? to, PageRequest page, CancellationToken ct = default)
-    {
-        var (afterDay, afterId) = BookingCursor.Parse(page.Cursor);
-        var rows = await db.QueryAsync(BookingsSql, ReadBooking, ct, me, accountId, afterId, afterDay, page.Limit + 1, text, direction, from, to);
-        return Page<BookingDto>.From(rows, page.Limit, b => BookingCursor.Of(b.Day, b.Id));
-    }
-
     /// <summary>One shared booking with its lines, or null: not shared, not there, or only invited are all the same.</summary>
     public async Task<(BookingDto Booking, List<StoredLine> Lines, string Mode)?> BookingAsync(Guid me, Guid id, CancellationToken ct = default)
     {
@@ -122,13 +111,6 @@ public sealed class SharedReadStore(NpgsqlDataSource db)
         """;
 
     internal static SharedMerchantDto ReadMerchant(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3), r.TextOrNull(4));
-
-    /// <summary>The owner's categories as the picker of a shared account: the ones its bookings use with their ancestors, the whole tree for a person who may change.</summary>
-    public async Task<List<SharedCategoryDto>> CategoriesAsync(Guid me, Guid? accountId, CancellationToken ct = default) =>
-        await db.QueryAsync(CategoriesSql, ReadCategory, ct, me, accountId);
-
-    public async Task<List<SharedMerchantDto>> MerchantsAsync(Guid me, Guid? accountId, CancellationToken ct = default) =>
-        await db.QueryAsync(MerchantsSql, ReadMerchant, ct, me, accountId);
 
     /// <summary>The owner of a merchant that a booking shared with the person names, or null: the one door to a merchant's picture for a guest.</summary>
     public async Task<Guid?> MerchantOwnerAsync(Guid me, Guid merchantId, CancellationToken ct = default) =>

@@ -23,9 +23,6 @@ internal static class FreeWords
         _ => (6, Sym.Piggy),
     };
 
-    /// <summary>The tile of a kind, in the colour its part of the bar has.</summary>
-    public static Lead Tile(string kind) => new(Look(kind).Icon, "cat-" + Look(kind).Cat.ToString(CultureInfo.InvariantCulture) + " cat-soft");
-
     public static string LinkOf(string kind, string id) => kind switch
     {
         FreeMoney.Noted => "/bookings/" + id,

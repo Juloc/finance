@@ -28,7 +28,4 @@ public static class MerchantBrands
             }
         return null;
     }
-
-    /// <summary>The same for a text as the bank writes it.</summary>
-    public static string? FindText(string counterparty) => Find(Counterparty.Normalise(counterparty));
 }
