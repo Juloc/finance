@@ -6,8 +6,8 @@ using Finance.Bookings;
 
 namespace Finance.Imports;
 
-/// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty), whether it is split, and its purpose as <see cref="Ingest.PurposeNorm"/> writes it.</summary>
-public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "", DateOnly? ValueDay = null);
+/// <summary>A booking of the account as the plan compares it: its key, its meaning (day, amount, currency, normalised counterparty), whether it is split, and its purpose as <see cref="Ingest.PurposeNorm"/> writes it. For a pending one also whether nobody touched it and the format of the file that made it.</summary>
+public sealed record StoredBooking(Guid Id, string Key, DateOnly? Day, decimal Amount, string Currency, string CounterpartyNorm, bool HasLines, string PurposeNorm = "", DateOnly? ValueDay = null, string Status = Candidate.Booked, bool Untouched = false, string? Format = null);
 
 /// <summary>A balance of the account that came from a file.</summary>
 public sealed record StoredBalance(decimal Amount, string Currency, DateOnly AsOf);
@@ -21,8 +21,8 @@ public sealed record PlanRow(int Row, string? Key, string Outcome, string? Reaso
 /// <summary>What happens to the reported balance of the file: the one of row <see cref="Row"/>, the newest it has.</summary>
 public sealed record PlanBalance(int Row, string Outcome, string? Reason);
 
-/// <summary>The numbers of a run, as the dry run shows them and <c>import_runs.counts</c> keeps them. Never an amount (ARCHITECTURE 8).</summary>
-public sealed record ImportCounts(int New, int Enriched, int Same, int ProbablySame, int Kept, int Balances, IReadOnlyDictionary<string, int> Refused);
+/// <summary>The numbers of a run, as the dry run shows them and <c>import_runs.counts</c> keeps them. Never an amount (ARCHITECTURE 8). <see cref="Booked"/> are pending bookings a row books (counted in <see cref="Same"/> too), <see cref="Dropped"/> pending ones that go.</summary>
+public sealed record ImportCounts(int New, int Enriched, int Same, int ProbablySame, int Kept, int Balances, IReadOnlyDictionary<string, int> Refused, int Booked = 0, int Dropped = 0);
 
 /// <summary>
 /// The plan of one file for one account. It holds no amount and no text of the file, only keys, outcomes and ids, so its digest changes exactly when
@@ -30,11 +30,15 @@ public sealed record ImportCounts(int New, int Enriched, int Same, int ProbablyS
 /// </summary>
 public sealed record Plan(Guid AccountId, string Format, IReadOnlyList<PlanRow> Rows, PlanBalance? Balance, IReadOnlyList<string> Unreadable)
 {
+    /// <summary>The pending bookings of a file that this file, covering their day, no longer lists and nobody touched: they go with the apply.</summary>
+    public IReadOnlyList<Guid> Drops { get; init; } = [];
+
     /// <summary>The counts, with <paramref name="kept"/> of the probably-same rows chosen by the person.</summary>
     public ImportCounts Counts(int kept = 0) => new(
-        Rows.Count(r => r.Outcome == Ingest.New), Rows.Count(r => r.Outcome == Ingest.Enriches), Rows.Count(r => r.Outcome == Ingest.Same),
+        Rows.Count(r => r.Outcome == Ingest.New), Rows.Count(r => r.Outcome == Ingest.Enriches), Rows.Count(r => r.Outcome is Ingest.Same or Ingest.Books),
         Rows.Count(r => r.Outcome == Ingest.ProbablySame) - kept, kept, Balance is { Outcome: Ingest.New } ? 1 : 0,
-        Rows.Where(r => r.Outcome == Ingest.Refused).Select(r => r.Reason!).Concat(Unreadable).GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count()));
+        Rows.Where(r => r.Outcome == Ingest.Refused).Select(r => r.Reason!).Concat(Unreadable).GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count()),
+        Rows.Count(r => r.Outcome == Ingest.Books), Drops.Count);
 }
 
 /// <summary>
@@ -43,7 +47,7 @@ public sealed record Plan(Guid AccountId, string Format, IReadOnlyList<PlanRow> 
 /// </summary>
 public static class Ingest
 {
-    public const string New = "new", Same = "same", Enriches = "enriches", ProbablySame = "probably_same", Refused = "refused";
+    public const string New = "new", Same = "same", Enriches = "enriches", ProbablySame = "probably_same", Refused = "refused", Books = "books";
 
     /// <summary>Why a row is refused or only probably the same; the page shows the text <c>import.reason.&lt;code&gt;</c>.</summary>
     public const string NoId = "no_id", DuplicateId = "duplicate_id", SplitMismatch = "split_mismatch", Ambiguous = "ambiguous", EdgeDay = "edge_day",
@@ -175,18 +179,56 @@ public static class Ingest
         else if (format == Finanzguru)
         {
             var own = (source.FileAccountNames ?? []).Concat(stored.OwnAccountNames ?? []).Select(Counterparty.Normalise).Where(n => n.Length >= 3).ToHashSet(StringComparer.Ordinal);
-            Pair(candidates, keys, rows, open, unclaimed, own);
+            Pair(candidates, keys, rows, open, unclaimed, own, false);
         }
         else
         {
             // every other file is a statement of one account (a bank's CSV, MT940, camt, a Revolut statement): the same one-to-one pass as Finanzguru, and since it
             // is the account's own statement, the same amount a day or two from a stored booking is the same payment whatever the names say (the sync names a card
             // payment by an order id, the statement by the shop; the statement gives the day it was completed, the sync the day it was made)
-            Pair(candidates, keys, rows, open, unclaimed, [], SameBankDays);
+            Pair(candidates, keys, rows, open, unclaimed, [], true);
         }
         var planned = rows.Select(r => r!).ToArray();
-        return new(accountId, format, planned, Balance(source, planned, stored, today), [.. source.Refused.Select(r => r.Reason)]);
+        Book(candidates, planned, stored);
+        return new(accountId, format, planned, Balance(source, planned, stored, today), [.. source.Refused.Select(r => r.Reason)]) { Drops = Drops(format, source, planned, stored) };
     }
+
+    /// <summary>
+    /// A booked row that is the same as a pending booking of a file books it (<see cref="Books"/>); so does a booked row nothing else matched that
+    /// <see cref="Finance.Banks.PendingSupersession"/> pairs with such a booking, the rule of the bank side (the same amount to the cent, so another final amount is not one).
+    /// </summary>
+    private static void Book(IReadOnlyList<Candidate> candidates, PlanRow[] rows, IngestSnapshot stored)
+    {
+        var pending = stored.Bookings.Where(b => b.Status == Candidate.Pending && IsFileKey(b.Key)).ToDictionary(b => b.Id);
+        if (pending.Count == 0) return;
+        bool Booked(int i) => candidates[i].Status == Candidate.Booked;
+        for (var i = 0; i < rows.Length; i++)
+            if (rows[i] is { Outcome: Same, Matches: [var id] } && Booked(i) && pending.ContainsKey(id)) rows[i] = rows[i] with { Outcome = Books };
+        var taken = rows.Where(r => r.Outcome is Same or Books or Enriches).SelectMany(r => r.Matches).ToHashSet();
+        var open = Enumerable.Range(0, rows.Length).Where(i => rows[i].Outcome is New or ProbablySame && Booked(i) && candidates[i].Day is not null).ToDictionary(i => Guid.CreateVersion7());
+        var pairs = Finance.Banks.PendingSupersession.Pair(
+            [.. pending.Values.Where(b => !taken.Contains(b.Id) && b.Day is not null).Select(b => new Finance.Banks.PendingCandidate(b.Id, b.Amount, b.Currency, b.Day!.Value, b.CounterpartyNorm, default))],
+            [.. open.Select(o => new Finance.Banks.BookedCandidate(o.Key, candidates[o.Value].Money.Amount, candidates[o.Value].Money.Currency, candidates[o.Value].Day!.Value, Counterparty.Normalise(candidates[o.Value].Counterparty), default))]);
+        foreach (var (pendingId, rowId) in pairs) rows[open[rowId]] = rows[open[rowId]] with { Outcome = Books, Reason = null, Matches = [pendingId] };
+    }
+
+    /// <summary>
+    /// The pending bookings this file no longer lists: nobody touched them, a file of the same format made them, and their day lies from the file's first day to before its last one (so the file is newer than the payment).
+    /// A file with a row that could not be read says nothing about what is missing.
+    /// </summary>
+    private static IReadOnlyList<Guid> Drops(string format, SourceRows source, PlanRow[] rows, IngestSnapshot stored)
+    {
+        var days = source.Candidates.Select(c => c.Day).OfType<DateOnly>().ToArray();
+        if (days.Length == 0 || source.Refused.Count > 0 || rows.Any(r => r.Outcome == Refused)) return [];
+        var (from, to) = (days.Min(), days.Max());
+        var listed = rows.SelectMany(r => r.Matches).ToHashSet();
+        return [.. stored.Bookings.Where(b => b.Status == Candidate.Pending && b.Untouched && b.Format == format && IsFileKey(b.Key) && !listed.Contains(b.Id) && b.Day is { } d && d >= from && d < to)
+            .Select(b => b.Id).Order()];
+    }
+
+    /// <summary>Whether a key is one a file made (never a bank's, never a hand's).</summary>
+    public static bool IsFileKey(string key) =>
+        key.StartsWith("file:", StringComparison.Ordinal) || key.StartsWith(CardPrefix, StringComparison.Ordinal) || key.StartsWith("finanzguru:", StringComparison.Ordinal);
 
     /// <summary>A purpose as the plan compares it: lower case, only letters and digits ("NR 1 KAUFUMSATZ" and "NR1  KAUF-UMSATZ" are one).</summary>
     public static string PurposeNorm(string purpose)
@@ -196,59 +238,85 @@ public static class Ingest
         return s.ToString();
     }
 
-    private readonly record struct Pair2(int Row, StoredBooking Booking, int Distance, int Rank, bool Strong);
+    /// <summary>A row or a booking as the pairing compares it.</summary>
+    public readonly record struct Meant(DateOnly? Day, DateOnly? BookingDay, DateOnly? ValueDay, decimal Amount, string Currency, string CounterpartyNorm, string PurposeNorm);
+
+    /// <summary>A possible pair: a row and a booking of the same amount and currency, <see cref="Distance"/> days apart.</summary>
+    public readonly record struct Possible(int Row, Guid Id, int Distance, int Rank, bool Strong);
 
     /// <summary>
-    /// The pass over the open rows of a Finanzguru file (see <see cref="Plan"/>): <paramref name="free"/> are the stored bookings nothing has claimed. They are
-    /// indexed by amount and currency, so the cost is the rows times the few bookings of the same amount. A pair is a row and a booking of the same amount
-    /// and currency whose meaning is equal, or (a booking that did not come from Finanzguru) whose day lies in the window. It is <b>strong</b> when the
-    /// meaning is equal, or the counterparties are <see cref="Likeness.Similar"/>, or the purposes are alike (<see cref="Likeness.PurposeRank"/>), or the row is a transfer
-    /// between own accounts (its counterparty is one of <paramref name="own"/>). Strong pairs are taken one-to-one: the nearest day first, then the better
-    /// purpose, then the id; each row and each booking once. The rows left keep their weak candidates among the bookings left.
+    /// The one pairing rule, for a file onto what is stored and for the bank onto what a file brought (ARCHITECTURE 3.2). Every row against every booking of its amount and currency (indexed, so the cost is
+    /// the rows times the few bookings of the same amount): a pair has an equal meaning, or its day lies in the window: the bank's day from <see cref="WindowBefore"/> days before to <see cref="WindowAfter"/> days after
+    /// the file's (<paramref name="rowsAreBank"/> says which side is which). A pair is <b>strong</b> when the meaning is equal, or the counterparties are <see cref="Likeness.Similar"/>, or the purposes are alike
+    /// (<see cref="Likeness.PurposeRank"/>), or the file's side is a transfer between own accounts (<paramref name="own"/>), or the two are at most <see cref="SameBankDays"/> days apart and
+    /// <paramref name="amountAlone"/> allows the amount alone for them. <paramref name="exactOnly"/> names bookings that pair only with an equal meaning.
     /// </summary>
-    private static void Pair(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] open, IEnumerable<StoredBooking> free, HashSet<string> own, int sameBankDays = -1)
+    public static List<Possible> Possibles(IEnumerable<(int Row, Meant Meant)> rows, IEnumerable<(Guid Id, Meant Meant)> stored, bool rowsAreBank, IReadOnlySet<string> own,
+        Func<int, bool> amountAlone, IReadOnlySet<Guid>? exactOnly = null)
     {
-        var index = free.GroupBy(b => (b.Amount, b.Currency)).ToDictionary(g => g.Key, g => g.ToArray());
-        var pairs = new List<Pair2>();
-        foreach (var i in open)
+        var index = stored.GroupBy(b => (b.Meant.Amount, b.Meant.Currency)).ToDictionary(g => g.Key, g => g.ToArray());
+        var pairs = new List<Possible>();
+        foreach (var (i, c) in rows)
         {
-            var c = candidates[i];
-            if (!index.TryGetValue((c.Money.Amount, c.Money.Currency), out var same)) continue;
-            var (cp, purpose) = (Counterparty.Normalise(c.Counterparty), PurposeNorm(c.Purpose));
-            var isOwn = own.Contains(cp);
-            foreach (var b in same)
+            if (!index.TryGetValue((c.Amount, c.Currency), out var same)) continue;
+            foreach (var (id, b) in same)
             {
                 // the distance is the smallest over every pair of known days (the booking day and the value day of each side), the window applies to that pair
                 var near = int.MaxValue;
                 foreach (var day in Days(c.BookingDay, c.ValueDay))
-                    foreach (var bookDay in Days(b.Day, b.ValueDay))
+                    foreach (var bookDay in Days(b.BookingDay, b.ValueDay))
                     {
-                        var gap = bookDay.DayNumber - day.DayNumber;
+                        var gap = rowsAreBank ? day.DayNumber - bookDay.DayNumber : bookDay.DayNumber - day.DayNumber;
                         if (gap >= -WindowBefore && gap <= WindowAfter) near = Math.Min(near, Math.Abs(gap));
                     }
-                var exact = (b.Day == c.Day || near == 0) && b.CounterpartyNorm == cp;
+                var exact = (b.Day == c.Day || near == 0) && b.CounterpartyNorm == c.CounterpartyNorm;
                 var distance = 0;
                 if (!exact)
                 {
-                    if (near == int.MaxValue || b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)) continue;
+                    if (near == int.MaxValue || exactOnly?.Contains(id) == true) continue;
                     distance = near;
                 }
-                var rank = Likeness.PurposeRank(purpose, b.PurposeNorm);
-                var strong = exact || rank < 3 || isOwn || Likeness.Similar(cp, b.CounterpartyNorm) || distance <= sameBankDays;
-                pairs.Add(new(i, b, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
+                var rank = Likeness.PurposeRank(c.PurposeNorm, b.PurposeNorm);
+                var strong = exact || rank < 3 || own.Contains(rowsAreBank ? b.CounterpartyNorm : c.CounterpartyNorm) || Likeness.Similar(c.CounterpartyNorm, b.CounterpartyNorm) || distance <= SameBankDays && amountAlone(i);
+                pairs.Add(new(i, id, distance, Math.Min(rank, 2), strong));   // the purpose decides between strong pairs of one day: an equal meaning alone says nothing about which of two equal payments is which
             }
         }
+        return pairs;
+    }
+
+    /// <summary>The strong pairs taken one-to-one: the nearest day first, then the better purpose, then the id; each row and each booking once.</summary>
+    public static IEnumerable<Possible> OneToOne(IEnumerable<Possible> pairs)
+    {
         var used = new HashSet<Guid>();
         var done = new HashSet<int>();
-        foreach (var p in pairs.Where(p => p.Strong).OrderBy(p => p.Distance).ThenBy(p => p.Rank).ThenBy(p => p.Booking.Id).ThenBy(p => p.Row))
+        foreach (var p in pairs.Where(p => p.Strong).OrderBy(p => p.Distance).ThenBy(p => p.Rank).ThenBy(p => p.Id).ThenBy(p => p.Row))
         {
-            if (done.Contains(p.Row) || used.Contains(p.Booking.Id)) continue;
+            if (done.Contains(p.Row) || used.Contains(p.Id)) continue;
             done.Add(p.Row);
-            used.Add(p.Booking.Id);
-            rows[p.Row] = new(p.Row, keys[p.Row], candidates[p.Row].Lines is { Count: > 0 } && !p.Booking.HasLines ? Enriches : Same, null, [p.Booking.Id]);
+            used.Add(p.Id);
+            yield return p;
         }
-        var left = pairs.Where(p => !done.Contains(p.Row) && !used.Contains(p.Booking.Id)).GroupBy(p => p.Row)
-            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.Distance).ThenBy(p => p.Booking.Id).Select(p => p.Booking.Id).ToArray());
+    }
+
+    /// <summary>The pass over the open rows of a file (see <see cref="Plan"/>): <paramref name="free"/> are the stored bookings nothing has claimed. The rows left keep their weak candidates among the bookings left.</summary>
+    private static void Pair(IReadOnlyList<Candidate> candidates, string?[] keys, PlanRow?[] rows, int[] open, IEnumerable<StoredBooking> free, HashSet<string> own, bool sameBank)
+    {
+        var stored = free.ToArray();
+        var split = stored.Where(b => b.HasLines).Select(b => b.Id).ToHashSet();
+        var pairs = Possibles(
+            open.Select(i => (i, candidates[i] is var c ? new Meant(c.Day, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, Counterparty.Normalise(c.Counterparty), PurposeNorm(c.Purpose)) : default)),
+            stored.Select(b => (b.Id, new Meant(b.Day, b.Day, b.ValueDay, b.Amount, b.Currency, b.CounterpartyNorm, b.PurposeNorm))),
+            false, own, _ => sameBank, stored.Where(b => b.Key.StartsWith("finanzguru:", StringComparison.Ordinal)).Select(b => b.Id).ToHashSet());
+        var used = new HashSet<Guid>();
+        var done = new HashSet<int>();
+        foreach (var p in OneToOne(pairs))
+        {
+            done.Add(p.Row);
+            used.Add(p.Id);
+            rows[p.Row] = new(p.Row, keys[p.Row], candidates[p.Row].Lines is { Count: > 0 } && !split.Contains(p.Id) ? Enriches : Same, null, [p.Id]);
+        }
+        var left = pairs.Where(p => !done.Contains(p.Row) && !used.Contains(p.Id)).GroupBy(p => p.Row)
+            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.Distance).ThenBy(p => p.Id).Select(p => p.Id).ToArray());
         var rowsOf = left.Values.SelectMany(v => v).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         foreach (var i in open.Where(i => rows[i] is null))
             rows[i] = !left.TryGetValue(i, out var near) ? new(i, keys[i], New, null, [])

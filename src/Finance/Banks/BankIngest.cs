@@ -110,6 +110,28 @@ public static class BankIngest
     }
 
     /// <summary>
+    /// Which booking a file brought each new row of the bank takes over (ARCHITECTURE 3.2): the rule of <see cref="Ingest.Possibles"/>, the same as a file's onto the bank's rows, one-to-one. The amount alone counts only when the
+    /// bank's name says nothing (empty or a code), because nobody sees a take-over before it happens. A booking of a file that a stored bank booking already stands for is not offered (it is stored twice already).
+    /// A pending row of the bank takes only a pending one. Answers the row's number in <paramref name="fresh"/> and the booking it takes.
+    /// </summary>
+    public static IReadOnlyDictionary<int, Guid> TakeOver(IReadOnlyList<BankRow> fresh, IReadOnlyList<StoredBooking> files, IReadOnlyList<StoredBooking> bank, IReadOnlySet<string> own)
+    {
+        static Ingest.Meant Of(StoredBooking b) => new(b.Day, b.Day, b.ValueDay, b.Amount, b.Currency, b.CounterpartyNorm, b.PurposeNorm);
+        var fileRows = files.Select(f => (f.Id, Of(f))).ToArray();
+        var doubled = Ingest.OneToOne(Ingest.Possibles(bank.Select((b, i) => (i, Of(b))), fileRows, true, own, _ => true)).Select(p => p.Id).ToHashSet();
+        var pending = files.Where(f => f.Status == Candidate.Pending).Select(f => f.Id).ToHashSet();
+        var rows = fresh.Select((r, i) =>
+        {
+            var c = r.Row;
+            return (i, new Ingest.Meant(c.Day, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, Counterparty.Normalise(c.Counterparty), Ingest.PurposeNorm(c.Purpose)));
+        });
+        var pairs = Ingest.Possibles(rows, fileRows.Where(f => !doubled.Contains(f.Id)), true, own, i => SaysNothing(fresh[i].Row.Counterparty));
+        return Ingest.OneToOne(pairs.Where(p => fresh[p.Row].Row.Status == Candidate.Booked || pending.Contains(p.Id))).ToDictionary(p => p.Row, p => p.Id);
+    }
+
+    private static bool SaysNothing(string name) => name.Trim().Length == 0 || CounterpartyName.IsCode(CounterpartyName.Display(name.Trim()));
+
+    /// <summary>
     /// Whether the bank's fields of a stored row differ from the row. A pending row that comes back after the bank had dropped it differs too: its
     /// mark is cleared. A held-back amount does not count as a difference, or every sync would write the same nothing again.
     /// </summary>

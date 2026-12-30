@@ -626,7 +626,9 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         var back = new LinkButton(_runRows is not null || _list is not null ? overview : BackAddress(), "common.back", false) { IconName = Ic.Left };
         // a card's statement can hold no new booking and still say something new: what is owed and the instalments
         var statement = n == 0 && d.Accounts.Any(NewStatement);
-        page.Add(statement ? new FootBar(null, back, new Button("import.card.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check }) : n > 0
+        // pending bookings the file books or no longer lists are changes too, with nothing new to take
+        var changes = d.Counts.Booked + d.Counts.Dropped > 0;
+        page.Add(statement || n == 0 && changes ? new FootBar(null, back, new Button("import.card.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check }) : n > 0
             ? new FootBar(null, back, new Button("import.apply", ButtonKind.Primary) { FormId = "apply", IconName = Ic.Check, Words = [("n", n.ToString(CultureInfo.InvariantCulture))] })
             : new FootBar(new T("import.none_coming.title"), back));
     }
@@ -642,10 +644,12 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         page.Add(new Notice(n > 0 ? "ok" : "", new Piece((ref Html h) =>
         {
             if (n == 0 && d.Accounts.Any(NewStatement)) { h.Open(Tag.B); h.T("import.card.only"); h.Close(Tag.B); h.Text(" "); h.T("import.review_nothing_saved"); return; }
-            if (n == 0) { h.Open(Tag.B); h.T("import.none_coming.title"); h.Close(Tag.B); h.Text(" "); h.T("import.none_coming.text"); return; }
+            if (n == 0 && d.Counts.Booked + d.Counts.Dropped == 0) { h.Open(Tag.B); h.T("import.none_coming.title"); h.Close(Tag.B); h.Text(" "); h.T("import.none_coming.text"); return; }
             h.Open(Tag.B); h.T("import.review_new", ("n", Fmt.Number(ref h, fresh, 0))); h.Close(Tag.B); h.Text(" ");
             h.T("import.review_there", ("m", Fmt.Number(ref h, there, 0))); h.Text(" ");
             if (d.Counts.Enriched > 0) { h.T("import.review_enriched", ("e", Fmt.Number(ref h, d.Counts.Enriched, 0))); h.Text(" "); }
+            if (d.Counts.Booked > 0) { h.Plural("import.review_booked", d.Counts.Booked); h.Text(" "); }
+            if (d.Counts.Dropped > 0) { h.Plural("import.review_dropped", d.Counts.Dropped); h.Text(" "); }
             h.T("import.review_nothing_saved");
         })));
         List<IComponent> rows = [];

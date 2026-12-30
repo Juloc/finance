@@ -100,15 +100,15 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         var d = Snapshot(counts).ToDictionary(p => p.Key, p => p.Value - before[p.Key]);
         var refused = counts.Refused.Select(p => KeyValuePair.Create(p.Key, p.Value - refusedBefore.GetValueOrDefault(p.Key))).Where(p => p.Value > 0).ToList();
         var why = string.Join(", ", new[] { outcome.ConnectionFailure?.Code, outcome.AccountFailure?.Code }.Concat(counts.Flags.Where(f => !flagsBefore.Contains(f))).Where(x => x is not null).Distinct());
-        var rows = d["new"] + d["updated"] + d["upgraded"] + d["skipped"] + d["same"] + d["duplicate"];
+        var rows = d["new"] + d["taken"] + d["updated"] + d["upgraded"] + d["skipped"] + d["same"] + d["duplicate"];
         var message = "Bank: an account read got {Rows} rows: {New} new, {Known} known, {Changed} changed, {Duplicates} repeated by the bank, refused ({Refused}), {Pages} pages, {State}";
         var refusedText = refused.Count == 0 ? "none" : string.Join(", ", refused.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
-        if (outcome.Complete) log.LogInformation(message, rows, d["new"], d["same"] + d["skipped"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "complete");
-        else log.LogWarning(message + ": {Why}", rows, d["new"], d["same"] + d["skipped"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "incomplete", why.Length == 0 ? "no reason given" : why);
+        if (outcome.Complete) log.LogInformation(message, rows, d["new"], d["same"] + d["skipped"] + d["taken"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "complete");
+        else log.LogWarning(message + ": {Why}", rows, d["new"], d["same"] + d["skipped"] + d["taken"], d["updated"] + d["upgraded"], d["duplicate"], refusedText, d["pages"], "incomplete", why.Length == 0 ? "no reason given" : why);
         return outcome;
     }
 
-    private static Dictionary<string, int> Snapshot(SyncCounts c) => new[] { "new", "updated", "upgraded", "skipped", "same", "duplicate", "pages" }.ToDictionary(n => n, n => c[n]);
+    private static Dictionary<string, int> Snapshot(SyncCounts c) => new[] { "new", "taken", "updated", "upgraded", "skipped", "same", "duplicate", "pages" }.ToDictionary(n => n, n => c[n]);
 
     private async Task<AccountOutcome> SyncAccountCoreAsync(Guid userId, EbApp app, SyncAccount account, IReadOnlyDictionary<string, string>? psu, SyncCounts counts, Guid connectionId, Guid runId, CancellationToken ct)
     {
@@ -132,6 +132,21 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
         var reached = false;     // the end of the list, whatever single rows were like
         EbFailure? failure = null;
         string? key = null;
+        // on an account a file brought bookings to, the pages are applied together at the end (which booking a row takes over is decided over all of them)
+        var held = await store.HasFileRowsAsync(userId, account.AccountId, ct) ? new List<BankPage>() : null;
+        void Took(PageApplied applied)
+        {
+            // a key twice in one read (also across pages) is a bank that repeats itself: what it leaves out cannot be told from what is gone
+            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
+            seen.UnionWith(applied.SeenKeys);
+            if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
+        }
+        async Task ApplyHeldAsync()
+        {
+            if (held is not { Count: > 0 }) return;
+            foreach (var applied in await store.ApplyPagesAsync(userId, account.AccountId, held, read, counts, ct)) Took(applied);
+            held.Clear();
+        }
         while (true)
         {
             if (pages >= MaxPages) { counts.Flag(SyncCounts.HistoryPageLimit); complete = false; break; }
@@ -141,7 +156,7 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
                 var f = reply.Failure!;
                 // a bank that does not give a window that old: narrowed once, to what it gives, never in a loop
                 if (f.Class == EbClass.Period && pages == 0 && !narrowed && from < today.AddDays(-NarrowedDays)) { (narrowed, from) = (true, today.AddDays(-NarrowedDays)); continue; }
-                if (EndsTheRun(f)) return new(false, f, null);
+                if (EndsTheRun(f)) { await ApplyHeldAsync(); return new(false, f, null); }
                 (failure, complete) = (f, false);
                 counts.Flag(SyncCounts.AccountSyncFailed);
                 break;
@@ -158,14 +173,13 @@ public sealed class BankSyncService(BankStore banks, BankSyncStore store, Accoun
             // a cancelled or rejected payment is no booking and no fault; a row that cannot be read leaves the read incomplete: its key is not among those seen
             foreach (var (reason, n) in page.Refused) counts.Refuse(reason, n);
             if (page.Refused.Keys.Any(r => r != EbRows.StatusRefused)) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, BankIngest.Keys(account.AccountId, page.Rows, read), read, counts, ct, new Finance.Sources.OriginStamp("bank", null, runId, dump));
-            // a key twice in one read (also across pages) is a bank that repeats itself: what it leaves out cannot be told from what is gone
-            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            seen.UnionWith(applied.SeenKeys);
-            if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
+            var keyed = new BankPage(BankIngest.Keys(account.AccountId, page.Rows, read), new Finance.Sources.OriginStamp("bank", null, runId, dump));
+            if (held is not null) held.Add(keyed);
+            else Took(await store.ApplyPageAsync(userId, account.AccountId, keyed.Rows, read, counts, ct, keyed.Origin));
             if ((key = page.ContinuationKey) is null) { reached = true; break; }
         }
 
+        await ApplyHeldAsync();
         if (reached)
         {
             var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, today, complete ? null : today.AddDays(-BankSyncStore.SurelyGone), ct);

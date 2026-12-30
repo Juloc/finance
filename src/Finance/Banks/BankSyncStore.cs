@@ -25,6 +25,9 @@ public sealed record SyncTarget(Guid Id, string State, DateTimeOffset? ValidUnti
 /// <summary>What one applied page leaves for the rest of the read: every key it saw (a key and its alternative), its newest booked day, and how many keys were there before (a read with one is not complete).</summary>
 public sealed record PageApplied(IReadOnlyList<string> SeenKeys, DateOnly? NewestBooked, int Duplicates);
 
+/// <summary>A page of a read as it is applied: its keyed rows and where they came from.</summary>
+public sealed record BankPage(IReadOnlyList<KeyedRow> Rows, Finance.Sources.OriginStamp? Origin);
+
 /// <summary>
 /// How a run left its connection (ARCHITECTURE 6.3, 6.8). <paramref name="Keep"/> is a read of one bank account that went well: it says nothing about the other accounts, so the state, the schedule, the failures and
 /// the last success of the connection stay as they were (only the time of the attempt moves).
@@ -159,73 +162,146 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
     /// statement, a row whose bank fields differ is updated, a row with its old <c>fp:</c> key is re-keyed in place, a second copy of a payment is merged
     /// away, and a row nothing differs in is not written at all. One page is one transaction; a later failure of the same read does not undo it.
     /// </summary>
-    public async Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct, Finance.Sources.OriginStamp? origin = null)
+    public async Task<PageApplied> ApplyPageAsync(Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct, Finance.Sources.OriginStamp? origin = null) =>
+        (await ApplyPagesAsync(userId, accountId, [new(rows, origin)], read, counts, ct))[0];
+
+    /// <summary>Whether a file brought bookings to the account: then a read is applied whole, so that which booking a row takes over is decided over all of its pages.</summary>
+    public Task<bool> HasFileRowsAsync(Guid userId, Guid accountId, CancellationToken ct) =>
+        db.ScalarAsync<bool>($"select exists (select 1 from bookings where user_id = $1 and account_id = $2 and ({FileKeys}))", ct, userId, accountId);
+
+    private const string FileKeys = "key like 'file:%' or key like 'card:%' or key like 'finanzguru:%'";
+
+    /// <summary>
+    /// As <see cref="ApplyPageAsync"/>, for several pages in one transaction. A new row that is the same payment as a booking a file brought (<see cref="BankIngest.TakeOver"/>) is not inserted: that booking takes
+    /// the bank's key, days and answer and stays the one it was, with everything of the person's.
+    /// </summary>
+    public async Task<IReadOnlyList<PageApplied>> ApplyPagesAsync(Guid userId, Guid accountId, IReadOnlyList<BankPage> pages, BankIngest.ReadState read, SyncCounts counts, CancellationToken ct)
     {
-        var page = await db.InTransactionAsync(async (conn, tx) =>
+        var applied = await db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, AccountLock.Sql, ct, accountId);
             var now = time.GetUtcNow();
-            var keys = rows.SelectMany(r => new[] { r.Key, r.AltKey }).OfType<string>().Distinct().ToArray();
-            var stored = (await QueryAsync(conn, tx,
-                $"""
-                 select b.id, b.key, b.status, b.booking_day, b.value_day, b.amount, b.currency, b.counterparty, b.purpose, b.mcc, b.counter_iban_token,
-                   exists (select 1 from booking_lines l where l.user_id = b.user_id and l.booking_id = b.id), {BookingStore.Untouched("b")}, b.ended_at, b.ended_by_id
-                 from bookings b where b.user_id = $1 and b.account_id = $2 and b.key = any($3)
-                 """, ReadStored, userId, accountId, keys)).ToDictionary(s => s.Key, StringComparer.Ordinal);
-            var remembered = (await QueryAsync(conn, tx, "select old_key from booking_successors where user_id = $1 and account_id = $2 and old_key = any($3) and at > $4",
-                r => r.GetString(0), userId, accountId, keys, now - PendingKeyRemembered)).ToHashSet(StringComparer.Ordinal);
-
-            var plan = BankIngest.Plan(rows, stored, remembered, read);
-            var fresh = new List<(Guid Id, KeyedRow Row)>();
-            var reassess = new List<Guid>();
-            var (changedIds, sameIds) = (new List<Guid>(), new List<Guid>());
-            foreach (var item in plan)
+            var done = new List<PageApplied>(pages.Count);
+            // which file bookings the read takes over is decided over all of its pages; each page is then applied as one alone, so it sees what the pages before it brought
+            var take = await PlanTakeOverAsync(conn, tx, userId, accountId, [.. pages.SelectMany(p => p.Rows)], ct);
+            var inDb = new Finance.Logic.ConnDb(conn, tx);
+            foreach (var (rows, origin) in pages)
             {
-                if (item.Stored is { } known)
+                var fresh = new List<KeyedRow>();
+                var reassess = new List<Guid>();
+                var keys = rows.SelectMany(r => new[] { r.Key, r.AltKey }).OfType<string>().Distinct().ToArray();
+                var stored = (await QueryAsync(conn, tx,
+                    $"""
+                     select b.id, b.key, b.status, b.booking_day, b.value_day, b.amount, b.currency, b.counterparty, b.purpose, b.mcc, b.counter_iban_token,
+                       exists (select 1 from booking_lines l where l.user_id = b.user_id and l.booking_id = b.id), {BookingStore.Untouched("b")}, b.ended_at, b.ended_by_id
+                     from bookings b where b.user_id = $1 and b.account_id = $2 and b.key = any($3)
+                     """, ReadStored, userId, accountId, keys)).ToDictionary(s => s.Key, StringComparer.Ordinal);
+                var remembered = (await QueryAsync(conn, tx, "select old_key from booking_successors where user_id = $1 and account_id = $2 and old_key = any($3) and at > $4",
+                    r => r.GetString(0), userId, accountId, keys, now - PendingKeyRemembered)).ToHashSet(StringComparer.Ordinal);
+
+                var plan = BankIngest.Plan(rows, stored, remembered, read);
+                var (changedIds, sameIds) = (new List<Guid>(), new List<Guid>());
+                foreach (var item in plan)
                 {
-                    if (item.Outcome is BankIngest.Update or BankIngest.Upgrade) changedIds.Add(known.Id);
-                    else if (item.Outcome is BankIngest.Same or BankIngest.Skip) sameIds.Add(known.Id);
+                    if (item.Stored is { } known)
+                    {
+                        if (item.Outcome is BankIngest.Update or BankIngest.Upgrade) changedIds.Add(known.Id);
+                        else if (item.Outcome is BankIngest.Same or BankIngest.Skip) sameIds.Add(known.Id);
+                    }
+                    var keyed = rows[item.Row];
+                    var (c, bank) = (keyed.Row.Row, keyed.Row);
+                    if (item.Outcome != BankIngest.Insert) counts.Add(item.Outcome switch
+                    {
+                        BankIngest.Update => "updated", BankIngest.Upgrade => "upgraded", BankIngest.Skip => "skipped", _ => item.Outcome,
+                    });
+                    if (item.HeldBack) counts.Add("held_back");
+                    if (item.Outcome == BankIngest.Duplicate) counts.Refuse(EbRows.DuplicateKey);
+                    if (item.Outcome == BankIngest.Insert) fresh.Add(keyed);
+                    if (item.Outcome is not (BankIngest.Update or BankIngest.Upgrade)) continue;
+
+                    var s = item.Stored!;
+                    // a booking a person split keeps its amount: the lines are theirs and would no longer add up
+                    var (amount, currency) = item.HeldBack ? (s.Amount, s.Currency) : (c.Money.Amount, c.Money.Currency);
+                    await conn.ExecAsync(tx, UpdateSql, ct, userId, s.Id, c.Status, c.BookingDay, c.ValueDay, amount, currency, c.Counterparty, Counterparty.Normalise(c.Counterparty), c.Purpose,
+                        bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", s.Id, Convert.ToBase64String(c.Raw)), keyed.Key, now, bank.CounterIbanLast4);
+                    // what a booking is assigned is judged again only when the words or the amount it was judged by changed (ARCHITECTURE 13.3)
+                    if (s.Counterparty != c.Counterparty || s.Purpose != c.Purpose || s.Amount != amount || s.Mcc != bank.Mcc) reassess.Add(s.Id);
+                    if (item.Copy is { } copy) await MergeCopyAsync(conn, tx, userId, accountId, copy, s.Id, now, counts, ct);
                 }
-                var keyed = rows[item.Row];
-                var (c, bank) = (keyed.Row.Row, keyed.Row);
-                counts.Add(item.Outcome switch
+                if (origin is not null)
                 {
-                    BankIngest.Insert => "new", BankIngest.Update => "updated", BankIngest.Upgrade => "upgraded", BankIngest.Skip => "skipped", _ => item.Outcome,
-                });
-                if (item.HeldBack) counts.Add("held_back");
-                if (item.Outcome == BankIngest.Duplicate) counts.Refuse(EbRows.DuplicateKey);
-                if (item.Outcome == BankIngest.Insert) fresh.Add((Ids.New(), keyed));
-                if (item.Outcome is not (BankIngest.Update or BankIngest.Upgrade)) continue;
-
-                var s = item.Stored!;
-                // a booking a person split keeps its amount: the lines are theirs and would no longer add up
-                var (amount, currency) = item.HeldBack ? (s.Amount, s.Currency) : (c.Money.Amount, c.Money.Currency);
-                await conn.ExecAsync(tx, UpdateSql, ct, userId, s.Id, c.Status, c.BookingDay, c.ValueDay, amount, currency, c.Counterparty, Counterparty.Normalise(c.Counterparty), c.Purpose,
-                    bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", s.Id, Convert.ToBase64String(c.Raw)), keyed.Key, now, bank.CounterIbanLast4);
-                // what a booking is assigned is judged again only when the words or the amount it was judged by changed (ARCHITECTURE 13.3)
-                if (s.Counterparty != c.Counterparty || s.Purpose != c.Purpose || s.Amount != amount || s.Mcc != bank.Mcc) reassess.Add(s.Id);
-                if (item.Copy is { } copy) await MergeCopyAsync(conn, tx, userId, accountId, copy, s.Id, now, counts, ct);
+                    await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, changedIds, origin, Finance.Sources.BookingOrigins.Enriched, now, ct);
+                    await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, sameIds, origin, Finance.Sources.BookingOrigins.Confirmed, now, ct);
+                }
+                done.Add(new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max(), plan.Count(i => i.Outcome == BankIngest.Duplicate)));
+                var taken = 0;
+                var inserts = new List<(Guid Id, KeyedRow Row)>();
+                foreach (var keyed in fresh)
+                {
+                    if (!take.Remove(keyed.Key, out var id)) { inserts.Add((Ids.New(), keyed)); continue; }
+                    var (c, bank) = (keyed.Row.Row, keyed.Row);
+                    await conn.ExecAsync(tx, UpdateSql, ct, userId, id, c.Status, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, c.Counterparty, Counterparty.Normalise(c.Counterparty), c.Purpose,
+                        bank.Mcc, bank.CounterIbanToken, box.Seal("bookings", "raw", id, Convert.ToBase64String(c.Raw)), keyed.Key, now, bank.CounterIbanLast4);
+                    if (origin is not null) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, [id], origin, Finance.Sources.BookingOrigins.Enriched, now, ct);
+                    taken++;
+                }
+                counts.Add("taken", taken);
+                counts.Add("new", inserts.Count);
+                var context = inserts.Count + reassess.Count == 0 ? null : await assigner.LoadAsync(conn, tx, userId, ct);
+                if (context is not null)
+                {
+                    await writer.InsertAsync(conn, tx, userId, accountId, now,
+                        [.. inserts.Select(f => new NewBooking(f.Id, f.Row.Key, f.Row.Row.Row.Status, f.Row.Row.Row.BookingDay, f.Row.Row.Row.ValueDay, f.Row.Row.Row.Money.Amount, f.Row.Row.Row.Money.Currency,
+                            f.Row.Row.Row.Counterparty, f.Row.Row.Row.Purpose, f.Row.Row.Mcc, f.Row.Row.CounterIbanToken, f.Row.Row.CounterIbanLast4, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))))],
+                        context, ct, origin);
+                    if (reassess.Count > 0) await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(Ids: [.. reassess]), false, 0, ct);
+                }
             }
-            var context = fresh.Count + reassess.Count == 0 ? null : await assigner.LoadAsync(conn, tx, userId, ct);
-            if (context is not null)
-            {
-                await writer.InsertAsync(conn, tx, userId, accountId, now,
-                    [.. fresh.Select(f => new NewBooking(f.Id, f.Row.Key, f.Row.Row.Row.Status, f.Row.Row.Row.BookingDay, f.Row.Row.Row.ValueDay, f.Row.Row.Row.Money.Amount, f.Row.Row.Row.Money.Currency,
-                        f.Row.Row.Row.Counterparty, f.Row.Row.Row.Purpose, f.Row.Row.Mcc, f.Row.Row.CounterIbanToken, f.Row.Row.CounterIbanLast4, box.Seal("bookings", "raw", f.Id, Convert.ToBase64String(f.Row.Row.Row.Raw))))],
-                    context, ct, origin);
-                if (reassess.Count > 0) await assigner.ReassignAsync(conn, tx, userId, context, new AssignScope(Ids: [.. reassess]), false, 0, ct);
-            }
-            if (origin is not null)
-            {
-                var inDb = new Finance.Logic.ConnDb(conn, tx);
-                await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, changedIds, origin, Finance.Sources.BookingOrigins.Enriched, now, ct);
-                await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, sameIds, origin, Finance.Sources.BookingOrigins.Confirmed, now, ct);
-            }
-            return new PageApplied(keys, rows.Where(r => r.Row.Row.Status == Candidate.Booked).Select(r => r.Row.Row.BookingDay).Max(), plan.Count(i => i.Outcome == BankIngest.Duplicate));
+            return done;
         }, ct);
         // after the commit, outside the account's lock: the new rows are paired with the unpaired ones of the other accounts (ARCHITECTURE 13.3)
         await transfers.DetectAfterAsync(userId, [accountId]);
-        return page;
+        return applied;
+    }
+
+    /// <summary>
+    /// Which booking a file brought is taken over by the row of which key, over all the rows of a read. A row already stored (by its key or its old one) takes nothing, and a payment listed twice takes once: as booked
+    /// where the read lists it so, under the key that comes first (the pending one it replaces).
+    /// </summary>
+    private static async Task<Dictionary<string, Guid>> PlanTakeOverAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, IReadOnlyList<KeyedRow> rows, CancellationToken ct)
+    {
+        var keys = rows.SelectMany(r => new[] { r.Key, r.AltKey }).OfType<string>().Distinct().ToArray();
+        var stored = (await QueryAsync(conn, tx, "select key from bookings where user_id = $1 and account_id = $2 and key = any($3)", r => r.GetString(0), userId, accountId, keys)).ToHashSet(StringComparer.Ordinal);
+        var once = rows.GroupBy(r => r.Key).Select(g => g.OrderBy(r => r.Row.Row.Status == Candidate.Booked ? 0 : 1).First())
+            .Where(r => !stored.Contains(r.Key) && (r.AltKey is null || !stored.Contains(r.AltKey))).ToDictionary(r => r.Key, StringComparer.Ordinal);
+        foreach (var booked in once.Values.Where(r => r.AltKey is not null && r.Row.Row.Status == Candidate.Booked).ToList())
+            if (once.TryGetValue(booked.AltKey!, out var first) && first.Row.Row.Status == Candidate.Pending)
+            {
+                once.Remove(booked.Key);
+                once[first.Key] = booked with { Key = first.Key };
+            }
+        var fresh = once.ToArray();
+        var taken = await TakeOverAsync(conn, tx, userId, accountId, [.. fresh.Select(f => f.Value.Row)], ct);
+        return taken.ToDictionary(t => fresh[t.Key].Key, t => t.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>The bookings the new rows take over, among those of the account with their amounts and around their days.</summary>
+    private static async Task<IReadOnlyDictionary<int, Guid>> TakeOverAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, IReadOnlyList<BankRow> fresh, CancellationToken ct)
+    {
+        var none = new Dictionary<int, Guid>();
+        var days = fresh.SelectMany(r => new[] { r.Row.BookingDay, r.Row.ValueDay }).OfType<DateOnly>().ToArray();
+        if (days.Length == 0) return none;
+        var amounts = fresh.Select(r => r.Row.Money.Amount).Distinct().ToArray();
+        var found = await QueryAsync(conn, tx,
+            $"""
+             select id, key, day, amount, trim(currency), counterparty_norm, purpose, value_day, status, ({FileKeys}) from bookings
+             where user_id = $1 and account_id = $2 and ended_by_id is null and amount = any($3) and day between $4 and $5 and key not like 'manual:%'
+             """, r => (Booking: new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), false, Ingest.PurposeNorm(r.GetString(6)),
+                r.IsDBNull(7) ? null : r.GetFieldValue<DateOnly>(7), r.GetString(8)), File: r.GetBoolean(9)),
+            userId, accountId, amounts, days.Min().AddDays(-Ingest.WindowAfter), days.Max().AddDays(Ingest.WindowBefore));
+        if (!found.Any(f => f.File)) return none;
+        var own = (await QueryAsync(conn, tx, "select name from accounts where user_id = $1", r => r.GetString(0), userId)).Select(Counterparty.Normalise).Where(n => n.Length >= 3).ToHashSet(StringComparer.Ordinal);
+        return BankIngest.TakeOver(fresh, [.. found.Where(f => f.File).Select(f => f.Booking)], [.. found.Where(f => !f.File).Select(f => f.Booking)], own);
     }
 
     private static StoredBankRow ReadStored(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<DateOnly>(3),
@@ -308,7 +384,8 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             if (pending.Count == 0) return (0, 0);
             var booked = await QueryAsync(conn, tx,
                 """
-                select b.id, b.amount, b.currency, b.day, b.counterparty_norm, b.first_seen_at from bookings b
+                select b.id, b.amount, b.currency, b.day, b.counterparty_norm,
+                  coalesce((select min(o.at) from booking_origins o where o.user_id = b.user_id and o.booking_id = b.id and o.kind = 'bank'), b.first_seen_at) from bookings b
                 where b.user_id = $1 and b.account_id = $2 and b.status = 'booked' and b.day is not null
                   and not exists (select 1 from bookings x where x.user_id = b.user_id and x.ended_by_id = b.id)
                 """, r => new BookedCandidate(r.GetGuid(0), r.GetDecimal(1), r.GetString(2), r.GetFieldValue<DateOnly>(3), r.GetString(4), r.Time(5)), userId, accountId);

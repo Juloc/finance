@@ -250,7 +250,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
             var counts = ((Applied)outcome.Value).Counts;
             progress.EndAccount(counts.New);
             total = new ImportCounts(total.New + counts.New, total.Enriched + counts.Enriched, total.Same + counts.Same, total.ProbablySame + counts.ProbablySame, total.Kept + counts.Kept, total.Balances + counts.Balances,
-                total.Refused.Concat(counts.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
+                total.Refused.Concat(counts.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)), total.Booked + counts.Booked, total.Dropped + counts.Dropped);
             applied++;
         }
         log.LogInformation("Import: applied {Runs} accounts: new {New}, enriched {Enriched}, same {Same}, probably same {Probably} (kept {Kept}), balances {Balances}, refused ({Refused})",
@@ -329,7 +329,7 @@ public sealed class ImportFlow(ImportStore imports, AccountStore accounts, DryRu
     {
         var counts = upload.Runs.Select(r => r.Counts).ToArray();
         var total = new ImportCounts(counts.Sum(c => c.New), counts.Sum(c => c.Enriched), counts.Sum(c => c.Same), counts.Sum(c => c.ProbablySame), 0,
-            counts.Sum(c => c.Balances), counts.SelectMany(c => c.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)));
+            counts.Sum(c => c.Balances), counts.SelectMany(c => c.Refused).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Sum(p => p.Value)), counts.Sum(c => c.Booked), counts.Sum(c => c.Dropped));
         var first = PageRequest.From(null, null);
         var view = upload.View;
         return new DryRunDto("dry_run", uploadId, upload.Format, total, [.. upload.Runs.Select(r =>

@@ -332,7 +332,8 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
         {
             List<Choice> options = [];
             options.Add(new Choice("new", "banks.choose.new"));
-            options.AddRange(_view.Own.Where(x => a.Currency is null || x.Currency == a.Currency).Select(x => new Choice("existing:" + x.Id, "", Text: x.Name)));
+            var fits = _view.Own.Where(x => (a.Currency is null || x.Currency == a.Currency) && (x.For is null || x.For.Contains(a.Id))).ToList();
+            options.AddRange(fits.Select(x => new Choice("existing:" + x.Id, "", Text: x.Name)));
             options.Add(new Choice("skip", "banks.choose.skip"));
             // one row per account: its name with "...last4 · currency" as its label, the select under it; the select's own label ("Damit soll geschehen") is kept for readers but not shown
             var meta = (a.IbanLast4 is { } last ? "…" + last : "") + (a.IbanLast4 is not null && a.Currency is not null ? " · " : "") + (a.Currency ?? "");
@@ -340,8 +341,11 @@ public sealed class BankChoosePage(ReadBankChoice read, ChooseBankAccounts choos
                 new FormSelect("a." + a.Id.ToString("N"), "banks.choose.with", Form, [.. options], a.Sync && a.Currency is not null ? "new" : "skip") { Dropdown = options.Count > 4 },
                 .. a.Currency is null ? new IComponent[] { new FormSelect("c." + a.Id.ToString("N"), "banks.choose.currency", Form, [.. Currencies().Select(x => new Choice(x, "", Text: x))], "EUR").Hint("banks.choose.currency_hint") } : []] });
         }
-        IComponent[] fields = [new RowList(rows) { Variant = ListVariant.Tray }, new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")];
+        List<IComponent> fields = [new RowList(rows) { Variant = ListVariant.Tray }, new FormSwitch("keepIban", "account.keep_iban", Form, false, "account.keep_iban_ask")];
         // the title names the bank ("Konten von {bank}"); the tab title is the bank's name, the text key has a value the tab title cannot carry
+        // an account a file made has bookings already: say how many, and that what the bank lists too is not taken twice
+        foreach (var x in _view.Own.Where(x => x.Bookings > 0 && x.For is { Count: > 0 }))
+            fields.Add(new Muted(new Piece((ref Html h) => { h.Text(x.Name); h.Text(": "); h.Plural("banks.choose.has", x.Bookings); })));
         page.TitleOf(_view.Connection.Institution).AddDialog(new DialogCard("banks.choose.title", BankLinks.Page(_view.Connection.Id),
             [new Muted(new T("banks.choose.text")), new Form($"/settings/banks/choose/{_view.Connection.Id}" + FinTsNext.Query(_key), [.. fields]) { Id = id }], [],
             [new LinkButton(BankLinks.Page(_view.Connection.Id), "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button(_key is null ? "banks.choose.save" : "guide.save_next", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 's') { TitleValues = [("bank", _view.Connection.Institution)] });
