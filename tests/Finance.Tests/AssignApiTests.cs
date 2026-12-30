@@ -416,7 +416,8 @@ public class AssignApiTests(FinanceApp app) : IClassFixture<FinanceApp>
             .Where(f => System.Text.RegularExpressions.Regex.IsMatch(f.Text, @"\bsum\s*\(\s*(?!octet_length)"))
             // the files that may: the balance code (a balance walks the booked rows of an account day by day: the store of the bookings, the store of the balances, the head of a day in Buchungen, what is noted on top of a balance (Standing) and the forecast's start figure, which is the balance of each account on today, asked for all of them at once), the filter of Buchungen, which says the sum of exactly the rows its list shows, without the transfers, and what reads counted_rows
             // and "Aufräumen", which says beside a payee what the bookings listed under it come to: no report, and only rows that count anyway (no transfer, no refund, not ignored, not split)
-            .Where(f => f.Name is not ("TidyServices.cs" or "BookingStore.cs" or "BalanceStore.cs" or "DayEnds.cs" or "Standing.cs" or "ForecastService.cs" or "ExportRestore.cs" or "BookingsFilterRead.cs") && !f.Text.Contains("counted_rows", StringComparison.Ordinal))
+            // and the question before doubles are put together: what a row will count as once it is one booking is in no view yet (a test holds its figures to counted_rows before and after)
+            .Where(f => f.Name is not ("MergeServices.cs" or "TidyServices.cs" or "BookingStore.cs" or "BalanceStore.cs" or "DayEnds.cs" or "Standing.cs" or "ForecastService.cs" or "ExportRestore.cs" or "BookingsFilterRead.cs") && !f.Text.Contains("counted_rows", StringComparison.Ordinal))
             .Select(f => f.Name).ToArray();
 
         Assert.True(offenders.Length == 0, "sums amounts outside counted_rows: " + string.Join(", ", offenders));
