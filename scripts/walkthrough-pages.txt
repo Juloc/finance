@@ -144,14 +144,12 @@
 /rules/00000000-0000-7000-8000-000000000f31/delete
 /rules/reapply
 /contracts/00000000-0000-7000-8000-000000000601/change
-/start/add
 /accounts/00000000-0000-7000-8000-000000000201/share
 /tax/2026
 /tax/2026/capital
 /tax/mappings
 /tax/case/00000000-0000-7000-8000-000000000f52
 /tax/2026/add
-/tax/2026/bulk
 /tax/2026/check
 /tax/2026/export
 /tax/2026/print
