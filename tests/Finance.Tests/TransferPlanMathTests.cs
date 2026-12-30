@@ -124,4 +124,82 @@ public class TransferPlanMathTests
         // it came early: one run, on the day it came
         Assert.Equal([D(3, 27)], Outlook([p], [], D(3, 27), booked: [new(Main, D(3, 27), 2000, null, true)], expected: [coming]).Runs.Select(r => r.Day));
     }
+
+    // ---- what the contracts of the account take until the next salary. The salary is 2,480.00 on 28 December, the next one on 28 January.
+
+    private static ExpectedItem Coming(string name, DateOnly day, decimal amount, Guid? id = null, Guid? account = null, string source = ExpectedGenerator.ContractSource, bool late = false) =>
+        new(source, id ?? Guid.NewGuid(), day, -amount, "EUR", account ?? Main, null, name, late);
+
+    private static readonly DateOnly Payday = D(12, 28), NextPay = D(1, 28, 2027);
+
+    private static List<KeptPayment> Kept(IReadOnlyList<ExpectedItem> expected, IReadOnlyList<TransferPaid>? paid = null, IReadOnlySet<Guid>? moving = null) =>
+        TransferPlanMath.Kept(Main, "EUR", Payday, NextPay, D(12, 30), true, expected, paid ?? [], moving ?? new HashSet<Guid>());
+
+    [Fact]
+    public void Salary_less_the_contracts_and_what_stays_on_top_is_what_is_shared_out()
+    {
+        var (order, streaming) = (Guid.NewGuid(), Guid.NewGuid());
+        List<ExpectedItem> expected =
+        [
+            Coming("Miete Beispiel", D(1, 1, 2027), 900), Coming("Strom Beispiel", D(1, 5, 2027), 39.99m),
+            // a yearly one counts in the period it falls in, a planned payment like a contract
+            Coming("Versicherung Beispiel", D(1, 10, 2027), 100), Coming("Geschenk Beispiel", D(1, 15, 2027), 20.01m, source: ExpectedGenerator.PlannedSource),
+            // on the day of the next salary, on another account, into an own account, money coming in, a budget: none of them
+            Coming("Am Gehaltstag", NextPay, 55), Coming("Anderes Konto", D(1, 2, 2027), 77, account: Extra), Coming("Dauerauftrag Sparen", D(1, 2, 2027), 300, order),
+            Coming("Einnahme", D(1, 3, 2027), -10), Coming("Budget", D(1, 3, 2027), 250, source: ExpectedGenerator.BudgetSource),
+        ];
+        // booked the day after the salary: still of this salary, and once
+        List<TransferPaid> paid = [new(Main, D(12, 29), 11.90m, "EUR", streaming, "Streaming Beispiel"), new(Main, D(12, 27), 8, "EUR", streaming, "Vor dem Gehalt"), new(Main, D(12, 29), 300, "EUR", order, "Dauerauftrag Sparen")];
+        var kept = Kept(expected, paid, new HashSet<Guid> { order });
+        Assert.Equal(["Streaming Beispiel", "Miete Beispiel", "Strom Beispiel", "Versicherung Beispiel", "Geschenk Beispiel"], kept.Select(k => k.Name));
+        Assert.Equal(1071.90m, kept.Sum(k => k.Amount));
+        TransferPart[] parts = [Fixed(0, Saving, 300), Rest(1, Shared)];
+        Assert.Equal([300m, 908.10m], TransferPlanMath.Amounts(parts, 200, 2480, salary: true, 1071.90m));
+        Assert.Equal(0m, TransferPlanMath.Short(2480, 200, 1071.90m, [300, 908.10m]));
+        // a percentage stays one of the whole salary
+        Assert.Equal([248m, 960.10m], TransferPlanMath.Amounts([Share(0, Saving, 10), Rest(1, Shared)], 200, 2480, salary: true, 1071.90m));
+    }
+
+    [Fact]
+    public void More_contracts_than_salary_share_out_nothing_and_fixed_amounts_stay()
+    {
+        TransferPart[] parts = [Fixed(0, Saving, 300), Share(1, Extra, 10), Rest(2, Shared)];
+        Assert.Equal([300m, 0m, 0m], TransferPlanMath.Amounts(parts, 200, 1000, salary: true, 1071.90m));
+        Assert.Equal(571.90m, TransferPlanMath.Short(1000, 200, 1071.90m, [300, 0, 0]));
+        // without contracts a plan does what it did
+        Assert.Equal([300m, 100m, 0m], TransferPlanMath.Amounts(parts, 1200, 1000, salary: true));
+    }
+
+    [Fact]
+    public void The_period_ends_with_the_next_salary_and_without_one_after_a_month()
+    {
+        Assert.Equal(NextPay, TransferPlanMath.PeriodEnd(Payday, [new(Payday, 2480), new(NextPay, 2480), new(D(2, 26, 2027), 2480)]));
+        Assert.Equal(NextPay, TransferPlanMath.PeriodEnd(Payday, [new(Payday, 2480)]));
+        // one salary was not booked: the one after it is no next one
+        Assert.Equal(NextPay, TransferPlanMath.PeriodEnd(Payday, [new(D(2, 26, 2027), 2480)]));
+    }
+
+    [Fact]
+    public void A_monthly_plan_keeps_from_the_balance_only_what_still_comes()
+    {
+        var plan = Plan("day", [Rest(0, Saving)], day: 2, keep: 200) with { KeepContracts = true, CreatedOn = D(1, 1) };
+        var data = new TransferData([plan], [], [], [], new Dictionary<string, string>(), Paid: [new(Main, D(12, 29), 11.90m, "EUR", Guid.NewGuid(), "Schon gebucht")]);
+        // the balance of 2 January holds what goes off up to that day
+        List<ExpectedItem> expected = [Coming("Miete Beispiel", D(1, 2, 2027), 900), Coming("Strom Beispiel", D(1, 5, 2027), 40), Coming("Nächster Monat", D(2, 2, 2027), 70), Coming("Überfällig", D(12, 27), 15, late: true)];
+        var run = TransferOutlook.Of(data, expected, (_, _) => 1000, D(12, 30), D(1, 10, 2027)).Runs[^1];
+        Assert.Equal((D(1, 2, 2027), 40m, 760m), (run.Day, run.Contracts!.Value, run.Parts[0].Amount!.Value));
+    }
+
+    [Fact]
+    public void After_a_salary_the_run_leaves_the_contracts_until_the_next_one()
+    {
+        var salary = Guid.NewGuid();
+        var plan = Plan("after_income", [Fixed(0, Saving, 300), Rest(1, Shared)], delay: 2, keep: 200) with { KeepContracts = true, CreatedOn = D(12, 1) };
+        var data = new TransferData([plan], [], [new(Main, Payday, 2480, salary, true)], [new(salary, Main, true, 2480)], new Dictionary<string, string>(), Paid: [new(Main, D(12, 29), 11.90m, "EUR", Guid.NewGuid(), "Streaming Beispiel")]);
+        List<ExpectedItem> expected = [Coming("Miete Beispiel", D(1, 1, 2027), 1060), new(ExpectedGenerator.ContractSource, salary, NextPay, 2480, "EUR", Main, null, "Gehalt", false), Coming("Miete Beispiel", D(2, 1, 2027), 1060)];
+        var runs = TransferOutlook.Of(data, expected, (_, _) => null, D(12, 30), D(1, 31, 2027)).Runs;
+        Assert.Equal([D(12, 30), D(1, 30, 2027)], runs.Select(r => r.Day));
+        Assert.Equal((1071.90m, 908.10m), (runs[0].Contracts!.Value, runs[0].Parts[1].Amount!.Value));
+        Assert.Equal((1060m, 920m), (runs[1].Contracts!.Value, runs[1].Parts[1].Amount!.Value));
+    }
 }

@@ -10,10 +10,10 @@ public sealed record TransferPart(int Sort, Guid To, string Kind, decimal? Amoun
 }
 
 /// <summary>
-/// A planned transfer (ARCHITECTURE 14.17): from which account, when, and where the money goes. <see cref="IncomeContractId"/>: the salary it follows (null: any salary on the account). <see cref="Keep"/> is what stays on the account.
+/// A planned transfer (ARCHITECTURE 14.17): from which account, when, and where the money goes. <see cref="IncomeContractId"/>: the salary it follows (null: any salary on the account). <see cref="Keep"/> is what stays on the account; with <see cref="KeepContracts"/> also what the contracts of that account take until the next salary.
 /// </summary>
 public sealed record TransferPlan(Guid Id, string Name, Guid From, string Currency, string Kind, Guid? IncomeContractId, int DelayDays, int? DayOfMonth, int? Weekday, DateOnly? OnceOn, DateOnly StartsOn, DateOnly? EndsOn,
-    decimal Keep, bool Active, DateOnly CreatedOn, IReadOnlyList<TransferPart> Parts)
+    decimal Keep, bool Active, DateOnly CreatedOn, IReadOnlyList<TransferPart> Parts, bool KeepContracts = false)
 {
     public const string AfterIncome = "after_income", Monthly = "day", Weekly = "weekly", Once = "once";
     public static readonly string[] Kinds = [AfterIncome, Monthly, Weekly, Once];
@@ -23,7 +23,7 @@ public sealed record TransferPlan(Guid Id, string Name, Guid From, string Curren
 public sealed record TransferPartRequest(Guid? To, string? Kind, decimal? Amount = null, decimal? Percent = null);
 
 public sealed record TransferPlanRequest(string? Name, Guid? FromId, string? Kind, Guid? IncomeContractId = null, int? DelayDays = null, int? DayOfMonth = null, int? Weekday = null, DateOnly? OnceOn = null, DateOnly? StartsOn = null,
-    DateOnly? EndsOn = null, decimal? Keep = null, IReadOnlyList<TransferPartRequest>? Parts = null);
+    DateOnly? EndsOn = null, decimal? Keep = null, IReadOnlyList<TransferPartRequest>? Parts = null, bool? KeepContracts = null);
 
 /// <summary>The check of what was sent; every wrong field is named (FORM-02). Whether the accounts are the person's own and of one currency is checked where it is stored.</summary>
 public static class TransferPlanInput
@@ -77,6 +77,6 @@ public static class TransferPlanInput
         if (!v.Ok) return null;
         var salary = kind == TransferPlan.AfterIncome;
         return new(Guid.Empty, name, b.FromId!.Value, "EUR", kind, salary ? b.IncomeContractId : null, salary ? delay : 0, kind == TransferPlan.Monthly ? b.DayOfMonth : null, kind == TransferPlan.Weekly ? b.Weekday : null,
-            kind == TransferPlan.Once ? b.OnceOn : null, kind == TransferPlan.Once ? b.OnceOn!.Value : starts, kind == TransferPlan.Once ? null : b.EndsOn, keep, true, today, parts);
+            kind == TransferPlan.Once ? b.OnceOn : null, kind == TransferPlan.Once ? b.OnceOn!.Value : starts, kind == TransferPlan.Once ? null : b.EndsOn, keep, true, today, parts, b.KeepContracts ?? false);
     }
 }

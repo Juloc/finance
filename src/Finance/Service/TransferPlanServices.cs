@@ -72,8 +72,14 @@ public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, T
 
 /// <summary>
 /// Where the money of a plan that is not stored yet would go: of the last salary (<see cref="Salary"/>, on <see cref="SalaryDay"/>), else of the balance the account has today. <see cref="Stays"/> is what is left on the account.
+/// <see cref="Contracts"/> are the payments until the next salary, whether the plan keeps them (<see cref="Kept"/>) or not; <see cref="Keep"/> is what stays on top.
 /// </summary>
-public sealed record TransferPreview(string Currency, bool Salary, DateOnly? SalaryDay, decimal? Whole, IReadOnlyList<(Guid To, decimal? Amount)> Parts, decimal? Stays);
+public sealed record TransferPreview(string Currency, bool Salary, DateOnly? SalaryDay, decimal? Whole, IReadOnlyList<(Guid To, decimal? Amount)> Parts, decimal? Stays, IReadOnlyList<KeptPayment> Contracts, bool Kept, decimal Keep)
+{
+    public decimal ContractSum => Contracts.Sum(x => x.Amount);
+    /// <summary>What is missing when the contracts, what stays on top and the targets are more than there is.</summary>
+    public decimal Short => Whole is { } w ? TransferPlanMath.Short(w, Keep, Kept ? ContractSum : null, Parts.Select(x => x.Amount)) : 0;
+}
 
 [NoTool("only feeds the form of a page")]
 public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore expected, TimeProvider time) : Service<TransferPlanRequest, TransferPreview>
@@ -94,21 +100,25 @@ public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore 
         var batch = c.Sql.Batch();
         var data = expected.AddTransfers(batch, c.UserId, today, draft.From);
         await batch.RunAsync(c.Ct);
-        var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(62), null, null, null, "day", null), c.Ct);
+        var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(62), null, null, null, "day", null, Payments: true), c.Ct);
         var accounts = plan.All.ToDictionary(a => a.Id);
         if (!accounts.TryGetValue(draft.From, out var from) || draft.Parts.Any(p => !accounts.ContainsKey(p.To))) return Error.NotFound();
         var other = draft.Parts.Where(p => accounts[p.To].Currency != from.Currency).ToDictionary(p => "to" + p.Sort, _ => "transfer.currency");
         if (other.Count > 0) return Error.Invalid("invalid", "Some fields are not valid.") with { Fields = other };
         var salary = draft.Kind == TransferPlan.AfterIncome;
         SalaryDay? pay = null;
+        var own = draft with { Currency = from.Currency };
+        var stored = data();
+        var all = TransferOutlook.Salaries(own, stored, plan.Transfers.Expected, today);
         if (salary)
         {
-            var all = TransferOutlook.Salaries(draft with { Currency = from.Currency }, data(), plan.Transfers.Expected, today);
             pay = all.Where(x => x.Day <= today).OrderByDescending(x => x.Day).FirstOrDefault() ?? all.OrderBy(x => x.Day).FirstOrDefault();
         }
         var whole = salary ? pay?.Amount : plan.Transfers.Balance(draft.From, today);
-        var amounts = TransferPlanMath.Amounts(draft.Parts, draft.Keep, whole, salary);
-        return new TransferPreview(from.Currency, salary, pay?.Day, whole, [.. draft.Parts.Select((p, i) => (p.To, amounts[i]))], whole is { } w && amounts.All(a => a is not null) ? w - amounts.Sum(a => a!.Value) : null);
+        List<KeptPayment> contracts = !salary || pay is not null ? TransferOutlook.Kept(own, stored, plan.Transfers.Expected, all, pay?.Day ?? today, today) : [];
+        var amounts = TransferPlanMath.Amounts(draft.Parts, draft.Keep, whole, salary, draft.KeepContracts ? contracts.Sum(x => x.Amount) : null);
+        return new TransferPreview(from.Currency, salary, pay?.Day, whole, [.. draft.Parts.Select((p, i) => (p.To, amounts[i]))], whole is { } w && amounts.All(a => a is not null) ? w - amounts.Sum(a => a!.Value) : null,
+            contracts, draft.KeepContracts, draft.Keep);
     }
 }
 
