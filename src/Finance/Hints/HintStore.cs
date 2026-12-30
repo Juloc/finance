@@ -9,7 +9,7 @@ namespace Finance.Hints;
 /// What a person did with a hint (ARCHITECTURE 16.4): the dismissals (a key and the day it stops being hidden, at most <see cref="MaxDismissals"/> per person), and the answers, which stand until they are taken back.
 /// Both are written under the person's lock.
 /// </summary>
-public sealed class HintStore(NpgsqlDataSource db, PersonDay days)
+public sealed class HintStore(NpgsqlDataSource db, PersonDay days, TimeProvider time)
 {
     public const int MaxDismissals = 500, HiddenDays = 30;
 
