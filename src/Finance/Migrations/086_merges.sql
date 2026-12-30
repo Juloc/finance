@@ -85,7 +85,7 @@ $$;
 
 -- takes a merge back, the last change first. A column goes back only while it still is what the merge made it, so what was changed since stays; what a bank says of a booking goes back always (the next read says it again).
 create function merge_undo(p_merge uuid, p_user uuid) returns void language plpgsql as $$
-declare j record; pk text[]; found_by text; sets text; k text; changed text[]; left_out text[]; more text[]; broken text; now_mode text; made_mode text; kept uuid; was jsonb; partial jsonb;
+declare j record; pk text[]; pk_of text; found_by text; sets text; k text; changed text[]; left_out text[]; more text[]; broken text; now_mode text; made_mode text; kept uuid; was jsonb; partial jsonb;
   bank constant text[] := array['status', 'booking_day', 'value_day', 'amount', 'currency', 'key', 'counterparty', 'counterparty_norm', 'purpose', 'mcc', 'counter_iban_token', 'counter_iban_last4', 'raw'];
 begin
   select account_id into kept from merges where id = p_merge and user_id = p_user;
@@ -102,13 +102,17 @@ begin
       perform merge_put(j.tbl, was);
       continue;
     end if;
-    select array_agg(a.attname::text) into pk from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey) where i.indrelid = j.tbl::regclass and i.indisprimary;
+    -- the rows of one table come in a row, so its key is read once for all of them
+    if pk_of is distinct from j.tbl then
+      pk_of := j.tbl;
+      select array_agg(a.attname::text) into pk from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey) where i.indrelid = j.tbl::regclass and i.indisprimary;
+      select string_agg(format('t.%I = r.%I', c, c), ' and ') into found_by from unnest(pk) c;
+    end if;
     if pk is null then
       -- without a key the row is found by what it was, in the columns it still has
       select jsonb_object_agg(e.key, e.value) into partial from jsonb_each(j.new) e join pg_attribute a on a.attrelid = j.tbl::regclass and a.attname = e.key and not a.attisdropped;
       found_by := 'to_jsonb(t) @> $1';
     else
-      select string_agg(format('t.%I = r.%I', c, c), ' and ') into found_by from unnest(pk) c;
       partial := j.new;
     end if;
     if j.old is null then
@@ -143,8 +147,9 @@ begin
       end;
     end loop;
   end loop;
-  -- a link whose other side was deleted since is none
+  -- a link whose other side was deleted since is none; only the links the merge touched are looked at, each once
+  with links as materialized (select distinct (e.old ->> 'transfer_id')::uuid as id from merge_journal e where e.merge_id = p_merge and e.user_id = p_user and e.tbl = 'bookings' and e.old ->> 'transfer_id' is not null),
+    lone as materialized (select (array_agg(b.id))[1] as id from bookings b join links l on l.id = b.transfer_id where b.user_id = p_user group by b.transfer_id having count(*) = 1)
   update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
-  where x.user_id = p_user and x.transfer_id in (select (e.old ->> 'transfer_id')::uuid from merge_journal e where e.merge_id = p_merge and e.user_id = p_user and e.tbl = 'bookings' and e.old ->> 'transfer_id' is not null)
-    and not exists (select 1 from bookings o where o.user_id = p_user and o.transfer_id = x.transfer_id and o.id <> x.id);
+  from lone where x.user_id = p_user and x.id = lone.id;
 end $$;
