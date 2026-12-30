@@ -15,32 +15,15 @@ src/Finance/Pages/Accounts/AccountCards.css	#connections .list
 src/Finance/Pages/Accounts/AccountCards.css	#connections .row
 src/Finance/Pages/Accounts/AccountCards.css	#connections li:last-child:nth-child(odd)
 src/Finance/Pages/Accounts/AccountCards.css	#connections, .ak-place .card:has(> .ak-facts), .ak-place :is(.part-accounts, .part-runs) > .card:has(> .list)
-src/Finance/Pages/Accounts/AccountCards.css	.ak-big .ak-top > .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .ak-keys > .btn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button.done .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button.done::before
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button::before
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button:not(.done) .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-card .tick-button:not(.done)::before
 src/Finance/Pages/Accounts/AccountCards.css	.ak-eye > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-ask .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban-key > .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-iban:has(:checked) .ak-iban-hid, .ak-iban:not(:has(:checked)) .ak-iban-all, .ak-iban-key:not(.done) > .ak-iban-done, .ak-iban-key.done > :not(.ak-iban-done), .ak-iban:has(:checked) .ak-eye > .icon:first-of-type, .ak-iban:not(:has(:checked)) .ak-eye > .icon:last-of-type
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .card + .card, .ak-part > .card + .btn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-pen .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule .capsule-item
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place .part-noted > .card
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-accounts, .part-runs) .row
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .list > li > .row
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .avatar
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rm
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rn
-src/Finance/Pages/Accounts/AccountCards.css	.ak-problem .icon
-src/Finance/Pages/Accounts/AccountCards.css	.ak-sign .avatar
-src/Finance/Pages/Accounts/AccountCards.css	.ak-sign .avatar .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-state .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-tools > *, .ak-tools form > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.shell:not(.topbar):has(.ak-place) .shell-head
@@ -50,11 +33,9 @@ src/Finance/Pages/Accounts/AccountCountingPage.css	.cn-line > .check, .cn-no
 src/Finance/Pages/Accounts/CardRates.css	.cr
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-fold > summary > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-fold[open] > summary > .icon, .an-open[open] > summary > .icon:last-child
-src/Finance/Pages/Analysis/AnalysisPage.css	.an-inside .ch-legend
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-line > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-more > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-word > .icon
-src/Finance/Pages/Analysis/AnalysisPage.css	:is(.an-flow, .an-inside) .panel.chart
 src/Finance/Pages/Analysis/FlowPage.css	.fl
 src/Finance/Pages/Analysis/FlowPage.css	.fl-left .fl-row
 src/Finance/Pages/Analysis/FlowPage.css	.fl-row
@@ -81,7 +62,6 @@ src/Finance/Pages/Banks/BankPlacePage.css	.ak-place.ak-bank .ak-title .capsule .
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-amount .money.in
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-days
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-divider::before, .day-list.day-cards .day-divider::after
-src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-head
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-label.today
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-lead.has-mark
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-row
@@ -97,22 +77,17 @@ src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards :is(.day-title, .
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-amount
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-col.dc-w
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-days
-src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-head
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead .avatar.av-row
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead .avatar.av-row .icon
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead.has-mark
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-row
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-sub
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-title
-src/Finance/Pages/Bookings/BookingList.css	.page.search-stays .list-bar
 src/Finance/Pages/Bookings/BookingPage.css	.bp-amount .money
 src/Finance/Pages/Bookings/BookingPage.css	.bp-budget .meter-row
 src/Finance/Pages/Bookings/BookingPage.css	.bp-fact .avatar
 src/Finance/Pages/Bookings/BookingPage.css	.bp-figures .muted
-src/Finance/Pages/Bookings/BookingPage.css	.bp-mark .avatar
 src/Finance/Pages/Bookings/BookingPage.css	.bp-side > .more-link
-src/Finance/Pages/Bookings/BookingPage.css	.bp-sign .avatar
-src/Finance/Pages/Bookings/BookingPage.css	.bp-sign .avatar .icon
 src/Finance/Pages/Bookings/BookingPage.css	.bp-there .ch-legend
 src/Finance/Pages/Bookings/BookingPage.css	.bp-there .panel.chart
 src/Finance/Pages/Bookings/BookingPage.css	.bp-tray .avatar
@@ -123,7 +98,6 @@ src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-line > .capsule
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-months .on
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-panel .bf-months .on
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-quick .chips.swipe, .bf-line .chips.swipe
-src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-row > summary .avatar
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-row > summary .avatar .icon
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	.bf-row > summary > .icon
 src/Finance/Pages/Bookings/BookingsFilterDialog.css	dialog.sheet:has(form.bf) .sheet-foot-start .btn.fold
@@ -184,33 +158,21 @@ src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-parts > summary .icon
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-parts[open] > summary .icon
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-spark .spark.f-b
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-total .fg .number-top > .dot
-src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-who > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-answers .btn
 src/Finance/Pages/Plan/BudgetPages.css	.bg-block > .card
-src/Finance/Pages/Plan/BudgetPages.css	.bg-chart .panel.chart
 src/Finance/Pages/Plan/BudgetPages.css	.bg-mini .spark.f-b
-src/Finance/Pages/Plan/BudgetPages.css	.bg-offer > .avatar
-src/Finance/Pages/Plan/BudgetPages.css	.bg-row > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .list > li > .row
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .money
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray > ul, .bg-tray > .list
-src/Finance/Pages/Plan/BudgetPages.css	.bo-head .ch-legend
-src/Finance/Pages/Plan/BudgetPages.css	.bo-head .panel.chart
 src/Finance/Pages/Plan/BudgetPages.css	.bo-sign .avatar
-src/Finance/Pages/Plan/BudgetPages.css	.bo-sign .avatar .icon
 src/Finance/Pages/Plan/BudgetPages.css	.bo-who > .muted
 src/Finance/Pages/Plan/ContractsPage.css	.vc .card
-src/Finance/Pages/Plan/ContractsPage.css	.vc-pay .avatar
-src/Finance/Pages/Plan/ContractsPage.css	.vc-who .avatar
-src/Finance/Pages/Plan/ContractsPage.css	.vc-who .avatar .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-ended > summary .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-ended[open] > summary .icon
 src/Finance/Pages/Plan/ContractsPage.css	.vt-head .vt-sort .dd-button, .vt-sort .select
 src/Finance/Pages/Plan/ContractsPage.css	.vt-needs > header .btn
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort .dd-button
 src/Finance/Pages/Plan/ContractsPage.css	.vt-sort > .icon
-src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .ch-legend
-src/Finance/Pages/Plan/ContractsPage.css	:is(.vt-year, .vc-price) .panel.chart
 src/Finance/Pages/Plan/ForecastPage.css	.fc-figure .icon
 src/Finance/Pages/Plan/ForecastPage.css	.fc-kind > .switch, .fc-add
 src/Finance/Pages/Plan/ForecastPage.css	.fc-play details .switch

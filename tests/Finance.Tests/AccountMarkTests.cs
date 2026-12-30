@@ -60,7 +60,7 @@ public partial class AccountMarkTests(FinanceApp app) : IClassFixture<FinanceApp
         var html = WebUtility.HtmlDecode(raw);
         Assert.Contains("title=\"Nordbank \"Beispiel\"\"", html);                  // the tooltip of the sign and name
         Assert.Contains("<span class=\"sr-only\">, Nordbank \"Beispiel\"</span>", html);   // and a screen reader
-        Assert.Contains("<span class=\"day-sub-low\"><span class=\"sign-name\"", html);    // a phone says the account in the second line
+        Assert.Matches("<span class=\"day-sub-low\"><span class=\"avatar[^>]*title=\"Nordbank", html);    // a phone says the account in the second line: its sign, then the name as text of the line
         // the list of one account says it at its head, not on each row
         Assert.DoesNotContain("title=\"Zweitkonto\"", await PageAsync(p, $"/accounts/{second}"));
         Assert.DoesNotContain("Haupt", await PageAsync(await NewAsync("fremd"), "/bookings"));

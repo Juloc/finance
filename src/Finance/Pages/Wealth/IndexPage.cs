@@ -99,7 +99,7 @@ internal static class IndexWords
 /// <summary>The head: the difference in words, under it what it is of what was paid in and the fund, and the two figures.</summary>
 internal static class IndexHead
 {
-    private static Avatar Sign() => new("Index") { IconName = Sym.Chart, Cat = 6 };
+    private static Avatar Sign() => new("Index") { IconName = Sym.Chart, Cat = 6, Size = AvatarSize.PageHead };
 
     public static ResultHead Of(in Html h, IndexView view, IndexResult r)
     {

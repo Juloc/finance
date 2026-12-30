@@ -12,10 +12,10 @@ public static class DayEnds
 {
     private static readonly string[] BookedTypes = BalanceStore.BookedTypes;
 
-    /// <summary>Parameters: <c>$1</c> person, <c>$2</c> the one account or null, <c>$3</c> the currency (the account's, or the one the active accounts count in), <c>$4</c> the days, <c>$5</c> the booked types.</summary>
+    /// <summary>Parameters: <c>$1</c> person, <c>$2</c> the accounts looked at or null, <c>$3</c> the currency (the account's, or the one the active accounts count in), <c>$4</c> the days, <c>$5</c> the booked types.</summary>
     private const string Scope =
         $"""
-         scope as (select id, currency from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3))),
+         scope as (select id, currency from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid[] is not null and id = any($2)) or ($2::uuid[] is null and is_active and currency = $3))),
          d as (select unnest($4::date[]) as day),
          fig as (select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency) in (select id, currency from scope)
                    and (b.type = any($5) or not exists (select 1 from balances z where z.user_id = $1 and z.account_id = b.account_id and z.currency = b.currency and z.type = any($5)))),
@@ -37,26 +37,38 @@ public static class DayEnds
     public static async Task<IReadOnlyList<DayBalance>> ReadAsync(SqlScope sql, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days, CancellationToken ct)
     {
         var batch = sql.Batch();
-        var pending = Add(batch, userId, accountId, currency, days);
+        var pending = AddTo(batch, userId, accountId, currency, days);
+        await batch.RunAsync(ct);
+        return pending.Compose(currency);
+    }
+
+    /// <summary>The same for several chosen accounts, or (null) all that are in use.</summary>
+    public static async Task<IReadOnlyList<DayBalance>> ReadAsync(SqlScope sql, Guid userId, Guid[]? accounts, string currency, IReadOnlyList<DateOnly> days, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var pending = Add(batch, userId, accounts, currency, days);
         await batch.RunAsync(ct);
         return pending.Compose(currency);
     }
 
     /// <summary>Adds the statements to a batch of the caller's (the second trip of Buchungen asks for more than the balances); the answer is <see cref="Pending.Compose"/> after the batch ran.</summary>
-    public static Pending AddTo(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days) => Add(batch, userId, accountId, currency, days);
+    public static Pending AddTo(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days) => Add(batch, userId, accountId is { } one ? [one] : null, currency, days);
+
+    /// <summary>The same for a list over several chosen accounts: their balances together.</summary>
+    public static Pending AddTo(SqlBatch batch, Guid userId, Guid[]? accounts, string currency, IReadOnlyList<DateOnly> days) => Add(batch, userId, accounts, currency, days);
 
     /// <summary>Adds the three statements to a batch; <see cref="Compose"/> reads their rows after it ran.</summary>
-    private static Pending Add(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days)
+    private static Pending Add(SqlBatch batch, Guid userId, Guid[]? accounts, string currency, IReadOnlyList<DateOnly> days)
     {
-        object?[] args = [userId, accountId, currency, days.ToArray(), BookedTypes];
+        object?[] args = [userId, accounts, currency, days.ToArray(), BookedTypes];
         return new(
-            batch.Add("select id from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid is not null and id = $2) or ($2::uuid is null and is_active and currency = $3)) and currency = $3", r => r.GetGuid(0), userId, accountId, currency),
+            batch.Add("select id, currency from accounts where user_id = $1 and kind <> 'depot' and (($2::uuid[] is not null and id = any($2)) or ($2::uuid[] is null and is_active and currency = $3))", r => (Id: r.GetGuid(0), Currency: r.GetString(1)), userId, accounts, currency),
             batch.Add(AnchorsSql, r => (Day: r.GetFieldValue<DateOnly>(0), Balance: new Balance(r.GetGuid(1), r.GetGuid(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetString(6), r.GetFieldValue<DateOnly>(7), r.Time(8))), args),
             batch.Add(DailySql, r => (Account: r.GetGuid(0), Day: r.GetFieldValue<DateOnly>(1), Sum: r.GetDecimal(2)), args), days);
     }
 
     public sealed record Pending(
-        SqlBatch.Rows<Guid> Scope, SqlBatch.Rows<(DateOnly Day, Balance Balance)> Anchors, SqlBatch.Rows<(Guid Account, DateOnly Day, decimal Sum)> Daily, IReadOnlyList<DateOnly> Days)
+        SqlBatch.Rows<(Guid Id, string Currency)> Scope, SqlBatch.Rows<(DateOnly Day, Balance Balance)> Anchors, SqlBatch.Rows<(Guid Account, DateOnly Day, decimal Sum)> Daily, IReadOnlyList<DateOnly> Days)
     {
         public IReadOnlyList<DayBalance> Compose(string currency)
         {
@@ -66,8 +78,10 @@ public static class DayEnds
             {
                 decimal? sum = null;
                 var all = Scope.Items.Count > 0;
-                foreach (var account in Scope.Items)
+                foreach (var (account, own) in Scope.Items)
                 {
+                    // a chosen account in another currency is never added: the day is incomplete
+                    if (own != currency) { all = false; continue; }
                     var figure = anchors[day].Where(x => x.Balance.AccountId == account).Select(x => x.Balance).ToArray();
                     if (figure.Length == 0) { all = false; continue; }
                     var anchor = CurrentBalance.Choose(figure, currency).Headline!;

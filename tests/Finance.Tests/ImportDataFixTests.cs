@@ -121,9 +121,9 @@ public class ImportDataFixTests(FinanceApp app) : IClassFixture<FinanceApp>
     [Fact]
     public void The_written_version_is_known_older_ones_are_still_read_and_a_newer_one_is_not()
     {
-        Assert.Equal(11, ExportWriter.Version);
-        for (var version = 1; version <= 11; version++) Assert.True(ExportMigrations.Reads(version), "version " + version);
-        Assert.False(ExportMigrations.Reads(12));
+        Assert.Equal(12, ExportWriter.Version);
+        for (var version = 1; version <= 12; version++) Assert.True(ExportMigrations.Reads(version), "version " + version);
+        Assert.False(ExportMigrations.Reads(13));
         var line = Encoding.UTF8.GetBytes("{\"id\":\"x\"}");
         Assert.Equal("{\"id\":\"x\"}", Encoding.UTF8.GetString(ExportMigrations.Line(line, "accounts", 1)));
         Assert.Equal("{\"id\":\"x\"}", Encoding.UTF8.GetString(ExportMigrations.Line(line, "accounts", 2)));

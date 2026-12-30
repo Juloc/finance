@@ -135,7 +135,7 @@ public sealed class GoalPage(ReadSavingsGoals read, TimeProvider time) : Page
         if (g.PerMonth is { } month) figures.Add(new("goal.month_needed", Amount(PlanText.Num(month)), _view.Courses.GetValueOrDefault(g.Id)?.PerMonth is { } put
             ? new Piece((ref Html h) => h.T("goal.put_now", "amount", PlanText.Money(h, put, g.Currency))) : null));
         IComponent sub = saved >= target ? new T("goal.reached_word") : g.Due is { } due ? new Say("goal.due", ("day", PlanText.Day(due))) : new T("goal.no_day");
-        return new ResultHead(screen.Sign(g), g.Name, sub, [.. figures]);
+        return new ResultHead(screen.Sign(g, size: AvatarSize.PageHead), g.Name, sub, [.. figures]);
     }
 
     private ResultPart Moves(GoalsScreen screen)

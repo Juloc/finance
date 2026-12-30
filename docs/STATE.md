@@ -9,7 +9,7 @@ As of 29 Dec 2026.
 
 ## On `dev`, not yet live
 
-- Base 2.0.1-dev.182.
+- Base 2.0.1-dev.187.
 - On the way to the real app on 29 December: pending rows that end when their payment is booked, planned transfers, budgets with accounts, the reserve, savings tips, a depot beside an index, "Was it worth it?", warnings that name the account.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
@@ -18,7 +18,7 @@ As of 29 Dec 2026.
 
 ## Open
 
-- Questions in words (`feat/ask`): to be finished as a chat with the part base has since 2.0.1-dev.180; waits for the owner's word on its look.
+- Questions in words (`feat/ask`): to be finished as a chat with the part base has since 2.0.1-dev.184; waits for the owner's word on its look.
 - Valuables with a market price: waits for the owner (metals by weight from a price source, watches by hand).
 - The app's own CSS only shrinks (`scripts/own-css.txt`); which parts belong in base is listed outside this repository.
 - Trays drawn by the app's own style sheets (Start, a booking, budgets and goals, contracts, the banks on Konten) can move to the base's `ListVariant.Tray` as well; on a phone they have no tray today, the base's has one.

@@ -274,7 +274,7 @@ public partial class KontenBuchungenPagesTests(FinanceApp app) : IClassFixture<F
         Assert.True(more.Success, "no link to the next accounts");
         var (_, second) = await GetAsync(p, System.Net.WebUtility.HtmlDecode(more.Groups[1].Value));
         Assert.DoesNotContain("data-swap=\"sum\"", second);
-        Assert.Equal(60, Regex.Matches(first + second, @"class=""ak-name""[^>]*>Konto 1\d\d").Select(m => m.Value[^9..]).Distinct().Count());   // every account once
+        Assert.Equal(60, Regex.Matches(first + second, @"class=""colc-name""[^>]*>Konto 1\d\d").Select(m => m.Value[^9..]).Distinct().Count());   // every account once
         // an account's form does not depend on the page of the list it stands on
         var last = await app.Db.ScalarAsync<Guid>("select id from accounts where user_id = $1 and name = 'Konto 159'", None, p.Id);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(p, $"/accounts/{last}/edit")).Status);

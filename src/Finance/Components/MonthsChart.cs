@@ -17,6 +17,12 @@ internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, st
 
     public int Height { get; init; } = 190;
 
+    /// <summary>It stands on a card already (<see cref="Chart.Bare"/>).</summary>
+    public bool Bare { get; init; }
+
+    /// <summary><see cref="Chart.Clipped"/>.</summary>
+    public bool Clipped { get; init; }
+
     public void Write(ref Html h)
     {
         var hidden = amounts?.Hidden == true;
@@ -33,7 +39,7 @@ internal sealed class MonthsChart(string id, IReadOnlyList<MonthFlow> months, st
         }
         new Chart(id, [ChartSeries.Keyed("start.t.spending") with { Cat = 5 }, ChartSeries.Keyed("start.t.left", -1, "ok"), ChartSeries.Keyed("start.flow_more", -1, "danger")], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = Height,
+            Bare = Bare, Clipped = Clipped, Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = Height,
             Targets = Target is { } target ? [ChartTarget.Keyed("start.own.target", Value(target))] : null, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
     }

@@ -87,7 +87,7 @@ public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, Acce
     private ResultHead Head()
     {
         var s = _depot.Summary;
-        return new ResultHead(new Avatar(s.Name) { IconName = Sym.Chart, Cat = s.Institution.Length > 0 ? BankLook.Tone(s.Institution) : 7 }, s.Name, s.Institution.Length > 0 ? new Text(s.Institution) : null,
+        return new ResultHead(new Avatar(s.Name) { IconName = Sym.Chart, Cat = s.Institution.Length > 0 ? BankLook.Tone(s.Institution) : 7, Size = AvatarSize.PageHead }, s.Name, s.Institution.Length > 0 ? new Text(s.Institution) : null,
             new("depot.col.value", new Piece((ref Html h) => h.Text(PlanText.Money(h, PlanText.Num(s.Value.Amount), s.Value.Currency))), new Piece((ref Html h) =>
             {
                 if (!s.Value.Complete) h.T("wealth.without", "what", WealthText.Missing(h.Texts, s.Value.Missing));

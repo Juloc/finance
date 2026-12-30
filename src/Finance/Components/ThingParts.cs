@@ -37,7 +37,7 @@ internal static class ThingParts
             var month = m.Months[i].Month;
             points[i] = new(BudgetPieces.ShortMonth(h, month), [(double)m.Of(m.Months[i])], h.Plain("analysis.month" + month.Month.ToString(CultureInfo.InvariantCulture)) + " " + month.Year.ToString(CultureInfo.InvariantCulture));
         }
-        new Chart("thing-months", [ChartSeries.Keyed(m.Incoming ? "analysis.income" : "start.t.spending") with { Cat = colour }], points) { Kind = ChartKind.Bars, Form = PartForm.B, Height = 190, Format = v => PlanText.Number(german, (decimal)v, "#,##0") }.Write(ref h);
+        new Chart("thing-months", [ChartSeries.Keyed(m.Incoming ? "analysis.income" : "start.t.spending") with { Cat = colour }], points) { Bare = true, Legend = ChartLegend.None, Kind = ChartKind.Bars, Form = PartForm.B, Height = 190, Format = v => PlanText.Number(german, (decimal)v, "#,##0") }.Write(ref h);
         if (m.Missing.Count > 0) new Muted(new Say("wealth.without", ("what", string.Join(", ", m.Missing)))).Write(ref h);
     }))];
 
@@ -46,7 +46,7 @@ internal static class ThingParts
     {
         if (view.Rows.Count == 0) return new ResultPart("place.part.bookings", new Muted("place.none"));
         return new ResultPart("place.part.bookings",
-            new ResultRows(view.Rows.Take(Rows).Select(b => new ResultRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, new BRow(b, null, b.Currency, true))),
+            new ResultRows(view.Rows.Take(Rows).Select(b => new ResultRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b, size: AvatarSize.Tray)), new Piece((ref Html h) => BookingRows.Title(ref h, new BRow(b, null, b.Currency, true))),
                 new Piece((ref Html h) =>
                 {
                     if (b.Day is { } day) h.Text(Days.Near(ref h, day)); else h.T("bookings.no_day");

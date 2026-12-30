@@ -6,6 +6,7 @@ using Finance.Bookings;
 using Finance.Budgets;
 using Finance.Expected;
 using Finance.Goals;
+using Finance.Planned;
 using Finance.Services;
 using Finance.Transfers;
 using Finance.Rates;
@@ -14,8 +15,9 @@ using Finance.Wealth;
 namespace Finance.Forecast;
 
 /// <summary>What the person asks of the forecast: the horizon, the accounts (none means the liquid ones that count in the forecast), the contracts to leave out and the one-off payments (in the report currency): scenarios live in the request, never in the database.</summary>
+/// <param name="Payments">The plan's <see cref="TransferOutlook.Expected"/> reaches past the horizon even when no stored plan keeps the contracts: for a plan that is not stored yet.</param>
 /// <param name="AllLiquid">Every account money can lie on, also those the person took out of the forecast: what "Frei" is worked out from.</param>
-public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency, bool Behaviour = false, bool AllLiquid = false);
+public sealed record ForecastQuery(DateOnly? To, Guid[]? Accounts, Guid[]? Skip, IReadOnlyList<(DateOnly Day, decimal Amount)>? Extra, string? Step, string? Currency, bool Behaviour = false, bool AllLiquid = false, bool Payments = false);
 
 public sealed record StartDto(Guid AccountId, string Amount, string Currency, string Kind);
 /// <summary><see cref="Low"/> and <see cref="High"/> are the band of typical months around <see cref="Plan"/> (equal to it when the behaviour is not counted); <see cref="Fixed"/> is the plan with only contracts and income.</summary>
@@ -41,6 +43,8 @@ public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, 
 {
     /// <summary>Per budget, the accounts its rest goes off and the part of each (<see cref="BudgetShares"/>).</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<BudgetShare>> Shares { get; init; } = new Dictionary<Guid, IReadOnlyList<BudgetShare>>();
+    /// <summary>The expected rows of every account (contracts, planned payments, debits of cards), whichever accounts are looked at.</summary>
+    public IReadOnlyList<ExpectedItem> Expected { get; init; } = [];
     /// <summary>The person's planned transfers with their runs (14.17); their open moves are among <see cref="Moves"/>.</summary>
     public TransferOutlook Transfers { get; init; } = TransferOutlook.Empty;
 }
@@ -218,7 +222,22 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         if (stale > 0) assumptions.Add(new("pending_dropped", null, stale.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         // planned transfers: money that only changes accounts, so over all of them it adds up to nothing. What an account is expected to hold is worked out for every account, whichever are looked at
         var transfers = planned();
-        var outlook = TransferOutlook.Of(transfers, rows.Contracts, Expecting(today, bookedRows.Items, latestRows.Items, all, rows.Contracts, shared?.Coming ?? comingRows!.Items), today, to);
+        // a plan that keeps the contracts counts them until the salary after its last run: the same generator, further than the rows of this forecast may reach
+        var ahead = rows.Contracts;
+        if (q.Payments || transfers.Plans.Any(p => p.KeepContracts))
+        {
+            // a caller that shares the rows has read no contracts: one trip more, only for such a plan
+            var read = contracts;
+            if (read is null)
+            {
+                var third = sql.Batch();
+                read = expected.AddContracts(third, userId, today);
+                await third.RunAsync(ct);
+            }
+            var far = to.AddDays(2 * TransferPlanMath.LongestPeriod);
+            ahead = [.. ExpectedGenerator.Contracts(read.Contracts(), today, far).Concat(PlannedRules.Rows(read.Planned, today, far)).Concat(read.Cards(far)).Where(r => q.Skip?.Contains(r.RefId) != true)];
+        }
+        var outlook = TransferOutlook.Of(transfers, ahead, Expecting(today, bookedRows.Items, latestRows.Items, all, rows.Contracts, shared?.Coming ?? comingRows!.Items), today, to);
         moves.AddRange(outlook.Moves(chosenIds.ToHashSet(), today, to));
         foreach (var (day, amount) in q.Extra ?? [])
             moves.Add(new("extra", Guid.Empty, day, "", amount, currency, false, true, true));
@@ -240,7 +259,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             foreach (var m in behaviour.Missing) if (!assumptions.Any(a => a.Code == "behaviour_rate" && a.Ref == m)) assumptions.Add(new("behaviour_rate", m));
         }
 
-        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Shares = shares, Transfers = outlook };
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Shares = shares, Transfers = outlook, Expected = rows.Contracts };
     }
 
     /// <summary>

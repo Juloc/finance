@@ -51,14 +51,14 @@ internal static class HouseParts
         line.Amount is { } a ? Money(a, currency) : new Text("–"), href);
 
     private static ResultRow Contract(HouseFigures f, HouseLine line, string currency) =>
-        Row(f, line, currency, new Text(line.Name), new Avatar(line.Name) { IconName = Sym.Receipt, Cat = 5 }, "/contracts/" + line.Id.ToString("D"));
+        Row(f, line, currency, new Text(line.Name), new Avatar(line.Name) { IconName = Sym.Receipt, Cat = 5, Size = AvatarSize.Tray }, "/contracts/" + line.Id.ToString("D"));
 
     public static IComponent Costs(AssetRow a, HouseFigures f, HouseData data)
     {
         var currency = a.Currency;
         List<ResultRow> rows = [.. f.Costs.Select(l => Contract(f, l, currency))];
         rows.AddRange(f.Interest.Select(i => Row(f, i.Line, currency, new Piece((ref Html h) => h.T("house.interest_of", "name", i.Name)),
-            new Avatar(i.Name) { IconName = Sym.Debt, Cat = 0 }, Overview(f, i.ContractId, true))));
+            new Avatar(i.Name) { IconName = Sym.Debt, Cat = 0, Size = AvatarSize.Tray }, Overview(f, i.ContractId, true))));
         List<IComponent> body = [];
         if (rows.Count > 0) body.Add(new ResultRows(rows));
         // one contract in a sum has an address for exactly its bookings; several have none

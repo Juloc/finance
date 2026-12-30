@@ -87,4 +87,42 @@ public class LookTests(FinanceApp app) : IClassFixture<FinanceApp>
         request.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["do"] = "count", ["id"] = giro.ToString(), ["_"] = "1" });
         Assert.Equal("/accounts?look=c", (await p.SendRawAsync(request)).Headers.Location?.OriginalString);
     }
+
+    [Fact]
+    public async Task Each_look_of_the_bookings_keeps_itself_and_says_the_money_of_the_accounts_shown()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await NewAsync();
+        foreach (var look in All) await HtmlAsync(p, $"/bookings?look={look}");      // no data: the empty list, not an error
+        var giro = await IdAsync(p.OkAsync(p.Post("/api/accounts", new { name = "Giro mit einem sehr langen Namen Beispiel", kind = "current", institution = "Beispielbank", currency = "EUR" })));
+        await p.OkAsync(p.Post($"/api/accounts/{giro}/balances", new { amount = 250m, currency = "EUR", asOf = Iso(Today) }));
+        await p.BookingAsync(giro, Iso(Today), -12m, "Laden Kopf");
+        for (var i = 0; i < 14; i++)
+        {
+            var more = await p.AccountAsync("Konto " + i);
+            await p.OkAsync(p.Post($"/api/accounts/{more}/balances", new { amount = 100m, currency = "EUR", asOf = Iso(Today) }));
+        }
+        var choose = await HtmlAsync(p, "/looks");
+        foreach (var look in All)
+        {
+            Assert.Contains($"/bookings?look={look}", choose);
+            Assert.Contains($"/details?look={look}", choose);
+            var all = await HtmlAsync(p, $"/bookings?look={look}");
+            foreach (var part in new[] { $"fin-head fin-{look}", "Laden Kopf", $"at=%2Fbookings&look={look}" }) Assert.Contains(part, all);
+            var one = await HtmlAsync(p, $"/accounts/{giro}?look={look}");
+            Assert.Contains("Giro mit einem sehr langen Namen Beispiel", one);
+            Assert.Contains("Reicht bis", one);
+            var details = await HtmlAsync(p, $"/accounts/{giro}/details?look={look}");
+            foreach (var part in new[] { $"fin-head fin-{look}", "Laden Kopf", $"details?part=fetch&look={look}" }) Assert.Contains(part, details);
+        }
+        // A: a key for all and one for each account, each keeping the look
+        var keys = await HtmlAsync(p, "/bookings?look=a");
+        Assert.Contains($"/bookings?accountId={giro}&look=a", keys);
+        Assert.Contains("1.650,00 €", await HtmlAsync(p, "/bookings?look=b"));
+        // C: the month before is the list of that month, and keeps the look
+        var first = new DateOnly(Today.Year, Today.Month, 1).AddMonths(-1);
+        var month = $"/bookings?from={Iso(first)}&to={Iso(first.AddMonths(1).AddDays(-1))}&look=c";
+        Assert.Contains($"href=\"{month}\"", await HtmlAsync(p, "/bookings?look=c"));
+        Assert.DoesNotContain("Laden Kopf", await HtmlAsync(p, month));
+    }
 }

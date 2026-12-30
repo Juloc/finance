@@ -102,7 +102,9 @@ public static class ExportKinds
             U("contract_id", "contracts"), S("note"), S("state"), U("booking_id", "bookings"), S("met_source"), T("met_at"), T("created_at"), T("updated_at")], Id),
         // version 10: how money moves between the person's own accounts (14.17); a target comes back with its plan
         new("transfer_plans", "transfer_plans", [U("id"), S("name"), U("from_account_id", "accounts"), S("currency"), S("kind"), U("income_contract_id", "contracts"), I("delay_days"), I("day_of_month"), I("weekday"), D("once_on"),
-            D("starts_on"), D("ends_on"), M("keep_amount"), B("is_active"), T("deleted_at"), T("created_at"), T("updated_at")], Id),
+            D("starts_on"), D("ends_on"), M("keep_amount"), B("is_active"), T("deleted_at"), T("created_at"), T("updated_at"),
+            // version 12; a plan of an older file keeps no contracts
+            new("keep_contracts", ColType.Bool, Missing: "false")], Id),
         new("transfer_plan_parts", "transfer_plan_parts", [U("plan_id", "transfer_plans"), I("sort"), U("to_account_id", "accounts"), S("currency"), S("kind"), N("amount"), N("percent")], ["plan_id", "sort"], RidesWith: "plan_id"),
         // version 6: what the statements of a credit card say beside their bookings (14.15); the instalment purchases are made from them again
         new("card_statements", "card_statements", [U("id"), U("account_id", "accounts"), D("starts_on"), D("ends_on"), S("currency"), M("owed_before"), M("owed_after"), D("debit_on"), M("debit_amount"), S("debit_last4"), T("read_at")], Id),

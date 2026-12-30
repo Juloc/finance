@@ -4,7 +4,19 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- The head of each day with its balance stays on top while the day passes, directly under the search and its filter chips
+- The page of an account opens at its card; days to come after the next 7 are folded into one row there and on a bank's page
+- "Ohne Konto", "Später" and whether the account is enough are rows like the others, not loose or underlined lines
+- The line until the salary always names the next salary, says what is missing after it, and that a salary is overdue
+- Fixed: the list of an account's page was wider than the screen and cut its amounts; one chosen account's chip says its name
+- The page of an account and of a bank show the same list as Buchungen: to come, noted and booked, with the balance per day
+- What is to come belongs to an account: with accounts filtered you see theirs (of a budget their share); what names no account is counted in one line above
+- An account says whether it is enough until the next salary, on its page and on Buchungen while it is the one filtered
+- Fixed: a list filtered to some accounts showed no or a wrong balance at the day heads; a long account name in a line of a booking is cut with dots
+- A planned transfer can leave on the account what its contracts take until the next salary, plus an amount you want to keep there; only the rest is shared out, and the preview lists the payments. New plans have it on, existing ones stay as they are. The export is version 12
 - The bank's small sign stands before the account's name wherever it is named beside other facts, also in bookings on a phone, contracts, budgets and the loan; a bank without a picture shows its short name ("DKB") in its colour
+- The small bank sign in a line under a title or beside a value (contract page, bank and account pages, a booking or planned payment) is no longer drawn large
+- The account of a booking or planned payment has its bank's sign as its tile, so the name is not cut on a phone; a budget of one account names it beside the sign
 - Konten as a list on a phone: one line a row (name, balance, tick), the whole row opens the account, the bank's sum stands at its head
 - Lines of amounts such as "Zinsen 2.717 € · Tilgung 3.043 €" break after the dot only
 - Wealth: a tick at every account, depot, thing and loan says whether it counts, the sums follow at once; one "+" for a new thing or loan; accounts show their bank's sign
@@ -37,7 +49,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - Arranging Start: a frame follows the pointer in every direction and the card takes its real size inside it; pictures, lists and figures fill the height a card is given; in "Coming up" the days and signs stand in columns
 - Taxes: capital income of a year as it is recorded: dividends, interest, gains and losses of sales and the taxes the bank kept, each leading to what it is made of
 - Analysis has a fifth page, "Own": put together charts of your own as on the own cards of Start, keep them by name, see them large and show one on Start
-- Base 2.0.1-dev.182: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
+- Base 2.0.1-dev.184: a list searches with Enter or the magnifier only; the contracts load a page of their own for every filter, order and search
 - One place to tidy up: Categories and Merchants are for looking things up; bookings without a category, categories that are there twice and frequent payees without a merchant are put in order under "Tidy up"
 - When the key of the bank application cannot be opened (a backup without the server's own key), the app says so and asks for the key file again
 - Lists that were plain white are raised rows in a tray, the base's own part; the app's rows no longer have a look of their own

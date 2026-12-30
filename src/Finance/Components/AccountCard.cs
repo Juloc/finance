@@ -5,19 +5,14 @@ using Finance.Banks;
 
 namespace Finance.Pages;
 
-/// <summary>The white plate with the bank's sign on it (<see cref="BankLook"/>): its short name in its colour. <paramref name="small"/> is the plate of a row, of one width in every row. With a <paramref name="picture"/> (the address of the bank's own picture, <see cref="BankPictures"/>)
-/// the large plate shows it before the sign and the small one shows it alone, with the name for a screen reader.</summary>
+/// <summary>The plate with the bank's sign on it (<see cref="BankLook"/>): its short name in its colour, the base's <see cref="ColorPlate"/>. <paramref name="small"/> is the plate of a row. With a <paramref name="picture"/> (the address of the bank's own
+/// picture, <see cref="BankPictures"/>) the large plate shows it before the sign and the small one shows it alone.</summary>
 public sealed class BankPlate(string name, bool small = false, string? picture = null) : IComponent
 {
     public void Write(ref Html h)
     {
         h.Use(AccountCards.Css);
-        h.Open(Tag.Span); h.Class("ak-plate"u8); if (small) h.Class("small"u8); if (picture is not null) h.Class("pic"u8); h.Class(BankLook.Class(name)); h.Set(Attr.Title, name);
-        if (picture is not null) { h.Open(Tag.Img); h.Set(Attr.Src, picture); h.Set(Attr.Alt, ""); h.Set(Attr.Width, small ? "28" : "26"); h.Set(Attr.Height, small ? "28" : "26"); h.Close(Tag.Img); }
-        h.Open(Tag.Span);
-        if (picture is not null && small) { h.Class("sr-only"u8); h.Text(name); } else h.Text(BankLook.Sign(name));
-        h.Close(Tag.Span);
-        h.Close(Tag.Span);
+        new ColorPlate(BankLook.Sign(name), name) { Class = "ak-plate", Color = BankLook.Class(name), Small = small, Picture = picture }.Write(ref h);
     }
 }
 
@@ -31,12 +26,6 @@ internal static class AccountCards
 
     /// <summary>"128,35 € vorgemerkt", or "+50,00 € vorgemerkt" when more is to come in than to go out.</summary>
     public static string Noted(ref Html h, Standing s) => s.Noted > 0 ? "+" + Sum(ref h, s.Noted, s.Currency) : Sum(ref h, -s.Noted, s.Currency);
-
-    /// <summary>The name of a card's column count on a wide screen: as many as leave no card alone in the last row.</summary>
-    public static int Columns(int n) => n <= 3 || n % 3 == 0 ? 3 : n % 4 != 1 ? 4 : 5;
-
-    /// <summary>The same for a very wide screen (from 2000 px): up to eight accounts stand four beside each other, more of them five or six, whichever makes fewer rows and leaves no card alone in the last one.</summary>
-    public static int ColumnsBig(int n) => n <= 8 ? 4 : new[] { 6, 5 }.OrderBy(c => n % c == 1).ThenBy(c => (n + c - 1) / c).ThenBy(c => (c - n % c) % c).First();
 }
 
 /// <summary>
@@ -50,33 +39,27 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
 
     public void Write(ref Html h)
     {
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class(BankLook.Class(a.Institution, a.Kind)); if (!a.InSum) h.Class("off"u8); h.Set(Swap.PartAttr, PartOf(a.Id));
-        h.Open(Tag.Div); h.Class("ak-top"u8);
+        h.Use(AccountCards.Css);
         var bankName = a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind);
-        new BankPlate(bankName, false, pictures.AddressOf(a.Institution)).Write(ref h);
-        if (write)
-        {
-            h.Open(Tag.Div); h.Class("ak-keys"u8);
-            TickButton.Write(ref h, "/accounts", a.InSum, "accounts.counts", null, [("name", a.Name)], [("do", "count"), ("id", a.Id.ToString())], ["sum", PartOf(a.Id)]);
-            h.Close(Tag.Div);
-        }
-        h.Close(Tag.Div);
-        if (write && a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { } concern && concern.Days < 0) Problem(ref h, bank, concern);
-        h.Open(Tag.A); h.Class("ak-name"u8); h.Set(Attr.Href, AccountLinks.Page(a.Id)); h.Text(a.Name); h.Close(Tag.A);
+        var concern = write && a.Bank is { } bank && BankConcern.Of(bank, h.Context.Now) is { Days: < 0 } broken ? Problem(bank, broken) : null;
         var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
-        h.Open(Tag.B); h.Class("ak-sum"u8);
-        if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
-        else if (stand is null) h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
-        else h.Text(AccountCards.Sum(ref h, stand.Free, stand.Currency));
-        h.Close(Tag.B);
-        h.Open(Tag.Div); h.Class("ak-foot"u8);
         // a depot without a number says what its figure is at the right, where the others have their digits (as the draft has it)
         var worth = a.Depot is not null && a.IbanLast4 is null;
-        h.Open(Tag.Span); if (!worth) Line(ref h, stand); h.Close(Tag.Span);
-        if (a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
-        else if (worth) { h.Open(Tag.Span); h.Class("ak-digits"u8); Line(ref h, stand); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        h.Close(Tag.Section);
+        new ColorCard(a.Name)
+        {
+            Class = "ak-card", Color = BankLook.Class(a.Institution, a.Kind), Off = !a.InSum, SwapPart = PartOf(a.Id), Href = AccountLinks.Page(a.Id),
+            Plate = new BankPlate(bankName, false, pictures.AddressOf(a.Institution)),
+            Keys = write ? new TickButton("/accounts", a.InSum, "accounts.counts") { LabelValues = [("name", a.Name)], Fields = [("do", "count"), ("id", a.Id.ToString())], SwapParts = ["sum", PartOf(a.Id)] } : null,
+            Note = concern,
+            Figure = new Piece((ref Html w) =>
+            {
+                if (a.Depot is { } depot) w.Text(AccountCards.Sum(ref w, depot.Amount, depot.Currency));
+                else if (stand is null) w.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
+                else w.Text(AccountCards.Sum(ref w, stand.Free, stand.Currency));
+            }),
+            Foot = new Piece((ref Html w) => { if (!worth) Line(ref w, stand); }),
+            Tail = a.IbanLast4 is { } last ? new Text("…" + last) : worth ? new Piece((ref Html w) => Line(ref w, stand)) : null,
+        }.Write(ref h);
     }
 
     /// <summary>How the amount comes about, in a few words: the balance and what is noted on it, a card's debt, all of it free, or that the account is left out of the sum.</summary>
@@ -86,7 +69,7 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
         if (a.Kind == "depot") return;
         if (s is null)
         {
-            if (write) { h.Open(Tag.A); h.Class("ak-link"u8); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "/balance"); h.T("accounts.enter_balance"); h.Close(Tag.A); }
+            if (write) { h.Open(Tag.A); h.Set(Attr.Href, "/accounts/" + a.Id.ToString() + "/balance"); h.T("accounts.enter_balance"); h.Close(Tag.A); }
             return;
         }
         if (s.NotedCount > 0 && a.Kind == "credit_card") h.T("accounts.card.debt_noted", "sum", AccountCards.Noted(ref h, s));
@@ -97,7 +80,7 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
     }
 
     /// <summary>What keeps the bank from being read, with the way to put it right: a tap leads there.</summary>
-    private static void Problem(ref Html h, BankNote bank, BankConcern concern)
+    private static ColorNote Problem(BankNote bank, BankConcern concern)
     {
         var (icon, href) = concern.Action switch
         {
@@ -106,9 +89,10 @@ public sealed class AccountCard(AccountDto a, bool write, DateOnly today, BankPi
             "renew" => (Ic.Link, BankLinks.Renew(bank.ConnectionId)),
             _ => (Ic.Alert, BankLinks.Page(bank.ConnectionId)),
         };
-        h.Open(Tag.A); h.Class("ak-problem"u8); if (icon == Ic.Key) h.Class("ak-corner"u8); h.Set(Attr.Href, href); Icon.WriteSmall(ref h, icon); h.Open(Tag.Span);
-        if (bank.State == "tan_needed") h.T("accounts.card.tan"); else if (bank.State == "consent_ended") h.T("accounts.card.apart"); else h.Text(concern.Words(ref h, true));
-        h.Close(Tag.Span); h.Close(Tag.A);
+        return new ColorNote(icon, new Piece((ref Html h) =>
+        {
+            if (bank.State == "tan_needed") h.T("accounts.card.tan"); else if (bank.State == "consent_ended") h.T("accounts.card.apart"); else h.Text(concern.Words(ref h, true));
+        }), href) { Beside = icon == Ic.Key };
     }
 }
 
@@ -188,15 +172,23 @@ internal static class BankState
     public static void Write(ref Html h, Banks.BankConnection? c)
     {
         h.Use(AccountCards.Css);
-        var bad = c is null || c.State != "active" || c.LastOkAt is null;
-        h.Open(Tag.Span); h.Class("ak-state"u8); if (bad) h.Class("bad"u8);
-        Icon.WriteSmall(ref h, bad ? Ic.Alert : Ic.CheckCircle);
-        h.Open(Tag.Span);
+        h.Open(Tag.Span); h.Class("ak-state"u8); if (Bad(c)) h.Class("bad"u8);
+        Icon.WriteSmall(ref h, Sign(c));
+        h.Open(Tag.Span); Words(ref h, c); h.Close(Tag.Span); h.Close(Tag.Span);
+    }
+
+    /// <summary>The same on the coloured card of a bank.</summary>
+    public static ColorState OnCard(Banks.BankConnection c) => new(Sign(c), new Piece((ref Html h) => Words(ref h, c)));
+
+    private static bool Bad(Banks.BankConnection? c) => c is null || c.State != "active" || c.LastOkAt is null;
+    private static string Sign(Banks.BankConnection? c) => Bad(c) ? Ic.Alert : Ic.CheckCircle;
+
+    private static void Words(ref Html h, Banks.BankConnection? c)
+    {
         if (c is null || c.State is "consent_ended" or "removed") h.T("accounts.state.apart");
         else if (c.State == "tan_needed") h.T("banks.state.tan_needed");
         else if (c.State == "failing") h.T("banks.state.failing");
         else if (c.LastOkAt is { } ok) Moments.Write(ref h, ok);
         else h.T("banks.never_read");
-        h.Close(Tag.Span); h.Close(Tag.Span);
     }
 }

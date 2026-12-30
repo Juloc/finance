@@ -166,7 +166,7 @@ public sealed class MerchantPage(ReadMerchant read, ReadThingMonths months, Read
         var here = "/merchants/" + m.Id;
         var icon = m.Icon is { } own && IconSprite.Has(own) ? own : null;
         page.TitleOf(m.Name).Back("/merchants").HeadUnseen();
-        var head = new ResultHead(new Avatar(m.Name) { Image = MerchantLook.Picture(m), IconName = icon, Cat = m.Color ?? (icon is null ? null : 0) }, m.Name,
+        var head = new ResultHead(new Avatar(m.Name) { Image = MerchantLook.Picture(m), IconName = icon, Cat = m.Color ?? (icon is null ? null : 0), Size = AvatarSize.PageHead }, m.Name,
             m.CategoryId is { } category && m.CategoryName is { } name ? new Link("/categories/" + category.ToString("D"), new Text(name)) : new T("category.none"), ThingParts.Figures(_months));
         IComponent[] spellings = [Spellings(here), .. _write ? [new Deferred($"/merchants/{m.Id}/proposals", 120, 120)] : Array.Empty<IComponent>()];
         page.Add(new ResultScreen(head, ThingParts.Course(_months, m.Color ?? 1), [ThingParts.Bookings(_bookings, new BookingsQuery(MerchantId: m.Id), pictures)], spellings));

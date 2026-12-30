@@ -21,6 +21,12 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
     /// <summary>The sign without the name, as high as the line it stands in.</summary>
     public bool Inline { get; init; }
 
+    /// <summary>The sign, then the name as plain text of the line: in a line that is cut at its end the name ends in an ellipsis (a sign with its name as one piece is cut without one).</summary>
+    public bool Flat { get; init; }
+
+    /// <summary>The same mark as <see cref="Flat"/>.</summary>
+    public AccountMark InLine() => new(face, pictures) { Flat = true };
+
     /// <summary>A bank by itself, for the head of its group.</summary>
     public static AccountMark Bank(string bank, BankPictures? pictures) => new(new AccountFace("", bank, "", null), pictures);
 
@@ -48,6 +54,7 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
             new SignName(Sign(ref h, AvatarSize.Inline, null, null), NameOf(face)) { Title = face.Twin || which.Length == 0 ? null : which }.Write(ref h);
             return;
         }
+        if (Flat) { Sign(ref h, AvatarSize.Inline, face.Twin || which.Length == 0 ? null : which, which.Length == 0 ? null : which).Write(ref h); h.Text(" " + NameOf(face)); return; }
         if (Inline) { Sign(ref h, AvatarSize.Inline, full, full).Write(ref h); return; }
         if (Small) { Sign(ref h, AvatarSize.Small, full, null).Write(ref h); return; }
         h.Open(Tag.Span); h.Set(Attr.Title, full);
@@ -55,6 +62,9 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
         Sign(ref h, AvatarSize.Row, which.Length > 0 ? which : null, null).Write(ref h);
         h.Close(Tag.Span);
     }
+
+    /// <summary>The sign as the tile of a fact, the name stands beside it.</summary>
+    public Avatar Tile(ref Html h) => Sign(ref h, AvatarSize.Tray, null, null);
 
     // a bank without a picture: its short name where it has up to three letters, else its first one, in its own colour where the app knows the bank
     private Avatar Sign(ref Html h, AvatarSize size, string? label, string? title)
@@ -76,10 +86,14 @@ public sealed class AccountMarks(IEnumerable<Guid> accounts, IReadOnlyDictionary
 {
     public const int Most = 4;
 
+    /// <summary>One account alone is said by its name too, after a dot: where the line has room for it.</summary>
+    public bool NameOne { get; init; }
+
     public void Write(ref Html h)
     {
         var known = accounts.Where(faces.ContainsKey).Select(id => faces[id]).ToList();
         if (known.Count == 0) return;
+        if (NameOne && known.Count == 1) { h.Text(" · "); new AccountMark(known[0], pictures) { Named = true }.Write(ref h); return; }
         foreach (var face in known.Take(Most)) { h.Text(" "); new AccountMark(face, pictures) { Inline = true }.Write(ref h); }
         if (known.Count > Most) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(" +" + (known.Count - Most).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Span); }
     }
