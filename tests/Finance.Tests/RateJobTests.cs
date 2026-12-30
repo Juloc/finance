@@ -24,7 +24,7 @@ public class RateJobTests(FinanceApp app) : IClassFixture<FinanceApp>
         var clock = new ManualTime(at ?? Start);
         var config = app.Services.GetRequiredService<RatesConfig>();
         var fetcher = new RateFetcher(app.Logos.Http, config, clock, NullLogger<RateFetcher>.Instance);
-        return (new RateService(new RateStore(app.Db), fetcher, config, new RatePace(TimeSpan.Zero), clock, NullLogger<RateService>.Instance), clock);
+        return (new RateService(new RateStore(app.Db), fetcher, config, new RatePace(TimeSpan.Zero), clock, NullLogger<RateService>.Instance, app.Days(clock)), clock);
     }
 
     private async Task ResetAsync()

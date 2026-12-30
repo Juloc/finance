@@ -58,7 +58,7 @@ public static class ExportKinds
     [
         U("id"), U("account_id", "accounts"), S("key"), S("status"), D("booking_day"), D("value_day"), M("amount"), S("currency"), S("counterparty"), S("counterparty_norm"), S("purpose"), S("mcc"),
         S("note"), B("is_ignored"), U("transfer_id"), U("refund_of_id", "bookings", deferred: true), U("category_id", "categories"), S("category_source"), U("merchant_id", "merchants"), B("is_transfer"),
-        S("transfer_source"), U("contract_id", "contracts"), S("contract_source"), O(new("merchant_source", ColType.Text)), O(new("category_by_guest", ColType.Bool, Sql: "case when made_by is not null then true else category_by_guest end")), O(new("shown_day", ColType.Day)), O(new("shown_purpose", ColType.Text)), S("counter_iban_last4"), T("first_seen_at"), T("updated_at"), T("ended_at"), U("ended_by_id", "bookings", deferred: true),
+        S("transfer_source"), U("contract_id", "contracts"), S("contract_source"), O(new("merchant_source", ColType.Text)), O(new("category_by_guest", ColType.Bool, Sql: "(case when made_by is not null then true else category_by_guest end)::text")), O(new("shown_day", ColType.Day)), O(new("shown_purpose", ColType.Text)), S("counter_iban_last4"), T("first_seen_at"), T("updated_at"), T("ended_at"), U("ended_by_id", "bookings", deferred: true),
     ], Id);
 
     /// <summary>The kinds a person owns, in the order a restore needs: a kind comes after every kind its pointers name.</summary>

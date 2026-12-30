@@ -46,6 +46,9 @@ public sealed class FinanceApp : IAsyncLifetime
     /// <summary>Every line the app logged during the test.</summary>
     public LogCapture Logs { get; } = new();
 
+    /// <summary>The clock of days for a part a test builds itself, on the test's clock.</summary>
+    public Finance.PersonDay Days(TimeProvider time) => new(time, Services.GetRequiredService<Zones>());
+
     public static void SkipIfMissing() => Assert.SkipWhen(Admin is null, "FINANCE_TEST_DB is not set (use scripts/test.sh)");
 
     public async ValueTask InitializeAsync()
@@ -57,6 +60,8 @@ public sealed class FinanceApp : IAsyncLifetime
         Db = NpgsqlDataSource.Create(connection);
         _factory = new Factory(connection, Bank, FinTs, Logos, Logs, Clock);
         Routes = new ServiceRoutes(Services);
+        // the installation's zone is this machine's, so a test's own "today" (DateTime.Now) is the app's: the tests of the person's day set a person's zone
+        Services.GetRequiredService<Zones>().Apply(JsonSerializer.Serialize(TimeZoneInfo.Local.Id));
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }

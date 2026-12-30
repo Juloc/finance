@@ -54,6 +54,7 @@ public class PersonDayTests(FinanceApp app) : IClassFixture<FinanceApp>
             var account = await p.AccountAsync("Giro");
             var other = await p.AccountAsync("Extra");
             await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 500m, currency = "EUR", asOf = "2026-12-31" }));
+            await p.BookingAsync(account, "2026-12-31", -10m, "Markt Beispiel");
             await p.OkAsync(p.Post("/api/budgets", new { name = "Essen", amount = 100m, currency = "EUR", period = "monthly", carry = "off" }));
 
             var budget = (await p.OkAsync(p.Get("/api/budgets"))).GetProperty("items")[0];
@@ -81,8 +82,9 @@ public class PersonDayTests(FinanceApp app) : IClassFixture<FinanceApp>
         app.Clock.At = new DateTimeOffset(2025, 12, 31, 23, 30, 0, TimeSpan.Zero);
         var (here, there) = (await PersonAsync(Berlin), await PersonAsync(NewYork));
         static int[] Years(JsonElement e) => [.. e.GetProperty("years").EnumerateArray().Select(y => y.GetInt32())];
-        Assert.Equal([2026, 2025], Years(await here.OkAsync(here.Get("/api/tax/settings"))));
-        Assert.Equal([2025], Years(await there.OkAsync(there.Get("/api/tax/settings"))));
+        var (berlin, newYork) = (Years(await here.OkAsync(here.Get("/api/tax/settings"))), Years(await there.OkAsync(there.Get("/api/tax/settings"))));
+        Assert.Equal(new[] { 2026, 2025 }, berlin);
+        Assert.Equal(new[] { 2025 }, newYork);
     }
 
     [Fact]

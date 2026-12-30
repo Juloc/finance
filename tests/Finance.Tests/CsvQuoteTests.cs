@@ -16,7 +16,7 @@ public class CsvQuoteTests
     {
         var rows = Read(Head + "01.12.2026;Markt Beispiel;Rohr 3\" lang;-10,00\n02.12.2026;Kiosk;b;-20,00\n03.12.2026;Laden;Brett 5\" breit;-30,00\n04.12.2026;Kiosk;d;-40,00\n");
         Assert.Empty(rows.Refused);
-        Assert.Equal([-10m, -20m, -30m, -40m], rows.Candidates.Select(c => c.Amount.Amount));
+        Assert.Equal([-10m, -20m, -30m, -40m], rows.Candidates.Select(c => c.Money.Amount));
         Assert.Equal("Rohr 3\" lang", rows.Candidates[0].Purpose);
     }
 
@@ -55,6 +55,6 @@ public class CsvQuoteTests
     public void An_amount_is_read_with_the_decimals_of_its_currency(string currency, string cell, string expected)
     {
         var rows = Read(Head + $"01.12.2026;Markt;a;{cell}\n", currency);
-        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), Assert.Single(rows.Candidates).Amount.Amount);
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), Assert.Single(rows.Candidates).Money.Amount);
     }
 }

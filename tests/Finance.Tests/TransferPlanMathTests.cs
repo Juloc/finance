@@ -35,7 +35,7 @@ public class TransferPlanMathTests
     {
         Assert.Equal([50.01m, 50m], TransferPlanMath.Amounts([Share(0, Saving, 50), Share(1, Extra, 50)], 0, 100.01m, salary: true));
         // the cent goes to the part that lost the most by cutting
-        Assert.Equal([33.34m, 33.33m, 33.34m], TransferPlanMath.Amounts([Share(0, Saving, 33.33m), Share(1, Extra, 33.33m), Share(2, Shared, 33.34m)], 0, 100.01m, salary: true));
+        Assert.Equal([33.33m, 33.33m, 33.35m], TransferPlanMath.Amounts([Share(0, Saving, 33.33m), Share(1, Extra, 33.33m), Share(2, Shared, 33.34m)], 0, 100.01m, salary: true));
     }
 
     [Fact]

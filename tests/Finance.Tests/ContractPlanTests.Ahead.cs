@@ -25,7 +25,7 @@ public partial class ContractPlanTests
 
     private async Task JobAsync()
     {
-        var store = new ContractStore(app.Services.GetRequiredService<Base.Data.DataSources>(), new AppAuditStore(TimeProvider.System), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance);
+        var store = new ContractStore(app.Services.GetRequiredService<Base.Data.DataSources>(), new AppAuditStore(TimeProvider.System), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<ContractStore>.Instance, app.Days(TimeProvider.System));
         await store.DetectPriceChangesAsync(None);
     }
 

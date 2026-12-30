@@ -13,7 +13,7 @@ public class GuestLearningTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static async Task CategoriseAsync(Person by, Guid booking, Guid category)
     {
         var seen = await by.OkAsync(by.Get($"/api/bookings/{booking}"));
-        await by.OkAsync(by.Put($"/api/bookings/{booking}/category", new { categoryId = category, updatedAt = seen.GetProperty("updatedAt").GetDateTimeOffset() }));
+        await by.OkAsync(by.Put($"/api/bookings/{booking}/category", new { categoryId = category, updatedAt = seen.GetProperty("booking").GetProperty("updatedAt").GetDateTimeOffset() }));
     }
 
     [Fact]
