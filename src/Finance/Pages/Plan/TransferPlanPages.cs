@@ -112,9 +112,17 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
         List<IComponent> flow = [Row(Sign(plan.From), Name(plan.From), new T("transfer.from_row"), null)];
         foreach (var part in plan.Parts) flow.Add(Target(part, next, last, missing));
         var amounts = next?.Parts.Select(p => p.Amount).ToList();
-        decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : plan.Keep > 0 ? plan.Keep : null;
-        if (stays is { } rest)
-            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T(rest < 0 ? "transfer.short_row" : "transfer.stays_row"), null, Money(Math.Abs(rest))));
+        var contracts = next?.Contracts;
+        var held = plan.Keep + (contracts ?? 0);
+        decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : held > 0 ? held : null;
+        if (contracts is { } kept)
+            flow.Add(Row(PartRow.Tile(Ic.Calendar, 0), new T("transfer.for_contracts"), null, Money(kept)));
+        if (stays is >= 0)
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.stays_row"), null, Money(stays)));
+        // after a salary with contracts kept it is also short when they and what stays on top do not fit
+        var missed = contracts is not null && next is { Salary: { } pay } ? TransferPlanMath.Short(pay, plan.Keep, contracts, amounts!) : Math.Max(0, -(stays ?? 0));
+        if (missed > 0)
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.short_row"), null, Money(missed)));
 
         var head = new ListRow(new Lead(plan.Active ? Ic.Repeat : Ic.Pause), new Text(plan.Name), new Piece((ref Html w) => When(ref w, next)), write ? [new RowEnd(Keys())] : []);
         new Card(null, new RowList([head]), PartRow.Rows(flow)).Write(ref h);
@@ -125,6 +133,11 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
     {
         h.Text(TransferWords.When(h, plan, view.Contracts));
         h.Text(" · ");
+        if (plan.KeepContracts)
+        {
+            h.T("transfer.after_contracts");
+            h.Text(" · ");
+        }
         if (!plan.Active) h.T("transfer.is_paused");
         else if (next is null) h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.no_salary" : "transfer.no_run");
         else h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.expected" : "transfer.next", "day", ForecastText.Day(h, next.Day, next.Day.Year != today.Year));

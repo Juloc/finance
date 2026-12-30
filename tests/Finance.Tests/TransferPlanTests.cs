@@ -372,4 +372,92 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         var window = await PageAsync(p, href);
         Assert.Contains("name=\"to0\" value=\"" + short_.ToString("D"), window);
     }
+
+    private async Task<Guid> ContractAsync(Person p, Guid account, string name, decimal amount, string anchor, string direction = "expense", string cycle = "monthly") =>
+        (await p.OkAsync(p.Post("/api/contracts", new { direction, name, amount, currency = "EUR", cycle, interval = 1, anchorOn = anchor, accountId = account }))).GetProperty("id").GetGuid();
+
+    private async Task PaidAsync(Person p, Guid account, Guid contract, int day, decimal amount, string who) =>
+        await p.DoneAsync(p.Put($"/api/bookings/{await p.BookingAsync(account, Day(day), amount, who)}/contract", new { contractId = contract }));
+
+    /// <summary>A salary of 2,480.00 booked three days ago; until the next one 1,071.90 go off the account: one booked already, rent and a yearly one still to come. A standing order to savings and a payment on the next salary's day are not among them.</summary>
+    private async Task<(Person P, Guid Main, Guid Saving, Guid Shared)> SalaryWorldAsync()
+    {
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 3000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        var shared = await AccountAsync(p, "Gemeinschaft Beispiel", 0);
+        await PaidAsync(p, main, await ContractAsync(p, main, "Gehalt Beispiel", 2480, Day(-3), "income"), -3, 2480, "Arbeit Beispiel");
+        await ContractAsync(p, main, "Miete Beispiel", 900, Day(5));
+        await ContractAsync(p, main, "Versicherung Beispiel", 160, Day(8), cycle: "yearly");
+        await PaidAsync(p, main, await ContractAsync(p, main, "Streaming Beispiel", 11.90m, Day(-2)), -2, -11.90m, "Streaming Beispiel");
+        await ContractAsync(p, main, "Am Gehaltstag Beispiel", 55, Today.AddDays(-3).AddMonths(1).ToString("yyyy-MM-dd"));
+        var order = await ContractAsync(p, main, "Dauerauftrag Beispiel", 250, Day(6));
+        var (outgoing, incoming) = (await p.BookingAsync(main, Day(-24), -250m, "Sparen Beispiel"), await p.BookingAsync(saving, Day(-24), 250m, "Sparen Beispiel"));
+        await p.DoneAsync(p.Put($"/api/bookings/{outgoing}/contract", new { contractId = order }));
+        await app.Services.GetRequiredService<TransferService>().LinkAsync(p.Id, outgoing, incoming, "manual");
+        return (p, main, saving, shared);
+    }
+
+    [Fact]
+    public async Task A_plan_leaves_the_contracts_of_the_account_and_what_stays_on_top()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, shared) = await SalaryWorldAsync();
+        var request = new TransferPlanRequest("Verteilen Beispiel", main, "after_income", Keep: 200, Parts: [new(saving, "fixed", 300), new(shared, "rest")], KeepContracts: true);
+        var preview = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request)).Value;
+        Assert.Equal(["Streaming Beispiel", "Miete Beispiel", "Versicherung Beispiel"], preview.Contracts.Select(x => x.Name));
+        Assert.Equal((2480m, 1071.90m, 0m), (preview.Whole!.Value, preview.ContractSum, preview.Short));
+        Assert.Equal([300m, 908.10m], preview.Parts.Select(x => x.Amount!.Value));
+
+        var id = await SaveAsync(p, request);
+        await BackdateAsync(id);
+        var view = await ViewAsync(p);
+        Assert.True(view.Plans.Single().KeepContracts);
+        var run = view.Runs.Single(r => r.Day == Today.AddDays(-3));
+        Assert.Equal((1071.90m, 908.10m), (run.Contracts!.Value, run.Parts[1].Amount!.Value));
+        var card = await PageAsync(p, "/transfers");
+        foreach (var words in new[] { "nach Verträgen", "Für Verträge" }) Assert.Contains(words, card);
+
+        // switched off it shares out as before
+        var off = (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, request with { KeepContracts = false })).Value;
+        Assert.Equal(1980m, off.Parts[1].Amount!.Value);
+    }
+
+    [Fact]
+    public async Task The_window_keeps_the_contracts_in_a_new_plan_and_shows_them()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, shared) = await SalaryWorldAsync();
+        Assert.Matches("name=\"keepContracts\"[^>]*checked", await PageAsync(p, "/transfers/new"));
+        (string, string)[] fields = [("rows", "2"), ("fromId", main.ToString()), ("kind", "after_income"), ("to0", saving.ToString()), ("what0", "fixed"), ("value0", "300"), ("to1", shared.ToString()), ("what1", "rest"), ("keep", "200")];
+        var page = WebUtility.HtmlDecode((await PostAsync(p, "/transfers/new", [.. fields, ("keepContracts", "1"), ("do", "preview")])).Html);
+        foreach (var words in new[] { "Verträge bis zum nächsten Gehalt", "3 Zahlungen", "1.071,90", "908,10", "Bleibt zusätzlich", "Miete Beispiel", "Zusätzlich behalten" }) Assert.Contains(words, page);
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/transfers/new", fields)).Status);
+        var stored = Assert.Single((await ViewAsync(p)).Plans);
+        Assert.False(stored.KeepContracts);
+        Assert.DoesNotMatch("name=\"keepContracts\"[^>]*checked", await PageAsync(p, $"/transfers/{stored.Id}/edit"));
+    }
+
+    [Fact]
+    public async Task The_export_takes_the_switch_along_and_an_older_file_has_it_off()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var main = await AccountAsync(p, "Giro Beispiel", 1000);
+        var saving = await AccountAsync(p, "Tagesgeld Beispiel", 0);
+        await SaveAsync(p, Once(main, saving, 5, 1) with { KeepContracts = true });
+        var file = await app.ExportAsync(p);
+        var parts = ExportKit.Unzip(file);
+        var line = Assert.Single(parts.Lines("data/transfer_plans.ndjson"));
+        Assert.Contains("\"keep_contracts\":true", line);
+        // With() writes the manifest of version 1, and the line has no such field there
+        var old = ExportKit.With(parts, "data/transfer_plans.ndjson", line.Replace(",\"keep_contracts\":true", "", StringComparison.Ordinal) + "\n");
+
+        foreach (var (zip, kept) in new[] { (file, true), (old, false) })
+        {
+            await app.EraseAsync(p.Id);
+            await app.ApplyAsync(p, zip);
+            Assert.Equal(kept, await app.Db.ScalarAsync<bool>("select keep_contracts from transfer_plans where user_id = $1", None, p.Id));
+        }
+    }
 }
