@@ -9,6 +9,15 @@ public sealed record KeptPayment(Guid Ref, string Name, DateOnly Day, decimal Am
 /// <summary>A booked (or still pending) payment of a contract or of a planned payment, out of an account: <see cref="Ref"/> is the contract or the planned payment.</summary>
 public sealed record TransferPaid(Guid Account, DateOnly Day, decimal Amount, string Currency, Guid Ref, string Name);
 
+/// <summary>The debit of a credit card out of the account a plan takes from: named, not kept.</summary>
+public sealed record CardDue(Guid Card, DateOnly Day, decimal Amount, bool About);
+
+/// <summary>What goes off in the period of a run and is not kept for: the debits of cards on this account, and the contracts and planned payments that name no account.</summary>
+public sealed record NotKept(IReadOnlyList<CardDue> Cards, int Loose, decimal LooseSum)
+{
+    public static readonly NotKept Nothing = new([], 0, 0);
+}
+
 /// <summary>One run of a plan: its day, and for a run after a salary the salary it follows.</summary>
 public sealed record TransferDay(DateOnly Day, decimal? Salary = null);
 
@@ -27,17 +36,33 @@ public static class TransferPlanMath
 
     /// <summary>
     /// What leaves <paramref name="account"/> for contracts (loans are among them) and planned payments from <paramref name="from"/> to the day before <paramref name="until"/>: what is expected, and with <paramref name="booked"/> also what was
-    /// paid already, each once (a booked payment is no expected row any more). Without <paramref name="booked"/> the balance holds what was paid and what is late. A contract in <paramref name="moving"/> pays into an account of the person: it is
-    /// no cost, and a target of a plan would count twice.
+    /// paid already, each once (a booked payment is no expected row any more). Without <paramref name="booked"/> the balance holds what was paid and what is late. <paramref name="leftOut"/> says of a contract and an amount that a plan sends it anyway
+    /// (<see cref="Sends"/>): it would count twice.
     /// </summary>
-    public static List<KeptPayment> Kept(Guid account, string currency, DateOnly from, DateOnly until, DateOnly today, bool booked, IEnumerable<Finance.Expected.ExpectedItem> expected, IEnumerable<TransferPaid> paid, IReadOnlySet<Guid> moving)
+    public static List<KeptPayment> Kept(Guid account, string currency, DateOnly from, DateOnly until, DateOnly today, bool booked, IEnumerable<Finance.Expected.ExpectedItem> expected, IEnumerable<TransferPaid> paid, Func<Guid, decimal, bool> leftOut)
     {
         bool In(DateOnly day) => day >= from && day < until;
         var coming = expected.Where(e => e.Source is Finance.Expected.ExpectedGenerator.ContractSource or Finance.Expected.ExpectedGenerator.PlannedSource && e.Amount < 0 && e.AccountId == account && e.Currency == currency
             // a late one still goes off in the period that holds today
-            && !moving.Contains(e.RefId) && (In(e.Day) || booked && e.Late && In(today))).Select(e => new KeptPayment(e.RefId, e.Label, e.Day, -e.Amount));
-        var done = booked ? paid.Where(p => p.Account == account && p.Currency == currency && In(p.Day) && !moving.Contains(p.Ref)).Select(p => new KeptPayment(p.Ref, p.Name, p.Day, p.Amount)) : [];
+            && !leftOut(e.RefId, -e.Amount) && (In(e.Day) || booked && e.Late && In(today))).Select(e => new KeptPayment(e.RefId, e.Label, e.Day, -e.Amount));
+        var done = booked ? paid.Where(p => p.Account == account && p.Currency == currency && In(p.Day) && !leftOut(p.Ref, p.Amount)).Select(p => new KeptPayment(p.Ref, p.Name, p.Day, p.Amount)) : [];
         return [.. done.Concat(coming).OrderBy(k => k.Day).ThenBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(k => k.Ref)];
+    }
+
+    /// <summary>
+    /// Whether a payment of <paramref name="amount"/> into <paramref name="target"/> is sent by a plan: the target is one of <paramref name="plan"/>'s own, or another running plan from the same account has it as a target that this payment fulfils
+    /// (a fixed amount to the cent, a percentage or the rest of any amount). A payment into an own account that no plan covers leaves the account as any other does.
+    /// </summary>
+    public static bool Sends(TransferPlan plan, IEnumerable<TransferPlan> others, Guid target, decimal amount) =>
+        plan.Parts.Any(x => x.To == target) || others.Any(o => o.Id != plan.Id && o.Active && o.From == plan.From && o.Parts.Any(x => x.To == target && (x.Kind != TransferPart.Fixed || x.Amount == amount)));
+
+    /// <summary>What goes off <paramref name="account"/> or names none, from <paramref name="from"/> to the day before <paramref name="until"/>, and is not among what is kept.</summary>
+    public static NotKept Beside(Guid account, string currency, DateOnly from, DateOnly until, IEnumerable<Finance.Expected.ExpectedItem> expected)
+    {
+        var there = expected.Where(e => e.Amount < 0 && e.Currency == currency && e.Day >= from && e.Day < until).ToList();
+        var loose = there.Where(e => e.AccountId is null && e.Source is Finance.Expected.ExpectedGenerator.ContractSource or Finance.Expected.ExpectedGenerator.PlannedSource).ToList();
+        return new([.. there.Where(e => e.Source == Finance.Expected.ExpectedGenerator.CardSource && e.AccountId == account).OrderBy(e => e.Day).Select(e => new CardDue(e.RefId, e.Day, -e.Amount, e.About))],
+            loose.Select(e => e.RefId).Distinct().Count(), -loose.Sum(e => e.Amount));
     }
 
     /// <summary>What is missing when what stays and what is sent are more than there is. <paramref name="contracts"/> null: none are kept, and what stays does not count as missing.</summary>

@@ -19,7 +19,7 @@ public sealed record SalarySource(Guid Contract, Guid? Account, bool Salary, dec
 
 /// <summary>What the planned transfers are worked out from. <see cref="Answers"/>: what the person answered, by the key of a run or of a refused pair.</summary>
 public sealed record TransferData(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferDone> Done, IReadOnlyList<SalaryBooked> Booked, IReadOnlyList<SalarySource> Sources, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<TransferPending>? Pending = null,
-    IReadOnlyList<TransferPaid>? Paid = null, IReadOnlySet<Guid>? Moving = null)
+    IReadOnlyList<TransferPaid>? Paid = null, IReadOnlyDictionary<Guid, Guid>? Moving = null)
 {
     public static readonly TransferData None = new([], [], [], [], new Dictionary<string, string>());
 }
@@ -128,14 +128,29 @@ public sealed class TransferOutlook
     }
 
     /// <summary>
-    /// What a plan keeps for the contracts in the run of <paramref name="day"/>. After a salary (<paramref name="day"/> is the salary's): from that day to the day before the next one, paid or not. Else the balance of that day (or of today, for a
-    /// run that is past) holds what was paid, and what is kept is what still comes after it until the next salary.
+    /// The period of the run of <paramref name="day"/>. After a salary (<paramref name="day"/> is the salary's): from that day to the day before the next one. Else the balance of that day (or of today, for a run that is past) holds what was
+    /// paid, and the period begins the day after.
     /// </summary>
-    public static List<KeptPayment> Kept(TransferPlan p, TransferData data, IReadOnlyList<ExpectedItem> expected, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    private static (DateOnly From, DateOnly Until) Period(TransferPlan p, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
     {
         var salary = p.Kind == TransferPlan.AfterIncome;
         if (!salary && day < today) day = today;
-        return TransferPlanMath.Kept(p.From, p.Currency, salary ? day : day.AddDays(1), TransferPlanMath.PeriodEnd(day, salaries), today, salary, expected, data.Paid ?? [], data.Moving ?? new HashSet<Guid>());
+        return (salary ? day : day.AddDays(1), TransferPlanMath.PeriodEnd(day, salaries));
+    }
+
+    /// <summary>What a plan keeps for the contracts in the run of <paramref name="day"/>: after a salary paid or not, else what still comes.</summary>
+    public static List<KeptPayment> Kept(TransferPlan p, TransferData data, IReadOnlyList<ExpectedItem> expected, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    {
+        var (from, until) = Period(p, salaries, day, today);
+        return TransferPlanMath.Kept(p.From, p.Currency, from, until, today, p.Kind == TransferPlan.AfterIncome, expected, data.Paid ?? [],
+            (contract, amount) => data.Moving is { } moving && moving.TryGetValue(contract, out var target) && TransferPlanMath.Sends(p, data.Plans, target, amount));
+    }
+
+    /// <summary>What goes off in the same period and is not kept for.</summary>
+    public static NotKept Beside(TransferPlan p, IReadOnlyList<ExpectedItem> expected, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    {
+        var (from, until) = Period(p, salaries, day, today);
+        return TransferPlanMath.Beside(p.From, p.Currency, from, until, expected);
     }
 
     /// <summary>

@@ -460,4 +460,63 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
             Assert.Equal(kept, await app.Db.ScalarAsync<bool>("select keep_contracts from transfer_plans where user_id = $1", None, p.Id));
         }
     }
+
+    private async Task<decimal> ContractSumAsync(Person p, Guid from, Guid to) =>
+        (await RunAsync<PreviewTransferPlan, TransferPlanRequest, TransferPreview>(p, new("-", from, "after_income", Parts: [new(to, "rest")], KeepContracts: true))).Value.ContractSum;
+
+    [Fact]
+    public async Task A_standing_order_to_an_own_account_is_kept_unless_a_plan_sends_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, shared) = await SalaryWorldAsync();
+        // savings is no target: the standing order of 250.00 leaves the account like any contract
+        Assert.Equal(1321.90m, await ContractSumAsync(p, main, shared));
+        Assert.Equal(1071.90m, await ContractSumAsync(p, main, saving));
+
+        // paid in this period it counts as before, once
+        var order = await app.Db.ScalarAsync<Guid>("select id from contracts where user_id = $1 and name = 'Dauerauftrag Beispiel'", None, p.Id);
+        var (outgoing, incoming) = (await p.BookingAsync(main, Day(0), -250m, "Sparen Beispiel"), await p.BookingAsync(saving, Day(0), 250m, "Sparen Beispiel"));
+        await app.Services.GetRequiredService<TransferService>().LinkAsync(p.Id, outgoing, incoming, "manual");
+        await p.DoneAsync(p.Put($"/api/bookings/{outgoing}/contract", new { contractId = order }));
+        var paid = await ContractSumAsync(p, main, shared);
+        Assert.Equal(1321.90m, paid);
+        Assert.Equal(1071.90m, await ContractSumAsync(p, main, saving));
+
+        // marked as a transfer with no other side, nobody knows where it goes: kept
+        await app.Db.ExecAsync("update bookings set transfer_id = null where user_id = $1", None, p.Id);
+        Assert.Equal(paid, await ContractSumAsync(p, main, saving));
+    }
+
+    [Fact]
+    public async Task A_payment_does_not_change_the_sum_on_the_day_it_is_booked()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, _, shared) = await SalaryWorldAsync();
+        var gym = await ContractAsync(p, main, "Verein Beispiel", 30, Day(0));
+        var before = await ContractSumAsync(p, main, shared);
+        await PaidAsync(p, main, gym, 0, -30m, "Verein Beispiel");
+        Assert.Equal(before, await ContractSumAsync(p, main, shared));
+        // ended since, it was still paid
+        await app.Db.ExecAsync("update contracts set ends_on = current_date - 1, is_active = false where id = $1", None, gym);
+        Assert.Equal(before, await ContractSumAsync(p, main, shared));
+    }
+
+    [Fact]
+    public async Task The_window_has_the_contracts_when_it_opens()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, main, saving, _) = await SalaryWorldAsync();
+        await ContractAsync(p, main, "Zeitung Beispiel", 20, Day(4));
+        await app.Db.ExecAsync("update contracts set account_id = null where user_id = $1 and name = 'Zeitung Beispiel'", None, p.Id);
+        var id = await SaveAsync(p, new("Verteilen Beispiel", main, "after_income", Parts: [new(saving, "fixed", 300)], KeepContracts: true));
+        var page = await PageAsync(p, $"/transfers/{id}/edit");
+        foreach (var words in new[] { "3 Zahlungen", "1.071,90", "Miete Beispiel", "1 Vertrag ohne Konto", "wird mit der Vorschau neu gerechnet", "TransferPlanForm" }) Assert.Contains(words, page);
+
+        var alone = await PersonAsync();
+        var only = await AccountAsync(alone, "Giro Beispiel", 500);
+        await ContractAsync(alone, only, "Gehalt Beispiel", 2000, Day(2), "income");
+        await ContractAsync(alone, only, "Miete Beispiel", 100, Day(5));
+        var window = await PageAsync(alone, "/transfers/new");
+        foreach (var words in new[] { "1 Zahlung", "100,00" }) Assert.Contains(words, window);
+    }
 }

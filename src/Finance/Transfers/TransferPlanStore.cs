@@ -45,23 +45,27 @@ public static class TransferPlanStore
           and (b.account_id = $3 or exists (select 1 from transfer_plans p where p.user_id = $1 and p.deleted_at is null and (p.kind = 'after_income' or p.keep_contracts) and p.from_account_id = b.account_id))
         """;
 
-    // the payments of contracts and planned payments that left an account of a plan that keeps them (or the one of a plan that is not stored yet); a pending one is paid as far as the person is concerned
+    // the payments of contracts and planned payments that left an account of a plan that keeps them (or the one of a plan that is not stored yet); a pending one is paid as far as the person is concerned. The conditions are those of the
+    // expected rows (running, or ended since; a fixed cost; on this account), so a payment does not change the sum on the day it is booked. One into an own account is here too: what is left out is decided with the plan
     private static readonly string PaidSql =
         $"""
         select b.account_id, coalesce(b.day, $4), -b.amount, b.currency, coalesce(c.id, o.id), coalesce(c.name, o.name)
         from bookings b
-        left join contracts c on c.user_id = b.user_id and c.id = b.contract_id and c.direction = 'expense' and c.is_active and c.counts_as_fixed_cost and {ContractStore.Paid("b")}
-        left join planned_payments o on o.user_id = b.user_id and o.booking_id = b.id and o.direction = 'expense'
-        where b.user_id = $1 and b.status in ('booked', 'pending') and b.ended_at is null and not b.is_ignored and b.amount < 0 and not b.is_transfer and b.transfer_id is null and coalesce(b.day, $4) >= $2
+        left join contracts c on c.user_id = b.user_id and c.id = b.contract_id and c.direction = 'expense' and c.counts_as_fixed_cost and (c.is_active or c.ends_on is not null) and c.account_id = b.account_id and {ContractStore.Paid("b")}
+        left join planned_payments o on o.user_id = b.user_id and o.booking_id = b.id and o.direction = 'expense' and o.account_id = b.account_id
+        where b.user_id = $1 and b.status in ('booked', 'pending') and b.ended_at is null and not b.is_ignored and b.amount < 0 and coalesce(b.day, $4) >= $2
           and (c.id is not null or o.id is not null)
           and (b.account_id = $3 or exists (select 1 from transfer_plans p where p.user_id = $1 and p.deleted_at is null and p.keep_contracts and p.from_account_id = b.account_id))
         """;
 
-    // contracts whose newest payment went to an account of the person
+    // where the newest transfer of a contract went: the other side of it; a payment marked as a transfer with no other side says nothing
     private const string MovingSql =
         """
-        select c.id from contracts c where c.user_id = $1 and c.direction = 'expense'
-          and (select b.is_transfer or b.transfer_id is not null from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.ended_at is null order by b.day desc nulls last, b.id desc limit 1)
+        select c.id, o.account_id
+        from contracts c
+        cross join lateral (select b.id, b.transfer_id from bookings b where b.user_id = c.user_id and b.contract_id = c.id and b.ended_at is null and b.transfer_id is not null order by b.day desc nulls last, b.id desc limit 1) n
+        join bookings o on o.user_id = c.user_id and o.transfer_id = n.transfer_id and o.id <> n.id
+        where c.user_id = $1 and c.direction = 'expense'
         """;
 
     private const string SourcesSql =
@@ -87,12 +91,12 @@ public static class TransferPlanStore
         var sources = batch.Add(SourcesSql, r => new SalarySource(r.GetGuid(0), Ref(r, 1), r.GetBoolean(2), ContractCycle.PerMonth(r.GetDecimal(3), r.GetString(4), r.GetInt32(5))), userId);
         var pending = batch.Add(PendingSql, r => new TransferPending(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4)), userId, today);
         var paid = batch.Add(PaidSql, r => new TransferPaid(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetGuid(4), r.GetString(5)), userId, today.AddDays(-TransferOutlook.ReadBack), alsoFrom, today);
-        var moving = batch.Add(MovingSql, r => r.GetGuid(0), userId);
+        var moving = batch.Add(MovingSql, r => (Contract: r.GetGuid(0), To: r.GetGuid(1)), userId);
         var answers = batch.Add(AnswersSql, r => (Key: r.GetString(0), Answer: r.GetString(1)), userId);
         return () =>
         {
             var of = parts.Items.ToLookup(x => x.Plan, x => x.Part);
-            return new([.. plans.Items.Select(p => p with { Parts = [.. of[p.Id]] })], done.Items, booked.Items, sources.Items, answers.Items.ToDictionary(x => x.Key, x => x.Answer, StringComparer.Ordinal), pending.Items, paid.Items, moving.Items.ToHashSet());
+            return new([.. plans.Items.Select(p => p with { Parts = [.. of[p.Id]] })], done.Items, booked.Items, sources.Items, answers.Items.ToDictionary(x => x.Key, x => x.Answer, StringComparer.Ordinal), pending.Items, paid.Items, moving.Items.GroupBy(x => x.Contract).ToDictionary(g => g.Key, g => g.First().To));
         };
     }
 

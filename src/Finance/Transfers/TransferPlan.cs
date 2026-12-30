@@ -23,7 +23,8 @@ public sealed record TransferPlan(Guid Id, string Name, Guid From, string Curren
 public sealed record TransferPartRequest(Guid? To, string? Kind, decimal? Amount = null, decimal? Percent = null);
 
 public sealed record TransferPlanRequest(string? Name, Guid? FromId, string? Kind, Guid? IncomeContractId = null, int? DelayDays = null, int? DayOfMonth = null, int? Weekday = null, DateOnly? OnceOn = null, DateOnly? StartsOn = null,
-    DateOnly? EndsOn = null, decimal? Keep = null, IReadOnlyList<TransferPartRequest>? Parts = null, bool? KeepContracts = null);
+    DateOnly? EndsOn = null, decimal? Keep = null, IReadOnlyList<TransferPartRequest>? Parts = null, bool? KeepContracts = null,
+    Guid? PlanId = null);
 
 /// <summary>The check of what was sent; every wrong field is named (FORM-02). Whether the accounts are the person's own and of one currency is checked where it is stored.</summary>
 public static class TransferPlanInput
@@ -31,7 +32,8 @@ public static class TransferPlanInput
     public const int MaxName = 80, MaxParts = 6, MaxPlans = 50, MaxDelay = 31;
 
     /// <param name="stored">The plan that is changed: its day of a single transfer may lie in the past.</param>
-    public static TransferPlan? Read(TransferPlanRequest b, DateOnly today, TransferPlan? stored, out Error? error)
+    /// <param name="needsTarget">Whether a target is needed: not where only the account and its contracts are looked at.</param>
+    public static TransferPlan? Read(TransferPlanRequest b, DateOnly today, TransferPlan? stored, out Error? error, bool needsTarget = true)
     {
         var v = new Validator();
         var name = v.Text("name", b.Name, MaxName);
@@ -53,7 +55,7 @@ public static class TransferPlanInput
 
         var parts = new List<TransferPart>();
         var sent = b.Parts ?? [];
-        if (sent.Count == 0) v.Fail("to0", Validator.Required);
+        if (sent.Count == 0 && needsTarget) v.Fail("to0", Validator.Required);
         if (sent.Count > MaxParts) v.Fail("to0", Validator.OutOfRange);
         var (targets, rest, percent) = (new HashSet<Guid>(), false, 0m);
         for (var i = 0; i < Math.Min(sent.Count, MaxParts); i++)

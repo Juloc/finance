@@ -74,7 +74,7 @@ public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, T
 /// Where the money of a plan that is not stored yet would go: of the last salary (<see cref="Salary"/>, on <see cref="SalaryDay"/>), else of the balance the account has today. <see cref="Stays"/> is what is left on the account.
 /// <see cref="Contracts"/> are the payments until the next salary, whether the plan keeps them (<see cref="Kept"/>) or not; <see cref="Keep"/> is what stays on top.
 /// </summary>
-public sealed record TransferPreview(string Currency, bool Salary, DateOnly? SalaryDay, decimal? Whole, IReadOnlyList<(Guid To, decimal? Amount)> Parts, decimal? Stays, IReadOnlyList<KeptPayment> Contracts, bool Kept, decimal Keep)
+public sealed record TransferPreview(string Currency, bool Salary, DateOnly? SalaryDay, decimal? Whole, IReadOnlyList<(Guid To, decimal? Amount)> Parts, decimal? Stays, IReadOnlyList<KeptPayment> Contracts, bool Kept, decimal Keep, NotKept Beside)
 {
     public decimal ContractSum => Contracts.Sum(x => x.Amount);
     /// <summary>What is missing when the contracts, what stays on top and the targets are more than there is.</summary>
@@ -88,7 +88,7 @@ public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore 
 
     protected override Error? Validate(TransferPlanRequest input)
     {
-        TransferPlanInput.Read(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), null, out var error);
+        TransferPlanInput.Read(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), null, out var error, needsTarget: false);
         return error;
     }
 
@@ -96,7 +96,7 @@ public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore 
     {
         var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         // the plan of a single day that has passed can still be looked at
-        var draft = TransferPlanInput.Read(c.In, today, null, out _)!;
+        var draft = TransferPlanInput.Read(c.In, today, null, out _, needsTarget: false)! with { Id = c.In.PlanId ?? Guid.Empty };
         var batch = c.Sql.Batch();
         var data = expected.AddTransfers(batch, c.UserId, today, draft.From);
         await batch.RunAsync(c.Ct);
@@ -116,9 +116,10 @@ public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore 
         }
         var whole = salary ? pay?.Amount : plan.Transfers.Balance(draft.From, today);
         List<KeptPayment> contracts = !salary || pay is not null ? TransferOutlook.Kept(own, stored, plan.Transfers.Expected, all, pay?.Day ?? today, today) : [];
+        var beside = !salary || pay is not null ? TransferOutlook.Beside(own, plan.Transfers.Expected, all, pay?.Day ?? today, today) : NotKept.Nothing;
         var amounts = TransferPlanMath.Amounts(draft.Parts, draft.Keep, whole, salary, draft.KeepContracts ? contracts.Sum(x => x.Amount) : null);
         return new TransferPreview(from.Currency, salary, pay?.Day, whole, [.. draft.Parts.Select((p, i) => (p.To, amounts[i]))], whole is { } w && amounts.All(a => a is not null) ? w - amounts.Sum(a => a!.Value) : null,
-            contracts, draft.KeepContracts, draft.Keep);
+            contracts, draft.KeepContracts, draft.Keep, beside);
     }
 }
 

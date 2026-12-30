@@ -233,7 +233,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
                 await third.RunAsync(ct);
             }
             var far = to.AddDays(2 * TransferPlanMath.LongestPeriod);
-            ahead = [.. ExpectedGenerator.Contracts(read.Contracts(), today, far).Concat(PlannedRules.Rows(read.Planned, today, far)).Where(r => q.Skip?.Contains(r.RefId) != true)];
+            ahead = [.. ExpectedGenerator.Contracts(read.Contracts(), today, far).Concat(PlannedRules.Rows(read.Planned, today, far)).Concat(read.Cards(far)).Where(r => q.Skip?.Contains(r.RefId) != true)];
         }
         var outlook = TransferOutlook.Of(transfers, ahead, Expecting(today, bookedRows.Items, latestRows.Items, all, rows.Contracts, shared?.Coming ?? comingRows!.Items), today, to);
         moves.AddRange(outlook.Moves(chosenIds.ToHashSet(), today, to));
