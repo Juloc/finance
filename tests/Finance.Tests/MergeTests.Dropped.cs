@@ -65,6 +65,37 @@ public partial class MergeTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task The_question_says_which_transfer_rules_stop_applying(int clashing)
+    {
+        FinanceApp.SkipIfMissing();
+        var (link, file) = await TwoAccountsAsync();
+        var (p, bank) = (link.Person, link.AccountId);
+        var other = await p.AccountAsync("Tagesgeld");
+        async Task RuleAsync(Guid account, string payee, Guid? target, int days) => await app.Db.ExecAsync(
+            "insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, target_account_id, updated_at) values (gen_random_uuid(), $1, $2, $3, 'out', $4, now() - make_interval(days => $5))", None, p.Id, account, payee, target, days);
+        // the same target, once named as the account of files and once as the bank's: nothing is lost
+        await RuleAsync(file, "LADEN 1", file, 0);
+        await RuleAsync(bank, "LADEN 1", bank, 1);
+        var clean = Assert.Single((await DoublesAsync(p)).Accounts);
+        Assert.Empty(clean.LostRules);
+        for (var i = 2; i < 2 + clashing; i++)
+        {
+            await RuleAsync(file, "LADEN " + i, other, 0);
+            await RuleAsync(bank, "LADEN " + i, null, 1);
+        }
+        var view = Assert.Single((await DoublesAsync(p)).Accounts);
+        var html = await HtmlAsync(p, $"/tidy/double/accounts/{file}/{bank}");
+        if (clashing == 0) { Assert.DoesNotContain("für Umbuchungen", html); return; }
+        Assert.Equal("merge.changed", (await RunAsync<MergeDoubleAccounts, MergeAccountsInput, Merged>(p, new(file, bank, clean.Fingerprint))).Error?.Code);
+        Assert.Contains(clashing == 1 ? "1 Regel für Umbuchungen gilt danach nicht mehr: Laden 2" : "2 Regeln für Umbuchungen gelten danach nicht mehr", html);
+        Assert.Contains("Laden " + (1 + clashing), html);
+        Assert.Equal(clashing, view.LostRules.Count);
+    }
+
+    [Theory]
     [InlineData("none", "bank")]
     [InlineData("bank", "bank")]
     [InlineData("both", "both")]
@@ -135,5 +166,62 @@ public partial class MergeTests
         Assert.Equal(2, keys.Count);
         Assert.Contains("balance:" + bank.ToString("N"), keys);
         Assert.Contains(keys, k => k == Finance.Hints.SamePayment.Key(third, keep) || k == Finance.Hints.SamePayment.Key(keep, third));
+    }
+
+    [Fact]
+    public async Task The_sealed_plan_of_a_dry_run_is_not_in_the_journal()
+    {
+        FinanceApp.SkipIfMissing();
+        var (link, file) = await TwoAccountsAsync();
+        var p = link.Person;
+        await app.Db.ExecAsync("insert into import_runs (id, user_id, account_id, format, file_name, file_sha256, plan, plan_digest, state, counts, created_at) values (gen_random_uuid(), $1, $2, 'csv', 'beispiel.csv', '\\x01', '\\x02', '\\x03', 'previewed', '{}', now())", None, p.Id, file);
+        await MergeTwoAsync(p, file, link.AccountId);
+        Assert.Equal((1L, 0L), (await app.Db.ScalarAsync<long>("select count(*) from merge_journal where user_id = $1 and tbl = 'import_runs'", None, p.Id),
+            await app.Db.ScalarAsync<long>("select count(*) from merge_journal where user_id = $1 and (jsonb_exists(old, 'plan') or jsonb_exists(new, 'plan'))", None, p.Id)));
+    }
+
+    [Fact]
+    public async Task A_share_lowered_since_comes_back_no_higher_although_both_accounts_were_shared()
+    {
+        FinanceApp.SkipIfMissing();
+        var (link, file) = await TwoAccountsAsync();
+        var (p, bank) = (link.Person, link.AccountId);
+        var guest = await PersonAsync();
+        await app.ShareAsync(p, file, guest, "editor");
+        await app.ShareAsync(p, bank, guest, "editor");
+        var view = Assert.Single((await DoublesAsync(p)).Accounts);
+        var done = await RunAsync<MergeDoubleAccounts, MergeAccountsInput, Merged>(p, new(file, bank, view.Fingerprint));
+        Assert.True(done.Ok, done.Error?.Code);
+        await app.Db.ExecAsync("update account_shares set mode = 'viewer' where account_id = $1", None, bank);
+        await UndoneAsync(p, done.Value.Id);
+        Assert.Equal(["viewer", "viewer"], await app.Db.QueryAsync("select mode from account_shares where person_id = $1", r => r.GetString(0), None, guest.Id));
+    }
+
+    [Fact]
+    public async Task Answers_about_a_planned_transfer_and_a_contract_that_go_move_to_the_ones_that_stay_and_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var (link, file) = await TwoAccountsAsync();
+        var (p, bank) = (link.Person, link.AccountId);
+        var other = await p.AccountAsync("Tagesgeld");
+        var plans = new List<Guid>();
+        foreach (var account in new[] { file, bank })
+        {
+            plans.Add(Guid.CreateVersion7());
+            await app.Db.ExecAsync("insert into transfer_plans (id, user_id, name, from_account_id, currency, kind, day_of_month, starts_on, created_at, updated_at) values ($1, $2, 'Sparen', $3, 'EUR', 'day', 1, current_date, now(), now())", None, plans[^1], p.Id, account);
+            await app.Db.ExecAsync("insert into transfer_plan_parts (user_id, plan_id, sort, to_account_id, currency, kind, amount) values ($1, $2, 0, $3, 'EUR', 'fixed', 100)", None, p.Id, plans[^1], other);
+        }
+        var (goes, stays) = (await ContractAsync(p, file), await ContractAsync(p, bank));
+        string Run(Guid plan) => $"transfer:{plan:N}:2026-11-01:{other:N}";
+        string Put(Guid contract) => $"contract:{contract:N}:2026-11-01:missing";
+        await app.Db.ExecAsync("insert into hint_answers (user_id, key, answer, answered_at) values ($1, $2, 'done', now())", None, p.Id, Run(plans[0]));
+        await app.Db.ExecAsync("insert into hint_dismissals (user_id, key, until) values ($1, $2, current_date + 20)", None, p.Id, Put(goes));
+        var view = Assert.Single((await DoublesAsync(p)).Accounts);
+        var done = await RunAsync<MergeDoubleAccounts, MergeAccountsInput, Merged>(p, new(file, bank, view.Fingerprint));
+        Assert.True(done.Ok, done.Error?.Code);
+        async Task<string?> KeysAsync() => await app.Db.ScalarAsync<string?>("select (select string_agg(key, ',') from hint_answers where user_id = $1) || ';' || (select string_agg(key, ',') from hint_dismissals where user_id = $1)", None, p.Id);
+        Assert.Equal(Run(plans[1]) + ";" + Put(stays), await KeysAsync());
+        await UndoneAsync(p, done.Value.Id);
+        Assert.Equal(Run(plans[0]) + ";" + Put(goes), await KeysAsync());
     }
 }

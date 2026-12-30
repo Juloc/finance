@@ -29,6 +29,8 @@ declare before jsonb; after jsonb;
 begin
   if tg_op <> 'INSERT' then before := to_jsonb(old); end if;
   if tg_op <> 'DELETE' then after := to_jsonb(new); end if;
+  -- the sealed plan of a dry run is not kept: a merge never changes it, and when the person's access ends it must be gone (AUTH-14)
+  if tg_table_name = 'import_runs' then before := before - 'plan' - 'plan_digest'; after := after - 'plan' - 'plan_digest'; end if;
   if before is distinct from after then
     insert into merge_journal (merge_id, user_id, tbl, old, new)
       select m.id, m.user_id, tg_table_name, before, after from merges m where m.id = nullif(current_setting('finance.merge', true), '')::uuid;
@@ -85,7 +87,7 @@ $$;
 
 -- takes a merge back, the last change first, one stretch of the journal at a call (from the newest down, so that no statement runs long). A column goes back only while it still is what the merge made it, so what was changed since stays; what a bank says of a booking goes back always (the next read says it again).
 create function merge_undo(p_merge uuid, p_user uuid, p_after bigint, p_upto bigint) returns void language plpgsql as $$
-declare j record; pk text[]; pk_of text; found_by text; sets text; k text; changed text[]; left_out text[]; more text[]; broken text; now_mode text; made_mode text; kept uuid; was jsonb; partial jsonb;
+declare j record; pk text[]; pk_of text; found_by text; sets text; k text; changed text[]; left_out text[]; more text[]; broken text; now_mode text; kept uuid; was jsonb; partial jsonb;
   bank constant text[] := array['status', 'booking_day', 'value_day', 'amount', 'currency', 'key', 'counterparty', 'counterparty_norm', 'purpose', 'mcc', 'counter_iban_token', 'counter_iban_last4', 'raw'];
 begin
   select account_id into kept from merges where id = p_merge and user_id = p_user;
@@ -96,8 +98,7 @@ begin
       if j.tbl = 'account_shares' then
         select s.mode into now_mode from account_shares s where s.account_id = kept and s.person_id = (was ->> 'person_id')::uuid;
         if now_mode is null then continue; end if;
-        select e.new ->> 'mode' into made_mode from merge_journal e where e.merge_id = p_merge and e.user_id = p_user and e.tbl = 'account_shares' and e.old is null and e.new ->> 'person_id' = was ->> 'person_id';
-        if made_mode is distinct from null and made_mode is distinct from now_mode then was := jsonb_set(was, '{mode}', to_jsonb(now_mode)); end if;
+        if now_mode = 'viewer' then was := jsonb_set(was, '{mode}', to_jsonb(now_mode)); end if;
       end if;
       perform merge_put(j.tbl, was);
       continue;

@@ -310,6 +310,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         {
             await tx.ExecAsync("update bookings set contract_id = $3 where user_id = $1 and contract_id = $2", ct, userId, goes, stays);
             await tx.ExecAsync("delete from contracts where user_id = $1 and id = $2", ct, userId, goes);
+            await MoveAnswersAsync(tx, userId, new Dictionary<Guid, Guid> { [goes] = stays }, ct);     // a reminder put away
         }
     }
 
@@ -340,12 +341,15 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
             from transfer_plans p where p.user_id = $1 and p.deleted_at is null and p.id = any($2)
             """, r => (Id: r.GetGuid(0), Says: r.GetString(1)), ct, userId, plans.Files.Concat(plans.Banks).ToArray())).ToDictionary(p => p.Id, p => p.Says);
         var free = plans.Banks.Where(said.ContainsKey).ToList();
-        var goes = new List<Guid>();
+        var gone = new Dictionary<Guid, Guid>();
         foreach (var file in plans.Files.Where(said.ContainsKey))
-            if (free.FindIndex(b => said[b] == said[file]) is var at and >= 0) { goes.Add(file); free.RemoveAt(at); }
-        if (goes.Count == 0) return;
-        await tx.ExecAsync("delete from transfer_plan_parts where user_id = $1 and plan_id = any($2)", ct, userId, goes.ToArray());
-        await tx.ExecAsync("delete from transfer_plans where user_id = $1 and id = any($2)", ct, userId, goes.ToArray());
+            if (free.FindIndex(b => said[b] == said[file]) is var at and >= 0) { gone[file] = free[at]; free.RemoveAt(at); }
+        if (gone.Count == 0) return;
+        // what was answered about a run of the plan that goes is answered about the one that stays
+        await MoveAnswersAsync(tx, userId, gone, ct);
+        var goes = gone.Keys.ToArray();
+        await tx.ExecAsync("delete from transfer_plan_parts where user_id = $1 and plan_id = any($2)", ct, userId, goes);
+        await tx.ExecAsync("delete from transfer_plans where user_id = $1 and id = any($2)", ct, userId, goes);
     }
 
     /// <summary>Every stored setting that names the account that goes (start cards, own charts, the choices of "Frei" and the reserve, the accounts a budget had before) names the one that stays, each once.</summary>

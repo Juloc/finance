@@ -140,8 +140,9 @@ public partial class MergeTests
         await app.Db.ExecAsync("delete from bank_profiles where user_id = $1", None, p.Id);
         var giro = await app.WorldAsync(p, tag);
         var guest = await PersonAsync();
-        await app.ShareAsync(p, file, guest, "editor");
-        await app.ShareAsync(p, bank, guest, "viewer");
+        // the file's the lesser one: the way back gives no share more than the merged account has then
+        await app.ShareAsync(p, file, guest, "viewer");
+        await app.ShareAsync(p, bank, guest, "editor");
         Task Sql(string sql) => app.Db.ExecAsync(sql, None, p.Id, file, bank, giro);
         // what the world keeps by hand on its accounts, and the bank's copy of every booking it made
         await Sql("update bookings set key = 'file:' || id where user_id = $1 and key like 'manual:%' and $2::uuid <> $3 and $4::uuid is not null");

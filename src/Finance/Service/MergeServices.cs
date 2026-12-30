@@ -30,6 +30,8 @@ public sealed record DoubleAccountsView(Guid File, Guid Bank, string FileName, s
 {
     /// <summary>Every booking that is only in the file is older than the bank's first.</summary>
     public bool OnlyOlder { get; init; }
+    /// <summary>The payee of every taught transfer rule that the merge takes away because the other account's newer one says another target.</summary>
+    public IReadOnlyList<string> LostRules { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore] public AccountFace? FileFace { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public AccountFace? BankFace { get; init; }
 }
@@ -53,6 +55,17 @@ internal static class MergeReads
         await batch.RunAsync(ct);
         return faces.Faces;
     }
+
+    // the older of two rules of one payee and direction, where they say different targets once the two accounts are one (MergeStore deletes the older)
+    private static async Task<List<string>> LostRulesAsync(ISqlRead db, Guid userId, Guid file, Guid bank, CancellationToken ct) =>
+        await db.QueryAsync(
+            """
+            select coalesce((select b.counterparty from bookings b where b.user_id = $1 and b.account_id in ($2, $3) and b.counterparty_norm = r.counterparty_norm order by b.day desc, b.id limit 1), r.counterparty_norm)
+            from transfer_rules r join transfer_rules o on o.user_id = $1 and o.account_id in ($2, $3) and o.account_id <> r.account_id and o.counterparty_norm = r.counterparty_norm and o.direction = r.direction
+            where r.user_id = $1 and r.account_id in ($2, $3) and (r.updated_at, r.account_id = $2) < (o.updated_at, o.account_id = $2)
+              and (case when r.target_account_id = $2 then $3 else r.target_account_id end) is distinct from (case when o.target_account_id = $2 then $3 else o.target_account_id end)
+            order by r.counterparty_norm, r.direction
+            """, r => r.GetString(0), ct, userId, file, bank);
 
     private sealed record Spent(Guid Id, Guid Account, string Currency, decimal Amount, bool Lines, bool Ignored, bool Counts, TransferRow Transfer);
 
@@ -154,15 +167,16 @@ internal static class MergeReads
         var with = await db.QueryAsync("select s.account_id, s.person_id, s.mode from account_shares s join accounts x on x.id = s.account_id where x.user_id = $1 and x.id = any($2) order by 1, 2",
             r => new { Account = r.GetGuid(0), Person = r.GetGuid(1), Mode = r.GetString(2) }, ct, userId, ids);
         var shares = with.Select(s => s.Person).Distinct().Count();
+        var lost = await LostRulesAsync(db, userId, ask.File, ask.Bank, ct);
         var names = new { File = two.File.Name, Bank = two.Bank.Name };
-        var print = Print(new { names, two.File.Bookings, Other = two.Bank.Bookings, Pairs = two.Pairs.Select(p => new { F = p.File.Id, B = p.Bank.Id, p.Clear, X = p.File.UpdatedAt, Y = p.Bank.UpdatedAt }), now, after, spentNow, spentAfter, with });
+        var print = Print(new { names, two.File.Bookings, Other = two.Bank.Bookings, Pairs = two.Pairs.Select(p => new { F = p.File.Id, B = p.Bank.Id, p.Clear, X = p.File.UpdatedAt, Y = p.Bank.UpdatedAt }), now, after, spentNow, spentAfter, with, lost });
         var paired = two.Pairs.Select(p => p.File.Id).ToArray();
         var older = two.Bank.First is { } begins && (await db.QueryAsync("select count(*) from bookings where user_id = $1 and account_id = $2 and status = 'booked' and not id = any($3) and day >= $4",
             r => r.GetInt64(0), ct, userId, ask.File, paired, begins))[0] == 0;
         var faces = await FacesAsync(db, userId, ct);
         return (new(ask.File, ask.Bank, names.File, names.Bank, two.File.Currency, two.File.Bookings, two.Bank.Bookings, joined.Count, two.Pairs.Count - joined.Count, two.File.Bookings - two.Pairs.Count, now, after, spentNow, spentAfter, shares, print)
         {
-            OnlyOlder = older, FileFace = faces.GetValueOrDefault(ask.File), BankFace = faces.GetValueOrDefault(ask.Bank),
+            OnlyOlder = older, LostRules = lost, FileFace = faces.GetValueOrDefault(ask.File), BankFace = faces.GetValueOrDefault(ask.Bank),
         }, two);
     }
 }

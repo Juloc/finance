@@ -217,6 +217,10 @@ public sealed class DoubleAccountsPage(ReadDoubleAccounts read, MergeDoubleAccou
         if (v.OnlyFile > 0) { h.Open(Tag.P); h.Plural(v.OnlyOlder ? "merge.older" : "merge.more", v.OnlyFile); h.Close(Tag.P); }
         if (v.Kept > 0) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("merge.kept", v.Kept); h.Close(Tag.P); }
         if (v.Shares > 0) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("merge.shares", v.Shares); h.Close(Tag.P); }
+        if (v.LostRules.Count == 1) { h.Open(Tag.P); h.T("merge.rule_lost", "name", v.LostRules[0]); h.Close(Tag.P); }
+        else if (v.LostRules.Count > 1)
+            new FoldCard("merge.rule_lost", new Text(string.Join(", ", v.LostRules.Distinct(StringComparer.CurrentCultureIgnoreCase))))
+                { Quiet = true, TitleText = h.Plain("merge.rules_lost").Replace("{n}", v.LostRules.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) }.Write(ref h);
     });
 
     private static void Line(ref Html h, string key, string now, string after)
