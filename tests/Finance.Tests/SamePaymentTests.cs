@@ -35,6 +35,33 @@ public class SamePaymentTests
         Assert.Equal(1, Count(Manual() with { CounterpartyNorm = "A", PurposeNorm = "rechnung12345" }, Bank() with { CounterpartyNorm = "B", PurposeNorm = "rechnung12345" }));      // the purpose says it
     }
 
+    private static PaymentRow Other(int day) => Bank(day) with { Counterparty = "BUCHLADEN", CounterpartyNorm = "BUCHLADEN" };
+
+    [Fact]
+    public void A_booking_of_files_only_and_one_of_the_bank_only_are_asked_about_whatever_the_names_say()
+    {
+        Assert.Equal(1, Count(File("r1", 3), Other(4)));
+        Assert.Equal(1, Count(File("r1", 3), Other(7)));
+        Assert.Equal(1, Count(File("r1", 7), Other(3)));
+        Assert.Equal(0, Count(File("r1", 3), Other(8)));
+        // one that a file and the bank both listed stands for its payment already
+        Assert.Equal(0, Count(Row("er:x", 4, "BUCHLADEN", "bank:", "file:r2"), File("r1")));
+        Assert.Equal(0, Count(Manual(), Other(4)));
+    }
+
+    [Fact]
+    public void There_are_no_more_questions_than_unmatched_bookings_on_the_smaller_side_and_a_no_stays()
+    {
+        var (first, second, bank) = (File("r1", 3), File("r1", 5), Other(6));
+        var asked = Assert.Single(SamePayment.Pairs([first, second, bank], Nothing, Today));
+        Assert.Equal((second.Id, bank.Id), (asked.Older.Id, asked.Younger.Id));      // the nearest day first
+        Assert.Equal(2, Count(File("r1", 3), File("r1", 3), File("r1", 3), Other(4), Other(5)));
+        // alike names are taken before others of the same distance
+        var (alike, named) = (Bank(4), File("r1", 3));
+        Assert.Equal(alike.Id, Assert.Single(SamePayment.Pairs([Other(4), alike, named], Nothing, Today)).Older.Id);
+        Assert.Empty(SamePayment.Pairs([first, bank], new HashSet<string> { SamePayment.Key(first.Id, bank.Id) }, Today));
+    }
+
     [Fact]
     public void Two_rows_of_one_bank_or_one_file_or_two_by_hand_are_never_asked_about()
     {

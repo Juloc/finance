@@ -247,19 +247,19 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
 
     // ---- the way back
 
-    /// <summary>A booking of the bank that stands beside the file's again, made from the row as it was (<c>to_jsonb(b) - 'day'</c>). The one statement here that makes a booking.</summary>
+    /// <summary>A booking of the bank that stands beside the file's again, made from the row as it was (<c>to_jsonb(b) - 'day'</c>), without anything of the person's: that went back with the file's.</summary>
     private async Task<Guid> CopyAsync(SqlTx tx, Guid userId, Guid accountId, string row, CancellationToken ct)
     {
         var id = Ids.New();
-        await tx.ExecAsync(
-            """
-            insert into bookings (id, user_id, account_id, status, booking_day, value_day, amount, currency, key, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, counter_iban_last4, raw, first_seen_at, updated_at)
-            select $3, $1, $4, status, booking_day, value_day, amount, currency, key, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, counter_iban_last4, raw, $5, $5 from jsonb_populate_record(null::bookings, $2::text::jsonb)
-            """, ct, userId, row, id, accountId, time.GetUtcNow());
+        var copy = (JsonObject)JsonNode.Parse(row)!;
+        var now = time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var own in new[] { "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "merchant_source", "transfer_source", "contract_id", "contract_source", "shown_day", "shown_purpose", "made_by", "ended_at", "ended_by_id" })
+            copy[own] = null;
+        (copy["id"], copy["account_id"], copy["note"], copy["is_ignored"], copy["is_transfer"], copy["first_seen_at"], copy["updated_at"]) = (id, accountId, "", false, false, now, now);
+        var (conn, transaction) = tx.Borrowed;
+        if (!await Finance.Bookings.BookingWriter.PutBackAsync(conn, transaction, userId, copy.ToJsonString(), ct)) throw new InvalidOperationException("the bank's booking could not be made again");
         return id;
     }
-
-    private sealed record Version(Guid Id, string Key, bool ChangedByMerge, string Row);
 
     /// <summary>
     /// Takes a merge back: both bookings or both accounts as they were. What was changed since stays; what the bank brought since stays on the bank's account, and a payment the bank has said something new of keeps saying it.
