@@ -136,7 +136,7 @@ public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingSt
         if (!who.Ok) return who.Error!;
         if (learn && !who.Value.IsOwner) return Access.NotAllowed;                           // "Immer so zuordnen" makes a rule, and a rule is the owner's
         if (NeedsVersion(who.Value, expected) is { } needed) return needed;
-        var done = await Foreign(() => categories.SetInAsync(db, who.Value.OwnerId, bookingId, categoryId, learn, expected, ct, activeOnly: !who.Value.IsOwner));
+        var done = await Foreign(() => categories.SetInAsync(db, who.Value.OwnerId, bookingId, categoryId, learn, expected, ct, activeOnly: !who.Value.IsOwner, byGuest: !who.Value.IsOwner));
         if (!done.Ok) return done.Error!;
         await AuditAsync(db, me, who.Value, bookingId, "category", ct);
         return new Written<SetOutcome>(who.Value, done.Value);

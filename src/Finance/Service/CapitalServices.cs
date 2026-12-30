@@ -19,7 +19,7 @@ public sealed record CapitalView(int Year, IReadOnlyList<int> Years, bool HasDep
 
 /// <summary>What the person's capital earned in a year as it is recorded (dividends, interest, sales, taxes kept), from their own depots and accounts only. Part of Steuern: "not found, tax.disabled" while the assistant is off.</summary>
 [NoTool("figures for the pages of a tax year; the tools read the trades and the bookings they are made of")]
-public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Service<CapitalQuery, CapitalView>
+public sealed class ReadCapitalIncome(RateStore rates, PersonDay days) : Service<CapitalQuery, CapitalView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -56,7 +56,7 @@ public sealed class ReadCapitalIncome(RateStore rates, TimeProvider time) : Serv
         var currencies = trades.Items.Select(t => t.Currency).Concat(bookings.Items.Select(b => b.Currency));
         var oldest = trades.Items.Select(t => t.Day).Append(new DateOnly(year, 1, 1)).Min();
         var book = await rates.LoadAsync(c.Sql, currencies, oldest < last ? oldest : last, last, c.Ct);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         return new CapitalView(year, TaxInput.Settings(TaxSettings.Default, today).Years, accounts.Items.Any(a => a.Kind == "depot"), CapitalIncome.Of(year, trades.Items, bookings.Items, book, shown.Items),
             accounts.Items.ToDictionary(a => a.Id, a => a.Name), securities.Items.ToDictionary(s => s.Id, s => SecurityName.Readable(s.Name))) { Faces = faces.Faces };
     }

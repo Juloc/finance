@@ -10,7 +10,7 @@ namespace Finance.Depot;
 /// The securities of a person and their prices (ARCHITECTURE 15.1, 15.4). A security is the person's (identified by ISIN, else WKN only); <c>security_prices</c> is per person on purpose: a shared cache of ISINs
 /// would say that somebody holds them. Every statement names the owner (DATA-03). A security that a trade or a snapshot names cannot be deleted from under it.
 /// </summary>
-public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
+public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, PersonDay days)
 {
     public const int MaxSecurities = 2000, MaxManualPrices = 20_000;
     private const string Columns = "id, isin, wkn, name, price_symbol, symbol_checked_on, price_error";
@@ -108,7 +108,7 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time)
 
     public Task SetOutcomeAsync(Guid userId, Guid id, string? symbol, string? error, CancellationToken ct) =>
         db.ExecAsync("update securities set price_symbol = coalesce($3, price_symbol), symbol_checked_on = case when $3::text is not null then $5 else symbol_checked_on end, price_error = $4 where user_id = $1 and id = $2",
-            ct, userId, id, symbol, error, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+            ct, userId, id, symbol, error, days.Today);
 
     // ---- prices
 

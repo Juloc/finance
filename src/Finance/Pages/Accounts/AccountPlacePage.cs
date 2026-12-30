@@ -16,7 +16,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14, Kb = 110, Ms = 200)]    // the list of Buchungen as on its own page, and the line until the salary; a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings bookings, ReadAccountReach reach, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings bookings, ReadAccountReach reach, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, PersonDay days, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
@@ -34,7 +34,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
         _part = c.Query("part") is { } p && Parts.Contains(p) ? p : "bookings";
-        _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        _today = days.Today;
         var result = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -202,7 +202,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
         if (bank is not null)
         {
             facts.Add(new PlaceFact("place.by_itself", new T(bank.State is "tan_needed" ? "place.auto.tan" : bank.State == "consent_ended" ? "place.auto.apart" : _view.AutoSync ? "place.auto.on" : "place.auto.off")));
-            if (bank.ValidUntil is { } end) facts.Add(new PlaceFact("place.valid_until", new Piece((ref Html h) => h.Text(Days.Long(h, DateOnly.FromDateTime(end.UtcDateTime))))));
+            if (bank.ValidUntil is { } end) facts.Add(new PlaceFact("place.valid_until", new Piece((ref Html h) => h.Text(Days.Long(h, PersonDay.DayOf(end, h.Context.Zone))))));
         }
         facts.Add(new PlaceFact("place.last_file", new Piece((ref Html h) => { if (_view.File is { } f) { h.Text(f.Name); h.Text(" · "); Moments.Write(ref h, f.At); } else h.T("place.no_file"); })));
         List<IComponent> body = [new Card(null, new FactRows(facts)) { Flush = true }];

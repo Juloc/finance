@@ -36,13 +36,13 @@ public abstract class ForecastDialogPage : Page
 
 /// <summary>A span of one's own: from a day of the past to a day to come.</summary>
 [Page("/forecast/choose/span", FinanzenHost.Perm.Read)]
-public sealed class ForecastSpanPage(TimeProvider time, ForecastService forecast) : ForecastDialogPage
+public sealed class ForecastSpanPage(ForecastService forecast, PersonDay days) : ForecastDialogPage
 {
     private DateOnly _today;
 
     public override ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         if (!Begin(c)) return ValueTask.CompletedTask;
         var (from, to) = (PlanText.ReadDay(c.Query("from")), PlanText.ReadDay(c.Query("to")));
         var errors = new Dictionary<string, string>();
@@ -88,13 +88,13 @@ public sealed class ForecastAccountsPage(ReadForecastChoices read, Finance.Banks
 
 /// <summary>"Einmalige Zahlung": something that is seen coming, on a day, going out unless it is marked as coming in; in the report currency.</summary>
 [Page("/forecast/choose/once", FinanzenHost.Perm.Read)]
-public sealed class ForecastOncePage(TimeProvider time, ForecastService forecast) : ForecastDialogPage
+public sealed class ForecastOncePage(ForecastService forecast, PersonDay days) : ForecastDialogPage
 {
     private DateOnly _today;
 
     public override ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         if (!Begin(c)) return ValueTask.CompletedTask;
         var day = PlanText.ReadDay(c.Query("day"));
         var amount = FormAmount.Read(c.Query("amount"), "EUR", out var wrong);

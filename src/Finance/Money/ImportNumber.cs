@@ -34,6 +34,9 @@ public static class ImportNumber
         Decimal
     }
 
+    /// <summary>How an amount of money in this currency is read: with three decimals (KWD) "1,500" is one and a half, otherwise fifteen hundred. A field of the app and a cell of a CSV follow the same rule.</summary>
+    public static ThreeDigitTail TailFor(string currency) => Money.Digits(currency.Trim().ToUpperInvariant()) == 3 ? ThreeDigitTail.Decimal : ThreeDigitTail.Grouping;
+
     /// <summary>The number, or a <see cref="FormatException"/> that names the original text (also for blank text).</summary>
     public static decimal Parse(string? value, ThreeDigitTail tail)
     {

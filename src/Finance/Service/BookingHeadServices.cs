@@ -17,13 +17,13 @@ public sealed record BookingHeadView(IReadOnlyList<HeadAccount> Accounts, string
 
 /// <summary>The head of the list in its looks (this branch only): the same balances as the heads of the days, and the month's bookings summed (transfers and ignored rows are not money that came or went).</summary>
 [NoTool("feeds the head of a page")]
-public sealed class ReadBookingHead(TimeProvider time) : Service<BookingHeadQuery, BookingHeadView>
+public sealed class ReadBookingHead(PersonDay days) : Service<BookingHeadQuery, BookingHeadView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<BookingHeadView>> Run(Call<BookingHeadQuery> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var (chosen, first) = (c.In.Accounts, c.In.Month);
         var batch = c.Sql.Batch();
         var accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 and is_active order by name, id", AccountStore.Read, c.UserId);

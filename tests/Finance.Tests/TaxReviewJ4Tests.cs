@@ -385,7 +385,7 @@ public class TaxReviewJ4Tests(FinanceApp app) : IClassFixture<FinanceApp>
         var account = await p.AccountAsync("Giro");
         await p.BookingAsync(account, "2026-03-04", -30m, "Hilfswerk Beispiel");
         var store = app.Services.GetRequiredService<TaxStore>();
-        var service = new TaxService(store, app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), new Base.Core.ManualTime(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero)), NullLogger<TaxService>.Instance);
+        var service = new TaxService(store, app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), NullLogger<TaxService>.Instance, app.Days(new Base.Core.ManualTime(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero))));
 
         await using (var hold = await store.TryHoldAsync(p.Id, None))
         {

@@ -16,7 +16,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures, SaveSettings save) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures, SaveSettings save, PersonDay days) : Page
 {
     private BankPictures Pictures => pictures;
     private AccountsView _view = new([], [], []);
@@ -29,7 +29,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        _today = days.Today;
         _later = c.Query("after") is { Length: > 0 };
         _look = Looks.Of(c);
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
@@ -87,7 +87,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         if (_write)
             // read every bank, add a bank or an account, which account counts where, read a file
             page.Add(new ActionBar(null, null, [.. FetchAll().Count > 0 ? new IComponent[] { new Button("accounts.fetch_all", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "fetch-all" } } : [],
-                new LinkButton("/accounts/add", "accounts.add", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton("/accounts/add", "accounts.add_new", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
                 new LinkButton(AccountCountingPage.Href, "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders },
                 new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }

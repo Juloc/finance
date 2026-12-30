@@ -14,13 +14,13 @@ public sealed record TidyDouble(SamePaymentView Pair, string Account, IReadOnlyL
 
 /// <summary>"Doppelte": every pair of bookings that may be one payment, the newest first. Three trips.</summary>
 [NoTool("feeds the page; a tool reads one pair with ReadSamePayment")]
-public sealed class ReadTidyDoubles(TimeProvider time) : Service<None, IReadOnlyList<TidyDouble>>
+public sealed class ReadTidyDoubles(PersonDay days) : Service<None, IReadOnlyList<TidyDouble>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<IReadOnlyList<TidyDouble>>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var batch = c.Sql.Batch();
         var rows = SamePaymentStore.Add(batch, c.UserId, today);
         var answers = batch.Add($"select key from hint_answers where user_id = $1 and key like '{SamePayment.Prefix}%'", r => r.GetString(0), c.UserId);

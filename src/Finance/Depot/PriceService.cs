@@ -10,7 +10,7 @@ namespace Finance.Depot;
 /// apart. A failure is a code kept on the security (never an exception text) and does not stop the next; the job as a whole fails only when everything it tried was unreachable, so the runner backs off. Nothing is
 /// guessed: a security that could not be fetched stays priced with the newest price there is, for the days the book allows.
 /// </summary>
-public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace pace, SecurityStore securities, DepotStore depot, AccountStore accounts, TimeProvider time, ILogger<PriceService> log)
+public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace pace, SecurityStore securities, DepotStore depot, AccountStore accounts, TimeProvider time, ILogger<PriceService> log, PersonDay days)
 {
     public const int PerTick = 50, FirstFetchDays = 400, OverlapDays = 5, RecentTradeDays = 30, PerMinute = 6, AtOnce = 2;
     /// <summary>The oldest day the feed reads (<see cref="PriceFeed.ParseChart"/>).</summary>
@@ -22,7 +22,7 @@ public sealed class PriceService(PriceFeed feed, PriceConfig config, PricePace p
     private Guid _after;        // the last person a tick reached (in memory: a restart begins at the first, which is fair enough for a job that runs every 12 hours)
     private readonly Dictionary<Guid, Queue<DateTimeOffset>> _recent = [];
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <summary>
     /// Every person with a security, <b>starting after the one the last tick reached</b> so a budget of <see cref="PerTick"/> shared by all can never starve the same people at the end of a fixed order. A person who

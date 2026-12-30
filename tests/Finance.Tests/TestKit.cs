@@ -41,8 +41,13 @@ public sealed class FinanceApp : IAsyncLifetime
     public FakeFinTsBank FinTs { get; } = new();
     /// <summary>The other side of "Logo holen": no call to a website ever leaves the machine.</summary>
     public FakeLogoSite Logos { get; } = new();
+    /// <summary>The app's clock: the system's, until a test sets it.</summary>
+    public SetClock Clock { get; } = new();
     /// <summary>Every line the app logged during the test.</summary>
     public LogCapture Logs { get; } = new();
+
+    /// <summary>The clock of days for a part a test builds itself, on the test's clock.</summary>
+    public Finance.PersonDay Days(TimeProvider time) => new(time, Services.GetRequiredService<Zones>());
 
     public static void SkipIfMissing() => Assert.SkipWhen(Admin is null, "FINANCE_TEST_DB is not set (use scripts/test.sh)");
 
@@ -53,8 +58,10 @@ public sealed class FinanceApp : IAsyncLifetime
         // small, short-lived pools: many test classes side by side must not use up the connections of the test database
         var connection = new NpgsqlConnectionStringBuilder(Admin) { SearchPath = _schema, MaxPoolSize = 20, ConnectionIdleLifetime = 15 }.ConnectionString;
         Db = NpgsqlDataSource.Create(connection);
-        _factory = new Factory(connection, Bank, FinTs, Logos, Logs);
+        _factory = new Factory(connection, Bank, FinTs, Logos, Logs, Clock);
         Routes = new ServiceRoutes(Services);
+        // the installation's zone is this machine's, so a test's own "today" (DateTime.Now) is the app's: the tests of the person's day set a person's zone
+        Services.GetRequiredService<Zones>().Apply(JsonSerializer.Serialize(TimeZoneInfo.Local.Id));
         Anna = await FirstPersonAsync("anna");
         Ben = await SecondPersonAsync("ben", Anna.Cookie.Split('=')[0]);
     }
@@ -130,7 +137,7 @@ public sealed class FinanceApp : IAsyncLifetime
 
     private HttpClient Client() => _factory!.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false, BaseAddress = new Uri(Origin) });
 
-    private sealed class Factory(string connection, FakeBank bank, FakeFinTsBank fints, FakeLogoSite logos, LogCapture logs) : WebApplicationFactory<Program>
+    private sealed class Factory(string connection, FakeBank bank, FakeFinTsBank fints, FakeLogoSite logos, LogCapture logs, TimeProvider clock) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -147,6 +154,7 @@ public sealed class FinanceApp : IAsyncLifetime
                 services.AddSingleton(new Finance.Banks.EnableBanking.EbPace(TimeProvider.System, TimeSpan.Zero));
                 services.AddSingleton<Finance.Banks.FinTs.IFinTsTransport>(fints);
                 services.AddSingleton(logos.Http);
+                services.AddSingleton<TimeProvider>(clock);
                 // the pause of a second between two requests of the rates job is its own test; here the job does not wait
                 services.AddSingleton(new Finance.Rates.RatePace(TimeSpan.Zero));
                 services.AddSingleton(new Finance.Depot.PricePace(TimeSpan.Zero));
@@ -237,4 +245,11 @@ public sealed class Person(HttpClient http, Guid id, string cookie, Func<string,
     /// <summary>A booking by hand on one of the person's manual accounts. Its id.</summary>
     public async Task<Guid> BookingAsync(Guid accountId, string day, decimal amount, string counterparty = "Bäckerei Beispiel") =>
         (await OkAsync(Post("/api/bookings", new { accountId, day, amount, currency = "EUR", counterparty }))).GetProperty("id").GetGuid();
+}
+
+/// <summary>The system's clock, or the moment a test set: only what the time is, waiting stays real.</summary>
+public sealed class SetClock : TimeProvider
+{
+    public DateTimeOffset? At { get; set; }
+    public override DateTimeOffset GetUtcNow() => At ?? base.GetUtcNow();
 }

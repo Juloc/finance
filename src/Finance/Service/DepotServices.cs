@@ -78,7 +78,7 @@ public sealed class ReadTrade : Service<TradeRef, TradeDto>
 
 /// <summary>A trade the person says happened. A security is named by its id or by an ISIN (a new one is made); a sale that would take a position below zero on any day is refused with <c>depot.oversell</c>. The id of the new trade.</summary>
 [Tool]
-public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeAdd, Guid>
+public sealed class AddTrade(DepotStore depot, SecurityStore securities, PersonDay days) : Service<TradeAdd, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -87,7 +87,7 @@ public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimePro
         var w = new TxDb(c.Tx);
         // the account first: another person's is "not found" before any field is judged
         if ((await c.Tx.QueryAsync("select kind from accounts where user_id = $1 and id = $2", r => r.GetString(0), c.Ct, c.UserId, c.In.AccountId)).FirstOrDefault() != "depot") return Error.NotFound();
-        var parts = TradeInput.Read(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var failure);
+        var parts = TradeInput.Read(c.In.Fields, days.Today, out var failure);
         if (parts is null) return failure!;
         var fields = parts.Fields;
         if (parts.NeedsSecurity)
@@ -103,7 +103,7 @@ public sealed class AddTrade(DepotStore depot, SecurityStore securities, TimePro
 
 /// <summary>Changes a trade. A trade made from a booking stays a buy.</summary>
 [Tool]
-public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, TimeProvider time) : Service<TradeUpdate, None>
+public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, PersonDay days) : Service<TradeUpdate, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -113,7 +113,7 @@ public sealed class UpdateTrade(DepotStore depot, SecurityStore securities, Time
         var existing = (await c.Tx.QueryAsync("select account_id, source from depot_trades where user_id = $1 and id = $2", r => (r.GetGuid(0), r.GetString(1)), c.Ct, c.UserId, c.In.Id)).Cast<(Guid, string)?>().FirstOrDefault();
         if (existing is not { } found || found.Item1 != c.In.AccountId) return Error.NotFound();
         if (found.Item2 == "booking" && c.In.Fields.Type != "buy") return Error.Invalid("depot.booking_trade", "A trade made from a booking stays a buy.");
-        var parts = TradeInput.Read(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var failure);
+        var parts = TradeInput.Read(c.In.Fields, days.Today, out var failure);
         if (parts is null) return failure!;
         var fields = parts.Fields;
         if (parts.NeedsSecurity)
@@ -192,14 +192,14 @@ public sealed class DismissProposals(DepotStore depot) : Service<ProposalsDismis
 /// <summary>How a depot did over a span (a year back to today when left out): the time-weighted and the money-weighted return as fractions, or the reason there is none. Never a percentage from half the data.</summary>
 // stopgap (move to base 1.0): see ReadProposals
 [Tool]
-public sealed class ReadPerformance(DepotService depots, AccountStore accounts, TimeProvider time) : StoreRead<PerformanceQuery, PerformanceDto>
+public sealed class ReadPerformance(DepotService depots, AccountStore accounts, PersonDay days) : StoreRead<PerformanceQuery, PerformanceDto>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<PerformanceDto>> Run(Call<PerformanceQuery> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.Id, c.Ct) is not { Kind: "depot" }) return Error.NotFound();
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var (end, begin) = (c.In.To ?? today, c.In.From ?? (c.In.To ?? today).AddYears(-1));
         var v = new Validator();
         PlanDates.CheckPast(v, "from", begin, today);
@@ -262,7 +262,7 @@ public sealed class DeleteSecurity(SecurityStore securities) : Service<ById, Non
 
 /// <summary>A price the person types for a security on a day (one per day: a new one replaces it). The day is a day that has been.</summary>
 [Tool]
-public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time) : Service<PriceChange, None>
+public sealed class AddSecurityPrice(SecurityStore securities, PersonDay days) : Service<PriceChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -273,7 +273,7 @@ public sealed class AddSecurityPrice(SecurityStore securities, TimeProvider time
         var b = c.In.Fields;
         var v = new Validator();
         if (b.Day is not { } day) v.Fail("day", Validator.Required);
-        else PlanDates.CheckPast(v, "day", day, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        else PlanDates.CheckPast(v, "day", day, days.Today);
         if (b.Price is not (> 0m and < 1_000_000_000m) || !TradeInput.Plain(b.Price.Value, 6)) v.Fail("price", Validator.OutOfRange);
         var currency = MoneyJson.Currency(v, b.Currency);
         if (v.Error is { } error) return error;
@@ -312,7 +312,7 @@ public sealed record DepotCards(DateOnly Today, string Window, IReadOnlyList<Dep
 /// <summary>Everything the page of a depot shows, in one call (decision 7: a heavy page computes it for the request and shows it at once): each depot with its positions, proposals, the newest 50 trades and the performance over the window.</summary>
 // stopgap (move to base 1.0): see ReadDepots
 [NoTool("feeds the page; the tools read the depots, their trades, proposals and performance one by one")]
-public sealed class ReadDepotCards(DepotService depots, DepotStore store, SecurityStore securities, TimeProvider time) : StoreRead<DepotCardsQuery, DepotCards>
+public sealed class ReadDepotCards(DepotService depots, DepotStore store, SecurityStore securities, PersonDay days) : StoreRead<DepotCardsQuery, DepotCards>
 {
     public static readonly string[] Windows = ["1m", "3m", "ytd", "1y", "all"];
     public const int Newest = 50;
@@ -329,7 +329,7 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
     protected override async ValueTask<Result<DepotCards>> Run(Call<DepotCardsQuery> c)
     {
         var window = c.In.Window is { } w && Windows.Contains(w) ? w : "ytd";
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var names = (await securities.ListAsync(c.UserId, c.Ct)).ToDictionary(s => s.Id, s => s.Name);
         var cards = new List<DepotCard>();
         foreach (var summary in await depots.ListAsync(c.UserId, null, c.Ct))

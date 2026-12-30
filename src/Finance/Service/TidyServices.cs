@@ -41,7 +41,7 @@ public sealed record TidyPageView(TidyWhat What, IReadOnlyList<TidyGroup> Groups
 /// the categories, then what depends on them.
 /// </summary>
 [NoTool("feeds the page; the tools read the bookings without a category and set it")]
-public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
+public sealed class ReadTidyPage(PersonDay days) : Service<TidyQuery, TidyPageView>
 {
     public const int MostGroups = 60, MostBookings = 100, MostOffers = 100, OffersOf = 400;
 
@@ -81,9 +81,9 @@ public sealed class ReadTidyPage : Service<TidyQuery, TidyPageView>
             """
             select category_id, income from (
               select category_id, amount > 0 as income, count(*) as n, row_number() over (partition by amount > 0 order by count(*) desc, category_id) as place
-              from bookings where user_id = $1 and category_id is not null and day > current_date - 400 and not is_transfer group by 1, 2) x
+              from bookings where user_id = $1 and category_id is not null and day > $2 and not is_transfer group by 1, 2) x
             where place <= 10 order by place, income
-            """, r => (Id: r.GetGuid(0), In: r.GetBoolean(1)), c.UserId);
+            """, r => (Id: r.GetGuid(0), In: r.GetBoolean(1)), c.UserId, days.Today.AddDays(-400));
         var bookings = next.Add(
             $"""
              select b.id, b.day, b.amount, b.currency, b.purpose, b.counterparty, a.name, a.institution, a.kind, a.iban_last4 from bookings b join accounts a on a.user_id = $1 and a.id = b.account_id

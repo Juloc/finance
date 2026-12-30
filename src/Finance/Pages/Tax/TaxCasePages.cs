@@ -245,7 +245,7 @@ public sealed class TaxRunPage(ReadJob read) : Page
 
 /// <summary>What the sorter learned: each assignment with a button that makes it forget it.</summary>
 [Page("/tax/mappings", FinanzenHost.Perm.Read)]
-public sealed class TaxMappingsPage(ReadTaxMappings read, DeleteTaxMapping forget) : Page
+public sealed class TaxMappingsPage(ReadTaxMappings read, DeleteTaxMapping forget, PersonDay days) : Page
 {
     private IReadOnlyList<TaxMappingRow> _rows = [];
     private bool _write;
@@ -267,7 +267,7 @@ public sealed class TaxMappingsPage(ReadTaxMappings read, DeleteTaxMapping forge
 
     public override void Define(PageBody page)
     {
-        page.Title("tax.mappings.title").Back(TaxText.Year(TaxInput.DefaultYear(DateOnly.FromDateTime(DateTime.UtcNow)))).Layout("stack");
+        page.Title("tax.mappings.title").Back(TaxText.Year(TaxInput.DefaultYear(days.Today))).Layout("stack");
         if (_rows.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Bookmark, "tax.mappings.none", "tax.mappings.empty"))); return; }
         var write = _write;
         page.Add(new Piece((ref Html h) => PartRow.Tray(ref h, _rows.Select(m =>

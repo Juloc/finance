@@ -128,7 +128,7 @@ public sealed class AssetNewPage(CreateAsset create) : Page
 /// </summary>
 [Page("/wealth/assets/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts counts, TimeProvider time) : Page
+public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts counts, PersonDay days) : Page
 {
     private AssetRow _asset = null!;
     private bool _write;
@@ -139,7 +139,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts co
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _asset = r.Value;

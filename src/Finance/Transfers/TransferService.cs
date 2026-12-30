@@ -14,7 +14,7 @@ public sealed record DetectSummary(int Evaluated, int Linked, bool Applied);
 /// The flow of transfers that runs outside a request of a page (ARCHITECTURE 13.2, 13.3): after an import, a sync or a booking by hand it looks for the pairs that link by themselves and links them, and it counts what is only offered
 /// (the hint of the start page). The pages read and change transfers through <see cref="TransfersLogic"/>; linking takes <b>two</b> accounts' locks, always <b>in the order of their ids</b> and never inside another account's lock.
 /// </summary>
-public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILogger<TransferService> log)
+public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILogger<TransferService> log, PersonDay days)
 {
     private static async Task<List<TransferCandidate>> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid[]? accounts, DateOnly? since, CancellationToken ct)
     {
@@ -83,7 +83,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     /// <summary>How many pairs are offered (the hint of the start page): the pairs the app is not sure of, that the person did not dismiss, among the bookings of the last <see cref="TransfersLogic.OfferMonths"/> months.</summary>
     public async Task<int> OfferCountAsync(Guid userId, CancellationToken ct = default)
     {
-        var (_, pairs) = await DetectAsync(userId, null, false, ct, DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddMonths(-TransfersLogic.OfferMonths));
+        var (_, pairs) = await DetectAsync(userId, null, false, ct, days.Today.AddMonths(-TransfersLogic.OfferMonths));
         var offered = pairs.Where(p => p.Confidence != TransferPair.Auto).ToList();
         if (offered.Count == 0) return 0;
         var dismissed = await db.QueryAsync("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
@@ -93,7 +93,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     /// <summary>The same count as <see cref="OfferCountAsync"/> from statements of a batch of the caller's (call the answer after the batch ran); <paramref name="userId"/> owns every row read.</summary>
     public Func<int> AddOffers(SqlBatch batch, Guid userId)
     {
-        var since = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddMonths(-TransfersLogic.OfferMonths);
+        var since = days.Today.AddMonths(-TransfersLogic.OfferMonths);
         var memory = batch.Add(TransferRuleStore.MemorySql, TransferRuleStore.ReadMemory, userId);
         var candidates = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null, since);
         var dismissed = batch.Add("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), userId);

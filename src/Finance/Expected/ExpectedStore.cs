@@ -37,10 +37,13 @@ public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOn
 /// next year is a request of its own, up to ten years, which guards the generator. Everything is computed when asked from what is stored; there is no row to drift.
 /// A read asks in the batches of its caller (<see cref="AddContracts"/>, then <see cref="BudgetStore.AddSnapshot"/> and <see cref="BudgetStore.AddSnapshotLedger"/>), so a page that shows the future costs no trip of its own.
 /// </summary>
-public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, TimeProvider time)
+public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, PersonDay days)
 {
     public const int Years = 10;
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
+
+    /// <summary>The zone of the person\'s days, for a read that has this store at hand.</summary>
+    public TimeZoneInfo Zone => days.Zone;
 
     /// <summary>The contracts the generator reads, the payments linked to them and the planned payments: statements of a batch of the caller's.</summary>
     public sealed class ContractsRead(ContractStore.Standing standing, SqlBatch.Rows<PlannedPayment> planned, CardStore.OutlookRead cards, DateOnly today)
@@ -58,10 +61,10 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
         public HashSet<Guid> Explained() => standing.Explained(today.AddDays(-7));
     }
 
-    public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, time.LocalTimeZone), PlannedStore.AddOpen(batch, userId), CardStore.AddOutlook(batch, userId, today), today);
+    public ContractsRead AddContracts(SqlBatch batch, Guid userId, DateOnly today) => new(ContractStore.AddStanding(batch, userId, today, days.Zone), PlannedStore.AddOpen(batch, userId), CardStore.AddOutlook(batch, userId, today), today);
 
     /// <summary>What the planned transfers are worked out from (14.17): statements of a batch of the caller's.</summary>
-    public Func<Finance.Transfers.TransferData> AddTransfers(SqlBatch batch, Guid userId, DateOnly today, Guid? alsoFrom = null) => Finance.Transfers.TransferPlanStore.Add(batch, userId, today, time.LocalTimeZone, alsoFrom);
+    public Func<Finance.Transfers.TransferData> AddTransfers(SqlBatch batch, Guid userId, DateOnly today, Guid? alsoFrom = null) => Finance.Transfers.TransferPlanStore.Add(batch, userId, today, days.Zone, alsoFrom);
 
     /// <summary>
     /// What the generator gives from the first late day to the snapshot's last day, the one source of "what is coming" (14.4): the list of Buchungen and the forecast (16.3) read it. <paramref name="skip"/> leaves contracts out
@@ -87,7 +90,7 @@ public sealed class ExpectedStore(DataSources sources, BudgetStore budgets, Time
     {
         var first = sql.Batch();
         var contracts = AddContracts(first, userId, today);
-        var basics = snapshot is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
+        var basics = snapshot is null ? BudgetStore.AddPlanSnapshot(first, userId, today, days.Zone) : null;
         await first.RunAsync(ct);
         if (snapshot is null)
         {

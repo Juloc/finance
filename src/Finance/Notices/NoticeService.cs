@@ -15,7 +15,7 @@ namespace Finance.Notices;
 /// The hourly look for what a person should know (ARCHITECTURE 19.5): works out what there is, remembers it, and tells what is new through the base's <see cref="Notifier"/> (the bell, and the phones that switched push on; it keeps the
 /// quiet hours). What was remembered is committed before anything is sent, so a failure can lose a notice and never repeats one. A notice holds no name and no figure: a locked phone shows it to anybody.
 /// </summary>
-public sealed class NoticeService(DataSources data, HintService hints, ForecastService forecast, Notifier notifier, PersonTexts texts, TimeProvider time)
+public sealed class NoticeService(DataSources data, HintService hints, ForecastService forecast, Notifier notifier, PersonTexts texts, TimeProvider time, PersonDay days)
 {
     // what is remembered goes when nobody has seen it for longer than any of its reasons lives
     private const int KeepDays = 400;
@@ -32,7 +32,9 @@ public sealed class NoticeService(DataSources data, HintService hints, ForecastS
     /// <summary>Looks at one person; how many notifications were sent.</summary>
     public async Task<int> RunAsync(Guid userId, CancellationToken ct)
     {
-        var (now, today) = (time.GetUtcNow(), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        // the days of this work are those of the person it is for
+        using var zone = days.As(await days.ZoneOfAsync(userId, ct));
+        var (now, today) = (time.GetUtcNow(), days.Today);
         ForecastPlan plan;
         SqlBatch.Rows<string> stored;
         SqlBatch.Rows<Told> told;

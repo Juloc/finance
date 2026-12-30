@@ -90,11 +90,11 @@ public sealed record BudgetPlan(Guid Id, string Name, string Currency, decimal A
 /// scope; the spend of a period is <c>max(0, −Σ signed amounts)</c> of its outgoing and refund rows. Another currency is not counted and not guessed at 1:1: the
 /// budget says how many bookings it left out. Carry-over is a calculation over the spends of the earlier periods, never written down. Every statement names the owner (DATA-03).
 /// </summary>
-public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit, TimeProvider time)
+public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit, TimeProvider time, PersonDay days)
 {
     public const int MaxBudgets = 200;
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     internal sealed record Raw(Guid Id, BudgetFields Fields, DateTimeOffset CreatedAt);
 
@@ -102,8 +102,9 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
 
     private static DateOnly? Day(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateOnly>(i);
 
-    private static Raw ReadRaw(NpgsqlDataReader r, BudgetScope scope) => new(r.GetGuid(0),
-        new(r.GetString(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetInt32(6), Day(r, 7), Day(r, 8), r.GetString(9), r.GetString(10), Day(r, 11), r.GetBoolean(12), scope, r.IsDBNull(14) ? null : r.GetDecimal(14), r.IsDBNull(15) ? null : r.GetGuid(15)), r.Time(13));
+    // the day a budget was made is the person's, so its time comes in as their wall clock
+    private static Raw ReadRaw(NpgsqlDataReader r, BudgetScope scope, TimeZoneInfo zone) => new(r.GetGuid(0),
+        new(r.GetString(1), r.GetDecimal(2), r.GetString(3), r.GetString(4), Day(r, 5), r.IsDBNull(6) ? null : r.GetInt32(6), Day(r, 7), Day(r, 8), r.GetString(9), r.GetString(10), Day(r, 11), r.GetBoolean(12), scope, r.IsDBNull(14) ? null : r.GetDecimal(14), r.IsDBNull(15) ? null : r.GetGuid(15)), TimeZoneInfo.ConvertTime(r.Time(13), zone));
 
     // ---- scopes and the tree: the first trip of every read
 
@@ -124,11 +125,11 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     }
 
     /// <param name="notEndedBefore">Only the budgets that are active and have not ended before this day (what the expected future needs); null: all of them.</param>
-    internal static Basics AddBasics(SqlBatch batch, Guid userId, Guid? only, bool activeOnly, DateOnly? notEndedBefore = null)
+    internal static Basics AddBasics(SqlBatch batch, Guid userId, TimeZoneInfo zone, Guid? only, bool activeOnly, DateOnly? notEndedBefore = null)
     {
         var raws = notEndedBefore is { } day
-            ? batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2) and is_active and (ends_on is null or ends_on >= $3)", r => ReadRaw(r, BudgetScope.Everything), userId, only, day)
-            : batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2){(activeOnly ? " and is_active" : "")}", r => ReadRaw(r, BudgetScope.Everything), userId, only);
+            ? batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2) and is_active and (ends_on is null or ends_on >= $3)", r => ReadRaw(r, BudgetScope.Everything, zone), userId, only, day)
+            : batch.Add($"select {Columns} from budgets where user_id = $1 and ($2::uuid is null or id = $2){(activeOnly ? " and is_active" : "")}", r => ReadRaw(r, BudgetScope.Everything, zone), userId, only);
         var categories = batch.Add("select budget_id, category_id, include_children from budget_categories where user_id = $1 and ($2::uuid is null or budget_id = $2) order by category_id", r => (r.GetGuid(0), new ScopeCategory(r.GetGuid(1), r.GetBoolean(2))), userId, only);
         (SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>, SqlBatch.Rows<(Guid, Guid)>) pairs = (
             Pairs(batch, "budget_accounts", "account_id", userId, only), Pairs(batch, "budget_merchants", "merchant_id", userId, only), Pairs(batch, "budget_collections", "collection_id", userId, only));
@@ -266,7 +267,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         // the current period is the one that holds the day, or the last one when the budget has ended
         var current = cycle.Current(Held(f, at));
         if (f.Period == "project") back = 0;
-        var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle);
+        var carryFrom = f.Carry == "off" ? current.Start : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.DateTime), cycle);
         var prior = f.Carry == "off" ? [] : BudgetCarryOver.PriorPeriods(cycle, carryFrom, current);
         var history = new List<BudgetPeriod>();
         var earlier = current;
@@ -327,10 +328,10 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     }
 
     /// <summary>The first trip of a snapshot, asked in a batch of the caller's: the budgets, their scopes and the category tree.</summary>
-    internal static Basics AddSnapshot(SqlBatch batch, Guid userId) => AddBasics(batch, userId, null, false);
+    internal static Basics AddSnapshot(SqlBatch batch, Guid userId, TimeZoneInfo zone) => AddBasics(batch, userId, zone, null, false);
 
     /// <summary>The first trip of a snapshot that only plans the future (Buchungen, the forecast): the active budgets that have not ended, not the whole list the Budgets page keeps. Its <see cref="Statuses"/> would miss the others.</summary>
-    internal static Basics AddPlanSnapshot(SqlBatch batch, Guid userId, DateOnly today) => AddBasics(batch, userId, null, false, today);
+    internal static Basics AddPlanSnapshot(SqlBatch batch, Guid userId, DateOnly today, TimeZoneInfo zone) => AddBasics(batch, userId, zone, null, false, today);
 
     /// <summary>What the second trip of a snapshot asks (add it to a batch of the caller's with <see cref="AddSnapshotLedger"/>), until <see cref="FinishSnapshotAsync"/> composes the snapshot.</summary>
     internal sealed record SnapshotLedger(List<(Raw Raw, Frame Frame, ScopeSet Scope)> Items, ILookup<Guid, Guid> Tree, DateOnly Until, LedgerRead? Read);
@@ -366,7 +367,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     public async Task<Snapshot> SnapshotAsync(SqlScope sql, Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
     {
         var first = sql.Batch();
-        var basics = AddSnapshot(first, userId);
+        var basics = AddSnapshot(first, userId, days.Zone);
         await first.RunAsync(ct);
         return await SnapshotOfAsync(sql, userId, basics, today, through, ct);
     }
@@ -413,7 +414,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     {
         var day = at ?? Today;
         var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, null, false);
+        var basics = AddBasics(batch, userId, days.Zone, null, false);
         var verdicts = batch.Add(SharedPlanning.VerdictSql("shared_budgets"), SharedPlanning.ReadVerdict, userId, (object)(hidden ?? []));
         var signs = page ? AddSigns(batch, userId) : null;
         var faces = page ? Finance.Accounts.AccountFaces.Add(batch, userId) : null;
@@ -444,7 +445,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     public async Task<BudgetDetail?> DetailAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, bool withNames = true, CancellationToken ct = default, bool page = false)
     {
         var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, id, false);
+        var basics = AddBasics(batch, userId, days.Zone, id, false);
         List<SqlBatch.Rows<string>> names = [];
         if (withNames)
             foreach (var (table, column, from) in new[] { ("budget_categories", "category_id", "categories"), ("budget_accounts", "account_id", "accounts"), ("budget_merchants", "merchant_id", "merchants"), ("budget_collections", "collection_id", "collections") })
@@ -480,7 +481,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         };
         if (statement is null) return null;
         var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, id, false);
+        var basics = AddBasics(batch, userId, days.Zone, id, false);
         // what the budget counts now is always among the choices, even an archived category or a row past the cap: the form posts back what it shows, so a row that is left out here would be dropped by a save that never asked for it
         var choices = batch.Add(statement, r => new ChoiceName(r.GetGuid(0), r.GetString(1)), userId, id);
         await batch.RunAsync(ct);
@@ -501,7 +502,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     public async Task<Guid[]?> BookingIdsAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default)
     {
         var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, id, false);
+        var basics = AddBasics(batch, userId, days.Zone, id, false);
         await batch.RunAsync(ct);
         if (basics.Raws() is not [var raw]) return null;
         var f = raw.Fields;
@@ -722,7 +723,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     {
         var batch = sql.Batch();
         var booking = batch.Add("select day, currency, status from bookings where user_id = $1 and id = $2", r => (Day: Day(r, 0), Currency: r.GetString(1), Status: r.GetString(2)), userId, bookingId);
-        var basics = AddBasics(batch, userId, null, true);
+        var basics = AddBasics(batch, userId, days.Zone, null, true);
         await batch.RunAsync(ct);
         if (booking.Items.Count == 0 || booking.Items[0].Day is not { } day || booking.Items[0].Status != "booked") return [];
         var tree = basics.Tree();

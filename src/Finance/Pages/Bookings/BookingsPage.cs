@@ -14,7 +14,7 @@ namespace Finance.Pages;
 // the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
 [Page("/bookings", FinanzenHost.Perm.Read)]
 [Budget(Ms = 200)]
-public sealed class BookingsPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead head, TimeProvider time, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, head, time, pictures)
+public sealed class BookingsPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead head, PersonDay days, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, head, pictures, days)
 {
     protected override Guid? Account(PageContext c) => null;
     protected override string Path(PageContext c) => "/bookings";
@@ -23,7 +23,7 @@ public sealed class BookingsPage(ReadBookings read, ReadAccountReach reach, Read
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Kb = 110, Ms = 200)]
-public sealed class AccountBookingsPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead head, TimeProvider time, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, head, time, pictures)
+public sealed class AccountBookingsPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead head, PersonDay days, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, head, pictures, days)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");
     protected override string Path(PageContext c) => "/accounts/" + c.RouteGuid("id");
@@ -44,7 +44,7 @@ public sealed class BookingsFilterPage : Page
 }
 
 /// <summary>The list of Buchungen with its bar, its chips, the selection and the floating bar of actions; the page of an account only names the account.</summary>
-public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead readHead, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach, ReadBookingHead readHead, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingsQuery _query = new();
     private BookingsView _view = null!;
@@ -66,7 +66,7 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         _account = Account(c) is not null;
         _write = c.Allows(FinanzenHost.Perm.Write);
         _query = BookingsAddress.Read(c, Account(c));
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         var result = await c.Run(read, _query);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;

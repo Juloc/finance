@@ -83,7 +83,7 @@ public sealed class ContractProposalPage(ReadContracts read, AcceptProposalEnded
 /// to edit it or take it out.
 /// </summary>
 [Page("/contracts/{id:guid}/change", FinanzenHost.Perm.Write)]
-public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class ContractChangePage(ReadContract read, ReadBookingChoices choices, ChangeContractFrom change, RemoveContractChange remove, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -116,13 +116,13 @@ public sealed class ContractChangePage(ReadContract read, ReadBookingChoices cho
         var from = form.Get("from").Length > 0 ? PlanText.ReadDay(form.Get("from")) : null;
         if (form.Get("from").Length > 0 && from is null) return PageResult.From(Error.Invalid("invalid", "Some fields are not valid.") with { Fields = new Dictionary<string, string> { ["from"] = Validator.NotValid } });
         var done = await c.Run(change, new ContractChangeFrom(id, amount, Guid.TryParse(form.Get("accountId"), out var account) ? account : null, from, ahead));
-        return done.Ok ? PageResult.Redirect("/contracts/" + id, from > DateOnly.FromDateTime(time.GetLocalNow().DateTime) ? "contract.ahead_noted" : "contract.changed") : PageResult.From(done.Error!);
+        return done.Ok ? PageResult.Redirect("/contracts/" + id, from > days.Today ? "contract.ahead_noted" : "contract.changed") : PageResult.From(done.Error!);
     }
 
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var back = "/contracts/" + _row.Id;
         // an edited one starts with what holds from its day: its own amount and account, or what it leaves as it is by then
         var (amount, usual) = ChangesAhead.On(PlanText.Num(_row.Amount), _row.AccountId, _row.Ahead.Select(a => new ChangeAhead(a.Id, _row.Id, a.Day, a.Amount is { } to ? PlanText.Num(to) : null, a.AccountId)), _ahead?.Day ?? today);

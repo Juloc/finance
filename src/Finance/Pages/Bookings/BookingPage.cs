@@ -16,7 +16,7 @@ namespace Finance.Pages;
 // the booking (1 trip), its choices (1), the overview (2: who is "the same", then the rows and sums) and what stands around it (the names 1, the account and the balance 1, the budget 4) with the shell
 [Page("/bookings/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 10)]
-public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, RateBooking rate, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, ReadOverview overview, ReadBookingAround around, SetBookingNote setNote, RateBooking rate, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _names = new([], [], [], []);
@@ -28,7 +28,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(read, new ById(id));
         if (!result.Ok) { c.Fail(result.Error!); return; }
@@ -97,7 +97,7 @@ public sealed class BookingPage(ReadBooking read, ReadBookingChoices choices, Re
 // the booking (1 trip) and the overview (2) with the shell
 [Page("/bookings/{id:guid}/overview", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 3)]
-public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingDto _booking = null!;
     private OverviewView? _overview;
@@ -106,7 +106,7 @@ public sealed class BookingOverviewPage(ReadBooking read, ReadOverview overview,
 
     public override async ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         _all = c.QueryFlag("all") == true;
         var id = c.RouteGuid("id") ?? Guid.Empty;
         var result = await c.Run(read, new ById(id));

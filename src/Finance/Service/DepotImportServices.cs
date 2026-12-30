@@ -61,14 +61,14 @@ public sealed class PrepareDepotImport(AccountStore accounts, DepotImportPending
 /// <summary>The waiting read of a depot file against the ledger as it is now: each trade new or already there, the rows refused, and a position the write would take below zero.</summary>
 // stopgap (move to base 1.0): see ReadDepots
 [Tool]
-public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, SecurityStore securities, DepotImportPending pending, TimeProvider time, ILogger<ReadDepotImport> log) : StoreRead<DepotImportRef, DepotImportView>
+public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, SecurityStore securities, DepotImportPending pending, ILogger<ReadDepotImport> log, PersonDay days) : StoreRead<DepotImportRef, DepotImportView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<DepotImportView>> Run(Call<DepotImportRef> c)
     {
         if (await accounts.FindAsync(c.UserId, c.In.AccountId, c.Ct) is not { Kind: "depot" } account || pending.Find(c.UserId, c.In.Id) is not { } waiting || waiting.AccountId != c.In.AccountId) return Error.NotFound();
-        var plan = DepotImport.Plan(waiting.File, await depot.AllAsync(c.UserId, c.In.AccountId, c.Ct), await securities.ListAsync(c.UserId, c.Ct), await depot.SnapshotsAsync(c.UserId, c.In.AccountId, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var plan = DepotImport.Plan(waiting.File, await depot.AllAsync(c.UserId, c.In.AccountId, c.Ct), await securities.ListAsync(c.UserId, c.Ct), await depot.SnapshotsAsync(c.UserId, c.In.AccountId, c.Ct), days.Today);
         log.LogInformation("Depot import: preview: {New} new, {Known} already there, {Refused} not taken ({Reasons}), oversell {Oversell}", plan.New, plan.Known, plan.Refused.Count, DepotLog.Reasons(plan.Refused), plan.OversellName is not null);
         return new DepotImportView(c.In.Id, c.In.AccountId, waiting.FileName, waiting.File.Format, plan, account.Currency);
     }
@@ -76,7 +76,7 @@ public sealed class ReadDepotImport(AccountStore accounts, DepotStore depot, Sec
 
 /// <summary>Writes the new trades of the waiting file (source <c>file</c>): all or none, never a position below zero, never a trade the ledger has already.</summary>
 [Tool]
-public sealed class ApplyDepotImport(DepotStore depot, SecurityStore securities, DepotImportPending pending, AppAuditStore audit, TimeProvider time, ILogger<ApplyDepotImport> log) : Service<DepotImportRef, DepotImported>
+public sealed class ApplyDepotImport(DepotStore depot, SecurityStore securities, DepotImportPending pending, AppAuditStore audit, ILogger<ApplyDepotImport> log, PersonDay days) : Service<DepotImportRef, DepotImported>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -87,7 +87,7 @@ public sealed class ApplyDepotImport(DepotStore depot, SecurityStore securities,
         if (pending.Find(c.UserId, c.In.Id) is not { } waiting || waiting.AccountId != c.In.AccountId) return Error.NotFound();
         await w.ExecAsync(AccountLock.Sql, c.Ct, c.In.AccountId);
         await PersonLock.TakeAsync(w, c.UserId, c.Ct);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var snapshots = await depot.SnapshotsAsync(c.UserId, c.In.AccountId, c.Ct);
         var plan = DepotImport.Plan(waiting.File, await depot.AllAsync(w, c.UserId, c.In.AccountId, c.Ct), await securities.ListAsync(w, c.UserId, c.Ct), snapshots, today);
         if (plan.OversellName is not null) log.LogWarning("Depot import: apply refused, a position would go below zero ({New} new, {Known} already there)", plan.New, plan.Known);

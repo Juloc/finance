@@ -24,12 +24,12 @@ public sealed record DetectInput(bool? Apply);
 
 /// <summary>The pairs of bookings the app thinks are transfers between the person's own accounts but is not sure of, sure ones first, each with both legs. Two trips.</summary>
 [Tool]
-public sealed class ReadTransferOffers(TimeProvider time) : Service<None, TransferOffers>
+public sealed class ReadTransferOffers(PersonDay days) : Service<None, TransferOffers>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
-        await TransfersLogic.OffersAsync(c.Sql, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        await TransfersLogic.OffersAsync(c.Sql, c.UserId, days.Today, c.Ct);
 }
 
 /// <summary>"Verknüpfen": the person says these two bookings are the two legs of one transfer.</summary>
