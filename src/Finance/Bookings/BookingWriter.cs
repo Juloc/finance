@@ -34,11 +34,15 @@ public sealed class BookingWriter
     /// Puts a booking back exactly as it was (<paramref name="row"/>: the row as <c>to_jsonb(bookings) - 'day'</c> kept it), for an undo: nothing is assigned anew. A category, merchant or contract deleted since then is left out.
     /// False when its id or its key is there again.
     /// </summary>
-    public static async Task<bool> PutBackAsync(Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction tx, Guid userId, string row, CancellationToken ct)
+    public static Task<bool> PutBackAsync(Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction tx, Guid userId, string row, CancellationToken ct) =>
+        PutBackAsync(new Finance.Logic.ConnDb(conn, tx), userId, row, ct);
+
+    /// <summary>The same, in the transaction of a service call.</summary>
+    public static async Task<bool> PutBackAsync(Finance.Logic.IWriteDb db, Guid userId, string row, CancellationToken ct)
     {
-        var columns = (string)(await conn.Cmd(tx, "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = 'bookings' and is_generated = 'NEVER'")
-            .ExecuteScalarAsync(ct))!;
-        return await conn.ExecAsync(tx,
+        var columns = (await db.QueryAsync("select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = 'bookings' and is_generated = 'NEVER'",
+            r => r.GetString(0), ct))[0];
+        return await db.ExecAsync(
             $"""
              insert into bookings ({columns})
              select {"p." + columns.Replace(", ", ", p.")} from (select $2::jsonb as row) d cross join lateral jsonb_populate_record(null::bookings, d.row || jsonb_build_object(

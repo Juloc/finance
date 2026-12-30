@@ -75,7 +75,8 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         FinanceApp.SkipIfMissing();
         var (p, account, files, banks) = await EightAsync();
-        var category = await app.Db.ScalarAsync<Guid?>("select id from categories where user_id = $1 order by id limit 1", None, p.Id);
+        var category = Guid.CreateVersion7();
+        await app.Db.ExecAsync("insert into categories (id, user_id, key, name, sort, is_default, created_at, updated_at) values ($1, $2, 'essentest', 'Essen Test', 0, false, now(), now())", None, category, p.Id);
         await app.Db.ExecAsync("update bookings set note = 'Meine Notiz' where id = $1", None, files[0]);
         await app.Db.ExecAsync("update bookings set category_id = $2, category_source = 'manual' where id = $1", None, banks[0], category);
         Assert.Equal((8, 240m), (await CountAsync(account), await SpendingAsync(p)));
@@ -93,7 +94,7 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.True(done.Ok, done.Error?.Code);
         Assert.Equal((5, 150m), (await CountAsync(account), await SpendingAsync(p)));
         Assert.Equal(("Meine Notiz", "manual", category), (await app.Db.ScalarAsync<string>("select note from bookings where id = $1", None, files[0]),
-            await app.Db.ScalarAsync<string>("select category_source from bookings where id = $1", None, files[0]), await app.Db.ScalarAsync<Guid?>("select category_id from bookings where id = $1", None, files[0])));
+            await app.Db.ScalarAsync<string>("select category_source from bookings where id = $1", None, files[0]), await app.Db.ScalarAsync<Guid>("select category_id from bookings where id = $1", None, files[0])));
         Assert.All(await app.Db.QueryAsync("select key from bookings where account_id = $1", r => r.GetString(0), None, account), k => Assert.StartsWith("er:", k));
         Assert.DoesNotContain("stehen doppelt", await HtmlAsync(p, "/"));
         Assert.Contains("3 doppelte zusammengelegt", await HtmlAsync(p, "/history"));

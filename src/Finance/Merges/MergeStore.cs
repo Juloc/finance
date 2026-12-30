@@ -256,10 +256,11 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         foreach (var own in new[] { "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "merchant_source", "transfer_source", "contract_id", "contract_source", "shown_day", "shown_purpose", "made_by", "ended_at", "ended_by_id" })
             copy[own] = null;
         (copy["id"], copy["account_id"], copy["note"], copy["is_ignored"], copy["is_transfer"], copy["first_seen_at"], copy["updated_at"]) = (id, accountId, "", false, false, now, now);
-        var (conn, transaction) = tx.Borrowed;
-        if (!await Finance.Bookings.BookingWriter.PutBackAsync(conn, transaction, userId, copy.ToJsonString(), ct)) throw new InvalidOperationException("the bank's booking could not be made again");
+        if (!await Finance.Bookings.BookingWriter.PutBackAsync(new Finance.Logic.TxDb(tx), userId, copy.ToJsonString(), ct)) throw new InvalidOperationException("the bank's booking could not be made again");
         return id;
     }
+
+    private sealed record BankVersion(Guid Id, string Key, bool ChangedByMerge, string Row);
 
     /// <summary>
     /// Takes a merge back: both bookings or both accounts as they were. What was changed since stays; what the bank brought since stays on the bank's account, and a payment the bank has said something new of keeps saying it.
@@ -279,20 +280,15 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         if ((await tx.QueryAsync("select 1 from accounts where user_id = $1 and id = $2", r => r.GetInt32(0), ct, userId, m.Account)).Count == 0) return Error.Conflict("merge.account_gone", "The account is not there any more.");
 
         // the rows whose key is the bank's now and that the merge gave that key or moved: what the bank says of them today stays
+        const string Changes = "with j as materialized (select (old ->> 'id')::uuid as id, old ->> 'key' as was, new ->> 'key' as became, old ->> 'account_id' as at_was, new ->> 'account_id' as at_became from merge_journal where merge_id = $2 and user_id = $1 and tbl = 'bookings' and old is not null and new is not null)";
         var bank = await tx.QueryAsync(
             $"""
-             select b.id, b.key, bool_or(j.old ->> 'key' is distinct from j.new ->> 'key' and b.key = j.new ->> 'key'), (to_jsonb(b) - 'day')::text
-             from merge_journal j join bookings b on b.user_id = $1 and b.id = (j.new ->> 'id')::uuid
-             where j.merge_id = $2 and j.user_id = $1 and j.tbl = 'bookings' and j.old is not null and j.new is not null and b.key ~ {DoubleStore.BankKeys}
-               and (j.old ->> 'key' is distinct from j.new ->> 'key' or j.old ->> 'account_id' is distinct from j.new ->> 'account_id')
-             group by b.id
-             """, r => new Version(r.GetGuid(0), r.GetString(1), r.GetBoolean(2), r.GetString(3)), ct, userId, mergeId);
+             {Changes}
+             select b.id, b.key, bool_or(j.was is distinct from j.became and b.key = j.became), (to_jsonb(b) - 'day')::text from j join bookings b on b.user_id = $1 and b.id = j.id
+             where b.key ~ {DoubleStore.BankKeys} and (j.was is distinct from j.became or j.at_was is distinct from j.at_became) group by b.id
+             """, r => new BankVersion(r.GetGuid(0), r.GetString(1), r.GetBoolean(2), r.GetString(3)), ct, userId, mergeId);
         // taken over by the bank since the merge (a row of files has the bank's key now): it goes back as the file's, and the bank's stays beside it on the account
-        var taken = await tx.QueryAsync(
-            """
-            select b.id from merge_journal j join bookings b on b.user_id = $1 and b.id = (j.old ->> 'id')::uuid
-            where j.merge_id = $2 and j.user_id = $1 and j.tbl = 'bookings' and j.old is not null and j.new is not null and b.key <> j.new ->> 'key' and j.old ->> 'account_id' is distinct from j.new ->> 'account_id'
-            """, r => r.GetGuid(0), ct, userId, mergeId);
+        var taken = await tx.QueryAsync($"{Changes} select distinct b.id from j join bookings b on b.user_id = $1 and b.id = j.id where b.key <> j.became and j.at_was is distinct from j.at_became", r => r.GetGuid(0), ct, userId, mergeId);
         var before = taken.Count == 0 ? [] : await tx.QueryAsync(
             "select distinct on (old ->> 'id') old::text from merge_journal where merge_id = $2 and user_id = $1 and tbl = 'bookings' and old is not null and (old ->> 'id')::uuid = any($3) order by old ->> 'id', seq",
             r => r.GetString(0), ct, userId, mergeId, taken.ToArray());
@@ -302,19 +298,29 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         const string BankColumns = "status, booking_day, value_day, amount, currency, key, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, counter_iban_last4, raw";
         foreach (var old in before)
             await tx.ExecAsync($"update bookings b set ({BankColumns}) = (select {BankColumns} from jsonb_populate_record(null::bookings, $2::text::jsonb)) where b.user_id = $1 and b.id = ($2::text::jsonb ->> 'id')::uuid", ct, userId, old);
+        var there = bank.Count == 0 ? [] : (await tx.QueryAsync("select key, id from bookings where user_id = $1 and account_id = $2 and key = any($3)", r => (Key: r.GetString(0), Id: r.GetGuid(1)), ct, userId, m.Account, bank.Select(v => v.Key).ToArray()))
+            .ToDictionary(t => t.Key, t => t.Id, StringComparer.Ordinal);
+        var (ids, rows, sealedAgain) = (new List<Guid>(), new List<string>(), new List<(Guid Id, byte[] Raw)>());
         foreach (var v in bank)
         {
-            var row = (JsonObject)JsonNode.Parse(v.Row)!;
-            var raw = row["raw"]?.GetValue<string>() is { } hex && box.Open("bookings", "raw", v.Id, Convert.FromHexString(hex[2..])) is { } plain ? plain : null;
-            var target = await tx.QueryAsync("select id from bookings where user_id = $1 and account_id = $2 and key = $3", r => r.GetGuid(0), ct, userId, m.Account, v.Key);
-            if (target.Count == 0 && !v.ChangedByMerge)
-            {
-                target = [await CopyAsync(tx, userId, m.Account, v.Row, ct)];
-            }
-            else if (target.Count > 0)
-                await tx.ExecAsync($"update bookings b set ({BankColumns}) = (select {BankColumns} from jsonb_populate_record(null::bookings, $3::text::jsonb)) where b.user_id = $1 and b.id = $2", ct, userId, target[0], v.Row);
-            if (raw is not null) await tx.ExecAsync("update bookings set raw = $3 where user_id = $1 and id = $2", ct, userId, target[0], box.Seal("bookings", "raw", target[0], raw));
+            Guid target;
+            if (there.TryGetValue(v.Key, out var found2)) target = found2;
+            else if (!v.ChangedByMerge) target = await CopyAsync(tx, userId, m.Account, v.Row, ct);
+            else continue;
+            ids.Add(target);
+            rows.Add(v.Row);
+            // the raw answer is sealed to its row
+            if (JsonNode.Parse(v.Row)!["raw"]?.GetValue<string>() is { } hex && box.Open("bookings", "raw", v.Id, Convert.FromHexString(hex[2..])) is { } plain) sealedAgain.Add((target, box.Seal("bookings", "raw", target, plain)));
         }
+        if (ids.Count > 0)
+            await tx.ExecAsync(
+                """
+                update bookings b set status = p.status, booking_day = p.booking_day, value_day = p.value_day, amount = p.amount, currency = p.currency, key = p.key, counterparty = p.counterparty, counterparty_norm = p.counterparty_norm,
+                  purpose = p.purpose, mcc = p.mcc, counter_iban_token = p.counter_iban_token, counter_iban_last4 = p.counter_iban_last4
+                from unnest($2::uuid[], $3::text[]) as x (id, row), lateral jsonb_populate_record(null::bookings, x.row::jsonb) p where b.user_id = $1 and b.id = x.id
+                """, ct, userId, ids.ToArray(), rows.ToArray());
+        if (sealedAgain.Count > 0)
+            await tx.ExecAsync("update bookings b set raw = x.raw from unnest($2::uuid[], $3::bytea[]) as x (id, raw) where b.user_id = $1 and b.id = x.id", ct, userId, sealedAgain.Select(r => r.Id).ToArray(), sealedAgain.Select(r => r.Raw).ToArray());
         await tx.ExecAsync("update merges set undone_at = $3 where user_id = $1 and id = $2", ct, userId, mergeId, time.GetUtcNow());
         await tx.ExecAsync("delete from merge_journal where user_id = $1 and merge_id = $2", ct, userId, mergeId);
         await audit.AddAsync(tx, userId, "merge.undone", mergeId, null, ct);

@@ -42,7 +42,7 @@ begin
   foreach t in array array['accounts', 'balances', 'bookings', 'booking_lines', 'import_runs', 'import_effects', 'import_sources', 'import_dropped', 'bank_accounts', 'bank_raw_reports', 'source_dumps', 'booking_successors',
     'booking_collections', 'booking_ratings', 'booking_origins', 'transfer_rules', 'refund_dismissals', 'transfer_dismissals', 'contracts', 'contract_price_changes', 'contract_changes', 'contract_changes_ahead',
     'budget_accounts', 'loans', 'net_worth_parts', 'account_shares', 'account_ids', 'depot_trades', 'depot_snapshots', 'depot_snapshot_positions', 'depot_snapshot_unassigned', 'depot_booking_dismissals',
-    'category_fill_effects', 'planned_payments', 'card_statements', 'card_statement_rows', 'card_plans', 'tax_candidates', 'tidy_step_bookings', 'transfer_plans', 'transfer_plan_parts', 'user_settings', 'hint_answers', 'hint_dismissals']
+    'loan_balances', 'asset_debts', 'asset_contracts', 'contract_aliases', 'contract_merges', 'category_fill_effects', 'planned_payments', 'card_statements', 'card_statement_rows', 'card_plans', 'tax_candidates', 'tidy_step_bookings', 'transfer_plans', 'transfer_plan_parts', 'user_settings', 'hint_answers', 'hint_dismissals']
   loop
     execute format('create trigger merge_journal after insert or update or delete on %I for each row when (nullif(current_setting(''finance.merge'', true), '''') is not null) execute function merge_journal_row()', t);
   end loop;

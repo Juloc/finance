@@ -28,10 +28,10 @@ public static class DoubleStore
     /// <summary>The bookings that have one of the other origin with the same amount a few days away, in any account of the person: all a pair can be made of.</summary>
     public static readonly string RowsSql =
         $"""
-         with f as (select id, amount, currency, day from bookings where user_id = $1 and status = 'booked' and not is_ignored and day is not null and key ~ {FileKeys}),
-           b as (select id, amount, currency, day from bookings where user_id = $1 and status = 'booked' and not is_ignored and day is not null and key ~ {BankKeys}),
-           p as (select f.id as f, b.id as b from f join b on b.amount = f.amount and b.currency = f.currency and b.day between f.day - 15 and f.day + 15)
-         select {Columns} from bookings n where n.user_id = $1 and n.id in (select f from p union select b from p) order by n.id
+         with f as materialized (select id, amount, currency from bookings where user_id = $1 and status = 'booked' and not is_ignored and day is not null and key ~ {FileKeys}),
+           b as materialized (select id, amount, currency from bookings where user_id = $1 and status = 'booked' and not is_ignored and day is not null and key ~ {BankKeys}),
+           want as (select id from f where (amount, currency) in (select amount, currency from b) union all select id from b where (amount, currency) in (select amount, currency from f))
+         select {Columns} from want w join bookings n on n.id = w.id and n.user_id = $1 order by n.id
          """;
 
     /// <summary>Two bookings by their ids, the person's and booked.</summary>
