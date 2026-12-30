@@ -36,7 +36,7 @@ internal static class ImportAddress
 
 /// <summary>
 /// Einstellungen › Import aus Datei (PAGES.md): step one of four, the file: "Weitermachen" (the newest open upload), "Neue Datei" and "Frühere Dateien" (the earlier imports with "Zurücknehmen", an open upload that a newer one replaced with the badge "ersetzt"). A file is a form post that answers at once with a redirect to the page of its upload, whose job reads it
-/// (docs/MOVE-1.0.md, decision 6); a rollback's job shows here. Opened from Konten or an account (<c>?account=</c>), the file goes to that account; <c>?back=</c> is where the person returns to after "übernehmen" (a checked local address).
+///; a rollback's job shows here. Opened from Konten or an account (<c>?account=</c>), the file goes to that account; <c>?back=</c> is where the person returns to after "übernehmen" (a checked local address).
 /// </summary>
 [Page("/settings/import", FinanzenHost.Perm.Write, MaxBody = ImportFlow.MaxFile + 64 * 1024)]
 public sealed class ImportPage(StartImportUpload start, ReadImportRuns runs, ReadJob readJob, ReadAccountForm account, ReadKeptFiles keptFiles, ReadImportDryRun readDry, ReadBookingChoices choices) : Page

@@ -40,7 +40,7 @@ PY
 }
 
 
-# ---- base 1.0: what a person does is a form posted to a page and a page read (docs/MOVE-1.0.md); the JSON addresses of 0.x that are still mapped (api) are the areas that have not moved yet ----
+# ---- base 1.0: what a person does is a form posted to a page and a page read; the JSON addresses of 0.x that are still mapped (api) are the areas that have not moved yet ----
 # form PATH [curl args]: posts a form as the browser does (the session cookie, the app's Origin, the header that takes the form token's place); prints the status; the answer is in $work/page, the Location in $LOC
 form() {
   local path=$1; shift

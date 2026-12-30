@@ -27,9 +27,12 @@ Built on the shared framework. base version: **2.0.1-dev.187** (the copy in `bas
 
 ## Look up when needed
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design and money rules; read by section
-- [docs/PAGES.md](docs/PAGES.md): what each page shows
-- [docs/SCOPE.md](docs/SCOPE.md): scope and money rules
-- [docs/DECISIONS.md](docs/DECISIONS.md): why things are as they are
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): owners and sharing, how a booking comes in, money, secrets, jobs, export; topic pages beside it: [imports](docs/imports.md), [categories](docs/categories.md), [contracts](docs/contracts.md), [budgets and forecast](docs/budgets-and-forecast.md), [depot](docs/depot.md), [tax](docs/tax.md)
+- [docs/PAGES.md](docs/PAGES.md): what each page is for and its rules; [docs/SCOPE.md](docs/SCOPE.md): scope and money rules
+- [docs/DECISIONS.md](docs/DECISIONS.md): what was decided and holds
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/LESSONS.md](docs/LESSONS.md), [docs/EXPORT-FORMAT.md](docs/EXPORT-FORMAT.md)
 - [docs/BASE-SWITCH.md](docs/BASE-SWITCH.md), [docs/IDEAS.md](docs/IDEAS.md): stopgaps waiting for base; ideas
-- [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md), [docs/MOVE-1.0.md](docs/MOVE-1.0.md), [docs/OWNER-QUESTIONS.md](docs/OWNER-QUESTIONS.md), [docs/EXPORT-FORMAT.md](docs/EXPORT-FORMAT.md): older plans and answers, the export
+
+## Checks
+
+`.github/workflows`: `test` (tests, kit overrides, `scripts/unused-texts.py`) and `build` on every push to `dev`; `nightly` runs the suite, the walkthrough and the flows; `release` only publishes a tag whose commit had `test` and `build` green.

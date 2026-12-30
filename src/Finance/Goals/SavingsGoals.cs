@@ -23,7 +23,7 @@ public sealed record GoalRow(Guid Id, string Name, string Target, string Saved, 
     public decimal? Behind { get; init; }
 }
 
-/// <summary>The savings goals of a person (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03): another person's goal is "not found".</summary>
+/// <summary>The savings goals of a person. Every statement names the person (DATA-03): another person's goal is "not found".</summary>
 public static class SavingsGoals
 {
     public const int MaxPerPerson = 200, MaxName = 80;

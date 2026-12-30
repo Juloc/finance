@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
-/// <summary>The start page B "Banking" as the browser gets it (plans/START-B.md): the empty state, the figures the owning services give, the seven days, the five last bookings, and no link that is a hash route. Invented data only.</summary>
+/// <summary>The start page B "Banking" as the browser gets it: the empty state, the figures the owning services give, the seven days, the five last bookings, and no link that is a hash route. Invented data only.</summary>
 public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;

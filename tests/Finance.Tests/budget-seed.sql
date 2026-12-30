@@ -1,5 +1,5 @@
 -- Rows for the page budget test (PageBudgetTests): run once, before the pages are asked, with the id of the test person as $1. One statement (the command has a parameter).
--- Made-up data only (SEC-06). The size of the decision of the move to base 1.0 (docs/MOVE-1.0.md, point 11): 25 accounts with 100 000 bookings in all (4 000 each).
+-- Made-up data only (SEC-06). The size of the decision of the move to base 1.0: 25 accounts with 100 000 bookings in all (4 000 each).
 -- M2 adds the runs of the import (the list "Bisher": sixty runs, five of them taken back, each with an upload of its own). M0 had accounts, their group and the bookings; M1 adds the categories on two thirds of them, a balance for every account and forty pending rows of the next three weeks. Every step of the move that builds a list adds its rows here (budgets 20, contracts 40, ...); a page that asks in a loop or draws everything is red.
 with grp as (
   insert into account_groups (id, user_id, name, sort, is_default) values (gen_random_uuid(), $1, 'Konten', 0, true) returning id

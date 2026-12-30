@@ -8,7 +8,7 @@ namespace Finance.Pages;
 
 /// <summary>
 /// Vermögen (PAGES.md): the net worth today and its change over the range, the history as a line with its gaps, what it is made of and every thing in it, each a link to its own page. A heavy page: it declares about 150 ms and
-/// shows everything at once (MOVE-1.0 decision 7), because the net worth is the one number that reads every kind of source.
+/// shows everything at once (decision 7 of the move to base 1.0), because the net worth is the one number that reads every kind of source.
 /// </summary>
 [Page("/wealth", FinanzenHost.Perm.Read)]
 // the trips are the stopgap: accounts, balances, bookings and the depots are read on their own connections (every one counts); the move of M7 brings it to a handful

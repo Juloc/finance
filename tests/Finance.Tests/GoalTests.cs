@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>
-/// Savings goals and the spending summary (docs/plans/AI-TOOLS-GOALS.md): a person sees only their own rows and a summary never adds currencies.
+/// Savings goals and the spending summary: a person sees only their own rows and a summary never adds currencies.
 /// </summary>
 public class GoalTests(FinanceApp app) : IClassFixture<FinanceApp>
 {

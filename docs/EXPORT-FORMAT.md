@@ -1,6 +1,6 @@
 # The export format (version 12)
 
-Written by `POST /api/export`, read by `POST /api/export/import/plan` and `/apply` (ARCHITECTURE 18). One ZIP, never kept by the server. It is meant to be readable by a person with a ZIP tool and a text editor.
+Written and read back under Einstellungen › Daten (ARCHITECTURE 18). One ZIP, never kept by the server. It is meant to be readable by a person with a ZIP tool and a text editor.
 
 | Entry | What |
 |---|---|
