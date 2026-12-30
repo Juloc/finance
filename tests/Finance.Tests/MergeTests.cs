@@ -15,7 +15,7 @@ using static Finance.Tests.BankKit;
 namespace Finance.Tests;
 
 /// <summary>What is in the app twice is put together with one yes and taken back (ARCHITECTURE 16.16). Every name and figure is invented.</summary>
-public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
+public partial class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static readonly CancellationToken None = CancellationToken.None;
     private static DateOnly Ago(int days) => DateOnly.FromDateTime(DateTime.Now).AddDays(-days);
@@ -223,7 +223,10 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((file, bank, 45, 40, 40, 5, 1855m, 1035m, 1), (view.File, view.Bank, view.FileBookings, view.BankBookings, view.Pairs, view.OnlyFile, view.SpendingNow, view.SpendingAfter, view.Shares));
         Assert.Empty(found.Single);
         var html = await HtmlAsync(p, "/tidy/double");
-        Assert.Contains("„Mein Giro“ (Datei)", html);
+        Assert.Contains("aus der Datei · 45 Buchungen", html);
+        Assert.Contains("von der Bank · 40 Buchungen", html);
+        Assert.Contains("Danach", html);
+        Assert.Contains("5 ältere Buchungen kommen aus der Datei dazu", html);
         Assert.Contains("40 Zahlungen stehen doppelt", await HtmlAsync(p, "/"));
 
         var done = await RunAsync<MergeDoubleAccounts, MergeAccountsInput, Merged>(p, new(file, bank, view.Fingerprint));
@@ -280,8 +283,8 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         var window = "/tidy/double/pairs/" + account;
         var view = await PairsAsync(p, account);
         var asked = await PostAsync(p, window, [("do", "check"), .. view.Lines.Skip(1).Select(l => ("pair", l.File.ToString("N")))]);
-        Assert.Contains("2 Zahlungen werden zu je einer Buchung", asked.Body);
-        Assert.Contains("1 bleibt, wie sie ist", asked.Body);
+        Assert.Contains("<dt>Werden eine Buchung</dt><dd>2</dd>", asked.Body);
+        Assert.Contains("<dt>Bleiben, wie sie sind</dt><dd>1</dd>", asked.Body);
         Assert.Equal(8, await CountAsync(account));
         var left = view.Lines[0].File.ToString("N");
         // changed since: the new numbers, asked again
@@ -289,7 +292,7 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         await SeedAsync(p, account, Ago(50), -2m, "Markt Beispiel", bank: true);
         var again = await PostAsync(p, window, ("do", "merge"), ("print", Print(asked.Body)), ("leave", left));
         Assert.Contains("etwas geändert", again.Body);
-        Assert.Contains("3 Zahlungen werden zu je einer Buchung", again.Body);
+        Assert.Contains("<dt>Werden eine Buchung</dt><dd>3</dd>", again.Body);
         Assert.Equal(10, await CountAsync(account));
         await PostAsync(p, window, ("do", "merge"), ("print", Print(again.Body)), ("leave", left));
         Assert.Equal(7, await CountAsync(account));
