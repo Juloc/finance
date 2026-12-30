@@ -197,7 +197,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts co
         if (a.Equity is { } equity) figures.Add(new("asset.equity_label", Whole(PlanText.Num(equity)), ownPercent is { } own
             ? new Piece((ref Html w) => w.T("house.own_under", "n", PlanText.Number(w.Texts.Language == "de", own, "0.#").Replace('-', '−')))
             : new T("asset.equity_under")));
-        return new ResultHead(new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5 }, a.Name, new T("asset.kind." + a.Kind), [.. figures]);
+        return new ResultHead(new Avatar(a.Name) { IconName = WealthText.KindIcon(a.Kind), Cat = 5, Size = AvatarSize.PageHead }, a.Name, new T("asset.kind." + a.Kind), [.. figures]);
     }
 
     /// <summary>What a property brings, when it is rented or brings money in.</summary>
@@ -209,7 +209,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts co
         var points = AssetCourse.Of(_asset, _today);
         if (points.Count < 2) return [];
         List<IComponent> body = [new PlanChart([.. points.Select(p => new ChartPoint(p.Day, (double)p.Amount, null, p.Computed))], int.MaxValue, points[0].Day, null, _asset.Currency, "asset.course", true,
-            new("asset.chart_summary", ("pc-sw-line", "asset.chart_valued"), ("pc-sw-faint", "asset.chart_computed"))) { Cat = 5 }];
+            new("asset.chart_summary", ("pc-sw-line", "asset.chart_valued"), ("pc-sw-faint", "asset.chart_computed"))) { Cat = 5, NoLegend = true }];
         return [new ResultPart("asset.course", [.. body])];
     }
 
@@ -230,7 +230,7 @@ public sealed class AssetPage(ReadAsset read, ReadHouse house, SetThingCounts co
 
     /// <summary>The loans against it, each leads to its own page.</summary>
     private List<IComponent> Loans() => _asset.Debts.Count == 0 ? [] :
-        [new ResultPart("asset.loans", new ResultRows(_asset.Debts.Select(d => new ResultRow(new Avatar(d.Name) { IconName = Sym.Debt, Cat = 0 }, new Text(d.Name),
+        [new ResultPart("asset.loans", new ResultRows(_asset.Debts.Select(d => new ResultRow(new Avatar(d.Name) { IconName = Sym.Debt, Cat = 0, Size = AvatarSize.Tray }, new Text(d.Name),
             new Piece((ref Html w) => w.T("asset.debt_share", "n", PlanText.Number(w.Texts.Language == "de", d.AllocationPercent, "0.##"))),
             d.Debt is { } debt ? Whole(PlanText.Num(debt)) : null, "/wealth/loans/" + d.LoanId.ToString("D"))))) { Bare = true }];
 

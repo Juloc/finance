@@ -7,8 +7,6 @@
 .bp-head, .bp-there { display: grid; gap: var(--s4); min-width: 0; }
 .bp-there { gap: var(--s2); }
 .bp-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
-.bp-sign .avatar { width: 56px; height: 56px; border-radius: 17px; }
-.bp-sign .avatar .icon { width: 28px; height: 28px; }
 .bp-who { display: grid; flex: 1; min-width: 180px; }
 .bp-who h2 { font-size: 24px; letter-spacing: -.01em; }
 .bp-extra { color: var(--text-2); font-size: var(--text-s); }
@@ -17,7 +15,6 @@
 .bp-facts { display: grid; gap: var(--s2) var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 @media (max-width: 599px) { .bp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); } .bp-fact { gap: var(--s2); } .bp-fact .bp-value { font-size: .875rem; } }
 .bp-fact { display: flex; align-items: center; gap: var(--s3); min-height: 52px; min-width: 0; color: inherit; text-decoration: none; }
-.bp-fact .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .bp-words { display: grid; min-width: 0; }
 .bp-words .rm, .bp-words .bp-value { white-space: normal; }
 .bp-words .bp-numbered { display: flex; gap: .3em; white-space: nowrap; }
@@ -30,7 +27,6 @@
 .bp-note-read { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .bp-budget { display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
 .bp-budget .meter-row { flex: 1; min-width: 0; }
-.bp-mark .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .bp-per-day { margin: calc(var(--s2) - var(--s5)) 0 0; }
 .bp-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
 .bp-figures > div { display: grid; gap: 2px; }

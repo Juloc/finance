@@ -92,7 +92,7 @@ internal sealed class CapitalHead(CapitalView view) : IComponent
             AnalysisControls.Arrow(ref w, at >= 0 && at < years.Count - 1 ? CapitalText.Year(years[at + 1]) : null, "tax.next_year", Ic.Right);
             w.Close(Tag.Span);
         });
-        new ResultHead(new Avatar(h.Plain("tax.capital.title")) { IconName = Sym.Coins, Cat = 2 }, h.Plain("tax.capital.title"), stepper,
+        new ResultHead(new Avatar(h.Plain("tax.capital.title")) { IconName = Sym.Coins, Cat = 2, Size = AvatarSize.PageHead }, h.Plain("tax.capital.title"), stepper,
             Figure("tax.capital.income", report.IncomeTotal, new Piece((ref Html w) =>
             {
                 // the parts under the head carry the same sums: here only what there is, in words

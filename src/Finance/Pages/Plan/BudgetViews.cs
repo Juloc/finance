@@ -58,8 +58,8 @@ internal static class BudgetPieces
         else if (state == "ok") Tag(ref h, "ok", h.Plain("budget.state_ok"));
     }
 
-    public static void Sign(ref Html h, string name, Guid id, BudgetSign sign) =>
-        new Avatar(name) { IconName = sign.Icon is { } icon && IconSprite.Has(icon) ? icon : "chart", Cat = Colour(id, sign) }.Write(ref h);
+    public static void Sign(ref Html h, string name, Guid id, BudgetSign sign, AvatarSize size = AvatarSize.Tray) =>
+        new Avatar(name) { IconName = sign.Icon is { } icon && IconSprite.Has(icon) ? icon : "chart", Cat = Colour(id, sign), Size = size }.Write(ref h);
 
     public static int Colour(Guid id, BudgetSign sign) => sign.Cat ?? (id.GetHashCode() & 0x7fffffff) % 10;
 
@@ -123,7 +123,7 @@ internal sealed class LimitChart(string id, IReadOnlyList<LimitBar> bars, int he
         if (limit > 0) LineName.Write(ref h, h.Plain("budget.legend_limit") + " " + PlanText.Number(german, limit, "#,##0"));
         new Chart(id, [ChartSeries.Keyed("budget.legend_spent") with { Cat = cat ?? 5 }, ChartSeries.Keyed("budget.legend_over", -1, "danger")], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
+            Bare = true, Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
             Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
         h.Close(Tag.Div);
@@ -251,7 +251,7 @@ internal sealed class BudgetsScreen(BudgetsView view, IReadOnlyList<BudgetOffer>
         var left = PlanText.Num(b.Left);
         h.Open(Tag.Li);
         h.Open(Tag.A); h.Class("bg-row"u8); h.SetUrl(Attr.Href, "/budgets/", b.Id);
-        BudgetPieces.Sign(ref h, b.Name, b.Id, sign);
+        h.Open(Tag.Span); h.Class("bg-sign"u8); BudgetPieces.Sign(ref h, b.Name, b.Id, sign); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("bg-name"u8);
         h.Open(Tag.Span); h.Class("bg-who"u8); h.Text(b.Name); new AccountMarks(b.Scope.Accounts, view.Look!.Faces, pictures).Write(ref h); h.Close(Tag.Span);
         BudgetPieces.State(ref h, b.State);

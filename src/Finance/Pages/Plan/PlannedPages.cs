@@ -161,7 +161,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
         h.Open(Tag.Div); h.Class("pv"u8);
 
         h.Open(Tag.Div); h.Class("pv-top"u8);
-        h.Open(Tag.Span); h.Class("bp-sign"u8); new Avatar(p.Name) { IconName = income ? "arrow-down" : "arrow-up", Cat = income ? 2 : 5, Square = true }.Write(ref h); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-sign"u8); new Avatar(p.Name) { IconName = income ? "arrow-down" : "arrow-up", Cat = income ? 2 : 5, Square = true, Size = AvatarSize.PageHead }.Write(ref h); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("pv-sum"u8);
         h.Open(Tag.Span); h.Class("rm"u8); h.T(income ? "planned.comes_in" : "planned.goes_out"); if (p.About) { h.Text(" · "); h.T("planned.about"); } h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("bp-amount"u8); MoneyText.Write(ref h, income ? PlanText.Num(p.Amount) : -PlanText.Num(p.Amount), p.Currency, plusSign: true); h.Close(Tag.Span);
@@ -180,7 +180,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
             h.Open(Tag.Section); h.Class("pv-tray"u8);
             h.Open(Tag.Div); h.Class("bp-facts"u8);
             if (counts is { } on) BookingScreen.Fact(ref h, "planned.counts_on", ContractWords.Long(h, on), Ic.Calendar, 5, null);
-            if (view.Account is { } account) BookingScreen.Fact(ref h, "contract.account", account, "bank", 0, p.AccountId is { } a ? "/accounts/" + a.ToString("D") : null, shown: view.Face is { } face ? new AccountMark(face, Pictures) { Named = true } : null);
+            if (view.Account is { } account) BookingScreen.Fact(ref h, "contract.account", view.Face is { } own ? AccountMark.NameOf(own) : account, "bank", 0, p.AccountId is { } a ? "/accounts/" + a.ToString("D") : null, bank: view.Face is { } face ? new AccountMark(face, Pictures) : null);
             if (view.Category is { } category) BookingScreen.Fact(ref h, "contract.category", category, "tag", 3, null);
             if (view.Contract is { } contract) BookingScreen.Fact(ref h, "planned.contract", contract, "clock", 6, "/contracts/" + p.ContractId!.Value.ToString("D"));
             if (p.Note.Length > 0) BookingScreen.Fact(ref h, "contract.note", p.Note, "file", 9, null);
