@@ -177,14 +177,14 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
         await ContractAsync(p, "Bald Beispiel", 10m, 6, account);
         await ContractAsync(p, "Fern Beispiel", 20m, 12, account);
         var page = await HtmlAsync(p, $"/accounts/{account}/details");
-        var fold = page.IndexOf("Später: ", StringComparison.Ordinal);
+        var fold = page.IndexOf(">Später<", StringComparison.Ordinal);
         Assert.True(fold > 0);
         var far = page.IndexOf("data-day=\"" + Day(12) + "\"", StringComparison.Ordinal);
         var near = page.IndexOf("data-day=\"" + Day(6) + "\"", StringComparison.Ordinal);
         var end = page.IndexOf("</details>", fold, StringComparison.Ordinal);
         Assert.True(fold < far && far < end && end < near);
         // Buchungen itself stays as it is
-        Assert.DoesNotContain("Später: ", await HtmlAsync(p, "/bookings"));
+        Assert.DoesNotContain(">Später<", await HtmlAsync(p, "/bookings"));
     }
 
     [Fact]

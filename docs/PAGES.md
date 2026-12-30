@@ -54,7 +54,7 @@ A line of amounts ("Zinsen 2.717 € · Tilgung 3.043 €") breaks after a "·" 
 ## The days of the list (2026-12-30)
 
 - **The head of a day stays on top** while its day passes, on every width: date left, balance at the end of that day right (expected ones marked "voraussichtlich"). Directly under the search (on the pages of an account and a bank, which have none, under the top bar); the filter chips stay with it, in one line (base, decision 1155).
-- **On the page of an account and of a bank** only the days to come of the next 7 days stand open above today; the later ones are folded into one row above them, "Später: 24 bis 31. März · 12" with their sum, which opens on a press. It and the row "ohne Konto" are two rows of one tray. Buchungen shows all the days.
+- **On the page of an account and of a bank** only the days to come of the next 7 days stand open above today; the later ones are folded into one row above them, "Später", under it "12 Buchungen, 24 bis 31. März", with their sum, which opens on a press. It and the row "ohne Konto" are two rows of one tray. Buchungen shows all the days.
 - **One chosen account** (`accountIds`) has a chip with its name, several say "Mehrere Konten".
 - **Everything to come belongs to an account.** With one or several accounts filtered (and on the pages of an account and a bank) only their rows are to come; of a budget's rest their share. What names no account is not shown there but counted in one row above the days, "3 ohne Konto" with its sum at the right, leading to `/bookings/unassigned`, where each row leads to where its account is set.
 - **The balance of several filtered accounts** is their sum, only when each has a figure in one currency; else the heads say none.

@@ -69,7 +69,7 @@ public static class BookingTimeline
     private const int Near = 7;
 
     /// <summary>
-    /// The list in a part of another page (an account's, a bank's): above the days stand what has no account and, folded into one row "Später: 24 bis 31. März", the days to come after the next <see cref="Near"/> ones.
+    /// The list in a part of another page (an account's, a bank's): above the days stand what has no account and, folded into one row "Später", the days to come after the next <see cref="Near"/> ones.
     /// </summary>
     public static void Slim(ref Html h, BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, string? look = null)
     {
@@ -83,19 +83,20 @@ public static class BookingTimeline
         List(view, query, rows, today, path, empty, null, false, slim: true, look).Write(ref h);
     }
 
-    // the days far ahead as a row that folds open: which days, how many rows, and what they add up to
+    // the days far ahead as a row that folds open: "Later", under it how many rows of which days, and what they add up to
     private static ListRow Later(ref Html h, List<BRow> later, DateOnly today)
     {
         var (from, to) = (later.Min(r => r.Day), later.Max(r => r.Day));
         // the year once, at the end, where it is another than this one
         string Day(in Html w, DateOnly d) => ForecastText.Day(w, d, d.Year != today.Year && (d == to || from.Year != to.Year));
-        var title = h.Plain(from == to ? "bookings.later_one" : "bookings.later")
-            .Replace("{day}", Day(h, from), StringComparison.Ordinal)
+        var span = from == to ? Day(h, from) : h.Plain("bookings.later_span")
             // of one month the first is only its number: "24 bis 31. März"
             .Replace("{from}", from.Year == to.Year && from.Month == to.Month ? from.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : Day(h, from), StringComparison.Ordinal)
-            .Replace("{to}", Day(h, to), StringComparison.Ordinal) + " · " + later.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            .Replace("{to}", Day(h, to), StringComparison.Ordinal);
+        var rows = h.Plain(later.Count == 1 ? "bookings.later_count.one" : "bookings.later_count.other")
+            .Replace("{n}", later.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         var sum = Sum(ref h, later.Select(r => (r.B.Value, r.B.Currency)));
-        return new ListRow(null, new Text(title), null, new RowAmount(new Text(sum)))
+        return new ListRow(null, new T("bookings.later"), new Text(rows + ", " + span), new RowAmount(new Text(sum)))
         {
             Fold = [BookingRows.List(later, today, Id + "-later", null, null, false, null, null, false, dense: false, cards: true, folded: true)],
         };
