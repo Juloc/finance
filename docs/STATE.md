@@ -27,7 +27,6 @@ As of 30 Dec 2026.
 - A backup needs both the database and the data folder with `secret.key`; with the database alone the bank application and the bank sessions do not open.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a pending debit counts beside the purchase until it is booked; more than 45 days apart they are not matched.
 - "Accounts for the AI" only narrows the sorting by AI, not what the AI's read tools see.
-- A contract in another currency than its budget counts beside the budget.
 - Some tests take the real clock and can be red on a turn of a month or year; the nightly has no step with a set date.
 - The import of 100 000 rows peaked at 285 MB on 29 Dec, above its target of 256 MB (see [DECISIONS.md](DECISIONS.md)); not measured since.
 - `dev/measure.sh`: the parts for the second page of a dry run, the restore's dry run and the tax run read pages as they were and say FAIL without a fault (as of 29 Dec, not run since).

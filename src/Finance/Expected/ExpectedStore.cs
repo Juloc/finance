@@ -1,3 +1,4 @@
+using Finance.Rates;
 using System.Globalization;
 using Base.Core;
 using Base.Data;
@@ -29,6 +30,9 @@ public sealed record ExpectedRows(IReadOnlyList<ExpectedItem> Contracts, IReadOn
 {
     /// <summary>Per budget, what each account had in its last closed periods (<see cref="PlanFigures.Counted"/>).</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, decimal>> Counted { get; init; } = new Dictionary<Guid, IReadOnlyDictionary<Guid, decimal>>();
+
+    /// <summary>The rates the budgets' rests were worked out with.</summary>
+    public RateBook Rates { get; init; } = RateBook.Empty;
 }
 
 /// <summary>
@@ -79,7 +83,8 @@ public sealed class ExpectedStore(BudgetStore budgets, PersonDay days)
         contractRows.AddRange(contracts.Cards(snapshot.Until).Where(r => skip?.Contains(r.RefId) != true));
         // a budget needs the contract rows of its whole current period, which may begin before today
         var plans = budgets.Plans(snapshot);
-        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope)) { Counted = plans.ToDictionary(p => p.Plan.Id, p => p.Counted) };
+        return new(contractRows, ExpectedGenerator.Budgets(plans, contractRows, today, snapshot.Until, snapshot.Rates), plans.ToDictionary(p => p.Plan.Id, p => p.Plan.Scope))
+            { Counted = plans.ToDictionary(p => p.Plan.Id, p => p.Counted), Rates = snapshot.Rates };
     }
 
     /// <summary>The budgets of a snapshot with their figures (what the forecast plays through with other amounts).</summary>

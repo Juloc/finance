@@ -311,7 +311,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     internal static IEnumerable<Move> BudgetsWith(ForecastGathered page, DateOnly today)
     {
         var rows = ExpectedGenerator.Budgets(page.Plans.Select(p => ForecastPlay.Amount(page.Address, p.Plan.Id.ToString("D")) is { } amount
-            ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until);
+            ? p with { Plan = p.Plan with { Amount = amount }, Effective = p.Effective + amount - p.Plan.Amount } : p), page.Rows.Contracts, today, page.Until, page.Rows.Rates);
         return page.Shares is { } shares
             ? rows.Select(r => BudgetShares.Part(BudgetMove(r), shares[r.RefId], page.Chosen)).OfType<Move>()
             : rows.Where(r => InScope(page.Rows.Scopes[r.RefId].Accounts, page.Chosen)).Select(BudgetMove);

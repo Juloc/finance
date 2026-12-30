@@ -166,6 +166,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     internal sealed class Ledger(Row[] rows, Dictionary<Guid, HashSet<Guid>> members, RateBook book)
     {
         public Row[] Rows => rows;
+        public RateBook Book => book;
         public Dictionary<Guid, HashSet<Guid>> Members => members;
 
         /// <summary>
@@ -212,19 +213,19 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
     }
 
     /// <summary>The counted rows of the person over a range and the members of the collections a scope names, asked in a batch of the caller's (the second trip of a read, beside what else that trip asks); <see cref="FinishAsync"/> then adds the rates.</summary>
-    internal sealed class LedgerRead(SqlBatch.Rows<Row> rows, SqlBatch.Rows<(Guid, Guid)>? members, string[] targets, DateOnly from, DateOnly to)
+    internal sealed class LedgerRead(SqlBatch.Rows<Row> rows, SqlBatch.Rows<(Guid, Guid)>? members, string[] targets, DateOnly from, DateOnly to, SqlBatch.Rows<string>? ahead = null)
     {
         /// <summary>The rates are a further trip, and only when a row or a budget is in a currency other than EUR.</summary>
         public async Task<Ledger> FinishAsync(SqlScope sql, CancellationToken ct)
         {
-            var wanted = rows.Items.Select(r => r.Currency).Concat(targets).Where(c => c != "EUR").Distinct().ToArray();
+            var wanted = rows.Items.Select(r => r.Currency).Concat(targets).Concat(ahead?.Items ?? []).Where(c => c != "EUR").Distinct().ToArray();
             var book = wanted.Length == 0 ? RateBook.Empty
                 : new RateBook(await sql.QueryAsync("select day, currency, rate from fx_rates where currency = any($1) and day between $2 and $3", r => (r.GetFieldValue<DateOnly>(0), r.GetString(1), r.GetDecimal(2)), ct, wanted, from.AddDays(-RateBook.LookbackDays), to));
             return new([.. rows.Items], members?.Items.GroupBy(m => m.Item1).ToDictionary(g => g.Key, g => g.Select(m => m.Item2).ToHashSet()) ?? [], book);
         }
     }
 
-    internal static LedgerRead AddLedger(SqlBatch batch, Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets)
+    internal static LedgerRead AddLedger(SqlBatch batch, Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, SqlBatch.Rows<string>? ahead = null)
     {
         var rows = batch.Add(
             """
@@ -233,7 +234,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
               and (cr.status <> 'pending' or not exists (select 1 from bookings e where e.user_id = cr.user_id and e.id = cr.booking_id and e.ended_at is not null))
             """, r => new Row(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetGuid(5), r.IsDBNull(6) ? null : r.GetGuid(6), r.GetGuid(7)), userId, from, to);
         var members = collections.Length == 0 ? null : batch.Add("select collection_id, booking_id from booking_collections where user_id = $1 and collection_id = any($2)", r => (r.GetGuid(0), r.GetGuid(1)), userId, collections);
-        return new(rows, members, [.. targets.Distinct()], from, to);
+        return new(rows, members, [.. targets.Distinct()], from, to, ahead);
     }
 
     private static async Task<Ledger> LedgerAsync(SqlScope sql, Guid userId, DateOnly from, DateOnly to, Guid[] collections, IEnumerable<string> targets, CancellationToken ct)
@@ -325,6 +326,7 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         internal Ledger Ledger { get; }
         /// <summary>The category tree of the person, kept for what filters by a category with its subcategories (the future of Buchungen).</summary>
         public ILookup<Guid, Guid> Tree { get; internal init; } = Enumerable.Empty<Guid>().ToLookup(_ => Guid.Empty);
+        public RateBook Rates => Ledger.Book;
     }
 
     /// <summary>The first trip of a snapshot, asked in a batch of the caller's: the budgets, their scopes and the category tree.</summary>
@@ -346,7 +348,9 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         var until = new[] { through, items.Max(i => i.Item2.Current.End), items.Max(i => i.Item2.Cycle.Current(through).End) }.Max();
         // the rows reach back over the three closed periods a budget's rest is shared by, also where its figures need none
         var first = items.Min(i => ClosedFrom(i.Item1, i.Item2, i.Item3) is { } closed && closed < i.Item2.First ? closed : i.Item2.First);
-        return new(items, tree, until, AddLedger(batch, userId, since is { } s && s < first ? s : first, until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency)));
+        // the currencies of what is still to come: its rows are taken off a budget converted
+        var ahead = batch.Add("select currency from contracts where user_id = $1 and currency <> 'EUR' union select currency from planned_payments where user_id = $1 and currency <> 'EUR'", r => r.GetString(0), userId);
+        return new(items, tree, until, AddLedger(batch, userId, since is { } s && s < first ? s : first, until, [.. items.SelectMany(i => i.Item3.Collections).Distinct()], items.Select(i => i.Item1.Fields.Currency), ahead));
     }
 
     private const int ClosedPeriods = 3;

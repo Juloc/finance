@@ -1,5 +1,6 @@
 using Finance.Budgets;
 using Finance.Contracts;
+using Finance.Rates;
 
 namespace Finance.Expected;
 
@@ -54,7 +55,8 @@ public static class ExpectedGenerator
     /// is spent, pending rows included); a later one uses the budget's amount alone, because what will be carried in is not known yet, less what is already spent in it (a pending or
     /// future-dated booking the bank announced is a row of its own, so it is not counted twice). A budget that has ended gives nothing, and no row is dated before today.
     /// </summary>
-    public static List<ExpectedItem> Budgets(IEnumerable<PlanFigures> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly today, DateOnly to)
+    /// <param name="rates">A payment in another currency than the budget is taken off converted at today's rate; without one it is not taken off (its own row stays, and a sum names the currency it leaves out).</param>
+    public static List<ExpectedItem> Budgets(IEnumerable<PlanFigures> plans, IReadOnlyList<ExpectedItem> contractRows, DateOnly today, DateOnly to, RateBook? rates = null)
     {
         var rows = new List<ExpectedItem>();
         // a late payment is still to come, and the forecast counts it today (16.3): it is covered in the period that holds today, wherever its own day lies
@@ -63,7 +65,8 @@ public static class ExpectedGenerator
         {
             if (plan.EndsOn is { } finished && finished < today) continue;
             // the expected payments of contracts and the planned ones inside this scope are already a row of their own: found once per plan, in day order, and walked with the periods
-            var claimed = payments.Where(r => r.Currency == plan.Currency && plan.Scope.ClaimsContract(r.CategoryId, r.AccountId)).ToList();
+            var claimed = payments.Where(r => plan.Scope.ClaimsContract(r.CategoryId, r.AccountId))
+                .Select(r => (r.Day, Amount: r.Currency == plan.Currency ? r.Amount : (rates ?? RateBook.Empty).Convert(r.Amount, r.Currency, plan.Currency, today).Value?.Amount ?? 0m)).ToList();
             var first = 0;
             for (var period = current; period.Start <= to && (plan.EndsOn is not { } end || period.Start <= end); period = plan.Cycle.Current(period.EndExclusive))
             {
@@ -72,7 +75,7 @@ public static class ExpectedGenerator
                 while (first < claimed.Count && claimed[first].Day < period.Start) first++;
                 var covered = 0m;
                 for (var i = first; i < claimed.Count && claimed[i].Day <= period.End; i++) covered -= claimed[i].Amount;
-                var left = (period.Start == current.Start ? effective - spent : plan.Amount - spentIn(period)) - covered;
+                var left = Math.Round((period.Start == current.Start ? effective - spent : plan.Amount - spentIn(period)) - covered, Money.Digits(plan.Currency), MidpointRounding.AwayFromZero);
                 if (left > 0 && day <= to) rows.Add(new ExpectedItem(BudgetSource, plan.Id, day, -left, plan.Currency, plan.SingleAccount, plan.SingleCategory, plan.Name, false, period.Start));
             }
         }

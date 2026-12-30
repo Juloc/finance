@@ -77,6 +77,24 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_contract_in_another_currency_is_converted_before_it_is_taken_off_the_budgets_rest()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var food = (await p.OkAsync(p.Get("/api/categories"))).GetProperty("items").EnumerateArray().First(c => c.GetProperty("key").GetString() == "food").GetProperty("id").GetGuid();
+        await app.Db.ExecAsync("insert into fx_rates (day, currency, rate, fetched_at) values ($1, 'USD', 2, now()) on conflict (day, currency) do update set rate = 2", None, Today.AddDays(-1));
+        await p.OkAsync(p.Post("/api/contracts", new { name = "Kochbox Beispiel", amount = 40m, currency = "USD", cycle = "monthly", anchorOn = Day(MonthEnd), categoryId = food, direction = "expense" }));
+        // no rate for this one: nothing is taken off for it (its row stays, and a sum names the currency it left out)
+        await p.OkAsync(p.Post("/api/contracts", new { name = "Ohne Kurs Beispiel", amount = 30m, currency = "ISK", cycle = "monthly", anchorOn = Day(MonthEnd), categoryId = food, direction = "expense" }));
+        await p.OkAsync(p.Post("/api/budgets", new { name = "Essen", amount = 100m, currency = "EUR", period = "monthly", categories = new[] { new { id = food, includeChildren = true } } }));
+
+        var rows = (await RowsAsync(p)).Where(r => r.GetProperty("day").GetString() == Day(MonthEnd)).Select(Short).ToArray();
+
+        Assert.Contains(("contract", "Kochbox Beispiel", Day(MonthEnd), "-40"), rows);
+        Assert.Contains(("budget", "Essen", Day(MonthEnd), "-80"), rows);      // 80 and the 20 EUR of the contract are the 100, never 120
+    }
+
+    [Fact]
     public async Task A_late_payment_stays_dated_its_own_day_marked_late_until_its_window_has_passed()
     {
         FinanceApp.SkipIfMissing();
