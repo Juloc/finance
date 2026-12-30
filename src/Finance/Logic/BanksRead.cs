@@ -13,7 +13,8 @@ public sealed record BanksView(ProfileView Profile, IReadOnlyList<BankConnection
 public sealed record BankChoiceView(BankConnection Connection, IReadOnlyList<ChoosableAccount> Own, ProfileView Profile, IReadOnlyList<string>? Currencies = null);
 
 /// <summary>An account of the person's own that a bank account may be read into (<c>existing</c> in the choice).</summary>
-public sealed record ChoosableAccount(Guid Id, string Name, string Currency);
+/// <summary>An account a bank account may fill. One a file made can have bookings: then only the bank accounts in <see cref="For"/> may take it (null: any).</summary>
+public sealed record ChoosableAccount(Guid Id, string Name, string Currency, int Bookings = 0, IReadOnlyList<Guid>? For = null);
 
 /// <summary>The reads of the bank pages over the request's connection (SVC-01): statements, no store, no second connection.</summary>
 public static class BanksRead
@@ -52,16 +53,19 @@ public static class BanksRead
         var accounts = batch.Add(BankStore.AccountsSql, BankStore.ReadAccount, userId, new[] { id });
         var own = batch.Add(
             """
-            select a.id, a.name, a.currency from accounts a
-            where a.user_id = $1 and a.is_active and not exists (select 1 from bookings b where b.user_id = $1 and b.account_id = a.id)
+            select a.id, a.name, a.currency, (select count(*)::int from bookings b where b.user_id = $1 and b.account_id = a.id), a.kind, a.iban_token from accounts a
+            where a.user_id = $1 and a.is_active and (a.source = 'file' or not exists (select 1 from bookings b where b.user_id = $1 and b.account_id = a.id))
               and not exists (select 1 from bank_accounts x where x.user_id = $1 and x.account_id = a.id) order by a.name, a.id limit 200
-            """, r => new ChoosableAccount(r.GetGuid(0), r.GetString(1), r.GetString(2)), userId);
+            """, r => (Id: r.GetGuid(0), Name: r.GetString(1), Currency: r.GetString(2), Bookings: r.GetInt32(3), Kind: r.GetString(4), Token: r.IsDBNull(5) ? null : r.GetFieldValue<byte[]>(5)), userId);
+        var facts = batch.Add("select id, cash_account_type, iban_token from bank_accounts where user_id = $1 and connection_id = $2",
+            r => (Id: r.GetGuid(0), Type: r.TextOrNull(1), Token: r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2)), userId, id);
         var used = batch.Add("select distinct trim(currency) from accounts where user_id = $1 and is_active order by 1", r => r.GetString(0), userId);
         var instance = batch.AddInstance();
         await batch.RunAsync(ct);
         if (connection.Items.Count == 0) return Error.NotFound();
         var settings = SettingsRead.Declared(instance, rules, SettingScope.Instance);
-        return new BankChoiceView(connection.Items[0] with { Accounts = [.. accounts.Items.Select(x => x.Account)] }, own.Items, new ProfileView(Text(settings, BankSettings.RedirectUrl), null, null, null, null), used.Items);
+        return new BankChoiceView(connection.Items[0] with { Accounts = [.. accounts.Items.Select(x => x.Account)] }, [.. own.Items.Select(a => new ChoosableAccount(a.Id, a.Name, a.Currency, a.Bookings,
+            a.Bookings == 0 ? null : [.. facts.Items.Where(f => BankStore.Continues(f.Type, f.Token, a.Kind, a.Token)).Select(f => f.Id)]))], new ProfileView(Text(settings, BankSettings.RedirectUrl), null, null, null, null), used.Items);
     }
 
     public static SyncRun ReadRun(Npgsql.NpgsqlDataReader r, int from) =>
