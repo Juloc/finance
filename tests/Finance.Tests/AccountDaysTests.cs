@@ -57,7 +57,7 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
     private async Task<BookingsView> ViewAsync(Person p, BookingsQuery q) => (await RunAsync<ReadBookings, BookingsQuery, BookingsView>(p, q)).Value;
 
     [Fact]
-    public async Task The_head_of_a_day_is_the_date_then_the_balance_and_nothing_of_the_app_switches_its_staying_off()
+    public async Task The_head_of_a_day_is_the_date_then_the_balance()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
@@ -65,9 +65,6 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
         await p.BookingAsync(account, Day(0), -5m, "Laden Beispiel");
         var html = await HtmlAsync(p, "/bookings");
         Assert.Contains(Day(0) + " 100,00", string.Join('|', Heads(html)));
-        var css = await File.ReadAllTextAsync(Path.Combine(Repository.Root, "src", "Finance", "Pages", "Bookings", "BookingList.css"), None);
-        Assert.DoesNotMatch(@"\.day-head[^{}]*\{[^}]*position:\s*static", css);
-        Assert.Contains("--day-top", css);
     }
 
     [Fact]
@@ -93,7 +90,9 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
             Assert.Contains($"href=\"/forecast?q=acc%3D{account}\"", html);       // the line until the salary
         }
         Assert.NotEmpty(Heads(list));
-        Assert.Equal(Heads(list), Heads(details));
+        // on the page of an account the days folded away say their expected balance as the figure alone
+        static string[] Figures(string html) => [.. Heads(html).Select(h => h.Replace("voraussichtlich ", "", StringComparison.Ordinal))];
+        Assert.Equal(Figures(list), Figures(details));
         Assert.Equal(Heads(list), Heads(filtered));
         // several accounts: their sum per day; a chosen account in another currency leaves the heads without a figure
         var other = await AccountAsync(p, "Franken Beispiel", 50, "CHF");
@@ -167,5 +166,61 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
         Assert.Contains("Kein Gehalt bekannt", await HtmlAsync(alone, $"/accounts/{quiet}/details"));
         // two accounts chosen: no line
         Assert.DoesNotContain("Kein Gehalt bekannt", await HtmlAsync(alone, "/bookings"));
+    }
+
+    [Fact]
+    public async Task On_the_page_of_an_account_the_days_beyond_the_next_seven_are_folded_into_one_line()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await AccountAsync(p, "Später Beispiel", 5000);
+        await ContractAsync(p, "Bald Beispiel", 10m, 6, account);
+        await ContractAsync(p, "Fern Beispiel", 20m, 12, account);
+        var page = await HtmlAsync(p, $"/accounts/{account}/details");
+        var fold = page.IndexOf("Später: ", StringComparison.Ordinal);
+        Assert.True(fold > 0);
+        var far = page.IndexOf("data-day=\"" + Day(12) + "\"", StringComparison.Ordinal);
+        var near = page.IndexOf("data-day=\"" + Day(6) + "\"", StringComparison.Ordinal);
+        var end = page.IndexOf("</details>", fold, StringComparison.Ordinal);
+        Assert.True(fold < far && far < end && end < near);
+        // Buchungen itself stays as it is
+        Assert.DoesNotContain("Später: ", await HtmlAsync(p, "/bookings"));
+    }
+
+    [Fact]
+    public async Task The_line_speaks_of_the_next_salary_and_says_what_is_missing_after_it_and_that_a_salary_is_late()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await AccountAsync(p, "Nah Beispiel", 100);
+        var other = await AccountAsync(p, "Lohn Beispiel", 0);
+        await ContractAsync(p, "Gehalt Anderswo", 3000m, 3, other, "income");
+        await ContractAsync(p, "Miete Danach", 190m, 10, account);
+        var reach = (await RunAsync<ReadAccountReach, ById, AccountReachView>(p, new(account))).Value.Reach!;
+        Assert.Equal((true, 100m, Today.AddDays(2), (DateOnly?)Today.AddDays(10), 90m), (reach.Enough, reach.Amount, reach.Until, reach.AfterDay, reach.AfterAmount));
+        var page = await HtmlAsync(p, $"/accounts/{account}/details");
+        Assert.Contains("Reicht bis zum Gehalt am ", page);
+        Assert.Contains("Danach fehlen am ", page);
+
+        var late = await PersonAsync();
+        var waiting = await AccountAsync(late, "Warten Beispiel", 100);
+        await ContractAsync(late, "Gehalt Spät", 3000m, -5, waiting, "income");
+        // a contract made today has no past: this one was there before its day
+        await app.Db.ExecAsync("update contracts set created_at = now() - interval '40 days' where account_id = $1", None, waiting);
+        var overdue = (await RunAsync<ReadAccountReach, ById, AccountReachView>(late, new(waiting))).Value.Reach!;
+        Assert.True(overdue.SalaryLate);
+        Assert.True(overdue.Payday > Today);
+        Assert.Contains("Gehalt überfällig.", await HtmlAsync(late, $"/accounts/{waiting}/details"));
+    }
+
+    [Fact]
+    public async Task The_chip_of_one_chosen_account_is_its_name()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await AccountAsync(p, "Marke Beispiel", 10);
+        var html = await HtmlAsync(p, $"/bookings?accountIds={account}");
+        Assert.DoesNotContain("Mehrere Konten", html);
+        Assert.Matches(@"list-bar-chip""[^>]*><span>Marke Beispiel</span>", html);
     }
 }

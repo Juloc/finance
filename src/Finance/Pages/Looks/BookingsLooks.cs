@@ -9,7 +9,7 @@ namespace Finance.Pages;
 
 /// <summary>
 /// The head of the list of bookings in three looks (this branch only): A slim, a search with a round filter key and the accounts as keys; B "what I have", a card that folds to one line while the list scrolls; C "month",
-/// a bar of the month with what came and went. Each stays on top, the day's head under it (BookingsLooks.css). No script: what opens is a <c>details</c>, what goes elsewhere a link.
+/// a bar of the month with what came and went. Each head is written as the base's list bar (a row with the search, a line under it), so it stays on top and the day's head stands under it (base, decision 1155); in a part of the page of an account it scrolls with the page. No script: what opens is a <c>details</c>, what goes elsewhere a link.
 /// </summary>
 internal sealed class BookingsHead(string look, string path, BookingsQuery query, BookingHeadView head, BookingsView view, AccountReach? reach, DateOnly today, BankPictures pictures) : IComponent
 {
@@ -29,6 +29,24 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
     private const string BookingsHeadCss = "p/BookingsLooks.css";
 
     private bool OnDetails => path.EndsWith("/details", StringComparison.Ordinal);
+
+    // The head is the base's list bar where it stays on top: the bar, its row (with the search) and the line under it. In a part of the page of an account it is no bar, so the base leaves it alone.
+    private void Head(ref Html h, string own)
+    {
+        h.Open(Tag.Div); if (!OnDetails) h.Class("list-bar"u8); h.Class("fin-head"u8); h.Class(own);
+    }
+
+    private void Row(ref Html h)
+    {
+        if (!OnDetails) { h.Open(Tag.Div); h.Class("list-bar-row"u8); }
+        h.Open(Tag.Div); h.Class("fin-row"u8);
+    }
+
+    private void EndRow(ref Html h)
+    {
+        h.Close(Tag.Div);
+        if (!OnDetails) h.Close(Tag.Div);
+    }
 
     private string With(string address) => Looks.With(address, look);
 
@@ -58,7 +76,7 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
             new HiddenField(Looks.Field, look).Write(ref w);
             Icon.Write(ref w, Ic.Search);
             w.Open(Tag.Input); w.Class("input"u8); w.Set(Attr.Type, "search"); w.Set(Attr.NameOf, "q"); w.Set(Attr.Value, query.Q ?? ""); w.AttrT(Attr.Placeholder, "bookings.search"); w.AttrT(Attr.AriaLabel, "bookings.search");
-        })) { Get = true, Layout = "fin-search search" }.Write(ref h);
+        })) { Get = true, Layout = OnDetails ? "fin-search search" : "fin-search search list-bar-search" }.Write(ref h);
     }
 
     private int Narrowing() => BookingsAddress.Pairs(query).Count(p => p.Name is not ("accountId" or "accountIds" or "q" or "from" or "to"));
@@ -86,9 +104,9 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
     // ---- A ----
     private void A(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("fin-head"u8); h.Class("fin-a"u8);
-        h.Open(Tag.Div); h.Class("fin-row"u8); Search(ref h); FilterKey(ref h); h.Close(Tag.Div);
-        h.Open(Tag.Nav); h.Class("fin-keys"u8); h.AttrT(Attr.AriaLabel, "booking.account");
+        Head(ref h, "fin-a");
+        Row(ref h); Search(ref h); FilterKey(ref h); EndRow(ref h);
+        h.Open(Tag.Nav); if (!OnDetails) h.Class("list-bar-chips"u8); h.Class("fin-keys"u8); h.AttrT(Attr.AriaLabel, "booking.account");
         Key(ref h, null, Chosen(query) is null);
         // the one looked at stands right after "all", so it is seen without swiping
         foreach (var a in head.Accounts.OrderByDescending(a => Chosen(query)?.Contains(a.Id) == true)) Key(ref h, a, Chosen(query)?.Contains(a.Id) == true);
@@ -101,18 +119,25 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
     {
         h.Open(Tag.A); h.Class("chip"u8); if (on) h.Class("on"u8); h.Set(Attr.Href, OfAccount(account?.Id)); if (on) h.Set(Attr.AriaCurrent, "true");
         if (account is null) { h.Open(Tag.Span); h.T("looks.head_all"); h.Close(Tag.Span); }
-        else { new AccountMark(account.Face, pictures) { Inline = true }.Write(ref h); h.Open(Tag.Span); h.Text(account.Face.Name); h.Close(Tag.Span); }
+        else
+        {
+            // two accounts of one name say their bank and digits, as everywhere
+            var face = account.Face with { Twin = head.Accounts.Count(x => x.Face.Name == account.Face.Name) > 1 };
+            new AccountMark(face, pictures) { Inline = true }.Write(ref h); h.Open(Tag.Span); h.Text(AccountMark.NameOf(face)); h.Close(Tag.Span);
+        }
         h.Close(Tag.A);
     }
 
     // ---- B ----
     private void B(ref Html h)
     {
-        h.Open(Tag.Div); h.Class("fin-head"u8); h.Class("fin-b"u8);
+        Head(ref h, "fin-b");
+        Row(ref h);
         h.Open(Tag.B); h.Class("fin-name"u8); h.Text(NameShown(h)); h.Close(Tag.B);
         h.Open(Tag.Span); h.Class("fin-small"u8); h.Text(Balance(h)); h.Close(Tag.Span);
         Open(ref h, "bookings.search", Ic.Search); Search(ref h); Shut(ref h);
         FilterKey(ref h);
+        EndRow(ref h);
         h.Close(Tag.Div);
         h.Open(Tag.Div); h.Class("fin-card"u8);
         h.Open(Tag.Span); h.Class("fin-label"u8); h.T("fmt.today"); h.Close(Tag.Span);
@@ -147,8 +172,8 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
     {
         var month = Month(query, today);
         var now = new DateOnly(today.Year, today.Month, 1);
-        h.Open(Tag.Div); h.Class("fin-head"u8); h.Class("fin-c"u8);
-        h.Open(Tag.Div); h.Class("fin-row"u8);
+        Head(ref h, "fin-c");
+        Row(ref h);
         Step(ref h, month.AddMonths(-1), Ic.Left, "looks.head_earlier");
         h.Open(Tag.Details); h.Class("fin-months"u8);
         h.Open(Tag.Summary); h.Text(MonthName(h, month)); Icon.WriteSmall(ref h, Ic.Down); h.Close(Tag.Summary);
@@ -157,8 +182,8 @@ internal sealed class BookingsHead(string look, string path, BookingsQuery query
         h.Close(Tag.Div); h.Close(Tag.Details);
         Step(ref h, month.AddMonths(1), Ic.Right, "looks.head_later");
         Open(ref h, "looks.head_find", Sym.Filter); Search(ref h); FilterKey(ref h, worded: true); Shut(ref h);
-        h.Close(Tag.Div);
-        h.Open(Tag.Div); h.Class("fin-sums"u8);
+        EndRow(ref h);
+        h.Open(Tag.Div); if (!OnDetails) h.Class("list-bar-chips"u8); h.Class("fin-sums"u8);
         // the account looked at, with the way back to all
         if (Chosen(query) is not null) { h.Open(Tag.A); h.Class("fin-who"u8); h.Set(Attr.Href, OfAccount(null)); h.Open(Tag.Span); h.Text(NameShown(h)); h.Close(Tag.Span); Icon.WriteSmall(ref h, Ic.X); h.Open(Tag.Span); h.Class("sr-only"u8); h.T("looks.head_all"); h.Close(Tag.Span); h.Close(Tag.A); }
         if (month <= now) { MoneyText.Write(ref h, head.In, head.Currency, plusSign: true); MoneyText.Write(ref h, head.Out, head.Currency, plusSign: true); }

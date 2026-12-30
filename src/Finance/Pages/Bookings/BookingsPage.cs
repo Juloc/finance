@@ -97,6 +97,7 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         }
         else
         {
+            page.SearchInPage();    // each look's head stays by the base's rule for a list's bar (decision 1155)
             page.Add(new LookBar(BookingsAddress.Href(_path, _query, account: !_account), _look));
             page.Add(new BookingsHead(_look, _path, _query, _head!, _view, _reach?.Reach, _today, pictures));
             page.Add(new Piece((ref Html h) => h.Use("c/DialogHost.js")));
@@ -178,7 +179,8 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         if (_query.Counted) Chip("filter.counted", "counted");
         if (_query.Uncategorised) Chip("filter.uncategorised", "uncategorised");
         if (_query.NotSavings) Chip("filter.not_savings", "notSavings");
-        if (_query.AccountIds is not null) Chip("filter.accounts", "accountIds");
+        if (_query.AccountIds is { Length: 1 }) Named(_view.Named?.Account, "accountIds");
+        else if (_query.AccountIds is not null) Chip("filter.accounts", "accountIds");
         if (_query.NoFuture && !_query.Counted) Chip("filter.no_future", "noFuture");
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");

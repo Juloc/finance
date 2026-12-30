@@ -11,8 +11,8 @@ namespace Finance.Pages;
 /// <summary>What the window of a plan holds as text, by the name of its field.</summary>
 internal static class TransferFields
 {
-    public const string Remove = "remove";
-    public static readonly string[] Simple = [FormState.FormField, "rows", "name", "fromId", "kind", "salary", "delay", "day", "weekday", "onceOn", "startsOn", "endsOn", "keep"];
+    public const string Remove = "remove", Contracts = "keepContracts";
+    public static readonly string[] Simple = [FormState.FormField, "rows", "name", "fromId", "kind", "salary", "delay", "day", "weekday", "onceOn", "startsOn", "endsOn", "keep", Contracts];
     private static readonly string[] PerRow = ["to", "what", "value", "percent"];
     public static IEnumerable<string> All => Simple.Concat(Enumerable.Range(0, TransferPlanInput.MaxParts).SelectMany(i => PerRow.Select(n => n + i)));
 
@@ -26,6 +26,8 @@ internal static class TransferFields
             ["rows"] = N(Math.Max(1, p?.Parts.Count ?? 0)), ["name"] = p?.Name ?? "", ["fromId"] = p?.From.ToString() ?? "", ["kind"] = p?.Kind ?? TransferPlan.AfterIncome, ["salary"] = p?.IncomeContractId?.ToString() ?? "",
             ["delay"] = N(p?.DelayDays ?? 0), ["day"] = N(p?.DayOfMonth ?? 1), ["weekday"] = N(p?.Weekday ?? 1), ["onceOn"] = Iso(p?.OnceOn ?? today.AddDays(7)), ["startsOn"] = Iso(p?.StartsOn ?? today), ["endsOn"] = Iso(p?.EndsOn),
             ["keep"] = p is { Keep: > 0 } ? FormAmount.Show(p.Keep, p.Currency) : "",
+            // a new plan keeps the contracts; a stored one stays as it was saved
+            [Contracts] = p is null || p.KeepContracts ? "1" : "",
         };
         if (p is null && to is { } target) f["to0"] = target.ToString();
         for (var i = 0; i < (p?.Parts.Count ?? 0); i++)
@@ -90,11 +92,11 @@ internal static class TransferFields
         var keep = Amount("keep");
         var once = f.Get("kind") == TransferPlan.Once;
         wrong = bad;
-        return new(f.Get("name"), Id("fromId"), f.Get("kind"), Id("salary"), Whole("delay"), Whole("day"), Whole("weekday"), PlanText.ReadDay(f.Get("onceOn")), once ? null : PlanText.ReadDay(f.Get("startsOn")), PlanText.ReadDay(f.Get("endsOn")), keep, parts);
+        return new(f.Get("name"), Id("fromId"), f.Get("kind"), Id("salary"), Whole("delay"), Whole("day"), Whole("weekday"), PlanText.ReadDay(f.Get("onceOn")), once ? null : PlanText.ReadDay(f.Get("startsOn")), PlanText.ReadDay(f.Get("endsOn")), keep, parts, f.Get(Contracts) == "1");
     }
 
     /// <summary>
-    /// The same plan as far as it can be shared out already: the targets that are complete, and nothing that does not change where the money goes. Null without an account to take from or a complete target.
+    /// The same plan as far as it can be shared out already: the targets that are complete, and nothing that does not change where the money goes. Null without an account to take from.
     /// </summary>
     public static TransferPlanRequest? Complete(TransferPlanRequest r, DateOnly today)
     {
@@ -108,9 +110,13 @@ internal static class TransferFields
             rest |= p.Kind == TransferPart.Rest;
             parts.Add(p);
         }
-        if (r.FromId is null || parts.Count == 0) return null;
+        // with no target yet the account and its contracts can be looked at
+        if (r.FromId is null) return null;
         var kind = TransferPlan.Kinds.Contains(r.Kind) ? r.Kind : TransferPlan.AfterIncome;
-        return new("-", r.FromId, kind, r.IncomeContractId, 0, 1, 1, today, null, null, r.Keep is >= 0 ? r.Keep : 0, parts);
+        // when it runs is taken as entered, so the preview is the run the plan will make; what is not valid yet gets a usable value
+        var starts = r.StartsOn ?? today;
+        return new("-", r.FromId, kind, r.IncomeContractId, r.DelayDays is >= 0 and <= TransferPlanInput.MaxDelay ? r.DelayDays : 0, r.DayOfMonth is >= 1 and <= 31 ? r.DayOfMonth : 1, r.Weekday is >= 1 and <= 7 ? r.Weekday : 1,
+            r.OnceOn is { } once && once <= today.AddYears(10) ? once : today, starts, r.EndsOn >= starts ? r.EndsOn : null, r.Keep is >= 0 ? r.Keep : 0, parts, r.KeepContracts, r.PlanId);
     }
 
     /// <summary>The fields a refusal of the service names, as the window calls them.</summary>
@@ -187,7 +193,10 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
         var mine = Value("what" + n) == TransferPart.Rest;
         var fixedValue = new ShownWhen(state, "what" + n, [TransferPart.Fixed], // no sign in the field: it shares a narrow row with the segments, and a sign would leave no room for the figure
             new AmountField("value" + n, "transfer.value_fixed", state, "", Start("value" + n)));
-        var percent = new ShownWhen(state, "what" + n, [TransferPart.Share], new FormControl("percent" + n, "transfer.value_percent", state, ControlKind.Text, 8, Start("percent" + n)).Hints("off", "decimal"));
+        var share = new FormControl("percent" + n, "transfer.value_percent", state, ControlKind.Text, 8, Start("percent" + n)).Hints("off", "decimal");
+        // a percentage stays one of the whole salary, also where the contracts are left on the account
+        if (Value(TransferFields.Contracts) == "1" && Value("kind") == TransferPlan.AfterIncome) share.Hint("transfer.percent_hint");
+        var percent = new ShownWhen(state, "what" + n, [TransferPart.Share], share);
         var to = Guid.TryParse(Value("to" + n), out var target) ? target : (Guid?)null;
         var comes = new Piece((ref Html h) =>
         {
@@ -219,13 +228,71 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
         });
     }
 
-    /// <summary>The last row of the targets: what stays on the account, folded.</summary>
+    /// <summary>
+    /// The last row of the targets, open: what stays on the account. The contracts until the next salary with their switch (a press on the row lists them), and what stays on top.
+    /// </summary>
     private IComponent Keep(IReadOnlyDictionary<string, string> accounts)
     {
         var field = new AmountField("keep", "transfer.keep", state, "EUR", Start("keep")) { Of = ["fromId"], Accounts = accounts, Starts = start, HintKey = "transfer.keep_hint" };
-        var currency = accounts.GetValueOrDefault(Value("fromId"), "EUR");
-        var amount = new Piece((ref Html h) => h.Text(FormAmount.Read(Value("keep"), currency, out var no) is { } a && !no ? PlanText.Money(h, a, currency) : PlanText.Money(h, 0, currency)));
-        return new ListRow(null, new T("transfer.stays_fold"), null, new RowAmount(amount)) { Fold = [field], Open = state.Error("keep") is not null };
+        var currency = preview?.Currency ?? accounts.GetValueOrDefault(Value("fromId"), "EUR");
+        var on = new FormSwitch(TransferFields.Contracts, "transfer.keep_contracts", state, Start(TransferFields.Contracts) == "1") { HideLabel = true };
+        var payments = preview?.Contracts ?? [];
+        // after a salary there is no sum without a salary
+        var known = preview is { } shown && (!shown.Salary || shown.Day is not null);
+        // worked out for the account and the day the window was drawn with: after a change of them a dash and a line under the name say so (TransferPlanForm.js)
+        var count = Staled((ref Html h) =>
+        {
+            if (preview is null) h.T("transfer.payments_unknown");
+            else if (!known) h.T("transfer.preview_no_salary");
+            else if (payments.Count == 1) h.T("transfer.payments_one");
+            else h.T("transfer.payments", "n", payments.Count.ToString(CultureInfo.InvariantCulture));
+        }, (ref Html h) => h.T("transfer.recounted"));
+        var sum = Staled((ref Html h) => h.Text(known ? PlanText.Money(h, preview!.ContractSum, currency) : "–"), Dash);
+        var listed = payments.Select(k => (IComponent)new ListRow(null, new Text(k.Name), new Piece((ref Html h) => h.Text(PlanText.Day(k.Day))), new RowAmount(new Piece((ref Html h) => h.Text(PlanText.Money(h, k.Amount, currency)))))).ToList();
+        listed.AddRange(Beside(currency));
+        var fold = new Piece((ref Html h) =>
+        {
+            h.Open(Tag.Div); h.Set(Stale, "new");
+            new RowList(listed).Write(ref h);
+            h.Close(Tag.Div);
+        });
+        var contracts = new ListRow(on, new T("transfer.keep_contracts"), count, new RowAmount(sum)) { Fold = listed.Count > 0 ? [fold] : null };
+        var total = Staled((ref Html h) =>
+        {
+            var extra = FormAmount.Read(Value("keep"), currency, out var no) is { } a && !no ? a : 0;
+            h.Text(PlanText.Money(h, extra + (Value(TransferFields.Contracts) == "1" ? preview?.ContractSum ?? 0 : 0), currency));
+        }, Dash);
+        return new ListRow(null, new T("transfer.stays_fold"), null, new RowAmount(total)) { Fold = [new RowList([contracts]), field], Open = true };
+    }
+
+    private static readonly Attr Stale = Attr.Data("kc");
+
+    private delegate void Writer(ref Html h);
+
+    private static void Dash(ref Html h) => h.Text("–");
+
+    /// <summary>A part that was worked out, and what stands there instead once the account or the day was changed.</summary>
+    private static Piece Staled(Writer fresh, Writer stale) => new((ref Html h) =>
+    {
+        h.Use("p/TransferPlanForm.js");
+        h.Open(Tag.Span); h.Set(Stale, "new");
+        fresh(ref h);
+        h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Set(Stale, "old"); h.Flag(Attr.Hidden);
+        stale(ref h);
+        h.Close(Tag.Span);
+    });
+
+    /// <summary>What goes off in the same time and is not taken off: a quiet line each, leading there.</summary>
+    private IEnumerable<IComponent> Beside(string currency)
+    {
+        if (preview is not { } p) yield break;
+        foreach (var card in p.Beside.Cards)
+            yield return new ListRow(null, new Piece((ref Html h) => h.T(card.About ? "transfer.card_about" : "transfer.card", ("day", ForecastText.Day(h, card.Day, false)), ("amount", PlanText.Money(h, card.Amount, currency)))), null)
+            { Href = "/accounts/" + card.Card.ToString("D") + CardWords.Part, State = RowState.Past };
+        if (p.Beside.Loose > 0)
+            yield return new ListRow(null, new Piece((ref Html h) => h.T(p.Beside.Loose == 1 ? "transfer.loose_one" : "transfer.loose", ("n", p.Beside.Loose.ToString(CultureInfo.InvariantCulture)), ("amount", PlanText.Money(h, p.Beside.LooseSum, currency)))), null)
+            { Href = "/contracts?group=account", State = RowState.Past };
     }
 
     /// <summary>"Mehr Angaben": what few plans need, with what stands in it as the second line.</summary>
@@ -269,22 +336,34 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
     {
         h.Open(Tag.Div); h.Class("stack"u8);
         h.Open(Tag.H3); h.T("transfer.preview"); h.Close(Tag.H3);
-        if (preview is not { } p) new Muted(new T("transfer.preview_empty")).Write(ref h);
+        if (preview is not { Parts.Count: > 0 } p) new Muted(new T("transfer.preview_empty")).Write(ref h);
         else
         {
             if (p.Whole is null) new Muted(new T(p.Salary ? "transfer.preview_no_salary" : "transfer.no_balance")).Write(ref h);
             var rows = new List<IComponent>();
             if (p.Whole is { } whole)
-                rows.Add(new PartRow(PartRow.Tile(Ic.Coin, 2), new T(p.Salary ? "transfer.salary_row" : "transfer.balance_row"),
-                    p.SalaryDay is { } day ? new Piece((ref Html w) => w.T("transfer.salary_on", "day", PlanText.Day(day))) : null, Money(whole, p.Currency)));
+            {
+                var today = p.Today;
+                var name = p.Salary ? "transfer.salary_row" : p.Day == today ? "transfer.balance_row" : "transfer.balance_later";
+                var when = p.Day is { } day && (p.Salary || day != today) ? new Piece((ref Html w) => w.T(p.Salary && !p.Expected ? "transfer.salary_on" : "transfer.expected_on", "day",
+                    p.Salary && !p.Expected ? PlanText.Day(day) : ForecastText.Day(w, day, day.Year != today.Year))) : null;
+                rows.Add(new PartRow(PartRow.Tile(Ic.Coin, 2), new T(name), when, Money(whole, p.Currency)));
+            }
             var cat = 0;
             foreach (var x in p.Parts)
             {
                 var account = choices.Named.GetValueOrDefault(x.To);
                 rows.Add(new PartRow(account is null ? PartRow.Tile("bank", 0) : new AccountMark(account.Face, pictures), account is null ? new T("transfer.gone") : new Text(AccountMark.NameOf(account.Face)), null, Money(x.Amount, p.Currency)) { Bar = Share(x.Amount, p.Whole, ++cat) });
             }
+            // one row for all that stays, so the rows add up to what there is
             if (p.Stays is { } stays)
-                rows.Add(new PartRow(PartRow.Tile(Ic.Repeat, 0), new T(stays < 0 ? "transfer.short_row" : "transfer.stays_row"), null, Money(Math.Abs(stays), p.Currency)) { Bar = stays < 0 ? null : Share(stays, p.Whole, 0) });
+            {
+                if (stays >= 0)
+                    rows.Add(new PartRow(PartRow.Tile(Ic.Repeat, 0), new T("transfer.stays_row"), TransferWords.Held(p.Kept ? p.ContractSum : null, p.Keep, p.Currency), Money(stays, p.Currency)) { Bar = Share(stays, p.Whole, 0) });
+                // with contracts kept it is also short when they and what stays on top do not fit
+                if ((p.Kept ? p.Short : Math.Max(0, -stays)) is > 0 and var missing)
+                    rows.Add(new PartRow(PartRow.Tile(Ic.Repeat, 0), new T("transfer.short_row"), null, Money(missing, p.Currency)));
+            }
             PartRow.Tray(ref h, rows);
         }
         new Button("transfer.preview", ButtonKind.Neutral) { IconName = Ic.Calculator, Name = "do", Value = "preview", NoValidate = true }.Write(ref h);
@@ -317,8 +396,11 @@ public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransfe
 
     private protected async ValueTask Look(PageContext c)
     {
-        if (_choices.Stored is not { } p) return;
-        await Show(c, new TransferPlanRequest(p.Name, p.From, p.Kind, p.IncomeContractId, p.DelayDays, p.DayOfMonth, p.Weekday, p.OnceOn, p.StartsOn, p.EndsOn, p.Keep, [.. p.Parts.Select(x => new TransferPartRequest(x.To, x.Kind, x.Amount, x.Percent))]));
+        if (_choices.Stored is { } p)
+            await Show(c, new TransferPlanRequest(p.Name, p.From, p.Kind, p.IncomeContractId, p.DelayDays, p.DayOfMonth, p.Weekday, p.OnceOn, p.StartsOn, p.EndsOn, p.Keep, [.. p.Parts.Select(x => new TransferPartRequest(x.To, x.Kind, x.Amount, x.Percent))], p.KeepContracts, p.Id));
+        // one account is no choice: it is the one the money comes from
+        else if (_choices.Accounts is [var only])
+            await Show(c, new TransferPlanRequest(null, only.Id, TransferPlan.AfterIncome, KeepContracts: true));
     }
 
     /// <summary>The preview of what can be shared out so far, when anything can.</summary>
@@ -334,14 +416,17 @@ public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransfe
         if (!await Begin(c, id)) return PageResult.Fail(c.Error!);
         var from = _choices.Accounts.FirstOrDefault(a => a.Id.ToString() == form.Get("fromId"));
         var currency = from?.Currency ?? "EUR";
-        var request = TransferFields.Read(form, currency, out var wrong);
+        var request = TransferFields.Read(form, currency, out var wrong) with { PlanId = id };
         var what = form.Get("do");
+        // a target that is removed is not shared out any more
+        var shown = what.StartsWith(TransferFields.Remove, StringComparison.Ordinal) && int.TryParse(what.AsSpan(TransferFields.Remove.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var gone)
+            ? request with { Parts = [.. (request.Parts ?? []).Where((_, i) => i != gone)] } : request;
+        await Show(c, shown);
         if (what == "more" || what.StartsWith(TransferFields.Remove, StringComparison.Ordinal))
         {
             _typed = FormState.Failed(TransferFields.Typed(form, what), new Dictionary<string, string>(), focus: false);
             return PageResult.Render();
         }
-        await Show(c, request);
         if (what == "preview")
         {
             var whole = request with { Name = "-" };
@@ -372,7 +457,7 @@ public sealed class TransferPlanNewPage(ReadTransferForm read, PreviewTransferPl
     public override async ValueTask Load(PageContext c)
     {
         Target(c);
-        await Begin(c, null);
+        if (await Begin(c, null)) await Look(c);
     }
 
     /// <summary>"?to=": the account that needs the money already stands as the target.</summary>

@@ -37,7 +37,7 @@
 
 /* The page of one account and of one bank: the large card with its keys, and the parts beside it. Every part has its title above its box at one height, so boxes beside each other (and the card) start on one line. */
 .ak-place { --title: 36px; display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.ak-side, .ak-col, .ak-part { display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+.ak-side, .ak-col, .ak-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; min-width: 0; }
 .ak-col { gap: var(--s4); }
 .ak-part { gap: 0; }
 .ak-part > .card + .card, .ak-part > .card + .btn { margin-top: var(--s3); }

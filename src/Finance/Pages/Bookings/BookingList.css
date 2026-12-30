@@ -34,16 +34,6 @@
   .day-list.day-cards.day-dense .day-sub { flex: 1 1 0; }
   .day-list.day-cards.day-dense .day-col.dc-w { flex: .8 1 0; width: auto; }
 }
-/* the page opens scrolled to today: the search stays on top while the days pass and each day's head (the base's, sticky) directly under it. --fin-bar: one row of the search and, while a filter is on, one row of chips */
-:root { --fin-bar: max(var(--input-h), var(--control-h)); }
-:root:has(.list-bar-chips) { --fin-bar: calc(max(var(--input-h), var(--control-h)) + var(--s2) + var(--touch) + var(--s1)); }
-@media (min-width: 900px) { .page.search-stays .day-list { --day-top: calc(var(--s3) + var(--fin-bar) + 2 * var(--s3)); } }
-@media (max-width: 899px) {
-  /* the top bar of a phone floats one step under the window's edge: what stays under it starts there; the search's shadow covers what is above it */
-  .page.search-stays .list-bar { position: sticky; top: calc(var(--head-h) + var(--s2) + env(safe-area-inset-top, 0px)); z-index: 15; margin-bottom: 0; padding-block: var(--s2); border-radius: 0; background: var(--bg); box-shadow: 0 calc(-1 * (var(--head-h) + var(--s2) + env(safe-area-inset-top, 0px))) 0 var(--s4) var(--bg); }
-  .page.search-stays .day-list { --day-top: calc(var(--head-h) + 3 * var(--s2) + var(--fin-bar) + env(safe-area-inset-top, 0px)); }
-  .ak-place .day-list { --day-top: calc(var(--head-h) + var(--s2) + env(safe-area-inset-top, 0px)); }
-}
 /* the filter key stands beside the search, on a phone as a round key without its word */
 .page.search-stays .list-bar .list-bar-row > .btn.fin-filter-key { display: inline-flex; border-radius: var(--r-full); }
 /* back to today, above the bar at the foot; the script shows it while today is out of sight */
