@@ -47,6 +47,7 @@ chart-close-to-its-values
 chart-data-selector
 chart-donut
 chart-lines
+chart-on-a-card
 chart-with-gaps
 chart-with-legend
 chat
@@ -153,6 +154,7 @@ grouped-columns-of-task-rows
 grouped-list
 head-field
 head-of-an-item
+heart-key
 hero-card-with-a-number-trio
 hero-carousel
 hint
