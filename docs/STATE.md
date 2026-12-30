@@ -1,6 +1,6 @@
 # State
 
-As of 29 Dec 2026.
+As of 30 Dec 2026.
 
 ## What runs
 
@@ -10,7 +10,7 @@ As of 29 Dec 2026.
 ## On `dev`, not yet live
 
 - Base 2.0.1-dev.188.
-- On the way to the real app on 29 December: pending rows that end when their payment is booked, planned transfers, budgets with accounts, the reserve, savings tips, a depot beside an index, "Was it worth it?", warnings that name the account.
+- On the way to the real app on 30 December: one payment from a file and from the bank is one booking, the person's day, the account page with the list of bookings, transfers after contracts, bank signs, accounts as a list, the new loan page, base 2.0.1-dev.188.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".
 - Tax: one line per merchant with the categories beside it. The window of a start card: the way it is drawn as tabs.
