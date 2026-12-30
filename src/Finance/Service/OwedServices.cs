@@ -14,13 +14,13 @@ public sealed record OwedView(OwedMoney? Money);
 
 /// <summary>Everything that is still to be paid for purchases in instalments and paid later (ARCHITECTURE 14.16), with the next debit and whether its account will hold. Three trips: the cards and purchases, then the plan of the forecast.</summary>
 [Tool]
-public sealed class ReadOwed(ForecastService forecast, TimeProvider time) : Service<None, OwedView>
+public sealed class ReadOwed(ForecastService forecast, PersonDay days) : Service<None, OwedView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<OwedView>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var batch = c.Sql.Batch();
         var cards = CardStore.AddOutlook(batch, c.UserId, today);
         var later = OpenPurchases.Add(batch, c.UserId, today);

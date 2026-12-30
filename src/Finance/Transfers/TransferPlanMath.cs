@@ -117,13 +117,28 @@ public static class TransferPlanMath
         {
             var p = parts[i];
             if (p.Kind == TransferPart.Fixed) result[i] = p.Amount;
-            else if (p.Kind == TransferPart.Share && whole is { } w) result[i] = nothing ? 0 : Cent(Math.Max(0, salary ? w : w - held) * p.Percent!.Value / 100);
             else continue;
             taken += result[i]!.Value;
         }
+        if (whole is { } of) taken += Shares(parts, nothing ? 0 : Math.Max(0, salary ? of : of - held), result);
         for (var i = 0; i < parts.Count; i++)
             if (parts[i].Kind == TransferPart.Rest && whole is { } w) result[i] = Math.Max(0, Cent(w - held - taken));
         return result;
+    }
+
+    // the percentages are together their exact share of the whole, to the cent (100.01 at 50 and 50 is 100.01): each is cut, and what is left goes cent by cent to those that lost the most, as BudgetShares.Split does it
+    private static decimal Shares(IReadOnlyList<TransferPart> parts, decimal of, decimal?[] result)
+    {
+        var at = Enumerable.Range(0, parts.Count).Where(i => parts[i].Kind == TransferPart.Share).ToArray();
+        if (at.Length == 0) return 0;
+        var exact = at.Select(i => of * parts[i].Percent!.Value / 100).ToArray();
+        var cut = exact.Select(x => decimal.Floor(x * 100) / 100).ToArray();
+        var whole = Cent(of * at.Sum(i => parts[i].Percent!.Value) / 100);
+        var order = Enumerable.Range(0, at.Length).OrderByDescending(n => exact[n] - cut[n]).ThenBy(n => n).ToArray();
+        var rest = whole - cut.Sum();
+        for (var n = 0; rest >= 0.01m; n++, rest -= 0.01m) cut[order[n % order.Length]] += 0.01m;
+        for (var n = 0; n < at.Length; n++) result[at[n]] = cut[n];
+        return cut.Sum();
     }
 
     private static decimal Cent(decimal v) => decimal.Round(v, 2, MidpointRounding.AwayFromZero);

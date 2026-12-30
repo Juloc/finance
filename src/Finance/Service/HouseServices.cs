@@ -10,13 +10,13 @@ namespace Finance.Services;
 public sealed record ContractsChange(Guid Id, Guid[]? Contracts);
 
 /// <summary>The linked contracts with their counted bookings of the last 12 full months, and the loans against the property with theirs.</summary>
-public sealed class ReadHouse(TimeProvider time) : Service<ById, HouseData>
+public sealed class ReadHouse(PersonDay days) : Service<ById, HouseData>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<HouseData>> Run(Call<ById> c)
     {
-        var (from, to) = HouseMath.Window(DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var (from, to) = HouseMath.Window(days.Today);
         return await HouseStore.ReadAsync(c.Sql, c.UserId, c.In.Id, from, to, c.Ct);
     }
 }

@@ -591,6 +591,7 @@ err.import.too_many_rows = The file has more than 100,000 rows. Split it up.
 err.import.too_many_accounts = The file holds more than 20 accounts. Split it up.
 err.import.cursor_stale = The preview changed. Load the list again from the top.
 err.import.too_wide = The file has more than 200 columns or a cell longer than 32,768 characters. Check that it is a bank export.
+err.import.quote_open = A cell begins with a quote mark that is not closed. Check the file.
 err.import.zip_refused = The workbook is too large or packed too tightly to be read safely.
 err.import.xlsx_invalid = This is not a readable Excel workbook.
 err.import.xml_refused = The XML file cannot be read, or it holds a DTD, which is not read.

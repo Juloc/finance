@@ -102,7 +102,7 @@ internal static class LoanForm
 /// </summary>
 [Page("/wealth/loans/new", FinanzenHost.Perm.Write)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, ReadContract contract, ReadContractLoan contractLoan, TimeProvider time) : Page
+public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, ReadContract contract, ReadContractLoan contractLoan, PersonDay days) : Page
 {
     private IReadOnlyList<ChoiceName> _accounts = [];
     private LoanPrefill? _pre;
@@ -119,7 +119,7 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
         if (row.Direction != "expense") { c.Fail(Error.Invalid("loan.contract_income", "Only a payment out can be a loan.")); return; }
         var existing = await c.Run(contractLoan, new ById(id));
         if (existing.Ok && existing.Value.Loan is not null) { c.Fail(Error.Conflict("loan.contract_used", "That contract is the payment of another loan.")); return; }
-        _pre = new(row.Name, row.Currency, row.Amount, row.Cycle, row.Interval, row.AnchorOn, id, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        _pre = new(row.Name, row.Currency, row.Amount, row.Cycle, row.Interval, row.AnchorOn, id, days.Today);
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
@@ -145,13 +145,13 @@ public sealed class LoanNewPage(ReadLoanAccounts accounts, CreateLoan create, Re
 /// </summary>
 [Page("/wealth/loans/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]    // the reads of an asset or a loan are stopgap wrappers over stores with their own connections
-public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingCounts counts, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class LoanPage(ReadLoan read, ReadLoanAccounts accounts, SetThingCounts counts, PlanPayment plan, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private LoanView _view = null!;
 
     public override async ValueTask Load(PageContext c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var r = await c.Run(read, new ById(c.RouteGuid("id") ?? Guid.Empty));
         var a = await c.Run(accounts, new None());
         if (!r.Ok || !a.Ok) { c.Fail((r.Error ?? a.Error)!); return; }

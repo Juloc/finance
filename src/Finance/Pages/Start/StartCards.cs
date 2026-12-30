@@ -102,7 +102,7 @@ internal sealed class StartFigure(string kind, StartBoard board, Amounts amounts
             _ => Held(h),
         };
         // a figure made with an old price says from which day it is
-        if (kind is "worth" or "balance" && b.PriceOf is { } old) sub += " · " + WealthText.PriceOf(h.Texts, old);
+        if (kind is "worth" or "balance" && b.PriceOf is { } old) sub += " · " + WealthText.PriceOf(h, old);
         new FigureTile(icon, colour, title ?? h.Plain("start.w." + kind), value, sub, href).Write(ref h);
     }
 
@@ -401,7 +401,7 @@ internal sealed class StartWorthLine(StartBoard board, Amounts amounts, string? 
                 Kind = gaps ? ChartKind.Lines : ChartKind.Area, AreaForm = AreaForm.Plate, Height = high, Format = v => hidden ? "" : PlanText.Number(german, (decimal)v, "#,##0"),
             }.Write(ref w));
             if (board.WorthComputed) StartFrame.Note(ref h, h.Plain("start.worth_computed"));
-            if (board.PriceOf is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h.Texts, old));
+            if (board.PriceOf is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h, old));
         }
         if (cells is null or > StartFrame.Low) StartFrame.More(ref h, "/wealth", "nav.wealth");
         h.Close(Tag.Div);

@@ -31,7 +31,7 @@ public sealed record LoanRow(Guid Id, string Name, string Kind, string Currency,
 /// The loans of a person (ARCHITECTURE 15.5): one concept for a debt with or without a plan. Every statement names the owner (DATA-03). A loan always has a figure (the first one is made in the
 /// same transaction as the loan) unless it is linked to a loan account, whose balance is the debt. The currency is fixed (a figure carries none, so changing it would relabel every debt).
 /// </summary>
-public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceStore balances, TimeProvider time)
+public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceStore balances, TimeProvider time, PersonDay days)
 {
     public const int MaxLoans = 100;
     public static readonly string[] Kinds = ["installment", "mortgage", "private", "other", "overdraft", "zero"], Cycles = ["weekly", "monthly", "quarterly", "yearly"];
@@ -42,7 +42,7 @@ public sealed class LoanStore(NpgsqlDataSource db, AppAuditStore audit, BalanceS
         + "coalesce((select a.in_net_worth from accounts a where a.id = loans.account_id and a.user_id = loans.user_id), in_net_worth), interest_rate, payment, cycle, interval, first_payment_on, ends_on, fees, is_active, note, started_on, original_amount, "
         + "array(select a.acquired_on from asset_debts d join assets a on a.id = d.asset_id and a.user_id = d.user_id where d.loan_id = loans.id and d.user_id = loans.user_id and a.acquired_on is not null)";
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <summary>The loan's fields as stored (the plan as the pure type) before anything derived is added.</summary>
     public sealed record Raw(Guid Id, LoanFields Fields, IReadOnlyList<DateOnly>? Bought = null)

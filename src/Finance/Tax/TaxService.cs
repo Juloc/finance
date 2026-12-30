@@ -32,12 +32,12 @@ public sealed record TaxCandidateDto(Guid Id, Guid BookingId, Guid? LineId, int 
 /// The tax sorter's flows (ARCHITECTURE 20): the run over a year, the overview, the list and the exports. A candidate's eligible amount is its cost (the booking's net amount, its refunds taken off) <b>times its share, rounded once to the minor unit</b>
 /// (<see cref="Money.Percent"/>); in euros it is converted at the booking's own day and added unrounded, so a missing rate makes the sum incomplete and never 1:1. Nothing here confirms a candidate or gives advice.
 /// </summary>
-public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup receipts, TimeProvider time, ILogger<TaxService> log)
+public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup receipts, ILogger<TaxService> log, PersonDay days)
 {
     public const string Euro = "EUR";
     public static readonly string[] Statuses = ["suggested", "confirmed", "rejected"];
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     // ---- the run
 
@@ -80,13 +80,14 @@ public sealed class TaxService(TaxStore store, RateStore rates, IReceiptLookup r
     public async Task RunAsync(CancellationToken ct)
     {
         var failed = 0;
-        var year = Today.Year;
         foreach (var person in await store.PeopleDueAsync(ct))
             try
             {
                 // a person whose own run is going on is left for tomorrow
                 await using var hold = await store.TryHoldAsync(person, ct);
                 if (hold is null) continue;
+                using var zone = days.As(await days.ZoneOfAsync(person, ct));
+                var year = Today.Year;
                 foreach (var y in new[] { year, year - 1 }.Where(GermanyTax.Supports)) await AnalyseAsync(person, y, false, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException) { failed++; log.LogWarning("A tax run threw {Type}", e.GetType().Name); }

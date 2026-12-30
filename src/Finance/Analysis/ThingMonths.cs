@@ -45,7 +45,7 @@ public sealed partial class AnalysisService
     /// <summary>The months of a merchant, or of the categories <paramref name="categories"/> (one and everything under it).</summary>
     public async Task<ThingMonths> ThingAsync(Guid userId, Guid? merchant, Guid[]? categories, CancellationToken ct)
     {
-        var today = Today(time);
+        var today = days.Today;
         var first = new DateOnly(today.Year, today.Month, 1).AddMonths(1 - ChartMonths);
         var currency = await report.ResolveAsync(userId, null, ct);
         var cells = await store.ThingAsync(userId, first, today, merchant, categories, currency, ct);
@@ -77,11 +77,11 @@ public sealed partial class AnalysisService
     /// <summary>What a collection was spent on over all its time: each category with what it took, in the report currency, and the currencies without a rate. The id is empty for the bookings without a category.</summary>
     public async Task<CollectionParts> CollectionPartsAsync(Guid userId, Guid collection, CancellationToken ct)
     {
-        var today = Today(time);
+        var today = days.Today;
         var currency = await report.ResolveAsync(userId, null, ct);
         var cells = (await store.ThingAsync(userId, new DateOnly(1900, 1, 1), new DateOnly(2999, 12, 31), null, null, currency, ct, collection)).Where(c => c.Out != 0).ToList();
-        var days = cells.Select(c => c.RateDay ?? today).Append(today).ToList();
-        var book = await rates.LoadAsync(cells.Select(c => c.Currency).Append(currency), days.Min(), days.Max(), ct);
+        var rateDays = cells.Select(c => c.RateDay ?? today).Append(today).ToList();
+        var book = await rates.LoadAsync(cells.Select(c => c.Currency).Append(currency), rateDays.Min(), rateDays.Max(), ct);
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         List<ThingPart> parts = [.. cells.GroupBy(c => c.Category ?? Guid.Empty).Select(g =>
         {

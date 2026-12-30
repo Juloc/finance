@@ -48,9 +48,9 @@ public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<
 /// person hid is left out until the day of its dismissal has passed, one they answered (done, ignored) until they take the answer back; the key names the reason, so the next period's overspend is a new hint. <b>One family of hints that fails does not take the others with it</b> (16.10).
 /// </summary>
 public sealed class HintService(BankStore banks, BudgetStore budgets, ContractStore contracts, TransferService transfers, ForecastService forecast, AnalysisStore analysis, CategoryStore categories,
-    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, Npgsql.NpgsqlDataSource db, TimeProvider time, ILogger<HintService> log)
+    AccountStore accounts, WealthSources sources, AssetStore assets, RateStore rates, ReportCurrency report, HintStore store, TaxStore tax, Npgsql.NpgsqlDataSource db, ILogger<HintService> log, PersonDay days)
 {
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <param name="shared">What the caller has read already (the start page does).</param>
     /// <param name="answered">The hints the person answered or hid whose reason still stands, instead of the open ones.</param>

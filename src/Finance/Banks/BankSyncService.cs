@@ -19,18 +19,19 @@ public sealed record SyncSummary(string Result, string? ErrorCode, JsonElement C
 /// read), pending that a booking replaced paired, the balances written last. <b>An incomplete read resolves nothing</b>: a truncated history may simply
 /// not have reached the row. A page that was applied stays applied whatever happens later in the same read.
 /// </summary>
-public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, Finance.Sources.SourceStore dumps, TimeProvider time, ILogger<BankSyncService> log)
+public sealed class BankSyncService(BankStore banks, BankSyncStore store, AccountIdStore ids, EbClient client, IbanToken tokens, BankConfig config, FinTsSyncService fints, Finance.Sources.SourceStore dumps, TimeProvider time, ILogger<BankSyncService> log, PersonDay days)
 {
     /// <summary>At most this many pages an account and read (ARCHITECTURE 6.5.1): a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 250;
     private const int NarrowedDays = 90;
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     private sealed record AccountOutcome(bool Complete, EbFailure? ConnectionFailure, EbFailure? AccountFailure);
 
     public async Task<Result<SyncSummary>> SyncAsync(Guid userId, Guid connectionId, string trigger, PsuContext? psu, Guid? onlyBankAccount, CancellationToken ct, JobProgress? progress = null)
     {
+        using var zone = days.As(await days.ZoneOfAsync(userId, ct));       // a read of the runner asks the bank for the days of the person
         progress?.Step("connecting");
         // the one entry for every provider: a FinTS connection is read by its own service, with the same lock, store and runs
         if (await store.ProviderOfAsync(userId, connectionId, ct) == "fints") return await fints.SyncAsync(userId, connectionId, trigger, onlyBankAccount, ct);

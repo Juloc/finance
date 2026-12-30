@@ -12,7 +12,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/analysis/flow/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 21, Kb = 150, Ms = 150)]
-public sealed class FlowPage(ReadAnalysisView read, TimeProvider time) : Page
+public sealed class FlowPage(ReadAnalysisView read, PersonDay days) : Page
 {
     private AnalysisAddress _address = new();
     private AnalysisView _view = null!;
@@ -21,7 +21,7 @@ public sealed class FlowPage(ReadAnalysisView read, TimeProvider time) : Page
     public override async ValueTask Load(PageContext c)
     {
         _address = AnalysisAddress.Read(c.Route("q")) with { Page = AnalysisAddress.FlowPage, In = AnalysisAddress.Into(c.Query("in")) };
-        _today = AnalysisService.Today(time);
+        _today = days.Today;
         var r = await c.Run(read, _address.Ask());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _view = r.Value;

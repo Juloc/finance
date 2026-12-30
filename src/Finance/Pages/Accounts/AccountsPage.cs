@@ -16,7 +16,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14)]    // a depot's value is read by the depot service (stopgap wrappers over stores with their own connections, M7); only a person with a depot pays for it
-public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures, SaveSettings save) : Page
+public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, SetAccountInSum setInSum, ReadBanks banks, ReadDepots depots, TimeProvider clock, BankPictures pictures, SaveSettings save, PersonDay days) : Page
 {
     private BankPictures Pictures => pictures;
     private AccountsView _view = new([], [], []);
@@ -28,7 +28,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        _today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+        _today = days.Today;
         _later = c.Query("after") is { Length: > 0 };
         var result = await c.Run(read, new AccountsQuery(c.Query("after")));
         if (!result.Ok) { c.Fail(result.Error!); return; }

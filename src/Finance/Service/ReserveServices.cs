@@ -21,15 +21,15 @@ public sealed record ReserveCategory(string Name, string? Icon, int Colour);
 
 /// <summary>How long the savings would last: the savings accounts less what the goals hold, over what a month costs. Own rows only (DATA-03).</summary>
 [NoTool("the calculation as a page draws it; the tools read the accounts, the goals, the analysis and the contracts it is made of")]
-public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings, ContractStore contracts, CategoryStore categories, RateStore rates, ReportCurrency report, SettingRules rules, TimeProvider time) : Service<None, ReserveView>
+public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings, ContractStore contracts, CategoryStore categories, RateStore rates, ReportCurrency report, SettingRules rules, PersonDay days) : Service<None, ReserveView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<ReserveView>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var batch = c.Sql.Batch();
-        var goals = SavingsGoals.Add(batch, c.UserId);
+        var goals = SavingsGoals.Add(batch, c.UserId, days.Zone);
         var saved = SavingsAccounts.Add(batch, c.UserId, today);
         const string savings = "select id from accounts where user_id = $1 and kind = 'savings' and is_active";
         var balances = batch.Add(PlacesRead.LatestBalances(savings), BalanceStore.Read, c.UserId);

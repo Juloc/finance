@@ -177,7 +177,7 @@ public sealed record SamePaymentDone(Guid? Merge);
 
 /// <summary>"Eine Zahlung" or "Zwei Zahlungen" from a page: a file's booking and the bank's are put together (ARCHITECTURE 16.16), any other pair hides one as before.</summary>
 [NoTool("may put two bookings together, which no AI does; a tool answers with AnswerHint, which only hides")]
-public sealed class AnswerSamePayment(MergeStore merges, TimeProvider time, AppAuditStore audit) : Service<SamePaymentAnswer, SamePaymentDone>
+public sealed class AnswerSamePayment(MergeStore merges, TimeProvider time, PersonDay days, AppAuditStore audit) : Service<SamePaymentAnswer, SamePaymentDone>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -187,7 +187,7 @@ public sealed class AnswerSamePayment(MergeStore merges, TimeProvider time, AppA
         await MergeStore.LockAsync(c.Tx, c.UserId, c.Ct);
         if (c.In.Answer == HintStore.Done)
         {
-            var pair = await MergeReads.SingleAsync(c.Tx, c.UserId, older, younger, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+            var pair = await MergeReads.SingleAsync(c.Tx, c.UserId, older, younger, days.Today, c.Ct);
             if (pair is null != !c.In.Merge) return MergeErrors.Changed;
             if (pair is not null)
             {
@@ -199,7 +199,7 @@ public sealed class AnswerSamePayment(MergeStore merges, TimeProvider time, AppA
                 return new SamePaymentDone(id);
             }
         }
-        return await SamePaymentAnswers.AnswerAsync(c.Tx, time, c.UserId, older, younger, c.In.Answer, c.Ct) is { } refused ? refused : new SamePaymentDone(null);
+        return await SamePaymentAnswers.AnswerAsync(c.Tx, time, days, c.UserId, older, younger, c.In.Answer, c.Ct) is { } refused ? refused : new SamePaymentDone(null);
     }
 }
 

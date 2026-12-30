@@ -17,7 +17,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/settings/import/{id:guid}", FinanzenHost.Perm.Write, MaxBody = 64 * 1024)]
 public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, ReadImportRows readRows, ReadImportPairs readPairs, ReadImportRunRows readRunRows, ReadImportColumns readColumns, ReadBookingChoices choices, ReadAccounts readAccounts, ReadImportBankAccounts readBanks,
-    StartImportUpload upload, StartImportMap map, StartImportApply apply, TimeProvider time, Zones zones, Finance.Banks.BankPictures pictures) : Page
+    StartImportUpload upload, StartImportMap map, StartImportApply apply, PersonDay days, Finance.Banks.BankPictures pictures) : Page
 {
     /// <summary>The value of "Nicht übernehmen" in the choice list of Zuordnen: none of the file account's rows are taken in.</summary>
     private const string SkipChoice = "skip";
@@ -58,7 +58,7 @@ public sealed class ImportUploadPage(ReadJob readJob, ReadImportDryRun readDry, 
         _all = c.Query("all") == "1";
         // without a job in the address the upload's own id is asked: ReadJob answers the latest apply or map of that upload first, so no dry run is rebuilt while one writes and a finished one shows how it ended
         _jobId = c.QueryGuid("job") ?? _id;
-        _today = PersonDay.Of(zones, time, c.Caller);
+        _today = days.TodayOf(c.Caller);
         if (await c.Run(readJob, new ById(_jobId)) is { Ok: true } found)
         {
             _job = found.Value;

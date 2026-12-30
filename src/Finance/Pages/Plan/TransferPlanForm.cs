@@ -376,13 +376,13 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
 }
 
 /// <summary>The window of a plan, new or changed: what both pages share. "Weiteres Ziel", a removed target and "Vorschau" show the window again with what was typed.</summary>
-public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, TimeProvider time) : Page
+public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, PersonDay days) : Page
 {
     private TransferFormView _choices = new([], [], null, new Dictionary<Guid, TransferAccount>());
     private TransferPreview? _preview;
     private FormState? _typed;
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
     /// <summary>The account a new plan already goes to.</summary>
     private protected Guid? To { get; set; }
 
@@ -450,7 +450,7 @@ public abstract class TransferPlanFormPage(ReadTransferForm read, PreviewTransfe
 }
 
 [Page("/transfers/new", FinanzenHost.Perm.Write)]
-public sealed class TransferPlanNewPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, TimeProvider time) : TransferPlanFormPage(read, preview, save, pictures, time)
+public sealed class TransferPlanNewPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, PersonDay days) : TransferPlanFormPage(read, preview, save, pictures, days)
 {
     private string _action = "/transfers/new";
 
@@ -477,7 +477,7 @@ public sealed class TransferPlanNewPage(ReadTransferForm read, PreviewTransferPl
 }
 
 [Page("/transfers/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class TransferPlanEditPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, TimeProvider time) : TransferPlanFormPage(read, preview, save, pictures, time)
+public sealed class TransferPlanEditPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, PersonDay days) : TransferPlanFormPage(read, preview, save, pictures, days)
 {
     private Guid _id;
 

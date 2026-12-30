@@ -38,13 +38,13 @@ public sealed class ReadNoticeSettings : Service<None, NoticeSettings>
 
 /// <summary>What is to come and on which days it is told, as far as it is known today, for the settings page.</summary>
 [NoTool("a person's own setting is read on the settings page")]
-public sealed class ReadNoticePlan(ForecastService forecast, ContractStore contracts, TimeProvider time) : Service<NoticeChoice, NoticeOutlook>
+public sealed class ReadNoticePlan(ForecastService forecast, ContractStore contracts, PersonDay days) : Service<NoticeChoice, NoticeOutlook>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<NoticeOutlook>> Run(Call<NoticeChoice> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var batch = c.Sql.Batch();
         var cards = CardStore.AddOutlook(batch, c.UserId, today);
         var later = OpenPurchases.Add(batch, c.UserId, today);

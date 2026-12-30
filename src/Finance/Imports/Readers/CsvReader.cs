@@ -48,11 +48,13 @@ public static class CsvReader
     public static Result<CsvTable> Table(byte[] bytes)
     {
         var (text, encoding) = ImportFile.Decode(bytes);
-        if (SplitRecords(text) is not { } records) return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
+        // the separator that the header's line uses most often, as FullWorth did: a header names its columns and rarely holds one of the others
+        var head = text.AsSpan(0, text.AsSpan().IndexOfAny('\n', '\r') is >= 0 and var end ? end : text.Length).ToString();
+        var separator = new[] { ';', ',', '\t' }.OrderByDescending(s => head.Count(c => c == s)).First();
+        if (SplitRecords(text, separator, out var open) is not { } records) return Error.Invalid("import.too_many_rows", $"The file has more than {ImportFile.MaxRows} rows.");
+        if (open is { } line) return Error.Invalid("import.quote_open", $"A quoted cell that begins in row {line} is not closed.");
         var data = records.Select((record, i) => (Line: i + 1, Text: record)).Skip(1).Where(r => !string.IsNullOrWhiteSpace(r.Text)).ToArray();
         if (data.Length == 0) return Error.Invalid("import.empty", "The file holds no booking.");
-        // the separator that the header uses most often, as FullWorth did: a header names its columns and rarely holds one of the others
-        var separator = new[] { ';', ',', '\t' }.OrderByDescending(s => records[0].Count(c => c == s)).First();
         // the limits are checked before the cells are built: a header of millions of separators must not become a list of millions of strings
         if (Cells(records[0], separator, MaxColumns, MaxCellChars) is not { } headers) return TooWide();
         foreach (var (_, rowText) in data.Take(PreviewRows))
@@ -89,18 +91,21 @@ public static class CsvReader
             (Columns(BookingDay), Columns(ValueDay), Columns(Counterparty), Columns(Purpose), Columns(Amount)[0], Columns(Currency));
         var candidates = new List<Candidate>();
         var refused = new List<RefusedRow>();
+        var last = table.Records.Count > 0 ? table.Records[^1].Line : 0;
         foreach (var (line, text) in table.Records)
         {
             var cells = Cells(text, table.Separator);
             try
             {
                 // more cells than the header names means a separator inside an unquoted cell: which cell is which would be a guess
-                if (cells.Count > table.Headers.Count) throw new ImportFile.Refusal(ImportFile.ColumnsMismatch);
+                // fewer cells on the last line: the file is cut off there, and what stands of it may be half an amount
+                if (cells.Count > table.Headers.Count || line == last && cells.Count < table.Headers.Count) throw new ImportFile.Refusal(ImportFile.ColumnsMismatch);
                 string Cell(int i) => i < cells.Count ? cells[i] : "";
                 var bookingDay = booking.Length == 0 ? null : ImportFile.Day(Cell(booking[0]));
                 var valueDay = value.Length == 0 ? null : ImportFile.Day(Cell(value[0]));
                 if (bookingDay is null && valueDay is null) throw new ImportFile.Refusal(ImportFile.DateMissing);
-                var money = ImportFile.Money(Cell(amount), ImportNumber.ThreeDigitTail.Grouping, currency.Length == 0 ? accountCurrency : Cell(currency[0]));
+                var code = currency.Length == 0 ? accountCurrency : Cell(currency[0]);
+                var money = ImportFile.Money(Cell(amount), ImportNumber.TailFor(code), code);
                 candidates.Add(new(table.Fingerprint, null, bookingDay, valueDay, money,
                     ImportFile.Clean(party.Length == 0 ? "" : Cell(party[0]), BookingLimits.Counterparty),
                     ImportFile.Clean(string.Join(' ', purpose.Select(Cell).Where(p => p.Length > 0)), BookingLimits.Purpose), Candidate.Booked, null, null, Encoding.UTF8.GetBytes(text)));
@@ -112,31 +117,44 @@ public static class CsvReader
     }
 
     /// <summary>
-    /// Records, not lines: a line break inside a quoted cell belongs to the value. A doubled quote is a quote in the value and must not turn the
-    /// quoting off, or the record falls apart exactly there (both happened in FullWorth's second reader).
+    /// Records, not lines: a line break inside a quoted cell belongs to the value. A quote mark opens a quoted cell only at the start of a cell; anywhere else it is a character, so a stray one ("3\" pipe") takes no
+    /// row with it. In a quoted cell a doubled quote is a quote and a single one closes it, and after that comes the separator or the end of the line: anything else, or no closing quote at all, means the cell
+    /// was never one, and guessing would swallow the rows after it (<paramref name="open"/>: the row where it begins).
     /// </summary>
-    private static List<string>? SplitRecords(string text)
+    private static List<string>? SplitRecords(string text, char separator, out int? open)
     {
         var records = new List<string>();
         var filled = 0;
         var builder = new StringBuilder();
-        var quoted = false;
+        var (quoted, start) = (false, true);
+        open = null;
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
-            if (c == '"')
+            if (quoted)
             {
-                if (quoted && i + 1 < text.Length && text[i + 1] == '"') { builder.Append("\"\""); i++; continue; }
-                quoted = !quoted;
                 builder.Append(c);
+                if (c != '"') continue;
+                if (i + 1 < text.Length && text[i + 1] == '"') { builder.Append('"'); i++; continue; }
+                var next = i + 1;
+                while (next < text.Length && text[next] == ' ') next++;
+                if (next < text.Length && text[next] != separator && text[next] is not ('\n' or '\r')) { open = records.Count + 1; return records; }
+                quoted = false;
             }
-            else if (c is ('\n' or '\r') && !quoted)
+            else if (c == '"' && start) { quoted = true; start = false; builder.Append(c); }
+            else if (c is '\n' or '\r')
             {
                 if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 if (!Add(records, builder, ref filled)) return null;
+                start = true;
             }
-            else builder.Append(c);
+            else
+            {
+                builder.Append(c);
+                start = c == separator || start && char.IsWhiteSpace(c);
+            }
         }
+        if (quoted) { open = records.Count + 1; return records; }
         if (builder.Length > 0 && !Add(records, builder, ref filled)) return null;
         return records;
     }
@@ -158,22 +176,28 @@ public static class CsvReader
     {
         var cells = new List<string>();
         var builder = new StringBuilder();
-        var quoted = false;
+        var (quoted, start) = (false, true);
         for (var i = 0; i < record.Length; i++)
         {
             var c = record[i];
-            if (c == '"')
+            if (quoted && c == '"')
             {
-                if (quoted && i + 1 < record.Length && record[i + 1] == '"') { builder.Append('"'); i++; }
-                else quoted = !quoted;
+                if (i + 1 < record.Length && record[i + 1] == '"') { builder.Append('"'); i++; }
+                else quoted = false;
             }
+            else if (start && c == '"') (quoted, start) = (true, false);
             else if (c == separator && !quoted)
             {
                 if (cells.Count + 1 >= maxCells) return null;
                 cells.Add(builder.ToString().Trim());
                 builder.Clear();
+                start = true;
             }
-            else builder.Append(c);
+            else
+            {
+                builder.Append(c);
+                start &= char.IsWhiteSpace(c);
+            }
             if (builder.Length > maxChars) return null;
         }
         cells.Add(builder.ToString().Trim());

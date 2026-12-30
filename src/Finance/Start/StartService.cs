@@ -99,7 +99,7 @@ public sealed record StartAnswer(bool HasAccounts, StartHints Hints, WealthTile?
 /// <b>A part that fails does not take the page with it:</b> its tile is null, <see cref="StartAnswer.Failed"/> names it and the log has the kind of failure.
 /// </summary>
 public sealed class StartService(DataSources data, BudgetStore budgets, ExpectedStore expected, ForecastService forecast, AnalysisStore analysis, HintService hints, TransferService transfers, DepotService depots,
-    WealthService wealth, RateStore rates, TimeProvider time, ILogger<StartService> log)
+    WealthService wealth, RateStore rates, ILogger<StartService> log, PersonDay days)
 {
     public const int ShownHints = 10, ShownBudgets = 3, ShownNext = 10, NextDays = 364, ChartMonths = 12;
 
@@ -118,18 +118,18 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
     {
         var answer = await AnswerAsync(userId, ct, choices, preview: true);
         return answer.Board is { } board ? new(board.Currency, board.Today, board.Own, board.WorthComputed)
-            : new("EUR", DateOnly.FromDateTime(time.GetLocalNow().DateTime), choices.Select(c => c.What).Distinct().ToDictionary(w => w, OwnData.None), false);
+            : new("EUR", days.Today, choices.Select(c => c.What).Distinct().ToDictionary(w => w, OwnData.None), false);
     }
 
     /// <param name="preview">Only the sources of <paramref name="asked"/> are read and worked out; the rest of the answer is not to be used.</param>
     /// <param name="every">Every ready card has its figures, also one that is on no board (the store of "Anpassen").</param>
     public async Task<StartAnswer> AnswerAsync(Guid userId, CancellationToken ct, IReadOnlyList<OwnCard>? asked = null, bool preview = false, bool every = false)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         var from = thisMonth.AddMonths(1 - ChartMonths);
         await using var sql = new SqlScope(data.Read);
-        var d = await StartData.ReadAsync(sql, userId, today, from, time.LocalTimeZone, transfers, log, ct, asked?.Select(c => c.What).ToHashSet(), preview, every);
+        var d = await StartData.ReadAsync(sql, userId, today, from, days.Zone, transfers, log, ct, asked?.Select(c => c.What).ToHashSet(), preview, every);
 
         var settings = d.Settings.Items.ToDictionary(x => x.Key, x => x.Json);
         var cards = BoardLayout.Read(settings.GetValueOrDefault(BoardLayout.Key), settings.GetValueOrDefault(StartLayout.Key));

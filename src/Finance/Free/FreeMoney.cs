@@ -217,7 +217,7 @@ public sealed record FreeMoney(string Currency, DateOnly Today, DateOnly Until, 
     internal static decimal Rest(FreeGoal g, DateOnly since)
     {
         if (g.Steps.Count == 0) return g.PerMonth;
-        var before = g.Steps.LastOrDefault(s => DateOnly.FromDateTime(s.At.LocalDateTime) < since)?.Saved ?? g.Steps[0].Saved;
+        var before = g.Steps.LastOrDefault(s => DateOnly.FromDateTime(s.At.DateTime) < since)?.Saved ?? g.Steps[0].Saved;
         return g.PerMonth - Math.Max(0, g.Steps[^1].Saved - before);
     }
 }

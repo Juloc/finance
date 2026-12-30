@@ -13,15 +13,15 @@ public sealed record FreeView(FreeMoney? Money, FreeChoice Choice);
 
 /// <summary>"Frei bis zum Gehalt" with everything that is taken off. Three trips: the choice with the goals and the transfers for saving, then the plan of the forecast.</summary>
 [NoTool("the calculation as a page draws it; the tools read the accounts, the contracts, the budgets and the forecast it is made of")]
-public sealed class ReadFree(ForecastService forecast, SettingRules rules, TimeProvider time) : Service<None, FreeView>
+public sealed class ReadFree(ForecastService forecast, SettingRules rules, PersonDay days) : Service<None, FreeView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<FreeView>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var batch = c.Sql.Batch();
-        var goals = FreeGoals.Add(batch, c.UserId, today);
+        var goals = FreeGoals.Add(batch, c.UserId, today, days.Zone);
         await batch.RunAsync(c.Ct);
         var choice = FreeChoice.Read((await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(FreeChoice.Key));
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(FreeMoney.SalaryDays), null, null, null, "day", null, AllLiquid: true), c.Ct);

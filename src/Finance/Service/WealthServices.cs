@@ -33,11 +33,11 @@ public sealed class ReadNetWorth(WealthService wealth) : StoreRead<CurrencyQuery
 /// <summary>The net worth day by day: the last day of each step inside the window (thinned for years), each point measured or back-cast, and a day with a missing rate or an unvalued part is a gap, never a smaller total.</summary>
 // stopgap (move to base 1.0): see ReadNetWorth
 [Tool]
-public sealed class ReadNetWorthHistory(WealthService wealth, TimeProvider time) : StoreRead<HistoryQuery, HistoryAnswer>
+public sealed class ReadNetWorthHistory(WealthService wealth, PersonDay days) : StoreRead<HistoryQuery, HistoryAnswer>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(HistoryQuery input) => WealthInput.History(input.From, input.To, input.Step, input.Currency, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override Error? Validate(HistoryQuery input) => WealthInput.History(input.From, input.To, input.Step, input.Currency, days.Today);
 
     protected override async ValueTask<Result<HistoryAnswer>> Run(Call<HistoryQuery> c) =>
         await wealth.HistoryAsync(c.UserId, c.In.From, c.In.To, c.In.Step, c.In.Currency, c.In.Parts, c.Ct);
@@ -56,7 +56,7 @@ public sealed record WealthView(string Range, DateOnly From, WealthToday Today, 
 /// <summary>The page Vermögen as one read: the sources are read once and shared by the figure of today and the last point of the history, so the headline and the end of the line are one number.</summary>
 // stopgap (move to base 1.0): see ReadNetWorth
 [NoTool("feeds the page; the tools read the net worth, its history, the assets and the loans one by one")]
-public sealed class ReadWealth(WealthService wealth, WealthSources sources, AccountStore accounts, AssetService assets, LoanStore loans, TimeProvider time) : StoreRead<WealthQuery, WealthView>
+public sealed class ReadWealth(WealthService wealth, WealthSources sources, AccountStore accounts, AssetService assets, LoanStore loans, PersonDay days) : StoreRead<WealthQuery, WealthView>
 {
     public static readonly string[] Ranges = ["3m", "6m", "1y", "5y", "all"];
 
@@ -74,7 +74,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Acco
     protected override async ValueTask<Result<WealthView>> Run(Call<WealthQuery> c)
     {
         var range = c.In.Range is { } r && Ranges.Contains(r) ? r : "1y";
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var from = Start(range, today);
         var live = await sources.TodayAsync(c.UserId, c.Ct);
         var now = await wealth.TodayAsync(c.UserId, c.In.Currency, c.Ct, live);
@@ -88,7 +88,7 @@ public sealed class ReadWealth(WealthService wealth, WealthSources sources, Acco
 
 /// <summary>The fixings the app has: for a day (today when it is left out) and some currencies, the rate of each (units per euro), the day of the fixing and whether it is old. A currency with no rate is "not found", never 1:1.</summary>
 [Tool]
-public sealed class ReadRates(RateStore rates, TimeProvider time) : Service<RatesQuery, RatesAnswer>
+public sealed class ReadRates(RateStore rates, PersonDay days) : Service<RatesQuery, RatesAnswer>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -105,7 +105,7 @@ public sealed class ReadRates(RateStore rates, TimeProvider time) : Service<Rate
     protected override async ValueTask<Result<RatesAnswer>> Run(Call<RatesQuery> c)
     {
         var list = List(c.In.Currencies);
-        var day = c.In.On ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var day = c.In.On ?? days.Today;
         var book = await rates.LoadAsync(c.Sql, list, day, day, c.Ct);
         return new RatesAnswer(day, [.. list.Select(code => book.Fixing(code, day) is { } f ? new RateAnswer(code, f.Rate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture), f.Day, f.Stale, true) : new RateAnswer(code, null, null, false, code == "EUR"))]);
     }
@@ -114,12 +114,12 @@ public sealed class ReadRates(RateStore rates, TimeProvider time) : Service<Rate
 /// <summary>Why a total may be incomplete: whether the fetch of the rates is on, how far the table reaches, the last failure, and which of the person's currencies have no rate near today.</summary>
 // stopgap (move to base 1.0): the setting of the fetch and the state of its job are read on their own connections
 [Tool]
-public sealed class ReadRateStatus(RateStore rates, RatesConfig config, JobStateStore jobs, TimeProvider time) : StoreRead<None, RateStatus>
+public sealed class ReadRateStatus(RateStore rates, RatesConfig config, JobStateStore jobs, PersonDay days) : StoreRead<None, RateStatus>
 {
     protected override async ValueTask<Result<RateStatus>> Run(Call<None> c)
     {
         var (oldest, newest, fetched) = await rates.BoundsAsync(c.Ct);
-        var covered = (await rates.CoveredAsync(DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct)).ToHashSet();
+        var covered = (await rates.CoveredAsync(days.Today, c.Ct)).ToHashSet();
         var held = await rates.HeldAsync(c.UserId, c.Ct);
         return new RateStatus(await config.EnabledAsync(c.Ct), oldest, newest, fetched, await jobs.IsFailingAsync("rates", c.Ct), [.. held.Where(code => !covered.Contains(code))]);
     }

@@ -21,13 +21,13 @@ public sealed record TidyDoubles(IReadOnlyList<DoubleAccountsView> Accounts, IRe
 
 /// <summary>"Doppelte": what is here twice. A payment of a clear pair is not asked about on its own.</summary>
 [NoTool("feeds the page; a tool reads one pair with ReadSamePayment")]
-public sealed class ReadTidyDoubles(TimeProvider time) : Service<None, TidyDoubles>
+public sealed class ReadTidyDoubles(PersonDay days) : Service<None, TidyDoubles>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<TidyDoubles>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var state = await DoubleStore.ReadAsync(c.Sql, c.UserId, c.Ct);
         var accounts = new List<DoubleAccountsView>(state.Accounts.Count);
         foreach (var two in state.Accounts)

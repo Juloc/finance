@@ -31,19 +31,19 @@ public sealed class ReadAsset(AssetService assets) : StoreRead<ById, AssetRow>
 
 /// <summary>Writes down an asset, with its first value when an amount and the day it is true for come with it.</summary>
 [Tool]
-public sealed class CreateAsset(AssetStore assets, TimeProvider time) : Service<AssetRequest, Guid>
+public sealed class CreateAsset(AssetStore assets, PersonDay days) : Service<AssetRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(AssetRequest input)
     {
-        AssetInput.Create(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        AssetInput.Create(input, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<Guid>> Run(Call<AssetRequest> c)
     {
-        var (fields, first) = AssetInput.Create(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _);
+        var (fields, first) = AssetInput.Create(c.In, days.Today, out _);
         return await assets.CreateAsync(new TxDb(c.Tx), c.UserId, fields!, first, c.Ct);
     }
 }
@@ -83,7 +83,7 @@ public sealed class DeleteAsset(AssetStore assets) : Service<ById, None>
 
 /// <summary>A new value of an asset on a day the person names. The amount is in the asset's own currency (a value has none), so the asset is read first: another person's asset is "not found" before any field is judged.</summary>
 [Tool]
-public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Service<ValuationChange, None>
+public sealed class AddAssetValuation(AssetStore assets, PersonDay days) : Service<ValuationChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -91,7 +91,7 @@ public sealed class AddAssetValuation(AssetStore assets, TimeProvider time) : Se
     {
         var currency = (await c.Tx.QueryAsync("select currency from assets where user_id = $1 and id = $2", r => r.GetString(0), c.Ct, c.UserId, c.In.Id)).FirstOrDefault();
         if (currency is null) return Error.NotFound();
-        if (AssetInput.Value(c.In.Fields, currency, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error) is not { } valuation) return error!;
+        if (AssetInput.Value(c.In.Fields, currency, days.Today, out var error) is not { } valuation) return error!;
         var done = await assets.AddValuationAsync(new TxDb(c.Tx), c.UserId, c.In.Id, valuation, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }

@@ -91,7 +91,7 @@ public sealed class DepotPage(ReadDepotCards read, ReadProposals proposals, Acce
             new("depot.col.value", new Piece((ref Html h) => h.Text(PlanText.Money(h, PlanText.Num(s.Value.Amount), s.Value.Currency))), new Piece((ref Html h) =>
             {
                 if (!s.Value.Complete) h.T("wealth.without", "what", WealthText.Missing(h.Texts, s.Value.Missing));
-                else if (s.PriceOf is { } old) h.Text(WealthText.PriceOf(h.Texts, old));
+                else if (s.PriceOf is { } old) h.Text(WealthText.PriceOf(h, old));
                 else if (s.LastReport is { } day) h.T("depot.report", "day", PlanText.Day(day));
                 else if (s.FromBalance) h.T("depot.by_hand");
             })),

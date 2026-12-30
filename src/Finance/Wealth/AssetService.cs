@@ -14,7 +14,7 @@ public sealed record AssetRow(Guid Id, string Name, string Kind, string Currency
 /// The asset as the page shows it (ARCHITECTURE 15.3, 15.4): the value times the share, a mark when the newest value is older than 12 months, and the <b>equity</b> of an asset with loans against it
 /// (<c>value × share − Σ allocation % × debt</c>): shown, never a second subtraction in the net worth, where the loan counts as a debt once. The equity is only made when the debts are in the asset's currency.
 /// </summary>
-public sealed class AssetService(AssetStore assets, LoanStore loans, TimeProvider time)
+public sealed class AssetService(AssetStore assets, LoanStore loans, PersonDay days)
 {
     public const int StaleMonths = 12;
 
@@ -29,7 +29,7 @@ public sealed class AssetService(AssetStore assets, LoanStore loans, TimeProvide
 
     private AssetRow ToRow(AssetData a, Dictionary<Guid, LoanRow> loanRows, bool withValuations)
     {
-        var (f, today) = (a.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var (f, today) = (a.Fields, days.Today);
         var current = a.Current;
         var counted = current is null ? (decimal?)null : Math.Round(current.Amount * f.SharePercent / 100m, Money.Digits(f.Currency), MidpointRounding.AwayFromZero);
         var debtRows = a.Debts.Select(d => loanRows.TryGetValue(d.LoanId, out var l) ? new AssetDebtRow(d.LoanId, l.Name, d.AllocationPercent, d.Relation, l.Debt?.Amount) : null).OfType<AssetDebtRow>().ToList();

@@ -14,10 +14,10 @@ public static class TidyWaits
     public static string Sql(TidyWhat what) => Candidate + (what == TidyWhat.Guessed ? " and b.category_source = 'catalog'" : " and b.category_id is null");
 
     /// <summary>What the person's ordered bookings say about the payees <c>$2</c> and the first words <c>$3</c>.</summary>
-    public const string SeenSql =
+    public static readonly string SeenSql =
         $"""
          select {PayeeKey.Sql}, split_part(b.counterparty_norm, ' ', 1), b.amount > 0, b.category_id, count(*)
-         from bookings b where b.user_id = $1 and b.category_id is not null and b.category_source <> 'catalog' and ({PayeeKey.Sql} = any($2) or split_part(b.counterparty_norm, ' ', 1) = any($3)) group by 1, 2, 3, 4
+         from bookings b where b.user_id = $1 and b.category_id is not null and b.category_source <> 'catalog' and {LearnedHistory.Owners("b")} and ({PayeeKey.Sql} = any($2) or split_part(b.counterparty_norm, ' ', 1) = any($3)) group by 1, 2, 3, 4
          """;
 
     public static SeenCategory Seen(Npgsql.NpgsqlDataReader r) => new(r.GetString(0), r.GetString(1), r.GetBoolean(2), r.GetGuid(3), r.GetInt64(4));
