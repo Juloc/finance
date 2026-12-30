@@ -475,26 +475,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     /// <summary>What a run dropped comes back as it was, unless the import that made it was taken back since or its key is on the account again. How many came back.</summary>
     private static async Task<int> UndropAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid runId, CancellationToken ct)
     {
-        var columns = (string)(await conn.Cmd(tx, "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = 'bookings' and is_generated = 'NEVER'")
-            .ExecuteScalarAsync(ct))!;
-        var back = await QueryAsync(conn, tx, "select booking_id from import_dropped where user_id = $1 and run_id = $2", r => r.GetGuid(0), ct, userId, runId);
+        var back = await QueryAsync(conn, tx,
+            """
+            select d.booking_id, d.row::text from import_dropped d where d.user_id = $1 and d.run_id = $2
+              and not exists (select 1 from jsonb_array_elements(d.effects) e join import_runs r on r.user_id = $1 and r.id = (e ->> 'run_id')::uuid where e ->> 'effect' = 'created' and r.state = 'rolled_back')
+            """, r => (Id: r.GetGuid(0), Row: r.GetString(1)), ct, userId, runId);
         var restored = 0;
-        foreach (var id in back)
+        foreach (var (id, row) in back)
         {
-            // a category, merchant or contract deleted since then is left out
-            var made = await conn.ExecAsync(tx,
-                $"""
-                 insert into bookings ({columns})
-                 select {"p." + columns.Replace(", ", ", p.")} from import_dropped d cross join lateral jsonb_populate_record(null::bookings, d.row || jsonb_build_object(
-                   'category_id', (select c.id from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid),
-                   'category_source', case when exists (select 1 from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid) then d.row ->> 'category_source' end,
-                   'merchant_id', (select m.id from merchants m where m.user_id = $1 and m.id = (d.row ->> 'merchant_id')::uuid),
-                   'contract_id', (select k.id from contracts k where k.user_id = $1 and k.id = (d.row ->> 'contract_id')::uuid))) p
-                 where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3
-                   and not exists (select 1 from jsonb_array_elements(d.effects) e join import_runs r on r.user_id = $1 and r.id = (e ->> 'run_id')::uuid where e ->> 'effect' = 'created' and r.state = 'rolled_back')
-                 on conflict do nothing
-                 """, ct, userId, runId, id);
-            if (made == 0) continue;
+            if (!await BookingWriter.PutBackAsync(conn, tx, userId, row, ct)) continue;
             restored++;
             await conn.ExecAsync(tx, "insert into import_effects select p.* from import_dropped d cross join lateral jsonb_populate_recordset(null::import_effects, d.effects) p join import_runs r on r.user_id = p.user_id and r.id = p.run_id where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3 on conflict do nothing", ct, userId, runId, id);
             await conn.ExecAsync(tx, "insert into booking_origins select p.* from import_dropped d cross join lateral jsonb_populate_recordset(null::booking_origins, d.origins) p where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3 on conflict do nothing", ct, userId, runId, id);
