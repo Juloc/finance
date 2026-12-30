@@ -322,6 +322,11 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         return null;
     }
 
+    /// <summary>Whether an account made from a file may be the bank account: the same kind where the bank says one, and the same account number where both are known (a card's account is known by its contract, which the bank does not name).</summary>
+    public static bool Continues(string? bankType, byte[]? bankToken, string kind, byte[]? token) =>
+        (bankType is null || EbData.KindOf(bankType) is var said && (said == "other" || said == kind))
+        && (kind == "credit_card" || bankToken is null || token is null || bankToken.AsSpan().SequenceEqual(token));
+
     private async Task<Error?> ApplyChoiceAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid connectionId, string institution, string provider, Guid group, AccountChoice choice, CancellationToken ct)
     {
         (string Name, string? Currency, string? Type, byte[]? Token, string? Last4, Guid? Linked) bank;
@@ -352,13 +357,22 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
         {
             target = choice.AccountId!.Value;
             await conn.ExecAsync(tx, AccountLock.Sql, ct, target);
-            var currency = (string?)await conn.Cmd(tx, "select currency from accounts where user_id = $1 and id = $2", userId, target).ExecuteScalarAsync(ct);
+            string? currency = null, source = null, kind = null;
+            byte[]? token = null;
+            await using (var find = conn.Cmd(tx, "select currency, source, kind, iban_token from accounts where user_id = $1 and id = $2", userId, target))
+            await using (var r = await find.ExecuteReaderAsync(ct))
+                if (await r.ReadAsync(ct)) (currency, source, kind, token) = (r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3));
             if (currency is null) return Error.NotFound();
             // the page only offers accounts of the bank account's currency; the server holds to it too, or rows would be booked in a wrong currency (BANKS-3)
             if (bank.Currency is not null && !string.Equals(bank.Currency, currency.Trim(), StringComparison.OrdinalIgnoreCase))
                 return Error.Conflict("bank.currency_mismatch", "This account has another currency than the bank account.");
             if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bookings where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
-                return Error.Conflict("bank.account_has_bookings", "An account that has bookings cannot be filled by a bank: its rows would be read twice.");
+            {
+                // an account a file made goes on with the bank: what both have is recognised when it is read
+                if (source != "file") return Error.Conflict("bank.account_has_bookings", "An account that has bookings cannot be filled by a bank: its rows would be read twice.");
+                if (!Continues(bank.Type, bank.Token, kind!, token))
+                    return Error.Conflict("bank.account_mismatch", "This account is of another kind or another account number than the bank account.");
+            }
             if ((bool)(await conn.Cmd(tx, "select exists (select 1 from bank_accounts where user_id = $1 and account_id = $2)", userId, target).ExecuteScalarAsync(ct))!)
                 return Error.Conflict("bank.account_taken", "Another bank account already fills this account.");
         }
