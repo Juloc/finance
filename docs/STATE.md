@@ -4,12 +4,12 @@ As of 30 Dec 2026.
 
 ## What runs
 
-- v1.0.5-dev.80 is live. Last release: 1.0.4.
+- v1.0.5-dev.81 is live since 30 December 2026. Last release: 1.0.4.
 - Banks and file import, credit card statements with instalment purchases, bookings, categories and rules with one place to tidy up, contracts, planned payments and transfers, budgets, free until payday, what is still owed, warnings, money flow, a start page the person arranges, forecast, wealth with depot and loans, tax, sharing, AI tools (off until the person turns them on).
 
 ## On `dev`, not yet live
 
-- See `CHANGELOG.md`, "Unreleased". Base 2.0.1-dev.190.
+- Base 2.0.1-dev.190, access ending (AUTH-14), putting doubles together, the nightly run.
 
 ## Open
 
