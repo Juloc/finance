@@ -61,9 +61,12 @@ public sealed class SplitStore(NpgsqlDataSource db, TimeProvider time)
         {
             // a split that is made, changed in its number of lines or taken back changes what a case is about: a decided one (or a touched suggestion) is the person's, so it is reopened first
             if ((await db.QueryAsync($"select {BookingStore.DecidedCase("b")} from bookings b where b.user_id = $1 and b.id = $2", r => r.GetBoolean(0), ct, userId, bookingId)).FirstOrDefault())
-                return Error.Conflict("tax.decided_case", "A tax case of this booking is decided. Reopen it first.");
+                // activeOnly is a person who is not the owner: the refusal says nothing of her tax case
+                return activeOnly ? Error.Conflict("split.owner_only", "Only the owner of the account can change the number of lines of this booking.")
+                    : Error.Conflict("tax.decided_case", "A tax case of this booking is decided. Reopen it first.");
             // the booking's own suggestion would count it a second time next to its lines; the next run makes the right ones
-            if (have.Count == 0) await db.ExecAsync("delete from tax_candidates where user_id = $1 and booking_id = $2 and line_id is null", ct, userId, bookingId);
+            // a guest does not delete what the owner has open; her next tax run does
+            if (have.Count == 0 && !activeOnly) await db.ExecAsync("delete from tax_candidates where user_id = $1 and booking_id = $2 and line_id is null", ct, userId, bookingId);
         }
         foreach (var (line, sort) in lines.Select((l, i) => (l, i)))
             if (sort < have.Count) await db.ExecAsync("update booking_lines set amount = $3, note = $4, sort = $5, category_id = $6 where user_id = $1 and id = $2", ct, userId, have[sort], line.Amount, line.Note, sort, line.CategoryId);

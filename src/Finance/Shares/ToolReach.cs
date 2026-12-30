@@ -17,7 +17,7 @@ public sealed class ToolReach(NpgsqlDataSource db, SettingsStore settings, BaseA
     public async ValueTask<Guid[]> HiddenOwnersAsync(Caller caller, CancellationToken ct)
     {
         if (caller.Via == Via.Browser) return [];
-        var owners = await db.QueryAsync("select distinct owner_id from account_access where person_id = $1 and access <> 'owner'", r => r.GetGuid(0), ct, caller.UserId);
+        var owners = await db.QueryAsync("select distinct a.user_id from account_shares s join accounts a on a.id = s.account_id where s.person_id = $1", r => r.GetGuid(0), ct, caller.UserId);
         var hidden = new List<Guid>();
         foreach (var owner in owners)
             if (!AiToolsSwitch.IsOn(Word(await settings.GetAllAsync(owner, ct)), options.AiToolsOffByDefault)) hidden.Add(owner);

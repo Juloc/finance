@@ -27,7 +27,6 @@ As of 30 Dec 2026.
 - A backup needs both the database and the data folder with `secret.key`; with the database alone the bank application and the bank sessions do not open.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a pending debit counts beside the purchase until it is booked; more than 45 days apart they are not matched.
 - "Accounts for the AI" only narrows the sorting by AI, not what the AI's read tools see.
-- A guest of a shared account: an invitation names the owner even while the owner's AI is off; a booking by a guest can meet the owner's planned payment; splitting a booking can show a guest that a tax case is decided.
 - A contract in another currency than its budget counts beside the budget.
 - Some tests take the real clock and can be red on a turn of a month or year; the nightly has no step with a set date.
 - The import of 100 000 rows peaked at 285 MB on 29 Dec, above its target of 256 MB (see [DECISIONS.md](DECISIONS.md)); not measured since.

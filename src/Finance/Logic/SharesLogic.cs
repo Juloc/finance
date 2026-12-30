@@ -25,9 +25,10 @@ public static class SharesLogic
 
     public const string OfAccountSql = Select + "where a.user_id = $1 and s.account_id = $2 order by s.invited_at, u.name";
     public const string GivenSql = Select + "where a.user_id = $1 order by a.name, s.invited_at limit 500";
-    public const string ReceivedSql = "select x.id, x.name, x.kind, u.name, x.access from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 order by x.name, x.id limit 500";
+    // $2 and $3: the owners the call may not see (ToolReach)
+    public const string ReceivedSql = "select x.id, x.name, x.kind, u.name, x.access from shared_accounts x join users u on u.id = x.owner_id where x.person_id = $1 and x.owner_id <> all($2::uuid[]) order by x.name, x.id limit 500";
     public const string IncomingSql =
-        "select s.account_id, a.name, a.kind, u.name, s.mode, s.invited_at from account_shares s join accounts a on a.id = s.account_id join users u on u.id = a.user_id where s.person_id = $1 and s.state = 'invited' and s.invited_at > $2 order by s.invited_at";
+        "select s.account_id, a.name, a.kind, u.name, s.mode, s.invited_at from account_shares s join accounts a on a.id = s.account_id join users u on u.id = a.user_id where s.person_id = $1 and s.state = 'invited' and s.invited_at > $2 and a.user_id <> all($3::uuid[]) order by s.invited_at";
 
     public static ReceivedDto ReadReceived(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4));
     public static InvitationDto ReadInvitation(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.Time(5));

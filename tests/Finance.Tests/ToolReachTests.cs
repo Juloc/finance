@@ -113,6 +113,30 @@ public class ToolReachTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_guests_tool_gets_no_name_of_an_owner_whose_ai_switch_is_off_from_the_shares_and_the_invitations()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        await SwitchAsync(w.Owner, "off");
+        await SwitchAsync(w.Editor, "on");
+        await SwitchAsync(w.Invited, "on");
+
+        async Task<(int Received, int Incoming, int Alone)> CountAsync(Person p, Via via)
+        {
+            var shares = await RunAsync<Finance.Services.ReadShares, Base.Service.None, Finance.Services.SharesView>(p, new(), via);
+            var alone = await RunAsync<Finance.Services.ReadInvitations, Base.Service.None, IReadOnlyList<Finance.Shares.InvitationDto>>(p, new(), via);
+            return (shares.Value.Received.Count, shares.Value.Incoming.Count, alone.Value.Count);
+        }
+
+        Assert.Equal((0, 0, 0), await CountAsync(w.Editor, Via.Token));
+        Assert.Equal((0, 0, 0), await CountAsync(w.Invited, Via.Token));
+        Assert.Equal((1, 0, 0), await CountAsync(w.Editor, Via.Browser));
+        Assert.Equal((0, 1, 1), await CountAsync(w.Invited, Via.Browser));
+        await SwitchAsync(w.Owner, "on");
+        Assert.Equal((0, 1, 1), await CountAsync(w.Invited, Via.Token));
+    }
+
+    [Fact]
     public void A_tool_named_read_is_a_read_for_the_door_and_so_never_waits_for_an_approval()
     {
         FinanceApp.SkipIfMissing();

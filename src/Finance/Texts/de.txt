@@ -490,6 +490,7 @@ err.split.too_few = Eine Aufteilung hat mindestens zwei Zeilen.
 err.split.amount_invalid = Eine Zeile ist kein Betrag in der Währung der Buchung.
 err.split.zero = Eine Zeile über 0 ist keine Zeile.
 err.split.sum_mismatch = Die Zeilen ergeben nicht den Betrag der Buchung.
+err.split.owner_only = Die Zahl der Zeilen dieser Buchung kann nur der Inhaber des Kontos ändern.
 err.collection.exists = Es gibt schon eine Sammlung mit diesem Namen.
 err.collection.too_many = Du hast die höchste Zahl an Sammlungen erreicht (500).
 err.collection.dates = Das Ende liegt vor dem Beginn.

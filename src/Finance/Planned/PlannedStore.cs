@@ -32,7 +32,7 @@ public static class PlannedStore
         from planned_payments p join bookings b on b.user_id = p.user_id and b.currency = p.currency and (b.amount > 0) = (p.direction = 'income') and (p.account_id is null or p.account_id = b.account_id)
           and abs(abs(b.amount) - p.amount) <= case when p.is_about then p.amount * 0.2 else 0 end
           and b.day >= coalesce(p.planned_on, p.planned_month) - {PlannedRules.NearDays} and b.day <= coalesce(p.planned_on, (p.planned_month + interval '1 month')::date - 1) + {PlannedRules.NearDays}
-        where p.user_id = $1 and {IsOpen("p")} and b.ended_at is null and not b.is_ignored and not b.is_transfer and b.transfer_id is null
+        where p.user_id = $1 and {IsOpen("p")} and b.ended_at is null and not b.is_ignored and not b.is_transfer and b.transfer_id is null and b.made_by is null
           and not exists (select 1 from planned_payments met where met.user_id = b.user_id and met.booking_id = b.id)
         order by b.id
         """;

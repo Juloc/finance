@@ -490,6 +490,7 @@ err.split.too_few = A split has at least two lines.
 err.split.amount_invalid = A line is not an amount in the currency of the booking.
 err.split.zero = A line of 0 is not a line.
 err.split.sum_mismatch = The lines do not add up to the amount of the booking.
+err.split.owner_only = Only the owner of the account can change the number of lines of this booking.
 err.collection.exists = There is a collection of this name already.
 err.collection.too_many = You have reached the highest number of collections (500).
 err.collection.dates = The end is before the beginning.

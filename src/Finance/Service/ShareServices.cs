@@ -44,17 +44,18 @@ public sealed class ReadAccountShares : Service<ById, IReadOnlyList<ShareDto>>
 
 /// <summary>Einstellungen › Teilen in one trip: what the person gave away (all shares of all their accounts), what was given to them and accepted, and the invitations that are open for them.</summary>
 [Tool]
-public sealed class ReadShares(ShareConfig config, TimeProvider time) : Service<None, SharesView>
+public sealed class ReadShares(ShareConfig config, ToolReach reach, TimeProvider time) : Service<None, SharesView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<SharesView>> Run(Call<None> c)
     {
         var cut = time.GetUtcNow() - await config.InviteLifeAsync(c.Ct);
+        var hidden = await reach.HiddenOwnersAsync(c.Caller, c.Ct);
         var batch = c.Sql.Batch();
         var given = batch.Add(SharesLogic.GivenSql, SharesLogic.ReadShare, c.UserId);
-        var received = batch.Add(SharesLogic.ReceivedSql, SharesLogic.ReadReceived, c.UserId);
-        var incoming = batch.Add(SharesLogic.IncomingSql, SharesLogic.ReadInvitation, c.UserId, cut);
+        var received = batch.Add(SharesLogic.ReceivedSql, SharesLogic.ReadReceived, c.UserId, hidden);
+        var incoming = batch.Add(SharesLogic.IncomingSql, SharesLogic.ReadInvitation, c.UserId, cut, hidden);
         var faces = Finance.Accounts.AccountFaces.Add(batch, c.UserId);
         await batch.RunAsync(c.Ct);
         return new SharesView(given.Items, received.Items, incoming.Items) { Faces = faces.Faces };
@@ -63,12 +64,12 @@ public sealed class ReadShares(ShareConfig config, TimeProvider time) : Service<
 
 /// <summary>The invitations open for the person: those that have not run out. Nothing of the account is read yet.</summary>
 [Tool]
-public sealed class ReadInvitations(ShareConfig config, TimeProvider time) : Service<None, IReadOnlyList<InvitationDto>>
+public sealed class ReadInvitations(ShareConfig config, ToolReach reach, TimeProvider time) : Service<None, IReadOnlyList<InvitationDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<IReadOnlyList<InvitationDto>>> Run(Call<None> c) =>
-        await c.Sql.QueryAsync(SharesLogic.IncomingSql, SharesLogic.ReadInvitation, c.Ct, c.UserId, time.GetUtcNow() - await config.InviteLifeAsync(c.Ct));
+        await c.Sql.QueryAsync(SharesLogic.IncomingSql, SharesLogic.ReadInvitation, c.Ct, c.UserId, time.GetUtcNow() - await config.InviteLifeAsync(c.Ct), await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>

@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A guest of your account learns nothing of your tax cases when splitting, their bookings do not meet your planned payments, and their AI gets no names while yours is off
 - Aufräumen shows what is in the app twice: payments from a file and from the bank, per account, and two accounts that are one. You see the numbers first, one yes puts them together, and you can take it back for 30 days; Start says when there are clear doubles
 - Base 2.0.1-dev.190: who loses access in JulOS loses sessions, keys and links at once; a new password can end your keys too
 - AI tools that reach somebody or something outside (lowering, taking back or leaving a share, asking prices, a security's price symbol) always ask you first

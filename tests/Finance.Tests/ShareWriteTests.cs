@@ -86,6 +86,42 @@ public class ShareWriteTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task A_split_by_a_guest_says_nothing_of_the_owners_tax_case_and_leaves_her_open_suggestion()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        var (ben, anna) = (w.Editor, w.Owner);
+        Task SuggestAsync(Guid booking, string status) => app.Db.ExecAsync(
+            "insert into tax_candidates (id, user_id, tax_year, booking_id, tax_code, status, eligible_percent, source, rule_version, created_at, updated_at) values (gen_random_uuid(), $1, 2026, $2, 'spenden', $3, 100, 'manual', 'x', now(), now())",
+            None, anna.Id, booking, status);
+        async Task<(HttpStatusCode, string)> SplitAsync(Guid booking, decimal a, decimal b) => await ben.Put($"/api/bookings/{booking}/lines",
+            new { updatedAt = await UpdatedAtAsync(ben, booking), lines = new object[] { new { amount = a, note = "a" }, new { amount = b, note = "b" } } }).CodeAsync();
+
+        var decided = await anna.BookingAsync(w.Shared, "2026-11-03", -10m, "Verein");
+        await SuggestAsync(decided, "confirmed");
+        var (status, code) = await SplitAsync(decided, -4m, -6m);
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("split.owner_only", code);
+
+        var open = await anna.BookingAsync(w.Shared, "2026-11-04", -10m, "Verein");
+        await SuggestAsync(open, "suggested");
+        Assert.True((int)(await SplitAsync(open, -4m, -6m)).Item1 < 300);
+        Assert.Equal(1, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where booking_id = $1", None, open));
+    }
+
+    [Fact]
+    public async Task A_booking_a_guest_made_does_not_meet_the_owners_planned_payment()
+    {
+        FinanceApp.SkipIfMissing();
+        var w = await ShareWorld.MakeAsync(app);
+        await w.Editor.OkAsync(w.Editor.Post("/api/bookings", new { accountId = w.Shared, day = "2026-11-10", amount = -77.7m, currency = "EUR", counterparty = "Verein" }));
+        var planned = Guid.NewGuid();
+        await app.Db.ExecAsync("insert into planned_payments (id, user_id, direction, amount, currency, is_about, planned_on, name, note, created_at, updated_at) values ($1, $2, 'expense', 77.7, 'EUR', false, '2026-11-10', 'Verein', '', now() - interval '1 day', now())", None, planned, w.Owner.Id);
+        await Finance.Planned.PlannedStore.MatchAsync(app.Db, TimeProvider.System, w.Owner.Id, None);
+        Assert.Null(await app.Db.ScalarAsync<Guid?>("select booking_id from planned_payments where id = $1", None, planned));
+    }
+
+    [Fact]
     public async Task A_reader_does_none_of_the_four_and_a_stranger_and_an_invited_person_find_nothing()
     {
         FinanceApp.SkipIfMissing();
