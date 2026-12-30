@@ -343,6 +343,72 @@ public class FileAndBankTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((3, 60m), ((await RowsAsync(account)).Count, await SpendingAsync(person)));
     }
 
+    // ---- pages: an account with file bookings has its read applied whole, and must end as one without
+
+    private static JsonObject Filler => Tx("ER-F", Day(6), -1m, "Fueller Beispiel");
+
+    private static JsonObject[] Scenario(string what) => what switch
+    {
+        "the same row on two pages" => [Filler, Tx("ER-1", Day(3), -20m, "Tankstelle Muster"), Tx("ER-1", Day(3), -20m, "Tankstelle Muster")],
+        "pending then booked, one reference" => [Filler, Tx("ER-1", Day(3), -20m, "Tankstelle Muster", "PDNG"), Tx("ER-1", Day(3), -20m, "Tankstelle Muster")],
+        "pending without reference then booked" => [Filler, Tx(null, Day(3), -20m, "Tankstelle Muster", "PDNG"), Tx("ER-1", Day(3), -20m, "Tankstelle Muster")],
+        "two equal payments with references" => [Filler, Tx("ER-1", Day(3), -20m, "Tankstelle Muster"), Tx("ER-2", Day(3), -20m, "Tankstelle Muster")],
+        "two equal payments without" => [Filler, Tx(null, Day(3), -20m, "Tankstelle Muster"), Tx(null, Day(3), -20m, "Tankstelle Muster")],
+        _ => [Filler, Tx("ER-1", Day(3), -20m, "Tankstelle Muster"), Tx("ER-2", Day(3), -30m, "Kino Beispiel"), Tx("ER-3", Day(3), -40m, "Markt Beispiel"), Tx("ER-4", Day(3), -50m, "Laden Beispiel"), Tx("ER-5", Day(3), -60m, "Imbiss Beispiel")],
+    };
+
+    /// <summary>Reads the scenario into an account whose file holds <paramref name="file"/> (and always one row no bank row matches), and says how the account and the read ended. <paramref name="broken"/> answers page 3 with an error.</summary>
+    private async Task<List<string>> ReadScenarioAsync(string what, bool withFile, (string, decimal, string, string)[] file, bool broken = false)
+    {
+        var link = await LinkedAsync(app);
+        if (withFile) await ApplyAsync(link.Person, await UploadAsync(link.Person, "a.xml", Camt(null, null, [(Day(200), -99m, "Nur Datei", "BOOK"), .. file]), link.AccountId));
+        // the file was read yesterday, not in the same minutes as the bank
+        await app.Db.ExecAsync("update bookings set first_seen_at = first_seen_at - interval '1 day' where account_id = $1", None, link.AccountId);
+        Rows(app, Scenario(what));
+        if (broken) app.Bank.Override = call => IsTransactions(call) && call.Path.Contains("continuation_key=4") ? Reply(HttpStatusCode.BadRequest, "BAD_REQUEST") : null;
+        var states = new List<string>();
+        async Task StateAsync(SyncSummary s)
+        {
+            var counts = string.Join(' ', new[] { "updated", "upgraded", "skipped", "same", "duplicate", "merged", "superseded", "resolved", "ended" }.Select(n => $"{n}={Count(s, n)}"));
+            states.Add($"{s.Result} {s.ErrorCode} new or taken={Count(s, "new") + Count(s, "taken")} {counts}");
+            states.AddRange(await app.Db.QueryAsync("select status || ' ' || amount || ' ' || day::text || ' ' || split_part(key, ':', 1) || ' ' || (ended_at is null) from bookings where account_id = $1 and amount <> -99 order by amount, status, key", r => r.GetString(0), None, link.AccountId));
+        }
+        await StateAsync(await SyncAsync(app, link));
+        app.Bank.Override = null;
+        await StateAsync(await SyncAsync(app, link));
+        return states;
+    }
+
+    [Theory]
+    [InlineData("the same row on two pages", false)]
+    [InlineData("the same row on two pages", true)]
+    [InlineData("pending then booked, one reference", false)]
+    [InlineData("pending then booked, one reference", true)]
+    [InlineData("pending without reference then booked", false)]
+    [InlineData("pending without reference then booked", true)]
+    [InlineData("two equal payments with references", false)]
+    [InlineData("two equal payments with references", true)]
+    [InlineData("two equal payments without", false)]
+    [InlineData("two equal payments without", true)]
+    public async Task Pages_of_a_read_held_together_end_as_pages_applied_one_by_one(string what, bool fileHasThePayment)
+    {
+        FinanceApp.SkipIfMissing();
+        (string, decimal, string, string)[] file = !fileHasThePayment ? []
+            : [.. Enumerable.Repeat((Day(3), -20m, "Tankstelle Muster", "BOOK"), what.StartsWith("two", StringComparison.Ordinal) ? 2 : 1)];
+        Assert.Equal(await ReadScenarioAsync(what, false, []), await ReadScenarioAsync(what, true, file));
+    }
+
+    [Fact]
+    public async Task A_read_broken_off_on_page_three_leaves_no_half_page_and_the_next_read_is_right()
+    {
+        FinanceApp.SkipIfMissing();
+        var without = await ReadScenarioAsync("broken", false, [], true);
+        var with = await ReadScenarioAsync("broken", true, [(Day(3), -20m, "Tankstelle Muster", "BOOK"), (Day(3), -60m, "Imbiss Beispiel", "BOOK")], true);
+        // the account with the file has the file's -60 from the start
+        Assert.Equal(without.TakeWhile(l => !l.StartsWith("success", StringComparison.Ordinal)).Count() + 1, with.TakeWhile(l => !l.StartsWith("success", StringComparison.Ordinal)).Count());
+        Assert.Equal(without.SkipWhile(l => !l.StartsWith("success", StringComparison.Ordinal)).Skip(1), with.SkipWhile(l => !l.StartsWith("success", StringComparison.Ordinal)).Skip(1));
+    }
+
     // ---- card accounts
 
     [Fact]
