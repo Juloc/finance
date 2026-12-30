@@ -46,7 +46,7 @@ internal static class ThingParts
     {
         if (view.Rows.Count == 0) return new ResultPart("place.part.bookings", new Muted("place.none"));
         return new ResultPart("place.part.bookings",
-            new ResultRows(view.Rows.Take(Rows).Select(b => new ResultRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b)), new Piece((ref Html h) => BookingRows.Title(ref h, new BRow(b, null, b.Currency, true))),
+            new ResultRows(view.Rows.Take(Rows).Select(b => new ResultRow(new Piece((ref Html h) => BookingRows.Lead(ref h, b, size: AvatarSize.Tray)), new Piece((ref Html h) => BookingRows.Title(ref h, new BRow(b, null, b.Currency, true))),
                 new Piece((ref Html h) =>
                 {
                     if (b.Day is { } day) h.Text(Days.Near(ref h, day)); else h.T("bookings.no_day");

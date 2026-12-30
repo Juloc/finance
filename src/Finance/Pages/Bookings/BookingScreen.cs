@@ -49,7 +49,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     {
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bp-head"u8);
         h.Open(Tag.Div); h.Class("bp-top"u8);
-        h.Open(Tag.Span); h.Class("bp-sign"u8); BookingRows.Lead(ref h, B, square: true); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-sign"u8); BookingRows.Lead(ref h, B, square: true, AvatarSize.PageHead); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("bp-who"u8);
         h.Open(Tag.H2); BookingEditPage.Facts.Name(ref h, B); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("rm"u8); LongDay(ref h); h.Close(Tag.Span);
@@ -126,7 +126,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     {
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);
-        new Avatar(value) { IconName = icon, Cat = cat, Square = true }.Write(ref h);
+        new Avatar(value) { IconName = icon, Cat = cat, Square = true, Size = AvatarSize.Tray }.Write(ref h);
         h.Open(Tag.Span); h.Class("bp-words"u8);
         h.Open(Tag.Span); h.Class("rm"u8); h.T(key); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("rn"u8); h.Class("bp-value"u8);
@@ -224,7 +224,7 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
         var left = PlanText.Num(budget.Left);
         Title(ref h, "booking.budget_title", ("name", budget.Name));
         h.Open(Tag.A); h.Class("bp-budget"u8); h.Set(Attr.Href, "/budgets/" + budget.Id);
-        h.Open(Tag.Span); h.Class("bp-mark"u8); BookingRows.Lead(ref h, B, square: true); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-mark"u8); BookingRows.Lead(ref h, B, square: true, AvatarSize.Tray); h.Close(Tag.Span);
         new Meter((double)spent, (double)limit)
         {
             LabelText = h.Plain("booking.budget_of_limit").Replace("{spent}", PlanText.Money(h, spent, budget.Currency), StringComparison.Ordinal).Replace("{limit}", PlanText.Money(h, limit, budget.Currency), StringComparison.Ordinal),

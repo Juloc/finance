@@ -13,7 +13,6 @@
 .gz-goal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; min-width: 0; }
 .gz-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; color: inherit; text-decoration: none; min-width: 0; }
 .gz-top { display: flex; align-items: center; gap: var(--s3); }
-.gz-top > .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .gz-who { display: grid; flex: 1; min-width: 0; }
 .gz-who h2 { font-size: var(--text-m, 16px); }
 .gz-who > .muted { font-size: var(--text-s); }

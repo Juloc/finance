@@ -99,7 +99,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         var account = choices.Accounts.FirstOrDefault(x => x.Id == _row.AccountId);
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("vc-head"u8);
         h.Open(Tag.Div); h.Class("vc-who"u8);
-        ContractWords.Sign(ref h, _row, Categories);
+        ContractWords.Sign(ref h, _row, Categories, AvatarSize.PageHead);
         h.Open(Tag.Div);
         h.Open(Tag.H2); h.Text(_row.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("vt-rm"u8);
@@ -302,7 +302,7 @@ internal sealed class ContractScreen(ContractDetail detail, BookingChoices choic
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(Tag.Li);
         h.Open(tag); h.Class("vt-row"u8); h.Class("vc-pay"u8); if (href is not null) { h.Set(Attr.Href, href); h.Flag(Attr.DataDialog); }
-        new Avatar(name) { IconName = Ic.Calendar, Cat = ContractWords.Colour(_row, Categories), Square = true }.Write(ref h);
+        new Avatar(name) { IconName = Ic.Calendar, Cat = ContractWords.Colour(_row, Categories), Square = true, Size = AvatarSize.Tray }.Write(ref h);
         h.Open(Tag.Span); h.Class("vt-g"u8);
         h.Open(Tag.Span); h.Class("vt-rn"u8); h.Text(name); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); h.Text(under); h.Close(Tag.Span);

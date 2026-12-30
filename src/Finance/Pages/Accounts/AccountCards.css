@@ -86,11 +86,10 @@
 .ak-place .ak-choice .capsule { width: 100%; margin: 0; padding-inline-end: 3px; --fade-r: 0px; }
 .ak-place .ak-choice .capsule .capsule-item { height: 40px; font-size: 15px; }
 @media (max-width: 899px) { .ak-place .ak-choice .capsule .capsule-item { flex: 1; height: 44px; font-size: 14px; } }
-/* the latest bookings: square tiles of 38 px, rows of 61 */
+/* the latest bookings: rows of 61 */
 .ak-place :is(.part-noted, .part-booked) .list > li > .row { min-height: 61px; }
 .ak-place :is(.part-noted, .part-booked) .row .rn { font-size: 15px; line-height: 22px; }
 .ak-place :is(.part-noted, .part-booked) .row .rm { font-size: 13px; line-height: 19px; }
-.ak-place :is(.part-noted, .part-booked) .row .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .ak-place :is(.part-noted, .part-booked) > .ak-title { padding-inline-start: 12px; font-size: 13px; font-weight: 700; }
 @media (max-width: 1699px) {
   .ak-place:not(.ak-bank) .part-noted > .ak-title { min-height: 27px; padding-block: 0 8px; }

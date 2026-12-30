@@ -161,7 +161,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
         h.Open(Tag.Div); h.Class("pv"u8);
 
         h.Open(Tag.Div); h.Class("pv-top"u8);
-        h.Open(Tag.Span); h.Class("bp-sign"u8); new Avatar(p.Name) { IconName = income ? "arrow-down" : "arrow-up", Cat = income ? 2 : 5, Square = true }.Write(ref h); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bp-sign"u8); new Avatar(p.Name) { IconName = income ? "arrow-down" : "arrow-up", Cat = income ? 2 : 5, Square = true, Size = AvatarSize.PageHead }.Write(ref h); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("pv-sum"u8);
         h.Open(Tag.Span); h.Class("rm"u8); h.T(income ? "planned.comes_in" : "planned.goes_out"); if (p.About) { h.Text(" · "); h.T("planned.about"); } h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("bp-amount"u8); MoneyText.Write(ref h, income ? PlanText.Num(p.Amount) : -PlanText.Num(p.Amount), p.Currency, plusSign: true); h.Close(Tag.Span);

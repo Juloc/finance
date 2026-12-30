@@ -171,21 +171,21 @@ public static class BookingRows
     }
 
     /// <summary>The mark of a booking, for a list or the page of one booking; <paramref name="square"/> as the drafts draw it: a squared plate, and a tag on blue where no category is known.</summary>
-    public static void Lead(ref Html h, BookingDto b, bool square = false)
+    public static void Lead(ref Html h, BookingDto b, bool square = false, AvatarSize size = AvatarSize.Row)
     {
         // an expected payment wears the sign of its category like a booked one; without one, the clock
-        if (b.Status == "expected" && b.Names?.Category is null) { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock"); return; }
+        if (b.Status == "expected" && b.Names?.Category is null) { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock", size); return; }
         var n = b.Names;
         var name = b.Counterparty.Length > 0 ? Name(b) : b.PurposeShown;
         var avatar = new Avatar(name)
         {
             Image = n?.Picture is { } v && b.MerchantId is { } m ? "/api/merchants/" + m + "/picture?v=" + v : null,
             IconName = n?.CategoryIcon is { } icon && IconSprite.Has(icon) ? icon : null,
-            Cat = n?.CategoryColor ?? n?.MerchantColor,
+            Cat = n?.CategoryColor ?? n?.MerchantColor, Size = size,
         };
         if (square)
-            avatar = b.IsTransfer && avatar.IconName is null ? new Avatar(name) { IconName = Sym.Arrows, Cat = 0, Square = true }
-                : new Avatar(name) { Image = avatar.Image, IconName = avatar.IconName ?? Sym.Tag, Cat = avatar.IconName is null ? 0 : avatar.Cat, Square = true };
+            avatar = b.IsTransfer && avatar.IconName is null ? new Avatar(name) { IconName = Sym.Arrows, Cat = 0, Square = true, Size = size }
+                : new Avatar(name) { Image = avatar.Image, IconName = avatar.IconName ?? Sym.Tag, Cat = avatar.IconName is null ? 0 : avatar.Cat, Square = true, Size = size };
         avatar.Write(ref h);
     }
 

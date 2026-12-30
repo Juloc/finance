@@ -442,11 +442,11 @@ public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, Re
 
     private int Colour(Category c) => c.Color ?? (Parent(c) is { } up ? Colour(up) : 0);
 
-    private Avatar Sign(Category c)
+    private Avatar Sign(Category c, AvatarSize size = AvatarSize.Tray)
     {
         var icon = c.Icon;
         for (var up = Parent(c); icon is null && up is not null; up = Parent(up)) icon = up.Icon;
-        return new Avatar(c.Name) { IconName = icon is not null && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = Colour(c) };
+        return new Avatar(c.Name) { IconName = icon is not null && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = Colour(c), Size = size };
     }
 
     public override void Define(PageBody page)
@@ -454,7 +454,7 @@ public sealed class CategoryPage(ReadCategories read, ReadThingMonths months, Re
         var here = "/categories/" + _category.Id.ToString("D");
         page.TitleOf(_category.Name).Back("/categories").HeadUnseen();
         IComponent under = Parent(_category) is { } up ? new Link("/categories/" + up.Id.ToString("D"), new Text(up.Name)) : new T("category.root");
-        page.Add(new ResultScreen(new ResultHead(Sign(_category), _category.Name, under, ThingParts.Figures(_months)),
+        page.Add(new ResultScreen(new ResultHead(Sign(_category, AvatarSize.PageHead), _category.Name, under, ThingParts.Figures(_months)),
             [.. ThingParts.Course(_months, Colour(_category)), .. Below()], [ThingParts.Bookings(_bookings, new BookingsQuery(CategoryIds: _tree), pictures)]));
         if (_write) page.Add(new ActionBar(null, null, [
             new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },

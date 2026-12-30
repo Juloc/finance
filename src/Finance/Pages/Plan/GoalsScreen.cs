@@ -47,7 +47,7 @@ internal sealed class GoalsScreen(GoalsView view, DateOnly today) : IComponent
     private static string MonthYear(in Html h, DateOnly month) => BudgetPieces.Month(h, month) + " " + Text(month.Year);
 
     /// <summary>The sign of a goal in its colour (the page of one goal has the same as the list).</summary>
-    internal Avatar Sign(GoalRow g, string? icon = null) => new(g.Name) { IconName = icon ?? (g.Icon is { } sign && IconSprite.Has(sign) ? sign : "piggy"), Cat = Cat(g) };
+    internal Avatar Sign(GoalRow g, string? icon = null, AvatarSize size = AvatarSize.Tray) => new(g.Name) { IconName = icon ?? (g.Icon is { } sign && IconSprite.Has(sign) ? sign : "piggy"), Cat = Cat(g), Size = size };
 
     /// <summary>How far one goal is and its columns, for its own page.</summary>
     internal void CourseOf(ref Html h, GoalRow g)

@@ -5,7 +5,6 @@
 .bf-rows { position: relative; display: grid; gap: 8px; align-content: start; }
 
 .bf-row { min-width: 0; border-radius: 20px; background: var(--surface); box-shadow: var(--raised-small), var(--sh); }
-.bf-row > summary .avatar { width: 38px; height: 38px; border-radius: 12px; }
 .bf-row > summary .avatar .icon { width: 21px; height: 21px; }
 .bf-row > summary { display: flex; align-items: center; gap: 11px; padding: 8px 13px 8px 10px; border-radius: inherit; cursor: pointer; list-style: none; font-weight: 600; }
 .bf-row > summary::-webkit-details-marker { display: none; }

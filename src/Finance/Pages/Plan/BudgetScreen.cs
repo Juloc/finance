@@ -44,7 +44,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write, Finance.Bank
         var (left, currency, cat) = (PlanText.Num(B.Left), B.Currency, BudgetPieces.Colour(B.Id, Look.Sign));
         h.Open(Tag.Section); h.Class("card"u8); h.Class("pad"u8); h.Class("bo-card"u8);
         h.Open(Tag.Div); h.Class("bo-top"u8);
-        h.Open(Tag.Span); h.Class("bo-sign"u8); BudgetPieces.Sign(ref h, B.Name, B.Id, Look.Sign); h.Close(Tag.Span);
+        h.Open(Tag.Span); h.Class("bo-sign"u8); BudgetPieces.Sign(ref h, B.Name, B.Id, Look.Sign, AvatarSize.PageHead); h.Close(Tag.Span);
         h.Open(Tag.Div); h.Class("bo-who"u8);
         h.Open(Tag.H2); h.Text(B.Name); h.Close(Tag.H2);
         h.Open(Tag.Span); h.Class("muted"u8); h.Text(BudgetPieces.Span(h, B.PeriodStart, B.PeriodEnd)); new AccountMarks(B.Scope.Accounts, Look.Faces, pictures).Write(ref h); h.Close(Tag.Span);
