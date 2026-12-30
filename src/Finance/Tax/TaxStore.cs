@@ -87,7 +87,7 @@ public sealed class TaxStore(NpgsqlDataSource db, AppAuditStore audit, TimeProvi
     public Task<List<Guid>> PeopleDueAsync(CancellationToken ct) =>
         db.QueryAsync("""
             select u.id from users u
-            where exists (select 1 from bookings b where b.user_id = u.id)
+            where exists (select 1 from bookings b where b.user_id = u.id) and not access_halted(u.id)
               and not exists (select 1 from tax_settings s where s.user_id = u.id and not (s.enabled and s.auto_suggest))
             order by u.id
             """, r => r.GetGuid(0), ct);

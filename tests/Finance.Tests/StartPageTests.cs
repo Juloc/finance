@@ -180,7 +180,8 @@ public partial class StartPageTests(FinanceApp app) : IClassFixture<FinanceApp>
         var response = await p.RawGetAsync("/", "fin_hide=1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(None));
-        var main = html[html.IndexOf("<main", StringComparison.Ordinal)..];
+        // the ids in the addresses are random and may hold any four figures: they are no amount
+        var main = System.Text.RegularExpressions.Regex.Replace(html[html.IndexOf("<main", StringComparison.Ordinal)..], "[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}", "id");
         Assert.Contains("•••• €", main);
         Assert.DoesNotMatch(ShownAmount(), main);
         foreach (var amount in new[] { "7654", "7.654", "7,654", "123,45", "123.45", "2.345", "2345", "67,89", "67.89", "9,99", "9.99" }) Assert.DoesNotContain(amount, main);

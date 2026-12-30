@@ -1104,7 +1104,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     /// </summary>
     public async Task DetectPriceChangesAsync(CancellationToken ct = default)
     {
-        foreach (var userId in await sources.Write.QueryAsync("select distinct user_id from contracts where is_active", r => r.GetGuid(0), ct))
+        foreach (var userId in await sources.Write.QueryAsync("select distinct user_id from contracts where is_active and not access_halted(user_id)", r => r.GetGuid(0), ct))
         {
             // one person that fails (a database error, a row that cannot be read) is logged and skipped: the others are still done today
             try

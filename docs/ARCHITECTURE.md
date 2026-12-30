@@ -51,6 +51,10 @@ A balance is append-only with its source, type and date, never a running total. 
 - What leaves the server: the bank requests of a person, exchange rates (a date range only, so the provider learns no currencies), prices of securities (only for open positions), pictures of banks and merchants, and what a person asks an AI (off until they switch it on). Rates, prices and pictures are fetched through one guarded handler (`PublicHttp`: https to public addresses only, small bodies, no redirect for a feed); bank calls follow no redirect. Tests use `dev/fake-enable-banking`.
 - There is no extra step-up confirmation in the app; bank access, sharing and export rest on the session and the permission.
 
+## When a person's access ends (AUTH-14)
+
+The base ends sessions, keys, links and push devices when the hub says `access_ended`, on a block and on a delete. `AccessEnd` ends in the same transaction what only Finanzen knows: shares and invitations both ways, bank connections with their sealed secrets and the person's Enable Banking key, dry-run plans, the public address of the legal texts (the texts stay), and in memory jobs, bank reads, waits and waiting uploads. The consent at the bank itself is not closed. The mark `access_ended` (migration 087) keeps every runner job away until the person's first new session. Nothing returns by itself; accounts, bookings and settings stay. A new column with a secret or a token is named in the hook or on the list of exceptions of `AccessEndTests`.
+
 ## The runner and its jobs
 
 One background loop in the app (`Banks/BankRunner`, `RunnerJobs`): wakes every 15 minutes or on request, one tick at a time (advisory lock), jobs in a fixed order, each in its own try, state in `job_state`, back-off after failures. Jobs: rates, expiry of import plans, bank callbacks and removals, bank sync, PayPal pay-later, bank health, contract price changes, depot snapshots, prices, net worth, tax suggestions, category fill, budget rests, AI proposals (weekly, only proposals), hint clean-up, notices, share invitations, bank pictures. Health reports only that a connection or a job keeps failing.

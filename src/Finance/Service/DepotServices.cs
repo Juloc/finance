@@ -226,7 +226,7 @@ public sealed class ReadSecurities : Service<None, List<SecurityDto>>
 [Tool]
 public sealed class UpdateSecurity(SecurityStore securities) : Service<SecurityChange, None>
 {
-    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = true };
 
     protected override Error? Validate(SecurityChange input) => Read(input.Fields, out _, out _);
 
@@ -290,7 +290,7 @@ public sealed class AddSecurityPrice(SecurityStore securities, PersonDay days) :
 [Tool]
 public sealed class StartPriceRefresh(PriceService prices, JobRegistry jobs) : Service<None, Guid>
 {
-    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = true };
 
     protected override ValueTask<Result<Guid>> Run(Call<None> c)
     {

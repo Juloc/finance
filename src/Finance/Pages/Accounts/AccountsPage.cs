@@ -83,7 +83,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
         if (_write)
             // read every bank, add a bank or an account, which account counts where, read a file
             page.Add(new ActionBar(null, null, [.. FetchAll().Count > 0 ? new IComponent[] { new Button("accounts.fetch_all", ButtonKind.Primary) { IconName = Ic.Refresh, FormId = "fetch-all" } } : [],
-                new LinkButton("/accounts/add", "accounts.add", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
+                new LinkButton("/accounts/add", "accounts.add_new", FetchAll().Count > 0 ? ButtonKind.Quiet : ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true },
                 new LinkButton(AccountCountingPage.Href, "counting.title", ButtonKind.Quiet) { IconName = Ic.Sliders },
                 new LinkButton("/settings/import", "accounts.import", ButtonKind.Quiet) { IconName = Sym.Upload }]));
     }

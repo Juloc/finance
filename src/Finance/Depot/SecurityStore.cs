@@ -121,5 +121,5 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
     public async Task<DateOnly?> OldestMarketDayAsync(Guid userId, Guid securityId, CancellationToken ct = default) =>
         (await db.QueryAsync("select min(day) from security_prices where user_id = $1 and security_id = $2 and source = 'market' having count(*) > 0", r => r.GetFieldValue<DateOnly>(0), ct, userId, securityId)) is [var day] ? day : null;
 
-    public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities", r => r.GetGuid(0), ct);
+    public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) => db.QueryAsync("select distinct user_id from securities where not access_halted(user_id)", r => r.GetGuid(0), ct);
 }
