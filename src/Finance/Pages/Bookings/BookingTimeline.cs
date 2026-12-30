@@ -50,12 +50,15 @@ public static class BookingTimeline
     /// <summary>
     /// The days with their ways to older and newer ones. <paramref name="path"/> is the page the real links lead to. <paramref name="slim"/>: the list stands in a part of another page: cards of two lines, no choosing.
     /// </summary>
-    public static DayList<BRow> List(BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, TableSelection<BRow>? selection, bool selectInBar, bool slim = false)
+    public static DayList<BRow> List(BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, TableSelection<BRow>? selection, bool selectInBar, bool slim = false, string? look = null)
     {
         (string, string)? as_ = slim ? ("slim", "1") : null;
         var older = view.Older is { } o ? new DayMore(BookingsAddress.Href(path, query, after: o), BookingsAddress.Href("/bookings/days", query, after: o, account: true, also: as_)) : (DayMore?)null;
         var newer = view.Newer is { } n ? new DayMore(BookingsAddress.Href(path, query, before: n), BookingsAddress.Href("/bookings/days", query, before: n, account: true, also: as_))
             : query.Before is not null || query.After is not null ? new DayMore(BookingsAddress.Href(path, query)) : (DayMore?)null;
+        // a look of this branch stays on the ways to other days
+        if (older is { } x) older = new DayMore(Looks.With(x.Href, look), x.Part);
+        if (newer is { } y) newer = new DayMore(Looks.With(y.Href, look), y.Part);
         return BookingRows.List(Rows(view, query, today, pictures), today, Id, older, newer, false, selection, empty, selectInBar, dense: !slim, cards: true);
     }
 

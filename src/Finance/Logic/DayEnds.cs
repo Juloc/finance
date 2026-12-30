@@ -42,6 +42,15 @@ public static class DayEnds
         return pending.Compose(currency);
     }
 
+    /// <summary>The same for several chosen accounts, or (null) all that are in use.</summary>
+    public static async Task<IReadOnlyList<DayBalance>> ReadAsync(SqlScope sql, Guid userId, Guid[]? accounts, string currency, IReadOnlyList<DateOnly> days, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var pending = Add(batch, userId, accounts, currency, days);
+        await batch.RunAsync(ct);
+        return pending.Compose(currency);
+    }
+
     /// <summary>Adds the statements to a batch of the caller's (the second trip of Buchungen asks for more than the balances); the answer is <see cref="Pending.Compose"/> after the batch ran.</summary>
     public static Pending AddTo(SqlBatch batch, Guid userId, Guid? accountId, string currency, IReadOnlyList<DateOnly> days) => Add(batch, userId, accountId is { } one ? [one] : null, currency, days);
 

@@ -866,4 +866,4 @@ After the daily fill of old bookings without a category (ARCHITECTURE 13.3) has 
 - **Auswertung:** the figures over the whole width, then three columns on a wide screen (months, categories, merchants).
 - **Kategorien:** a main category without children is a plain row, not a card that folds over one line.
 
-Branch `feat/looks` only (not for the real app): `/looks` "Zum Aussuchen" opens the loan, Vermögen and the accounts as a list each in three looks (`?look=a|b|c`, `Pages/Looks`).
+Branch `feat/looks` only (not for the real app): `/looks` "Zum Aussuchen" opens the loan, Vermögen and the accounts as a list each in three looks (`?look=a|b|c`, `Pages/Looks`). Buchungen and the page of an account have three looks of the head of the list: A a search with a round filter key and the accounts as keys, B a card with today's money and the month's course that folds to one line, C a month bar with what came, what went and the balance at its end; each stays on top with the day's head under it.

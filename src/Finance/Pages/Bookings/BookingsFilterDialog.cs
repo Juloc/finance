@@ -49,6 +49,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     private const string Here = "/bookings/filter", FormId = "dialog-form";
     private BookingFilterView _view = null!;
     private BookingsQuery _q = new();
+    private string? _look;
     private Guid[] _on = [];
     private string _at = "/bookings", _part = "";
     private DateOnly _today;
@@ -63,6 +64,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     {
         _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
         _at = At(c.Query("at"));
+        _look = Looks.Of(c);
         _part = c.Query("part") is "time" or "accounts" or "categories" or "amount" ? c.Query("part")! : "";
         var q = BookingsAddress.Read(c, OnAccount ? Guid.Parse(_at["/accounts/".Length..]) : null) with { After = null, Before = null };
         // a day field that still holds what it was filled with is not a choice
@@ -78,7 +80,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         _on = q.AccountIds is { Length: > 0 } several && !OnAccount ? several : q.AccountId is { } one ? [one] : [];
         _q = (q with { Min = min, Max = max }) is var clean && !OnAccount ? On(clean, _on) : clean;
         if (errors.Count > 0) { _state = Base.Ui.FormState.Failed(new Dictionary<string, string> { ["from"] = c.Query("from") ?? "", ["to"] = c.Query("to") ?? "", ["min"] = c.Query("min") ?? "", ["max"] = c.Query("max") ?? "" }, errors); _part = "amount"; }
-        else if (c.Query("go") == "1") { c.Redirect(BookingsAddress.Href(_at, _q, account: !OnAccount)); return; }
+        else if (c.Query("go") == "1") { c.Redirect(Looks.With(BookingsAddress.Href(_at, _q, account: !OnAccount), _look)); return; }
         var result = await c.Run(read, _q);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;
@@ -87,11 +89,11 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     /// <summary>One account is the filter Buchungen names on its chip, several are the list of accounts.</summary>
     private static BookingsQuery On(BookingsQuery q, Guid[] ids) => q with { AccountId = ids.Length == 1 ? ids[0] : null, AccountIds = ids.Length > 1 ? ids : null };
 
-    private string To(BookingsQuery q, string part) => BookingsAddress.Href(Here, q, account: true, also: ("at", _at)) + (part.Length > 0 ? "&part=" + part : "");
+    private string To(BookingsQuery q, string part) => Looks.With(BookingsAddress.Href(Here, q, account: true, also: ("at", _at)) + (part.Length > 0 ? "&part=" + part : ""), _look);
 
     public override void Define(PageBody page)
     {
-        page.Title("filter.title").AddDialog(new DialogCard("filter.title", BookingsAddress.Href(_at, _q, account: !OnAccount),
+        page.Title("filter.title").AddDialog(new DialogCard("filter.title", Looks.With(BookingsAddress.Href(_at, _q, account: !OnAccount), _look),
             [new Form(Here, new Piece(Body)) { Id = FormId, Get = true, Layout = "bf" }],
             [new LinkButton(To(new BookingsQuery(OnAccount ? _q.AccountId : null, _q.Q), _part), "filter.reset", ButtonKind.Quiet) { IconName = Ic.Undo }],
             [new Piece(ShowKey)], 'l') { FootLine = new Piece(Sum) });
@@ -130,7 +132,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
     {
         Open(ref h, Tag.Div, "bf-hold", "state");
         foreach (var (name, value) in BookingsAddress.Pairs(_q).Where(p => p.Name is not ("from" or "to" or "min" or "max"))) new HiddenField(name, value).Write(ref h);
-        new HiddenField("at", _at).Write(ref h); new HiddenField("go", "1").Write(ref h);
+        new HiddenField("at", _at).Write(ref h); if (_look is not null) new HiddenField(Looks.Field, _look).Write(ref h); new HiddenField("go", "1").Write(ref h);
         h.Close(Tag.Div);
 
         Open(ref h, Tag.Div, "bf-quick", "quick");
