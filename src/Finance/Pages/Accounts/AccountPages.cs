@@ -59,7 +59,7 @@ public sealed class AccountAddPage(ReadBanks read) : Page
         }
         ways.Add(new ListRow(new Lead(Ic.Edit), new T("account.new"), new T("accounts.add_hand"), []) { Href = "/accounts/new" });
         ways.Add(new ListRow(new Lead(Ic.Folder), new T("accounts.groups"), null, []) { Href = "/accounts/groups/new" });
-        page.Title("accounts.add").AddDialog(new DialogCard("accounts.add", "/accounts", [new RowList(ways) { Variant = ListVariant.Tray }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
+        page.Title("accounts.add_new").AddDialog(new DialogCard("accounts.add_new", "/accounts", [new RowList(ways) { Variant = ListVariant.Tray }], [], [new LinkButton("/accounts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }]));
     }
 }
 
