@@ -54,7 +54,7 @@ public class PersonDayTests(FinanceApp app) : IClassFixture<FinanceApp>
             var account = await p.AccountAsync("Giro");
             var other = await p.AccountAsync("Extra");
             await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount = 500m, currency = "EUR", asOf = "2026-12-31" }));
-            await p.BookingAsync(account, "2026-12-31", -10m, "Markt Beispiel");
+            await p.BookingAsync(account, today.ToString("yyyy-MM-dd"), -10m, "Markt Beispiel");
             await p.OkAsync(p.Post("/api/budgets", new { name = "Essen", amount = 100m, currency = "EUR", period = "monthly", carry = "off" }));
 
             var budget = (await p.OkAsync(p.Get("/api/budgets"))).GetProperty("items")[0];
