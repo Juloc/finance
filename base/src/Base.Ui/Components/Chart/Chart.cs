@@ -399,6 +399,9 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
     /// <summary>What stands at the right of the title: tabs, a link bar.</summary>
     public IComponent? Actions { get; init; }
 
+    /// <summary>Opt-in: the head wraps with its actions behind the title (a <see cref="TagRow"/>), and the plot grows on a very wide window (280 px from 1600 px, 380 px from 2200 px).</summary>
+    public bool Tall { get; init; }
+
     /// <summary>What stands in place of the plot when there is no value: the app's own sentence (an <see cref="EmptyState"/> with Compact), else the base's (decision 810).</summary>
     public IComponent? Empty { get; init; }
 
@@ -466,7 +469,7 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
                 var shortDate = new string(b[..Base.Ui.Format.ShortDate(b, day, today, spec)]);
                 made[i] = p with { Label = label, TitleValues = p.TitleValues ?? (p.TitleKey is not null ? [("date", shortDate)] : null), Day = null };
             }
-            new Chart(id, series, made) { TitleKey = TitleKey, Actions = Actions, Format = Format, Kind = Kind, Height = Height, Select = Select, Empty = Empty, Scale = Scale, Targets = Targets, Form = Form, AreaForm = AreaForm, Parts = Parts, MarkHighest = MarkHighest, Bare = Bare, Clipped = Clipped, Legend = Legend }.Write(ref h);
+            new Chart(id, series, made) { TitleKey = TitleKey, Actions = Actions, Format = Format, Kind = Kind, Height = Height, Select = Select, Empty = Empty, Scale = Scale, Targets = Targets, Form = Form, AreaForm = AreaForm, Parts = Parts, MarkHighest = MarkHighest, Bare = Bare, Clipped = Clipped, Legend = Legend, Tall = Tall }.Write(ref h);
             return;
         }
         if (series.Count == 0) throw new ArgumentException("A chart has at least one series.", nameof(series));
@@ -518,6 +521,7 @@ public sealed partial class Chart(string id, IReadOnlyList<ChartSeries> series, 
         h.Use("c/Chart.js");
         h.Use("c/ChartForms.css");
         h.Open(Tag.Figure); h.Class("panel"u8); h.Class("chart"u8);
+        if (Tall) { h.Use("c/ChartTall.css"); h.Class("plot-tall"u8); }
         if (Bare || Legend is ChartLegend.Under or ChartLegend.UnderReversed) h.Use("c/ChartPlace.css");
         if (Bare) h.Class("ch-bare"u8);
         if (Bare && Clipped) h.Class("ch-clip"u8);
