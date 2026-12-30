@@ -125,6 +125,10 @@ public sealed record BookingsView(
     IReadOnlyList<BookingDto> Ahead, IReadOnlyList<BookingDto> Rows, string? Older, string? Newer, IReadOnlyList<DayBalance> DayEnds, string Currency, string? SharedMode, BookingsAccount? Account = null, BookingsNames? Named = null,
     IReadOnlyList<Finance.Expected.ExpectedItem>? Plan = null, IReadOnlyList<DayBalance>? ExpectedEnds = null)
 {
+    /// <summary>With accounts chosen: what is to come and names no account, one row each (its next day). Not among <see cref="Plan"/>; a list says how many there are.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Finance.Expected.ExpectedItem> Unassigned { get; init; } = [];
+
     /// <summary>The names, colour and symbol the rows of <see cref="Plan"/> are drawn with (category and account): for a page only.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public PlanLook? Look { get; init; }

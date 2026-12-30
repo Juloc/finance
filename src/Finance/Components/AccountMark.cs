@@ -21,6 +21,12 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
     /// <summary>The sign without the name, as high as the line it stands in.</summary>
     public bool Inline { get; init; }
 
+    /// <summary>The sign, then the name as plain text of the line: in a line that is cut at its end the name ends in an ellipsis (a sign with its name as one piece is cut without one).</summary>
+    public bool Flat { get; init; }
+
+    /// <summary>The same mark as <see cref="Flat"/>.</summary>
+    public AccountMark InLine() => new(face, pictures) { Flat = true };
+
     /// <summary>A bank by itself, for the head of its group.</summary>
     public static AccountMark Bank(string bank, BankPictures? pictures) => new(new AccountFace("", bank, "", null), pictures);
 
@@ -48,6 +54,7 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
             new SignName(Sign(ref h, AvatarSize.Inline, null, null), NameOf(face)) { Title = face.Twin || which.Length == 0 ? null : which }.Write(ref h);
             return;
         }
+        if (Flat) { Sign(ref h, AvatarSize.Inline, face.Twin || which.Length == 0 ? null : which, which.Length == 0 ? null : which).Write(ref h); h.Text(" " + NameOf(face)); return; }
         if (Inline) { Sign(ref h, AvatarSize.Inline, full, full).Write(ref h); return; }
         if (Small) { Sign(ref h, AvatarSize.Small, full, null).Write(ref h); return; }
         h.Open(Tag.Span); h.Set(Attr.Title, full);

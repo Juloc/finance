@@ -3,6 +3,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Budgets;
 using Finance.Expected;
+using Finance.Forecast;
 using Finance.Shares;
 using Finance.Transfers;
 
@@ -80,7 +81,7 @@ public static class BookingsRead
         // the account the list is of: its currency, and what its page names (name, shown or hidden, made by hand), so the page needs no call of its own for them
         var own = q.AccountId is { } id ? batch.Add($"select id, currency, name, is_active, source = 'manual', source in ('enable_banking', 'fints'), kind = 'depot', {Finance.Accounts.AccountStore.ByHand} from accounts where user_id = $1 and id = $2", r => (Id: r.GetGuid(0), Currency: r.GetString(1), Account: new BookingsAccount(r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5), r.GetBoolean(6), r.GetBoolean(7))), userId, id) : null;
         var mode = q.AccountId is { } sharedId ? batch.Add("select access, name from shared_accounts where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", r => (Mode: r.GetString(0), Name: r.GetString(1)), userId, sharedId, (object)(hidden ?? [])) : null;
-        var currency = batch.Add("select currency from accounts where user_id = $1 and is_active group by currency order by count(*) desc, currency limit 1", r => r.GetString(0), userId);
+        var currency = batch.Add("select currency from accounts where user_id = $1 and (($2::uuid[] is null and is_active) or id = any($2)) group by currency order by count(*) desc, currency limit 1", r => r.GetString(0), userId, q.AccountIds is { Length: > 0 } picked ? picked : null);
         var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select id, name from categories where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, c) : null;
         var accountsOwned = q.AccountIds is { Length: > 0 } ids ? batch.Add("select count(*) from accounts where user_id = $1 and id = any($2)", r => r.GetInt64(0), userId, ids) : null;
         var merchant = q.MerchantId is { } m ? batch.Add("select 1 from merchants where user_id = $1 and id = $2", r => r.GetInt32(0), userId, m) : null;
@@ -108,6 +109,9 @@ public static class BookingsRead
         var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
         // the list of an account also shows what planned transfers will move on it (14.17); over all accounts they add up to nothing
         var planned = ahead is null || q.AccountId is null && q.AccountIds is not { Length: > 0 } ? null : expected.AddTransfers(batch, userId, today);
+        // what is left of a budget goes off its accounts by their shares (16.3): a list of some accounts shows their part of it
+        var chosen = q.AccountId is { } only ? new[] { only } : q.AccountIds is { Length: > 0 } some ? some : null;
+        var everyAccount = ahead is null || chosen is null ? null : batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId);
         // an expected payment names its category and account like a booked one, so their names travel with the first trip
         var lookCategories = ahead is null ? null : batch.Add("select c.id, c.name, coalesce(c.color, p.color), coalesce(c.icon, p.icon) from categories c left join categories p on p.user_id = $1 and p.id = c.parent_id where c.user_id = $1",
             r => (Id: r.GetGuid(0), Look: new CategoryLook(r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2), r.TextOrNull(3))), userId);
@@ -148,23 +152,32 @@ public static class BookingsRead
         days.Sort();
         // the second trip: the balance at the end of each day, and for the future the rows the budgets count
         var second = sql.Batch();
-        var ends = sharedMode is null && days.Count > 0 ? DayEnds.AddTo(second, userId, scopeAccount, currencyCode, days) : null;
+        var ends = sharedMode is null && days.Count > 0 ? DayEnds.AddTo(second, userId, scopeAccount is { } mine ? [mine] : q.AccountIds is { Length: > 0 } ? chosen : null, currencyCode, days) : null;
         var asked = future ? BudgetStore.AddSnapshotLedger(second, userId, basics!, today, today.AddDays(364)) : null;
         await second.RunAsync(ct);
-        var dayEnds = ends?.Compose(currencyCode) ?? [];
+        IReadOnlyList<DayBalance> dayEnds = ends?.Compose(currencyCode) ?? [];
+        // several chosen accounts have one balance together only when each has a figure in one currency: else the head of a day says nothing
+        if (q.AccountIds is { Length: > 1 }) dayEnds = [.. dayEnds.Select(e => e.Complete ? e : e with { Amount = null })];
         var plan = new List<ExpectedItem>();
         var shown = ahead is null ? [] : ahead.Items;
+        List<ExpectedItem> unassigned = [];
         IReadOnlyList<DayBalance> expectedEnds = [];
         if (future)
         {
             var snapshot = await BudgetStore.FinishSnapshotAsync(sql, asked!, today, ct);
             var expectedRows = expected.Compose(contracts!, snapshot, null, today);
-            var aheadFilter = new AheadFilter(q.AccountId, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId, q.AccountIds, q.Uncategorised, q.Min, q.Max, q.WithContract);
+            var aheadFilter = new AheadFilter(null, string.IsNullOrWhiteSpace(q.Q) ? null : q.Q.Trim(), q.Direction, q.CategoryIds, q.ContractId, null, q.Uncategorised, q.Min, q.Max, q.WithContract);
             var keeps = ExpectedStore.Keeps(aheadFilter, expectedRows.Scopes, q.CategoryIds is { } categoryIds ? ExpectedStore.WithChildren(categoryIds, snapshot.Tree) : null);
             var horizon = today.AddDays(364);
             // a late payment stands on today (it is still to come, the forecast counts it today too); nothing before the day filter's start or after its end
             var items = expectedRows.Contracts.Concat(expectedRows.Budgets).Concat(planned is null ? [] : Transfers(planned(), expectedRows.Contracts, q, dayEnds, shown, today)).Where(r => r.Day <= horizon && keeps(r) && (q.From is null || r.Day >= q.From) && (q.To is null || r.Day <= q.To))
                 .Select(r => r.Day < today ? r with { Day = today } : r).ToList();
+            // everything to come belongs to an account: with accounts chosen only theirs stays, and what has none is counted for the line above the list
+            if (chosen is not null)
+            {
+                unassigned = [.. items.Where(r => r.AccountId is null && r.Source != ExpectedGenerator.BudgetSource).GroupBy(r => (r.Source, r.RefId)).Select(g => g.MinBy(r => r.Day)!).OrderBy(r => r.Day).ThenBy(r => r.RefId)];
+                items = [.. OfAccounts(items, expectedRows, everyAccount!.Items, chosen)];
+            }
             var order = items.Select(r => (r.Day, Rank: ExpectedGenerator.Rank(r.Source), Id: r.RefId, Item: (ExpectedItem?)r, Booking: (BookingDto?)null))
                 .Concat(shown.Select(b => (Day: b.Day ?? today, Rank: 0, Id: b.Id, Item: (ExpectedItem?)null, Booking: (BookingDto?)b))).OrderBy(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).ToList();
             // the nearest rows, whole days: the cut falls at the end of a day, so the balance of the last day shown is the balance of that day
@@ -174,7 +187,7 @@ public static class BookingsRead
             plan = [.. kept.Where(x => x.Item is not null).Select(x => x.Item!)];
             shown = [.. kept.Where(x => x.Booking is not null).Select(x => x.Booking!)];
             // the balance expected at the end of each future day: today's balance and every row (real or expected, in this currency) up to the day; only when nothing narrows the list but the account
-            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && q.AccountIds is null && !q.NotSavings && q.Min is null && q.Max is null && !q.WithContract && !q.NoTransfers;
+            var plain = q.Q is null && q.Direction is null && q.From is null && q.To is null && q.CategoryIds is null && q.ContractId is null && q.CollectionId is null && q.MerchantId is null && !q.Uncategorised && !q.NotSavings && q.Min is null && q.Max is null && !q.WithContract && !q.NoTransfers;
             var start = dayEnds.FirstOrDefault(e => e.Day == today);
             if (plain && start?.Amount is { } balance)
             {
@@ -205,7 +218,20 @@ public static class BookingsRead
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
         var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
         var look = lookCategories is null ? null : new PlanLook(lookCategories.Items.ToDictionary(x => x.Id, x => x.Look), lookAccounts!.Items.ToDictionary(x => x.Id, x => x.Name));
-        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look, Faces = faces?.Faces ?? Finance.Accounts.AccountFaces.None };
+        return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look, Faces = faces?.Faces ?? Finance.Accounts.AccountFaces.None, Unassigned = unassigned };
+    }
+
+    /// <summary>The rows that are of these accounts: what names one of them, and their part of what is left of each budget (the shares of the forecast and of the warning, <see cref="BudgetShares"/>).</summary>
+    private static IEnumerable<ExpectedItem> OfAccounts(IEnumerable<ExpectedItem> items, ExpectedRows rows, IReadOnlyList<Account> all, Guid[] chosen)
+    {
+        var none = new Dictionary<Guid, decimal>();
+        foreach (var r in items)
+        {
+            if (r.Source != ExpectedGenerator.BudgetSource) { if (r.AccountId is { } own && chosen.Contains(own)) yield return r; continue; }
+            var shares = BudgetShares.Of(rows.Scopes[r.RefId].Accounts, all, rows.Counted.GetValueOrDefault(r.RefId) ?? none);
+            var part = BudgetShares.Split(r.Amount, shares, Money.Digits(r.Currency)).Where(p => chosen.Contains(p.Key)).Sum(p => p.Value);
+            if (part != 0) yield return r with { Amount = part, AccountId = chosen.Length == 1 ? chosen[0] : null };
+        }
     }
 
     /// <summary>
@@ -213,9 +239,10 @@ public static class BookingsRead
     /// </summary>
     private static IEnumerable<ExpectedItem> Transfers(TransferData data, IReadOnlyList<ExpectedItem> rows, BookingsQuery q, IReadOnlyList<DayBalance> dayEnds, IReadOnlyList<BookingDto> ahead, DateOnly today)
     {
-        var balance = q.AccountId is null ? null : dayEnds.FirstOrDefault(e => e.Day == today)?.Amount;
+        var only = q.AccountId ?? (q.AccountIds is { Length: 1 } single ? single[0] : null);
+        var balance = only is null ? null : dayEnds.FirstOrDefault(e => e.Day == today)?.Amount;
         var chosen = (q.AccountIds ?? []).Concat(q.AccountId is { } one ? [one] : []).ToHashSet();
-        decimal? Expecting(Guid account, DateOnly day) => account != q.AccountId || balance is not { } start ? null
+        decimal? Expecting(Guid account, DateOnly day) => account != only || balance is not { } start ? null
             : start + rows.Where(r => r.AccountId == account && (r.Late ? today : r.Day) <= day).Sum(r => r.Amount) + ahead.Where(b => (b.Day ?? today) <= day).Sum(b => b.Value);
         return TransferOutlook.Of(data, rows, Expecting, today, today.AddDays(364)).Moves(chosen, today, today.AddDays(364))
             .Select(m => new ExpectedItem(ExpectedGenerator.TransferSource, m.RefId, m.Day, m.Amount, m.Currency, m.AccountId, null, m.Label, m.Late));
