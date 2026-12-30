@@ -86,7 +86,16 @@ public static class SamePayment
             && !a.Ignored && !b.Ignored && !a.Transfer && !b.Transfer
             && a.RefundOfId != b.Id && b.RefundOfId != a.Id
             && (a.ContractId is null || b.ContractId is null || a.ContractId == b.ContractId)
-            && Alike(a, b) && !ShareASource(a, b);
+            && (Alike(a, b) || FileAndBank(a, b)) && !ShareASource(a, b);
+    }
+
+    // the bank's read takes a file's booking over only when the two are clearly the same, so that no double stays silent: one that only files listed and one that only the bank listed are asked about whatever the names say
+    private static bool FileAndBank(PaymentRow a, PaymentRow b)
+    {
+        var (x, y) = (Sources(a), Sources(b));
+        static bool Files(Listed s) => s is { File: true, Bank: false, Manual: false };
+        static bool Banks(Listed s) => s is { Bank: true, File: false, Manual: false };
+        return Files(x) && Banks(y) || Banks(x) && Files(y);
     }
 
     private static bool Alike(PaymentRow a, PaymentRow b) =>
@@ -97,7 +106,7 @@ public static class SamePayment
     /// <summary>The open questions: a booking is in one pair at most (the nearest in days first), a pair the person answered (<paramref name="answered"/>, by key) is left out, at most <paramref name="most"/>, the newest.</summary>
     public static IReadOnlyList<PaymentPair> Pairs(IEnumerable<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today, int most = MaxPairs)
     {
-        var found = new List<(PaymentPair Pair, int Distance, int Rank)>();
+        var found = new List<(PaymentPair Pair, int Distance, bool Unalike, int Rank)>();
         foreach (var group in rows.GroupBy(r => (r.AccountId, r.Amount, r.Currency)))
         {
             var list = group.ToArray();
@@ -107,12 +116,12 @@ public static class SamePayment
                     if (!Fits(list[i], list[j], today)) continue;
                     var pair = Ordered(list[i], list[j]);
                     if (answered.Contains(Key(pair.Older.Id, pair.Younger.Id))) continue;
-                    found.Add((pair, Math.Abs(list[i].Day!.Value.DayNumber - list[j].Day!.Value.DayNumber), Likeness.PurposeRank(list[i].PurposeNorm, list[j].PurposeNorm)));
+                    found.Add((pair, Math.Abs(list[i].Day!.Value.DayNumber - list[j].Day!.Value.DayNumber), !Alike(list[i], list[j]), Likeness.PurposeRank(list[i].PurposeNorm, list[j].PurposeNorm)));
                 }
         }
         var used = new HashSet<Guid>();
         var pairs = new List<PaymentPair>();
-        foreach (var f in found.OrderBy(f => f.Distance).ThenBy(f => f.Rank).ThenBy(f => f.Pair.Older.Id).ThenBy(f => f.Pair.Younger.Id))
+        foreach (var f in found.OrderBy(f => f.Distance).ThenBy(f => f.Unalike).ThenBy(f => f.Rank).ThenBy(f => f.Pair.Older.Id).ThenBy(f => f.Pair.Younger.Id))
         {
             if (used.Contains(f.Pair.Older.Id) || used.Contains(f.Pair.Younger.Id)) continue;
             used.Add(f.Pair.Older.Id);

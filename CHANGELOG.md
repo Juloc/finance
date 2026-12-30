@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A payment that comes from a file and from the bank is one booking, whichever came first; the bank takes over the file's booking with your category, note and split
+- A later file books a pending payment of an earlier one, and says which pending ones fall away
+- An account made from a file can be chosen when you connect its bank
 - The head of each day with its balance stays on top while the day passes, directly under the search and its filter chips
 - The page of an account opens at its card; days to come after the next 7 are folded into one row there and on a bank's page
 - "Ohne Konto", "Später" and whether the account is enough are rows like the others, not loose or underlined lines

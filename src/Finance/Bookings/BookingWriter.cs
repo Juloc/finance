@@ -31,6 +31,27 @@ public sealed class BookingWriter
     private const int Batch = 2000;
 
     /// <summary>
+    /// Puts a booking back exactly as it was (<paramref name="row"/>: the row as <c>to_jsonb(bookings) - 'day'</c> kept it), for an undo: nothing is assigned anew. A category, merchant or contract deleted since then is left out.
+    /// False when its id or its key is there again.
+    /// </summary>
+    public static async Task<bool> PutBackAsync(Npgsql.NpgsqlConnection conn, Npgsql.NpgsqlTransaction tx, Guid userId, string row, CancellationToken ct)
+    {
+        var columns = (string)(await conn.Cmd(tx, "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = 'bookings' and is_generated = 'NEVER'")
+            .ExecuteScalarAsync(ct))!;
+        return await conn.ExecAsync(tx,
+            $"""
+             insert into bookings ({columns})
+             select {"p." + columns.Replace(", ", ", p.")} from (select $2::jsonb as row) d cross join lateral jsonb_populate_record(null::bookings, d.row || jsonb_build_object(
+               'category_id', (select c.id from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid),
+               'category_source', case when exists (select 1 from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid) then d.row ->> 'category_source' end,
+               'merchant_id', (select m.id from merchants m where m.user_id = $1 and m.id = (d.row ->> 'merchant_id')::uuid),
+               'contract_id', (select k.id from contracts k where k.user_id = $1 and k.id = (d.row ->> 'contract_id')::uuid))) p
+             where p.user_id = $1
+             on conflict do nothing
+             """, ct, userId, row) > 0;
+    }
+
+    /// <summary>
     /// Inserts the rows in batches of 2 000 under the lock the caller already holds (<see cref="Accounts.AccountLock"/>), at the moment <paramref name="now"/>. The <paramref name="context"/> is
     /// needed for every row that is not <see cref="NewBooking.Restored"/>.
     /// </summary>
