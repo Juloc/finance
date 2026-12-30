@@ -178,6 +178,9 @@ public sealed class Person(HttpClient http, Guid id, string cookie, Func<string,
         return req;
     }
 
+    /// <summary>A live stream: the response as soon as its headers are there, the body read as it comes.</summary>
+    public Task<HttpResponseMessage> StreamAsync(string url) => http.SendAsync(Request(HttpMethod.Get, url, null, Cookie), HttpCompletionOption.ResponseHeadersRead);
+
     public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string url, object? body = null)
     {
         // the settings of the base had JSON addresses in 0.x (/api/settings, /api/instance-settings); in 1.0 they are services of the base and pages. The test host calls the same services as a person.

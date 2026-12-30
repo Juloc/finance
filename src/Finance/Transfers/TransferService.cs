@@ -57,7 +57,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     /// <summary>The same for everyone with a PayPal account: what was there before the rule, and whatever a write that does not look has changed (the daily job).</summary>
     public async Task PayLaterForAllAsync(CancellationToken ct)
     {
-        var people = await db.QueryAsync($"select distinct a.user_id from accounts a where {PaymentProviders.AccountSql("a")}", r => r.GetGuid(0), ct);
+        var people = await db.QueryAsync($"select distinct a.user_id from accounts a where not access_halted(a.user_id) and ({PaymentProviders.AccountSql("a")})", r => r.GetGuid(0), ct);
         var failed = 0;
         foreach (var person in people)
         {

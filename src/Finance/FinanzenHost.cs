@@ -173,6 +173,9 @@ public static class FinanzenHost
         services.AddHttpContextAccessor();
         services.AddSingleton<PersonDay>();       // "today" is the person's day, everywhere (IMP-11)
         services.AddSingleton<JobRegistry>();
+        // what a person whose access ends loses here beside what the base ends (AUTH-14), and the stop of the work that runs for them
+        services.AddSingleton<PersonStop>();
+        services.AddSingleton<IAccessEnding, AccessEnd>();
         // a file of an upload page (an import of up to 20 MB, a restore of up to 256 MB): a bank file stays in memory up to the largest one (ARCHITECTURE 5) and a larger one waits on the disk, the form only counts what it reads
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
         {

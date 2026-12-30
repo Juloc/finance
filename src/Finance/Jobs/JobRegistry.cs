@@ -20,7 +20,7 @@ public sealed record JobEnd(string Outcome, object? Result = null, Error? Failur
 /// Another person's id is "not found", as one that does not exist (DATA-03). The jobs of the 0.x endpoints that have not moved yet use <see cref="Begin"/>: the request itself is the work and reports into it.
 /// </summary>
 /// <remarks>A step that works through a list reports the place it is at (1 of n), so the page can say "3 von 5"; a step that counts what it did (rows written) reports that.</remarks>
-public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApplicationLifetime? lifetime = null, ILogger<JobRegistry>? log = null, PersonDay? days = null)
+public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApplicationLifetime? lifetime = null, ILogger<JobRegistry>? log = null, PersonDay? days = null, PersonStop? stops = null)
 {
     /// <summary>The topic of a person's stream, and the region of the page that follows it.</summary>
     public static string Topic(Guid userId) => "jobs:" + userId.ToString("N");
@@ -52,13 +52,15 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
         var job = new JobProgress(time, Told(userId)) { About = about };
         if (!jobs.TryAdd((userId, id), job)) return false;
         job.Step("starting");
+        var stop = stops?.Of(userId) ?? CancellationToken.None;
         var zone = days?.Zone;       // the request is over before the job is: its person's day goes with it
         _ = Task.Run(async () =>
         {
             using var theirs = zone is null ? null : days!.As(zone);
+            using var both = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime?.ApplicationStopping ?? CancellationToken.None);
             try
             {
-                var end = await work(job, lifetime?.ApplicationStopping ?? CancellationToken.None);
+                var end = await work(job, both.Token);
                 if (end.Failure is { } failure) job.Fail(failure, end.Result); else job.Complete(end.Outcome, end.Result);
             }
             catch (OperationCanceledException) { job.Fail(new Error(ErrorKind.Conflict, "cancelled", "The job was cancelled.")); }
@@ -70,6 +72,13 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
             }
         });
         return true;
+    }
+
+    /// <summary>The person's access ended: their jobs are gone (with what they made, a running one as soon as it ends). Who runs them is stopped by <see cref="PersonStop"/>.</summary>
+    public void EndFor(Guid userId)
+    {
+        foreach (var key in jobs.Keys.Where(k => k.User == userId))
+            if (jobs.TryRemove(key, out var job)) job.Drop();
     }
 
     /// <summary>The job of this person; null for an id that is not theirs, never was, or is dropped (the same answer for all three, DATA-03).</summary>
@@ -115,7 +124,7 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     private readonly Lock gate = new();
     private string? step, outcome, error;
     private long done, total, extra;
-    private bool ended;
+    private bool ended, dropped;
     private object? made;
     private Error? failure;
     private DateTimeOffset touched = time?.GetUtcNow() ?? default, told_at;
@@ -144,7 +153,11 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     public void Complete(string how, object? result)
     {
         if (time is null) return;
-        lock (gate) { (ended, outcome, made, touched) = (true, how, result, time.GetUtcNow()); }
+        lock (gate)
+        {
+            if (dropped) (result as IDisposable)?.Dispose();
+            (ended, outcome, made, touched) = (true, how, dropped ? null : result, time.GetUtcNow());
+        }
         told?.Invoke();
     }
 
@@ -169,7 +182,11 @@ public sealed class JobProgress(TimeProvider? time, Action? told = null) : IDisp
     internal bool IsOld(DateTimeOffset now, TimeSpan endedFor, TimeSpan runningFor) { lock (gate) return now - touched > (ended ? endedFor : runningFor); }
 
     /// <summary>The job is dropped: what it made and kept on the disk goes with it.</summary>
-    internal void Drop() => (TakeMade() as IDisposable)?.Dispose();
+    internal void Drop()
+    {
+        lock (gate) dropped = true;
+        (TakeMade() as IDisposable)?.Dispose();
+    }
 
     internal object? TakeMade() { lock (gate) { var m = made; made = null; return m; } }
 }

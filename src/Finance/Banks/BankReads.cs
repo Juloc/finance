@@ -16,7 +16,7 @@ public sealed record BankReadView(string State, Guid? ConnectionId, string? Step
 /// <see cref="JobRegistry"/> holds the step, <see cref="Region"/> of the live stream tells the page to ask again) and finds the outcome here when it has ended. The work is <see cref="BankSyncService.SyncAsync"/> and nothing else: the same
 /// lock, the same rest after a rate limit, the same runs in the database. In this process only, as the live hub is; an ended read is kept for ten minutes, so a page that was lost can still say how it ended.
 /// </summary>
-public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplayService replay, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, RateLimit limit, TimeProvider time, ILogger<BankReads> log)
+public sealed class BankReads(JobRegistry jobs, PersonStop stops, BankSyncService sync, BankReplayService replay, BankSyncStore store, AccountStore accounts, ApprovalWaits waits, Base.Web.LiveHub hub, RateLimit limit, TimeProvider time, ILogger<BankReads> log)
 {
     /// <summary>The name of the page's live region that shows the read, and the topic of its stream.</summary>
     public const string Region = "read";
@@ -50,6 +50,7 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
         var job = Ids.New();
         var progress = jobs.Begin(userId, job);
         _reads[(userId, job)] = new Entry(connection, time.GetUtcNow(), null);
+        var stop = stops.Of(userId);
         var work = Task.Run(async () =>
         {
             Result<SyncSummary> outcome;
@@ -61,6 +62,7 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
                 outcome = Error.Conflict("bank.sync_failed", "The read failed.");
             }
             finally { progress.Dispose(); }
+            if (stop.IsCancellationRequested) return;
             _reads[(userId, job)] = new Entry(connection, time.GetUtcNow(), outcome);
             // a bank that wants a TAN: the person comes to the page of the TAN, and a bank that wants the approval in its app is asked by the server meanwhile
             if (outcome.Ok ? outcome.Value.ErrorCode is "bank.tan_needed" : outcome.Error!.Code is "bank.tan_pending") waits.Ensure(userId, connection, 10);
@@ -109,6 +111,12 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
         hub.PublishRegion(Topic(userId, job), Region);
     }
 
+    /// <summary>The person's access ended: what was said about their reads is gone.</summary>
+    public void EndFor(Guid userId)
+    {
+        foreach (var key in _reads.Keys.Where(k => k.User == userId)) _reads.TryRemove(key, out _);
+    }
+
     /// <summary>The read of this person, or null for one that is not theirs, never was, or is long gone (the same answer for all three, DATA-03).</summary>
     public BankReadView? Find(Guid userId, Guid job)
     {
@@ -132,7 +140,7 @@ public sealed class BankReads(JobRegistry jobs, BankSyncService sync, BankReplay
 /// The wait for a person's approval in the app of their bank (a FinTS decoupled TAN): the server asks the bank on the person's behalf every fifteen seconds (the person's own limit of five asks a minute stays free for their button) until
 /// the bank says yes, the approval is refused or it times out, and tells the page's region after each answer. One wait for a connection at a time. In this process only: a restart ends it, and the page's own "Jetzt prüfen" asks once.
 /// </summary>
-public sealed class ApprovalWaits(FinTsService fints, Base.Web.LiveHub hub, ILogger<ApprovalWaits> log)
+public sealed class ApprovalWaits(FinTsService fints, PersonStop stops, Base.Web.LiveHub hub, ILogger<ApprovalWaits> log)
 {
     public const string Region = "tan";
     private const int Asks = 40;
@@ -142,10 +150,20 @@ public sealed class ApprovalWaits(FinTsService fints, Base.Web.LiveHub hub, ILog
 
     public static string Topic(Guid userId, Guid connection) => "banktan:" + userId.ToString("N") + ":" + connection.ToString("N");
 
+    /// <summary>The person's access ended: no wait of theirs counts as running (<see cref="PersonStop"/> ends the asking).</summary>
+    public void EndFor(Guid userId)
+    {
+        foreach (var key in _running.Keys.Where(k => k.User == userId)) _running.TryRemove(key, out _);
+    }
+
+    /// <summary>Whether a wait for this connection runs.</summary>
+    public bool Runs(Guid userId, Guid connection) => _running.ContainsKey((userId, connection));
+
     /// <summary>Starts the wait unless one runs for this connection; the first ask comes after <paramref name="firstSeconds"/> (what the bank announced).</summary>
     public void Ensure(Guid userId, Guid connection, int firstSeconds)
     {
         if (!_running.TryAdd((userId, connection), 0)) return;
+        var stop = stops.Of(userId);
         _ = Task.Run(async () =>
         {
             try
@@ -153,13 +171,14 @@ public sealed class ApprovalWaits(FinTsService fints, Base.Web.LiveHub hub, ILog
                 var wait = TimeSpan.FromSeconds(Math.Clamp(firstSeconds, 5, 120));
                 for (var i = 0; i < Asks; i++)
                 {
-                    await Task.Delay(wait);
-                    var answer = await fints.PollAsync(userId, connection, CancellationToken.None);
+                    await Task.Delay(wait, stop);
+                    var answer = await fints.PollAsync(userId, connection, stop);
                     hub.PublishRegion(Topic(userId, connection), Region);
                     if (!answer.Ok || answer.Value.Challenge is null) return;
                     wait = Every;
                 }
             }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { /* the person's access ended */ }
             catch (Exception e) { log.LogWarning("The wait for an approval ended with {Type}", e.GetType().Name); }
             finally
             {

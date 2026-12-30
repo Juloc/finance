@@ -4,6 +4,9 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Base 2.0.1-dev.190: who loses access in JulOS loses sessions, keys and links at once; a new password can end your keys too
+- AI tools that reach somebody or something outside (lowering, taking back or leaving a share, asking prices, a security's price symbol) always ask you first
+- When your access ends (blocked, or ended in JulOS), your shares and invitations (both ways), bank connections with their stored secrets and bank application key, waiting uploads and the public address of your legal texts end at once, and nothing runs for you until you sign in again; accounts, bookings and settings stay, a bank is connected anew
 - Base 2.0.1-dev.188: in JulOS the app opens as the account that is chosen there, also with several accounts remembered in one browser
 - "Today", "this month" and "this year" are yours, by your time zone: after midnight budgets, Start, the forecast and the tax year no longer show yesterday
 - A CSV file with a single quote mark keeps all its rows; a cell that opens a quote and never closes it, or a last line that is cut off, is refused. Amounts in KWD from a CSV are no longer a thousand times too large
