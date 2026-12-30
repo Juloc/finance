@@ -15,3 +15,17 @@ document.addEventListener('change', e => {
   const n = boxesOf(all), on = n.filter(b => b.checked).length;
   all.checked = on === n.length; all.indeterminate = on > 0 && on < n.length;
 });
+// The key of the list of doubled payments says how many are ticked
+document.addEventListener('change', e => {
+  const box = e.target;
+  if (!(box instanceof HTMLInputElement) || !box.hasAttribute('data-picked') || !box.form) return;
+  const n = [...box.form.querySelectorAll('input[data-picked]')].filter(b => b.checked).length;
+  for (const key of document.querySelectorAll(`button[form="${box.form.id}"]`))
+    for (const part of texts(key))
+      part.nodeValue = part.nodeValue.replace(/\d+/, n);
+});
+function texts(node) {
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), found = [];
+  while (walk.nextNode()) found.push(walk.currentNode);
+  return found;
+}

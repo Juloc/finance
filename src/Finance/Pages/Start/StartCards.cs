@@ -162,6 +162,11 @@ internal sealed class StartImportant(StartAnswer answer, StartBoard board, Amoun
     private Line Of(in Html h, Hint hint)
     {
         var parts = hint.Key.Split(':');
+        if (hint.Code == "hint.doubles")
+        {
+            var n = int.Parse(hint.Args["n"], CultureInfo.InvariantCulture);
+            return new("repeat", 0, hint.Link, (ref Html w) => w.Plural("merge.stand_twice_n", n), null, null);
+        }
         if (hint.Code == "hint.double")
             return new("repeat", 0, hint.Link, (ref Html w) => w.T("start.imp.double"),
                 (ref Html w) => w.T("start.imp.double_sub", ("name", hint.Args["name"]), ("amount", amounts.Money(w, PlanText.Num(hint.Args["amount"]), hint.Args["currency"])), ("days", Days2(w, hint))), null);

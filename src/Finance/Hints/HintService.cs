@@ -1,4 +1,6 @@
+using System.Globalization;
 using Base.Core;
+using Base.Data;
 using Finance.Accounts;
 using Finance.Analysis;
 using Finance.Banks;
@@ -6,6 +8,7 @@ using Finance.Budgets;
 using Finance.Categories;
 using Finance.Contracts;
 using Finance.Forecast;
+using Finance.Merges;
 using Finance.Rates;
 using Finance.Tax;
 using Finance.Transfers;
@@ -32,6 +35,9 @@ public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<
 {
     /// <summary>The bookings the question "the same payment?" looks at (<see cref="SamePaymentStore"/>).</summary>
     public IReadOnlyList<PaymentRow> Payments { get; init; } = [];
+
+    /// <summary>The bookings and accounts the question "is it here twice?" looks at (<see cref="Finance.Merges.DoubleStore"/>).</summary>
+    public (IReadOnlyList<Finance.Merges.DoubleRow> Rows, IReadOnlyList<Finance.Merges.DoubleAccount> Accounts) Doubles { get; init; } = ([], []);
 
     /// <summary>The planned payments that are open and the bookings that can be one of them (<see cref="Finance.Planned.PlannedRules"/>).</summary>
     public (IReadOnlyList<Finance.Planned.PlannedPayment> Open, IReadOnlyList<Finance.Planned.PlannedCandidate> Bookings) Planned { get; init; } = ([], []);
@@ -73,9 +79,19 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
         return new([.. answers.Apply(families.SelectMany(f => f ?? [])).Where(h => h.Answer is not null == answered).OrderBy(h => h.Rank).ThenBy(h => h.Key, StringComparer.Ordinal)], families.Any(f => f is null));
     }
 
-    /// <summary>"Ist das dieselbe Zahlung?" (<see cref="SamePayment"/>).</summary>
-    private async Task<List<Hint>> PaymentsAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct) =>
-        [.. SamePayment.Hints(shared?.Pre?.Payments ?? await SamePaymentStore.ReadAsync(db, userId, today, ct), answered.Keys(), today)];
+    /// <summary>
+    /// "Ist das dieselbe Zahlung?" (<see cref="SamePayment"/>), and in one line the payments that are clearly here twice (<see cref="Finance.Merges.Doubles"/>), which lead to Aufräumen and are not asked about one by one.
+    /// </summary>
+    private async Task<List<Hint>> PaymentsAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct)
+    {
+        var keys = answered.Keys();
+        var (rows, held) = shared?.Pre is { } pre ? pre.Doubles : (await db.QueryAsync(DoubleStore.RowsSql, DoubleStore.ReadRow, ct, userId), []);
+        if (shared?.Pre is null && rows.Count > 0) held = await db.QueryAsync(DoubleStore.AccountsSql, DoubleStore.ReadAccount, ct, userId);
+        var twice = await DoubleStore.FindAsync(rows, held, keys, async (file, bank, from, to) => (await db.QueryAsync(DoubleStore.SpanSql, DoubleStore.ReadSpan, ct, userId, file, bank, from, to))[0]);
+        List<Hint> hints = [.. SamePayment.Hints(shared?.Pre?.Payments ?? await SamePaymentStore.ReadAsync(db, userId, today, ct), keys, today, twice.Taken())];
+        if (twice.Count > 0) hints.Add(new(DoubleStore.HintKey, HintRules.Transfers, "hint.doubles", HintRules.Args(("n", twice.Count.ToString(CultureInfo.InvariantCulture))), "/tidy/double"));
+        return hints;
+    }
 
     /// <summary>"Ist das die geplante Zahlung?" and "kam noch nicht" (ARCHITECTURE 14.13).</summary>
     private async Task<List<Hint>> PlannedAsync(Guid userId, DateOnly today, HintShared? shared, HintStore.Answered answered, CancellationToken ct)

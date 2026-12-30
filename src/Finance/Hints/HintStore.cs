@@ -56,7 +56,8 @@ public sealed class HintStore(NpgsqlDataSource db, TimeProvider time)
         return new(() => rows);
     }
 
-    /// <summary>The job `hints` (ARCHITECTURE 16.5): the dismissals whose day has passed, for everybody, and nothing else.</summary>
-    public Task<int> PurgeAsync(CancellationToken ct) =>
-        db.ExecAsync("delete from hint_dismissals where until <= $1", ct, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    /// <summary>The job `hints` (ARCHITECTURE 16.5): the dismissals whose day has passed, and the ways back of merges that are too old (16.16), for everybody, and nothing else.</summary>
+    public async Task<int> PurgeAsync(CancellationToken ct) =>
+        await db.ExecAsync("delete from hint_dismissals where until <= $1", ct, DateOnly.FromDateTime(time.GetLocalNow().DateTime))
+        + await db.ExecAsync("delete from merges where created_at < $1", ct, time.GetUtcNow().AddDays(-Finance.Merges.MergeStore.KeptDays));
 }

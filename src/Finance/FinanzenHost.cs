@@ -176,8 +176,11 @@ public static class FinanzenHost
         {
             o.MemoryBufferThreshold = ImportFlow.MaxFile;
             o.MultipartBodyLengthLimit = 256L * 1024 * 1024 + 64 * 1024;
+            // a list of thousands of doubled payments posts a value for every tick
+            o.ValueCountLimit = 40_000;
         });
         services.AddSingleton<AppAuditStore>();
+        services.AddSingleton<Finance.Merges.MergeStore>();
         services.AddSingleton<AccountGroupStore>();
         services.AddSingleton<AccountStore>();
         services.AddSingleton<AccountIdStore>();

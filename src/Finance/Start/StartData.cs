@@ -52,6 +52,8 @@ internal sealed class StartData
     public SqlBatch.Rows<AnalysisStore.DayCell> Cells { get; private set; } = null!;
     public Func<int> Offers { get; private set; } = null!;
     public SqlBatch.Rows<PaymentRow> Payments { get; private set; } = null!;
+    public SqlBatch.Rows<Finance.Merges.DoubleRow> DoubleRows { get; private set; } = null!;
+    public SqlBatch.Rows<Finance.Merges.DoubleAccount> DoubleAccounts { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedPayment> Planned { get; private set; } = null!;
     public Finance.Cards.CardStore.OutlookRead Cards { get; private set; } = null!;
     public SqlBatch.Rows<Finance.Planned.PlannedCandidate> PlannedBookings { get; private set; } = null!;
@@ -164,6 +166,8 @@ internal sealed class StartData
         ("payments", "payments", batch =>
         {
             Payments = SamePaymentStore.Add(batch, userId, today);
+            DoubleRows = batch.Add(Finance.Merges.DoubleStore.RowsSql, Finance.Merges.DoubleStore.ReadRow, userId);
+            DoubleAccounts = batch.Add(Finance.Merges.DoubleStore.AccountsSql, Finance.Merges.DoubleStore.ReadAccount, userId);
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance", every) + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),

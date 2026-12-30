@@ -99,8 +99,10 @@ public static class SamePayment
     private static PaymentPair Ordered(PaymentRow a, PaymentRow b) => a.FirstSeen < b.FirstSeen || a.FirstSeen == b.FirstSeen && a.Id.CompareTo(b.Id) < 0 ? new(a, b) : new(b, a);
 
     /// <summary>The open questions: a booking is in one pair at most (the nearest in days first), a pair the person answered (<paramref name="answered"/>, by key) is left out, at most <paramref name="most"/>, the newest.</summary>
-    public static IReadOnlyList<PaymentPair> Pairs(IEnumerable<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today, int most = MaxPairs)
+    /// <param name="taken">The bookings that are clearly here twice (<see cref="Finance.Merges.Doubles"/>): they are put together all at once, never asked about one by one.</param>
+    public static IReadOnlyList<PaymentPair> Pairs(IEnumerable<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today, int most = MaxPairs, IReadOnlySet<Guid>? taken = null)
     {
+        if (taken is { Count: > 0 }) rows = rows.Where(r => !taken.Contains(r.Id));
         var found = new List<(PaymentPair Pair, int Distance, int Rank)>();
         foreach (var group in rows.GroupBy(r => (r.AccountId, r.Amount, r.Currency)))
         {
@@ -154,10 +156,10 @@ public static class SamePayment
     }
 
     /// <summary>The hints of the questions: the open ones, and the answered ones whose two bookings are still there, so that an answer can be found and taken back.</summary>
-    public static IEnumerable<Hint> Hints(IReadOnlyList<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today)
+    public static IEnumerable<Hint> Hints(IReadOnlyList<PaymentRow> rows, IReadOnlySet<string> answered, DateOnly today, IReadOnlySet<Guid>? taken = null)
     {
         var byId = rows.ToDictionary(r => r.Id);
-        foreach (var pair in Pairs(rows, answered, today)) yield return HintOf(pair);
+        foreach (var pair in Pairs(rows, answered, today, taken: taken)) yield return HintOf(pair);
         foreach (var key in answered)
             if (TryKey(key, out var a, out var b) && byId.TryGetValue(a, out var older) && byId.TryGetValue(b, out var younger) && older.Day is not null && younger.Day is not null)
                 yield return HintOf(new(older, younger));

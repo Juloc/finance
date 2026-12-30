@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Aufräumen shows what is in the app twice: payments from a file and from the bank, per account, and two accounts that are one. You see the numbers first, one yes puts them together, and you can take it back for 30 days; Start says when there are clear doubles
 - A payment that comes from a file and from the bank is one booking, whichever came first; the bank takes over the file's booking with your category, note and split
 - A later file books a pending payment of an earlier one, and says which pending ones fall away
 - An account made from a file can be chosen when you connect its bank
