@@ -41,8 +41,8 @@ public static class PlanText
     }
 
     /// <summary>The round mark of a contract or a budget: its first letter on a colour taken from its id, so the same one always looks the same.</summary>
-    public static void Mark(ref Html h, string name, Guid id, string? icon = null) =>
-        new Avatar(name) { IconName = icon, Cat = (id.GetHashCode() & 0x7fffffff) % 10 }.Write(ref h);
+    public static void Mark(ref Html h, string name, Guid id, string? icon = null, AvatarSize size = AvatarSize.Row) =>
+        new Avatar(name) { IconName = icon, Cat = (id.GetHashCode() & 0x7fffffff) % 10, Size = size }.Write(ref h);
 
     /// <summary>An amount as the server writes it in its answers (<c>MoneyJson.Text</c>: a point, no grouping), read with the one parser of the app.</summary>
     public static decimal Num(string text) => ImportNumber.Parse(text, ImportNumber.ThreeDigitTail.Decimal);

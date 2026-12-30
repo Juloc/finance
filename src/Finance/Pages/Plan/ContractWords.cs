@@ -50,6 +50,6 @@ internal static class ContractWords
     public static string IconOf(Guid? category, IReadOnlyDictionary<Guid, ContractCategory> categories, string fallback) =>
         category is { } id && categories.TryGetValue(id, out var cat) && cat.Icon is { } icon && IconSprite.Has(icon) ? icon : fallback;
 
-    public static void Sign(ref Html h, ContractRow c, IReadOnlyDictionary<Guid, ContractCategory> categories) =>
-        new Avatar(c.Name) { IconName = IconOf(c.CategoryId, categories, Ic.Clock), Cat = Colour(c, categories) }.Write(ref h);
+    public static void Sign(ref Html h, ContractRow c, IReadOnlyDictionary<Guid, ContractCategory> categories, AvatarSize size = AvatarSize.Tray) =>
+        new Avatar(c.Name) { IconName = IconOf(c.CategoryId, categories, Ic.Clock), Cat = Colour(c, categories), Size = size }.Write(ref h);
 }

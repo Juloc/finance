@@ -106,7 +106,7 @@ internal sealed class ContractHintLines(IReadOnlyDictionary<Guid, ContractRow> r
             _ => null,
         };
         h.Open(Tag.A); h.Class("vt-what"u8); h.Set(Attr.Href, say.Href);
-        new Avatar(say.Title) { IconName = say.Icon, Cat = say.Colour }.Write(ref h);
+        new Avatar(say.Title) { IconName = say.Icon, Cat = say.Colour, Size = AvatarSize.Tray }.Write(ref h);
         h.Open(Tag.Span); h.Class("vt-g"u8);
         h.Open(Tag.Span); h.Class("vt-rn"u8); if (hint.Code == "hint.contract.renamed" && say.Old == say.Title) h.T("contracts.hint.same_t", "name", say.Title); else if (hint.Code == "hint.contract.renamed") h.T("contracts.hint.renamed_t", ("old", say.Old), ("new", say.Title)); else if (title is null) h.Text(say.Title); else h.T(title, "name", say.Title); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("vt-rm"u8); say.Sub(ref h); h.Close(Tag.Span);

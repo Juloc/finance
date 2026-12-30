@@ -112,7 +112,7 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
         var here = "/collections/" + _row.Id;
         var dates = CollectionLook.Dates(_row);
         IComponent sub = dates.Length > 0 ? new Text(dates) : new T("collection.state." + _row.Status);
-        var head = new ResultHead(new Avatar(_row.Name) { IconName = _row.Icon is { } own && IconSprite.Has(own) ? own : "folder", Cat = _row.Color ?? 0 }, _row.Name, sub, Figures());
+        var head = new ResultHead(new Avatar(_row.Name) { IconName = _row.Icon is { } own && IconSprite.Has(own) ? own : "folder", Cat = _row.Color ?? 0, Size = AvatarSize.PageHead }, _row.Name, sub, Figures());
         List<IComponent> left = [];
         if (_row.Note.Length > 0) left.Add(new ResultPart("collection.note", new Text(_row.Note)));
         left.AddRange(Spent());
@@ -152,7 +152,7 @@ public sealed class CollectionPage(ReadCollections read, ConvertCollections conv
         var sums = _parts.Parts.GroupBy(p => Root(p.Category)).Select(g => (Category: byId.GetValueOrDefault(g.Key), Sum: g.Sum(p => p.Spending))).Where(x => x.Sum > 0).OrderByDescending(x => x.Sum).ToList();
         if (sums.Count == 0) return [];
         var rows = new ResultRows(sums.Select(x => new ResultRow(
-            new Avatar(x.Category?.Name ?? "") { IconName = x.Category?.Icon is { } icon && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = x.Category?.Color ?? 0 },
+            new Avatar(x.Category?.Name ?? "") { IconName = x.Category?.Icon is { } icon && IconSprite.Has(icon) ? icon : Sym.Tag, Cat = x.Category?.Color ?? 0, Size = AvatarSize.Tray },
             x.Category is { } c ? new Text(c.Name) : new T("category.none"), null, new Piece((ref Html h) => h.Text(PlanText.Money(h, x.Sum, _parts.Currency))),
             BookingsAddress.Href("/bookings", x.Category is { } of ? new BookingsQuery(CollectionId: _row.Id, CategoryIds: [.. byId.Keys.Where(k => Root(k) == of.Id)]) : new BookingsQuery(CollectionId: _row.Id, Uncategorised: true)))));
         return [new ResultPart("collection.spent_on", rows) { Bare = true }, .. _parts.Missing.Count == 0 ? Array.Empty<IComponent>() : [new Muted(new Say("wealth.without", ("what", string.Join(", ", _parts.Missing))))]];

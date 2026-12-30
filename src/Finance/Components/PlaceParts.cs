@@ -70,7 +70,7 @@ internal static class DepotValues
 public static class PlaceBookings
 {
     public static RowList Rows(IReadOnlyList<BookingDto> rows, bool showAccount, IReadOnlyDictionary<Guid, Finance.Accounts.AccountFace>? faces = null, Finance.Banks.BankPictures? pictures = null) => new(rows.Select(b => new ListRow(
-        new Piece((ref Html h) => BookingRows.Lead(ref h, b, square: true)),
+        new Piece((ref Html h) => BookingRows.Lead(ref h, b, square: true, AvatarSize.Tray)),
         new Piece((ref Html h) => { h.Open(Tag.Span); h.Class("ak-one"u8); BookingRows.Title(ref h, new BRow(b, null, b.Currency, showAccount)); h.Close(Tag.Span); }),
         new Piece((ref Html h) =>
         {

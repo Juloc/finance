@@ -9,7 +9,7 @@ As of 29 Dec 2026.
 
 ## On `dev`, not yet live
 
-- Base 2.0.1-dev.186 (branch feat/list-stays, not yet on its dev).
+- Base 2.0.1-dev.187.
 - On the way to the real app on 29 December: pending rows that end when their payment is booked, planned transfers, budgets with accounts, the reserve, savings tips, a depot beside an index, "Was it worth it?", warnings that name the account.
 - Raised rows in a set-in tray on most pages: import, bank access, sharing, export, loans and their schedule, depot, merchants, categories, collections, rules, transfers to check.
 - A page of its own for each depot; assets, merchants, categories and collections show the result first and the form only with "Edit".

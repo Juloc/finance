@@ -169,7 +169,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
         h.Open(Tag.Details); h.Class("bf-row"u8); h.Set(Attr.NameOf, "part"); h.Set(Attr.Data("part"), part); // the period stands open when nothing else is named, as in the draft
         if (_part == part || _part.Length == 0 && part == "time") h.Flag(Attr.Of("open"));
         h.Open(Tag.Summary);
-        new Avatar { IconName = icon, Cat = colour, Square = true }.Write(ref h);
+        new Avatar { IconName = icon, Cat = colour, Square = true, Size = AvatarSize.Tray }.Write(ref h);
         h.Open(Tag.Span); h.T(key); h.Close(Tag.Span);
         Open(ref h, Tag.B, set ? "bf-set" : "bf-any", "is-" + part); h.Text(value); h.Close(Tag.B);
         Icon.WriteSmall(ref h, Ic.Down);
