@@ -24,6 +24,14 @@ internal static class TransferWords
         _ => h.Plain("transfer.once").Replace("{day}", PlanText.Day(p.OnceOn!.Value), StringComparison.Ordinal),
     };
 
+    /// <summary>"Verträge 1.632,68 € · zusätzlich 200,00 €" under what stays; null without contracts: the amount beside it says it all then.</summary>
+    public static IComponent? Held(decimal? contracts, decimal keep, string currency) => contracts is not > 0 ? null : new Piece((ref Html h) =>
+    {
+        h.T("transfer.stays_contracts", "amount", PlanText.Money(h, contracts.Value, currency));
+        if (keep <= 0) return;
+        h.Text(" · "); h.T("transfer.stays_extra", "amount", PlanText.Money(h, keep, currency));
+    });
+
     public static string Percent(in Html h, decimal value) => PlanText.Number(h.Texts.Language == "de", value, "0.##");
 
     /// <summary>"300,00 €", "10 %", "der Rest".</summary>
@@ -105,16 +113,25 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
     public void Write(ref Html h)
     {
         var runs = view.Runs.Where(r => r.Plan.Id == plan.Id).ToList();
-        var next = runs.FirstOrDefault(r => r.Day >= today && r.Parts.Any(p => p.State == TransferRunPart.Open));
+        // the same run the preview of the window shows
+        var next = view.Next.GetValueOrDefault(plan.Id);
         var last = runs.LastOrDefault(r => r != next && (r.Day <= today || r.Parts.Any(p => p.State is TransferRunPart.Met or TransferRunPart.Pending)));
         var missing = runs.Where(r => r.Day <= today.AddDays(-TransferOutlook.MissingAfter)).SelectMany(r => r.Parts.Where(p => p.State == TransferRunPart.Open && p.Amount != 0).Select(p => (Run: r, Part: p))).ToList();
 
         List<IComponent> flow = [Row(Sign(plan.From), Name(plan.From), new T("transfer.from_row"), null)];
         foreach (var part in plan.Parts) flow.Add(Target(part, next, last, missing));
         var amounts = next?.Parts.Select(p => p.Amount).ToList();
-        decimal? stays = next is { Salary: { } salary } && amounts!.All(a => a is not null) ? salary - amounts!.Sum(a => a!.Value) : plan.Keep > 0 ? plan.Keep : null;
-        if (stays is { } rest)
-            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T(rest < 0 ? "transfer.short_row" : "transfer.stays_row"), null, Money(Math.Abs(rest))));
+        var contracts = next?.Contracts;
+        var whole = next?.Whole;
+        // after a salary what stays always says something; from a balance only where the plan keeps something
+        var holds = next is { Salary: not null } || plan.Keep + (contracts ?? 0) > 0;
+        decimal? stays = holds && whole is { } there && amounts!.All(a => a is not null) ? there - amounts!.Sum(a => a!.Value) : null;
+        if (stays is >= 0)
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.stays_row"), TransferWords.Held(contracts, plan.Keep, plan.Currency), Money(stays)));
+        // with contracts kept it is also short when they and what stays on top do not fit
+        var missed = contracts is not null && whole is { } all ? TransferPlanMath.Short(all, plan.Keep, contracts, amounts!) : Math.Max(0, -(stays ?? 0));
+        if (missed > 0)
+            flow.Add(Row(PartRow.Tile(Ic.Repeat, 0), new T("transfer.short_row"), null, Money(missed)));
 
         var head = new ListRow(new Lead(plan.Active ? Ic.Repeat : Ic.Pause), new Text(plan.Name), new Piece((ref Html w) => When(ref w, next)), write ? [new RowEnd(Keys())] : []);
         new Card(null, new RowList([head]), PartRow.Rows(flow)).Write(ref h);
@@ -125,6 +142,11 @@ internal sealed class TransferPlanCard(TransferPlansView view, TransferPlan plan
     {
         h.Text(TransferWords.When(h, plan, view.Contracts));
         h.Text(" · ");
+        if (plan.KeepContracts)
+        {
+            h.T("transfer.after_contracts");
+            h.Text(" · ");
+        }
         if (!plan.Active) h.T("transfer.is_paused");
         else if (next is null) h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.no_salary" : "transfer.no_run");
         else h.T(plan.Kind == TransferPlan.AfterIncome ? "transfer.expected" : "transfer.next", "day", ForecastText.Day(h, next.Day, next.Day.Year != today.Year));

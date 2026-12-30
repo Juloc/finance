@@ -18,7 +18,8 @@ public sealed record SalaryBooked(Guid Account, DateOnly Day, decimal Amount, Gu
 public sealed record SalarySource(Guid Contract, Guid? Account, bool Salary, decimal PerMonth);
 
 /// <summary>What the planned transfers are worked out from. <see cref="Answers"/>: what the person answered, by the key of a run or of a refused pair.</summary>
-public sealed record TransferData(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferDone> Done, IReadOnlyList<SalaryBooked> Booked, IReadOnlyList<SalarySource> Sources, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<TransferPending>? Pending = null)
+public sealed record TransferData(IReadOnlyList<TransferPlan> Plans, IReadOnlyList<TransferDone> Done, IReadOnlyList<SalaryBooked> Booked, IReadOnlyList<SalarySource> Sources, IReadOnlyDictionary<string, string> Answers, IReadOnlyList<TransferPending>? Pending = null,
+    IReadOnlyList<TransferPaid>? Paid = null, IReadOnlyDictionary<Guid, Guid>? Moving = null)
 {
     public static readonly TransferData None = new([], [], [], [], new Dictionary<string, string>());
 }
@@ -32,7 +33,15 @@ public sealed record TransferRunPart(int Sort, Guid To, string Kind, decimal? Am
     public const string Open = "open", Met = "met", Pending = "pending", Done = "done", Skipped = "skipped";
 }
 
-public sealed record TransferRun(TransferPlan Plan, DateOnly Day, decimal? Salary, IReadOnlyList<TransferRunPart> Parts);
+public sealed record TransferRun(TransferPlan Plan, DateOnly Day, decimal? Salary, IReadOnlyList<TransferRunPart> Parts)
+{
+    /// <summary>What the parts are worked out from: the salary, else the balance expected that day; null when it is not known.</summary>
+    public decimal? Whole { get; init; } = Salary;
+
+    /// <summary>The payments this run leaves the money on the account for; null: the plan keeps none.</summary>
+    public IReadOnlyList<KeptPayment>? Kept { get; init; }
+    public decimal? Contracts => Kept?.Sum(k => k.Amount);
+}
 
 /// <summary>
 /// The runs of a person's planned transfers around today, with what settled them (ARCHITECTURE 14.17). Pure: the plans, the booked transfers, the salaries, the expected rows and the balances come in. A booked transfer settles one part of one
@@ -64,6 +73,9 @@ public sealed class TransferOutlook
     public Func<Guid, DateOnly, decimal?> Balance { get; }
     /// <summary>The runs by their day.</summary>
     public IReadOnlyList<TransferRun> Runs { get; }
+
+    /// <summary>The run of a plan that is to come: what its card shows as the next one, and what the preview of its window is.</summary>
+    public TransferRun? Next(Guid plan, DateOnly today) => Runs.FirstOrDefault(r => r.Plan.Id == plan && r.Day >= today && (r.Parts.Count == 0 || r.Parts.Any(p => p.State == TransferRunPart.Open)));
 
     public static string Key(Guid plan, DateOnly day, Guid to) => $"{KeyPrefix}{plan:N}:{day:yyyy-MM-dd}:{to:N}";
     public static string RefusedKey(Guid plan, DateOnly day, Guid booking) => $"{RefusedPrefix}{plan:N}:{day:yyyy-MM-dd}:{booking:N}";
@@ -105,19 +117,46 @@ public sealed class TransferOutlook
         {
             var since = today.AddDays(-LookBack);
             if (p.CreatedOn > since) since = p.CreatedOn;
-            var salaries = p.Kind == TransferPlan.AfterIncome ? Salaries(p, data, expected, today) : [];
+            var salaries = p.Kind == TransferPlan.AfterIncome || p.KeepContracts ? Salaries(p, data, expected, today) : [];
             foreach (var d in TransferPlanMath.Days(p, salaries, since, to))
             {
                 // after a salary the amounts are known now; the others are worked out from the balance below
                 var salary = p.Kind == TransferPlan.AfterIncome;
-                var amounts = TransferPlanMath.Amounts(p.Parts, p.Keep, salary ? d.Salary : null, salary);
-                runs.Add(new(p, d.Day, d.Salary, [.. p.Parts.Select((x, i) => new TransferRunPart(x.Sort, x.To, x.Kind, amounts[i], null, TransferRunPart.Open))]));
+                var kept = p.KeepContracts ? Kept(p, data, expected, salaries, salary ? d.Day.AddDays(-p.DelayDays) : d.Day, today) : null;
+                var amounts = TransferPlanMath.Amounts(p.Parts, p.Keep, salary ? d.Salary : null, salary, kept?.Sum(k => k.Amount));
+                runs.Add(new(p, d.Day, d.Salary, [.. p.Parts.Select((x, i) => new TransferRunPart(x.Sort, x.To, x.Kind, amounts[i], null, TransferRunPart.Open))]) { Kept = kept });
             }
         }
         runs = [.. runs.OrderBy(r => r.Day).ThenBy(r => r.Plan.CreatedOn).ThenBy(r => r.Plan.Id)];
         Settle(runs, data);
         Price(runs, balance, today);
         return new(data, expected, balance, runs);
+    }
+
+    /// <summary>
+    /// The period of the run of <paramref name="day"/>. After a salary (<paramref name="day"/> is the salary's): from that day to the day before the next one. Else the balance of that day (or of today, for a run that is past) holds what was
+    /// paid, and the period begins the day after.
+    /// </summary>
+    private static (DateOnly From, DateOnly Until) Period(TransferPlan p, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    {
+        var salary = p.Kind == TransferPlan.AfterIncome;
+        if (!salary && day < today) day = today;
+        return (salary ? day : day.AddDays(1), TransferPlanMath.PeriodEnd(day, salaries));
+    }
+
+    /// <summary>What a plan keeps for the contracts in the run of <paramref name="day"/>: after a salary paid or not, else what still comes.</summary>
+    public static List<KeptPayment> Kept(TransferPlan p, TransferData data, IReadOnlyList<ExpectedItem> expected, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    {
+        var (from, until) = Period(p, salaries, day, today);
+        return TransferPlanMath.Kept(p.From, p.Currency, from, until, today, p.Kind == TransferPlan.AfterIncome, expected, data.Paid ?? [],
+            (contract, amount) => data.Moving is { } moving && moving.TryGetValue(contract, out var target) && TransferPlanMath.Sends(p, data.Plans, target, amount));
+    }
+
+    /// <summary>What goes off in the same period and is not kept for.</summary>
+    public static NotKept Beside(TransferPlan p, IReadOnlyList<ExpectedItem> expected, IReadOnlyList<SalaryDay> salaries, DateOnly day, DateOnly today)
+    {
+        var (from, until) = Period(p, salaries, day, today);
+        return TransferPlanMath.Beside(p.From, p.Currency, from, until, expected);
     }
 
     /// <summary>
@@ -193,11 +232,15 @@ public sealed class TransferOutlook
             var run = runs[i];
             var day = run.Day < today ? today : run.Day;
             var counted = run.Day >= today.AddDays(-CountsFor);
-            if (run.Plan.Kind != TransferPlan.AfterIncome && counted && run.Plan.Parts.Any(p => p.Kind != TransferPart.Fixed))
+            if (run.Plan.Kind != TransferPlan.AfterIncome && counted)
             {
                 decimal? whole = balance(run.Plan.From, day) is { } b ? b + moved.Where(m => m.Account == run.Plan.From && m.Day <= day).Sum(m => m.Amount) : null;
-                var amounts = TransferPlanMath.Amounts(run.Plan.Parts, run.Plan.Keep, whole, false);
-                runs[i] = run = run with { Parts = [.. run.Parts.Select((p, j) => p with { Amount = amounts[j], Reason = amounts[j] is null ? TransferPlanMath.NoBalance : null })] };
+                runs[i] = run = run with { Whole = whole };
+                if (run.Plan.Parts.Any(p => p.Kind != TransferPart.Fixed))
+                {
+                    var amounts = TransferPlanMath.Amounts(run.Plan.Parts, run.Plan.Keep, whole, false, run.Contracts);
+                    runs[i] = run = run with { Parts = [.. run.Parts.Select((p, j) => p with { Amount = amounts[j], Reason = amounts[j] is null ? TransferPlanMath.NoBalance : null })] };
+                }
             }
             foreach (var p in run.Parts)
                 if (counted && p.State == TransferRunPart.Open && p.Amount is > 0 and var a) { moved.Add((run.Plan.From, day, -a)); moved.Add((p.To, day, a)); }
