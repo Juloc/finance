@@ -173,8 +173,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
 
         await Run("insert into budget_accounts (user_id, budget_id, account_id) select $1, budget_id, $3 from budget_accounts where user_id = $1 and account_id = $2 on conflict do nothing");
         await Run("delete from budget_accounts where user_id = $1 and account_id = $2");
-        await Run("delete from net_worth_parts p where p.user_id = $1 and p.account_id = $2 and exists (select 1 from net_worth_parts o where o.user_id = $1 and o.account_id = $3 and o.day = p.day and o.currency = p.currency)");
-        await Run("update net_worth_parts set account_id = $3 where user_id = $1 and account_id = $2");
+        await Finance.Wealth.WealthStore.JoinAccountAsync(tx, userId, from, to, ct);
         await Run("insert into account_ids (user_id, account_id, kind, token, last4, created_at) select $1, $3, kind, token, last4, created_at from account_ids where user_id = $1 and account_id = $2 on conflict do nothing");
         await Run("delete from account_ids where user_id = $1 and account_id = $2");
         // shares follow; the accounts are the person's own (checked above), which is what names their shares

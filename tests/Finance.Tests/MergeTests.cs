@@ -262,6 +262,83 @@ public class MergeTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("stehen doppelt", await HtmlAsync(link.Person, "/"));
     }
 
+    private static async Task<(HttpStatusCode Status, string Body)> PostAsync(Person p, string url, params (string, string)[] fields)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)), new("_", "1")]);
+        var r = await p.SendRawAsync(request);
+        return (r.StatusCode, WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(None)));
+    }
+
+    private static string Print(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"print\" value=\"([0-9a-f]{64})\"").Groups[1].Value;
+
+    [Fact]
+    public async Task The_windows_show_the_numbers_first_merge_on_the_second_press_and_the_message_takes_it_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var (p, account, _, _) = await EightAsync();
+        var window = "/tidy/double/pairs/" + account;
+        var view = await PairsAsync(p, account);
+        var asked = await PostAsync(p, window, [("do", "check"), .. view.Lines.Skip(1).Select(l => ("pair", l.File.ToString("N")))]);
+        Assert.Contains("2 Zahlungen werden zu je einer Buchung", asked.Body);
+        Assert.Contains("1 bleibt, wie sie ist", asked.Body);
+        Assert.Equal(8, await CountAsync(account));
+        var left = view.Lines[0].File.ToString("N");
+        // changed since: the new numbers, asked again
+        await SeedAsync(p, account, Ago(50), -2m, "Markt Beispiel", bank: false);
+        await SeedAsync(p, account, Ago(50), -2m, "Markt Beispiel", bank: true);
+        var again = await PostAsync(p, window, ("do", "merge"), ("print", Print(asked.Body)), ("leave", left));
+        Assert.Contains("etwas geändert", again.Body);
+        Assert.Contains("3 Zahlungen werden zu je einer Buchung", again.Body);
+        Assert.Equal(10, await CountAsync(account));
+        await PostAsync(p, window, ("do", "merge"), ("print", Print(again.Body)), ("leave", left));
+        Assert.Equal(7, await CountAsync(account));
+        var merge = await app.Db.ScalarAsync<Guid>("select id from merges where user_id = $1", None, p.Id);
+        await PostAsync(p, "/tidy/double?unmerge=" + merge);
+        Assert.Equal(10, await CountAsync(account));
+    }
+
+    [Fact]
+    public async Task One_payment_on_a_single_question_puts_a_files_and_the_banks_booking_together()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync("Girokonto");
+        var file = await SeedAsync(p, account, Ago(5), -50m, "PayShop 4711", bank: false);
+        var bank = await SeedAsync(p, account, Ago(5), -50m, "Laden Ganzanders", bank: true);
+        var question = Assert.Single((await DoublesAsync(p)).Single);
+        Assert.True(question.Pair.Merges);
+        Assert.Contains("legt beide zu einer Buchung zusammen", await HtmlAsync(p, "/tidy/double"));
+        Assert.Contains("legt beide zu einer Buchung zusammen", await HtmlAsync(p, $"/bookings/same/{file}/{bank}"));
+        await PostAsync(p, "/tidy/double", ("key", question.Pair.Key), ("do", "same"), ("merge", "1"));
+        Assert.Equal(1, await CountAsync(account));
+        Assert.Contains("1 doppelte zusammengelegt", await HtmlAsync(p, "/history"));
+    }
+
+    [Fact]
+    public async Task Taking_the_import_back_after_a_merge_keeps_what_the_bank_brought_and_the_export_holds_one_of_each()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = app.Anna;
+        var account = await p.AccountAsync("Girokonto " + Guid.NewGuid().ToString("N")[..6]);
+        string Entry(int ago, string amount, string name) =>
+            $"<Ntry><Amt Ccy=\"EUR\">{amount}</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>{Ago(ago):yyyy-MM-dd}</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Nm>{name}</Nm></Cdtr></RltdPties></TxDtls></NtryDtls></Ntry>";
+        var camt = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"><BkToCstmrStmt><GrpHdr><MsgId>M</MsgId></GrpHdr><Stmt><Id>S</Id><Acct><Id><Othr><Id>1</Id></Othr></Id><Ccy>EUR</Ccy></Acct>"
+            + Entry(9, "10.00", "Kiosk Beispiel") + Entry(8, "20.00", "Markt Beispiel") + "</Stmt></BkToCstmrStmt></Document>";
+        var dry = await p.OkAsync(p.UploadAsync("a.xml", System.Text.Encoding.UTF8.GetBytes(camt), ("accountId", account.ToString())));
+        var run = dry.GetProperty("accounts")[0];
+        await p.OkAsync(p.Post($"/api/imports/{run.GetProperty("runId").GetGuid()}/apply", new { digest = run.GetProperty("digest").GetString() }));
+        await SeedAsync(p, account, Ago(9), -10m, "Kiosk Beispiel", bank: true);
+        await SeedAsync(p, account, Ago(8), -20m, "Markt Beispiel", bank: true);
+        Assert.Equal(2, (await MergeAsync(p, await PairsAsync(p, account))).Value.Count);
+        var zip = ExportKit.Unzip(await app.ExportAsync(p));
+        Assert.Equal(2, zip.Lines("data/bookings.ndjson").Count(l => l.Contains(account.ToString(), StringComparison.Ordinal)));
+        await p.OkAsync(p.Post($"/api/imports/{run.GetProperty("runId").GetGuid()}/rollback"));
+        var keys = await app.Db.QueryAsync("select key from bookings where account_id = $1", r => r.GetString(0), None, account);
+        Assert.Equal(2, keys.Count);
+        Assert.All(keys, k => Assert.StartsWith("er:", k));
+    }
+
     [Fact]
     public async Task A_new_pointer_at_an_account_or_a_booking_is_not_forgotten()
     {

@@ -50,6 +50,10 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var account = c.RouteGuid("account") ?? Guid.Empty;
+        // a post loads nothing on its own
+        var all = await c.Run(read, new PairsAsk(account));
+        if (!all.Ok) return PageResult.Fail(all.Error!);
+        _view = all.Value;
         if (form.Get("do") == "check")
         {
             var ticked = form.GetAll("pair").ToHashSet(StringComparer.Ordinal);
@@ -162,6 +166,9 @@ public sealed class DoubleAccountsPage(ReadDoubleAccounts read, MergeDoubleAccou
         var done = await c.Run(merge, new MergeAccountsInput(ask.File, ask.Bank, form.Get("print")));
         if (done.Ok) return MergeWords.Done(done.Value);
         if (done.Error!.Code != "merge.changed") return PageResult.Fail(done.Error);
+        var now = await c.Run(read, ask);
+        if (!now.Ok) return PageResult.Redirect(TidyDoublesPage.Address, "tidyup.doubles_gone");
+        _view = now.Value;
         _changed = true;
         return PageResult.Render();
     }
