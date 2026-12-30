@@ -247,8 +247,8 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
             else if (payments.Count == 1) h.T("transfer.payments_one");
             else h.T("transfer.payments", "n", payments.Count.ToString(CultureInfo.InvariantCulture));
         }, (ref Html h) => h.T("transfer.recounted"));
-        var sum = Staled((ref Html h) => h.Text(known ? PlanText.Money(h, -preview!.ContractSum, currency) : "–"), Dash);
-        var listed = payments.Select(k => (IComponent)new ListRow(null, new Text(k.Name), new Piece((ref Html h) => h.Text(PlanText.Day(k.Day))), new RowAmount(new Piece((ref Html h) => h.Text(PlanText.Money(h, -k.Amount, currency)))))).ToList();
+        var sum = Staled((ref Html h) => h.Text(known ? PlanText.Money(h, preview!.ContractSum, currency) : "–"), Dash);
+        var listed = payments.Select(k => (IComponent)new ListRow(null, new Text(k.Name), new Piece((ref Html h) => h.Text(PlanText.Day(k.Day))), new RowAmount(new Piece((ref Html h) => h.Text(PlanText.Money(h, k.Amount, currency)))))).ToList();
         listed.AddRange(Beside(currency));
         var fold = new Piece((ref Html h) =>
         {

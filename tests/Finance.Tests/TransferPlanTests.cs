@@ -435,7 +435,7 @@ public class TransferPlanTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Matches("name=\"keepContracts\"[^>]*checked", await PageAsync(p, "/transfers/new"));
         (string, string)[] fields = [("rows", "2"), ("fromId", main.ToString()), ("kind", "after_income"), ("to0", saving.ToString()), ("what0", "fixed"), ("value0", "300"), ("to1", shared.ToString()), ("what1", "rest"), ("keep", "200"), ("delay", "5")];
         var page = WebUtility.HtmlDecode((await PostAsync(p, "/transfers/new", [.. fields, ("keepContracts", "1"), ("do", "preview")])).Html);
-        foreach (var words in new[] { "Verträge bis zum nächsten Gehalt", "3 Zahlungen", "1.071,90", "908,10", "zusätzlich 200,00", "vom ", "Miete Beispiel", "Zusätzlich behalten" }) Assert.Contains(words, page);
+        foreach (var words in new[] { "Verträge bis zum Gehalt", "3 Zahlungen", "1.071,90", "908,10", "zusätzlich 200,00", "vom ", "Miete Beispiel", "Zusätzlich behalten" }) Assert.Contains(words, page);
         Assert.DoesNotContain("Bleibt zusätzlich", page);
         Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/transfers/new", fields)).Status);
         var stored = Assert.Single((await ViewAsync(p)).Plans);

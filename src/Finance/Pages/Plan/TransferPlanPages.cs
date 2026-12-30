@@ -24,12 +24,12 @@ internal static class TransferWords
         _ => h.Plain("transfer.once").Replace("{day}", PlanText.Day(p.OnceOn!.Value), StringComparison.Ordinal),
     };
 
-    /// <summary>"Verträge 1.632,68 € · zusätzlich 200,00 €" under what stays, only what is there; null when nothing is kept.</summary>
-    public static IComponent? Held(decimal? contracts, decimal keep, string currency) => contracts is not > 0 && keep <= 0 ? null : new Piece((ref Html h) =>
+    /// <summary>"Verträge 1.632,68 € · zusätzlich 200,00 €" under what stays; null without contracts: the amount beside it says it all then.</summary>
+    public static IComponent? Held(decimal? contracts, decimal keep, string currency) => contracts is not > 0 ? null : new Piece((ref Html h) =>
     {
-        if (contracts is > 0 and var sum) h.T("transfer.stays_contracts", "amount", PlanText.Money(h, sum, currency));
-        if (contracts is > 0 && keep > 0) h.Text(" · ");
-        if (keep > 0) h.T("transfer.stays_extra", "amount", PlanText.Money(h, keep, currency));
+        h.T("transfer.stays_contracts", "amount", PlanText.Money(h, contracts.Value, currency));
+        if (keep <= 0) return;
+        h.Text(" · "); h.T("transfer.stays_extra", "amount", PlanText.Money(h, keep, currency));
     });
 
     public static string Percent(in Html h, decimal value) => PlanText.Number(h.Texts.Language == "de", value, "0.##");
