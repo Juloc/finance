@@ -17,10 +17,12 @@ namespace Finance.Pages;
 /// the access. Every amount is a balance, so the accounts add up to the figure of the card. Fetching, signing in, renewing and removing are the ways the app has; this page only leads to them.
 /// </summary>
 [Page("/accounts/banks/{id:guid}", FinanzenHost.Perm.Read)]
-[Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a bank with a depot pays for it
-public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDepots depots, BankPictures pictures) : Page
+[Budget(Trips = 14, Kb = 110, Ms = 200)]    // a depot's value is read by the depot service, as on Konten; only the page of a bank with a depot pays for it
+public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, SaveSettings save, ReadDepots depots, BankPictures pictures, PersonDay days) : Page
 {
     private BankPlace _view = null!;
+    private BookingsQuery _query = new();
+    private BookingsView? _list;
     private IReadOnlyList<AccountDto> _accounts = [];
     private BankPictures Pictures => pictures;
     private bool _write, _errors;
@@ -38,6 +40,11 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
         _view = result.Value;
         _accounts = [.. _view.Accounts.Where(a => a.IsActive)];
         if (_accounts.Any(a => a.Kind == "depot") && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _accounts = [.. _accounts.Select(a => DepotValues.On(a, d.Value))];
+        if (_view.Accounts.Count == 0) return;
+        _query = new BookingsQuery(AccountIds: [.. _view.Accounts.Select(a => a.Id)]);
+        var list = await c.Run(bookings, _query);
+        if (!list.Ok) { c.Fail(list.Error!); return; }
+        _list = list.Value;
     }
 
     /// <summary>The switch "Von selbst abrufen": the person's own setting, the one of Einstellungen › Bankzugang.</summary>
@@ -68,7 +75,7 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             new PlacePart("place.accounts", null, p.Accounts()) { Name = "accounts" }.Write(ref h);
             h.Open(Tag.Div); h.Class("ak-wide"u8);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-latest"u8);
-            new PlaceBookings(p._view.Bookings, null, true) { Faces = Finance.Accounts.AccountFaces.Of(p._view.Accounts.Select(a => (a.Id, new Finance.Accounts.AccountFace(a.Name, a.Institution, a.Kind, a.IbanLast4)))), Pictures = p.Pictures }.Write(ref h);
+            p.Bookings(ref h);
             h.Close(Tag.Div);
             p.Runs().Write(ref h);
             h.Close(Tag.Div);
@@ -76,6 +83,20 @@ public sealed class BankPlacePage(ReadBankPlace read, SaveSettings save, ReadDep
             if (p._write) { h.Open(Tag.Div); h.Class("ak-end"u8); new LinkButton(BankLinks.Remove(p.Bank.Id), "place.remove_bank", ButtonKind.Confirm) { IconName = Ic.Trash, Dialog = true }.Write(ref h); h.Close(Tag.Div); }
             h.Close(Tag.Div);
         }
+    }
+
+    /// <summary>The list of Buchungen of this bank's accounts: the first page of it, the rest on Buchungen with these accounts chosen (the runs stand beside it or before it).</summary>
+    private void Bookings(ref Html h)
+    {
+        var all = _list is null ? null : new LinkButton(BookingsAddress.Href("/bookings", _query), "place.all", ButtonKind.Quiet) { IconName = Ic.List };
+        new PlacePart("place.part.bookings", all, new Piece((ref Html w) =>
+        {
+            var empty = new Card(null, new Muted(new T("place.none")));
+            if (_list is null) { empty.Write(ref w); return; }
+            var today = days.Today;
+            BookingTimeline.Slim(ref w, _list with { Older = null }, _query, today, pictures, "/bookings", empty);
+        })) { Name = "booked" }.Write(ref h);
+        h.Use(BookingRows.Css);
     }
 
     /// <summary>The accounts of the bank: the balance with its share as a bar, what is noted, and the gear to the account's page. The row leads to the bookings.</summary>

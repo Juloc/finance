@@ -23,11 +23,7 @@ src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-part > .card + .card, .ak-part > .card + .btn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place .ak-choice .capsule .capsule-item
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place .part-noted > .card
 src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-accounts, .part-runs) .row
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .list > li > .row
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rm
-src/Finance/Pages/Accounts/AccountCards.css	.ak-place :is(.part-noted, .part-booked) .row .rn
 src/Finance/Pages/Accounts/AccountCards.css	.ak-state .icon
 src/Finance/Pages/Accounts/AccountCards.css	.ak-tools > *, .ak-tools form > .btn
 src/Finance/Pages/Accounts/AccountCards.css	.shell:not(.topbar):has(.ak-place) .shell-head
@@ -66,7 +62,6 @@ src/Finance/Pages/Banks/BankPlacePage.css	.ak-place.ak-bank .ak-title .capsule .
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-amount .money.in
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-days
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-divider::before, .day-list.day-cards .day-divider::after
-src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-head
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-label.today
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-lead.has-mark
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards .day-row
@@ -82,14 +77,12 @@ src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards :is(.day-title, .
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-amount
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-col.dc-w
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-days
-src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-head
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead .avatar.av-row
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead .avatar.av-row .icon
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-lead.has-mark
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-row
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-sub
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-title
-src/Finance/Pages/Bookings/BookingList.css	.page.search-stays .list-bar
 src/Finance/Pages/Bookings/BookingPage.css	.bp-amount .money
 src/Finance/Pages/Bookings/BookingPage.css	.bp-budget .meter-row
 src/Finance/Pages/Bookings/BookingPage.css	.bp-fact .avatar

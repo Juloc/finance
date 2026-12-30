@@ -43,6 +43,8 @@ public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, 
 {
     /// <summary>Per budget, the accounts its rest goes off and the part of each (<see cref="BudgetShares"/>).</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<BudgetShare>> Shares { get; init; } = new Dictionary<Guid, IReadOnlyList<BudgetShare>>();
+    /// <summary>The expected rows of every account (contracts, planned payments, debits of cards), whichever accounts are looked at.</summary>
+    public IReadOnlyList<ExpectedItem> Expected { get; init; } = [];
     /// <summary>The person's planned transfers with their runs (14.17); their open moves are among <see cref="Moves"/>.</summary>
     public TransferOutlook Transfers { get; init; } = TransferOutlook.Empty;
 }
@@ -257,7 +259,7 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
             foreach (var m in behaviour.Missing) if (!assumptions.Any(a => a.Code == "behaviour_rate" && a.Ref == m)) assumptions.Add(new("behaviour_rate", m));
         }
 
-        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Shares = shares, Transfers = outlook };
+        return new(currency, today, to, starts, moves, new RateBook(fx.Items), assumptions, all, contracts?.Contracts() ?? [], q.Accounts is not { } named || named.All(id => all.Any(a => a.Id == id)), behaviour) { Shares = shares, Transfers = outlook, Expected = rows.Contracts };
     }
 
     /// <summary>

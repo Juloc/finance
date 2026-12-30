@@ -37,7 +37,7 @@
 
 /* The page of one account and of one bank: the large card with its keys, and the parts beside it. Every part has its title above its box at one height, so boxes beside each other (and the card) start on one line. */
 .ak-place { --title: 36px; display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.ak-side, .ak-col, .ak-part { display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+.ak-side, .ak-col, .ak-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-content: start; min-width: 0; }
 .ak-col { gap: var(--s4); }
 .ak-part { gap: 0; }
 .ak-part > .card + .card, .ak-part > .card + .btn { margin-top: var(--s3); }
@@ -86,15 +86,6 @@
 .ak-place .ak-choice .capsule { width: 100%; margin: 0; padding-inline-end: 3px; --fade-r: 0px; }
 .ak-place .ak-choice .capsule .capsule-item { height: 40px; font-size: 15px; }
 @media (max-width: 899px) { .ak-place .ak-choice .capsule .capsule-item { flex: 1; height: 44px; font-size: 14px; } }
-/* the latest bookings: rows of 61 */
-.ak-place :is(.part-noted, .part-booked) .list > li > .row { min-height: 61px; }
-.ak-place :is(.part-noted, .part-booked) .row .rn { font-size: 15px; line-height: 22px; }
-.ak-place :is(.part-noted, .part-booked) .row .rm { font-size: 13px; line-height: 19px; }
-.ak-place :is(.part-noted, .part-booked) > .ak-title { padding-inline-start: 12px; font-size: 13px; font-weight: 700; }
-@media (max-width: 1699px) {
-  .ak-place:not(.ak-bank) .part-noted > .ak-title { min-height: 27px; padding-block: 0 8px; }
-  .ak-place:not(.ak-bank) .part-booked > .ak-title { min-height: 31px; padding-block: 4px 8px; }
-}
 /* on a computer the way back stands above the card, which says the name: the frame's own head would say it twice (it stays for a screen reader) */
 .ak-back { display: none; }
 @media (min-width: 900px) {
@@ -102,8 +93,6 @@
   .shell:not(.topbar):has(.ak-place) .shell-head { display: none; }
   .ak-place .ak-choice .capsule { width: max-content; min-width: 0; } .ak-place .ak-choice .capsule .capsule-item { padding-inline: 26px; min-width: 132px; }
 }
-/* what is noted lies flat and quiet, as in the list of Buchungen */
-.ak-place .part-noted > .card { background: color-mix(in oklab, var(--surface-2) 70%, var(--bg)); box-shadow: none; }
 @media (min-width: 1200px) {
   .ak-place { grid-template-columns: clamp(320px, 28%, 520px) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--s5); }
   .ak-side { grid-row: 1 / span 2; }
@@ -122,5 +111,5 @@
   .ak-place.has-rates > .part-bookings { grid-area: 1 / 3 / span 3; }
   .ak-place.has-rates > .part-details { grid-area: 3 / 1; }
 }
-/* the purpose of a booking does not stand in the line of a phone */
+/* the purpose of a booking does not stand in the line of a phone (the rows of one fetch) */
 @media (max-width: 599px) { .ak-purpose { display: none; } }

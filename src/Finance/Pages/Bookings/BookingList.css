@@ -1,6 +1,4 @@
 /* Buchungen and the list of one account, as the accepted draft draws it: the day's date and balance above its card, rows with a squared category mark, the days to come flat and grey. Tokens only. */
-/* the dates scroll with their cards, as in the draft: a stuck one would sit behind the sticky search */
-.day-list.day-cards .day-head { position: static; min-height: 0; padding: 0 var(--s3) var(--s2); }
 .day-list.day-cards .day-days { gap: var(--s4); }
 .day-list.day-cards .day-rows { padding: 0; }
 .day-list.day-cards .day-row { gap: var(--s3); min-height: 61px; padding: var(--s2) var(--s4); }
@@ -29,17 +27,12 @@
   .day-list.day-cards.day-dense .day-sub { flex: 1.2 1 0; }
   .day-list.day-cards.day-dense .day-col.dc-w { width: 150px; }
   .day-list.day-cards.day-dense .day-amount { width: 110px; }
-  .day-list.day-cards.day-dense .day-head { min-height: 0; padding: 0 var(--s3) var(--s2); }
 }
 /* on a very wide page the purpose stands beside the name, and purpose, category and account share the room evenly: no hole in the middle */
 @media (min-width: 1900px) {
   .day-list.day-cards.day-dense .day-title { flex: 0 0 340px; }
   .day-list.day-cards.day-dense .day-sub { flex: 1 1 0; }
   .day-list.day-cards.day-dense .day-col.dc-w { flex: .8 1 0; width: auto; }
-}
-/* the page opens scrolled to today, so on a phone the search stays under the bar while the days pass */
-@media (max-width: 899px) {
-  .page.search-stays .list-bar { position: sticky; top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); z-index: 15; margin-bottom: 0; padding-block: var(--s2); background: var(--bg); }
 }
 /* the filter key stands beside the search, on a phone as a round key without its word */
 .page.search-stays .list-bar .list-bar-row > .btn.fin-filter-key { display: inline-flex; border-radius: var(--r-full); }
