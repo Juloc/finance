@@ -18,13 +18,6 @@ internal static class PlannedWords
     public static string When(in Html h, PlannedView p) => p.Day is { } day ? ContractWords.Long(h, day) : p.Month is { } month ? BudgetPieces.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture) : "";
 
     public static string Sum(in Html h, PlannedView p) => (p.Direction == "income" ? "+" : "−") + PlanText.Money(h, PlanText.Num(p.Amount), p.Currency);
-
-    /// <summary>"+300,00 €", with "ungefähr" in front when the amount is not known to the cent.</summary>
-    public static string Amount(in Html h, PlannedView p)
-    {
-        var amount = Sum(h, p);
-        return p.About ? h.Plain("planned.about_amount").Replace("{amount}", amount, StringComparison.Ordinal) : amount;
-    }
 }
 
 /// <summary>

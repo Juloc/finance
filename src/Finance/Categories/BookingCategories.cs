@@ -17,16 +17,9 @@ public sealed record BulkOutcome(int Changed, int Unchanged, int NotFound);
 /// This is the only way past the gate: the category becomes <c>manual</c>, which nothing automatic changes afterwards. Each statement names the owner (DATA-03)
 /// and runs under the lock of the booking's account, like every writer of that account's bookings.
 /// </summary>
-public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, RuleStore rules, TimeProvider time)
+public sealed class BookingCategories(Assigner assigner, RuleStore rules, TimeProvider time)
 {
     public const int MaxBulk = 500;
-
-    /// <summary>Sets the category of one booking as the person's (null: no category). With <paramref name="learn"/> it also teaches a rule and applies it to the bookings that are not protected.</summary>
-    public async Task<Result<SetOutcome>> SetAsync(Guid userId, Guid bookingId, Guid? categoryId, bool learn, CancellationToken ct = default)
-    {
-        try { return await db.InTransactionAsync(async (conn, tx) => await SetInAsync(conn, tx, userId, bookingId, categoryId, learn, null, ct), ct); }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
-    }
 
     /// <summary>
     /// The body of <see cref="SetAsync"/> inside the caller's transaction: a person who may categorise on a shared account calls it with the owner's id and without <paramref name="learn"/> (a learned rule
@@ -49,8 +42,4 @@ public sealed class BookingCategories(NpgsqlDataSource db, Assigner assigner, Ru
         var scope = merchant is { } m ? new AssignScope(MerchantId: m, Income: amount > 0) : new AssignScope(CounterpartyNorm: norm, Income: amount > 0);
         return new SetOutcome(true, (await assigner.ReassignAsync(db, userId, context, scope, false, 0, ct)).Changes);
     }
-
-    /// <summary>The same on a connection and transaction a store opened itself.</summary>
-    public Task<Result<SetOutcome>> SetInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid bookingId, Guid? categoryId, bool learn, DateTimeOffset? expected, CancellationToken ct, bool activeOnly = false) =>
-        SetInAsync(new Finance.Logic.ConnDb(conn, tx), userId, bookingId, categoryId, learn, expected, ct, activeOnly);
 }

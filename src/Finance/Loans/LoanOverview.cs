@@ -76,15 +76,6 @@ public sealed class LoanOverview
         PayoffOn = ahead.Count > 0 ? ahead[^1].Row.Day : null;
     }
 
-    /// <summary>The chart's points, in day order and at most <paramref name="max"/>: every stated figure and the last day are kept, the plan days between are thinned evenly.</summary>
-    public IReadOnlyList<LoanPoint> ChartPoints(int max = 240)
-    {
-        var sorted = Points.OrderBy(p => p.Day).ThenByDescending(p => p.Stated).ToList();
-        if (sorted.Count <= max) return sorted;
-        var k = (int)Math.Ceiling((double)sorted.Count / max);
-        return [.. sorted.Where((p, i) => p.Stated || i % k == 0 || i == sorted.Count - 1)];
-    }
-
     /// <summary>A special repayment of <paramref name="extra"/> on <paramref name="day"/> (not before the newest figure): the new end and the interest saved against the plan as it runs now. With <paramref name="every"/> it is paid with every payment after that day. Null without a plan or when the plan does not run.</summary>
     public ExtraEffect? WithExtra(decimal extra, DateOnly day, bool every = false)
     {

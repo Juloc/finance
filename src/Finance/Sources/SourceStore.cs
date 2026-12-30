@@ -71,8 +71,4 @@ public sealed class SourceStore(NpgsqlDataSource db, SecretBox box, ContentMac m
             r => (Id: r.GetGuid(0), Kind: r.GetString(1), At: r.GetFieldValue<DateTimeOffset>(2), Body: r.GetFieldValue<byte[]>(3)), ct, userId, bankAccountId, kinds);
         return [.. rows.Select(r => (r.Id, r.Kind, r.At, Body: box.Open("source_dumps", "body", r.Id, r.Body))).Where(r => r.Body is not null).Select(r => new KeptAnswer(r.Id, r.Kind, r.At, r.Body!))];
     }
-
-    /// <summary>How many answers are kept for a bank account (what the page says before a replay).</summary>
-    public async Task<int> CountAnswersAsync(Guid userId, Guid bankAccountId, CancellationToken ct) =>
-        (int)await db.ScalarAsync<long>("select count(*) from source_dumps where user_id = $1 and bank_account_id = $2", ct, userId, bankAccountId);
 }

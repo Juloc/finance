@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>
-/// What the JSON addresses of the bank connections were in 0.x (M3), as the services the pages of 1.0 call (docs/MOVE-1.0.md, decision 11), the same way <see cref="ServiceRoutes"/> answers the addresses of Konten and Buchungen. The guard of a service is
+/// What the JSON addresses of the bank connections were in 0.x (M3), as the services the pages of 1.0 call, the same way <see cref="ServiceRoutes"/> answers the addresses of Konten and Buchungen. The guard of a service is
 /// the framework's; the rules under it are those the endpoints had. Two things changed with the move and are kept honest here: a read the person asks for runs beside the request (the test waits for it and answers with its outcome, as the old
 /// endpoint did), and a step that needs a proof asks for a confirmed session (AUTH-15, declared on the service): the password a body still sends confirms the session first, through the base's own service (see <see cref="Confirmed"/>).
 /// </summary>

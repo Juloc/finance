@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>
-/// What the JSON addresses of Konten and Buchungen were in 0.x, as the services the pages of 1.0 call (docs/MOVE-1.0.md, decision 11): a test host calls the same service as a person with the same session, and the answer has the shape the
+/// What the JSON addresses of Konten and Buchungen were in 0.x, as the services the pages of 1.0 call: a test host calls the same service as a person with the same session, and the answer has the shape the
 /// test was written against. Nothing is weaker than before: the guard of a service (the session, the permission, the check of the input) is the one of the framework, and the rules under it are the ones the endpoints had.
 /// Null when the address is none of these.
 /// </summary>
@@ -28,7 +28,7 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>
-    /// The addresses of 0.x that these services took over (the 25 of M1 in docs/MOVE-1.0-REPORT.md), in the form <c>IsolationTests</c> lists every address in: <see cref="Try"/> answers each of them, and
+    /// The addresses of 0.x that these services took over (the 25 of the first step of the move), in the form <c>IsolationTests</c> lists every address in: <see cref="Try"/> answers each of them, and
     /// <c>Every_endpoint_of_the_app_is_covered</c> holds this list and the routes still mapped to the one list of what the tests probe.
     /// </summary>
     private static readonly string[] Moved1 =

@@ -439,14 +439,15 @@ public class ReviewE5Tests(FinanceApp app) : IClassFixture<FinanceApp>
     private async Task<bool> WaitsForAsync(Func<NpgsqlConnection, NpgsqlTransaction, Task> take, Func<Task> work)
     {
         var (taken, release) = (new TaskCompletionSource(), new TaskCompletionSource());
-        var holder = app.Db.InTransactionAsync(async (conn, tx) => { await take(conn, tx); taken.SetResult(); await release.Task; }, None);
+        var pid = 0;
+        var holder = app.Db.InTransactionAsync(async (conn, tx) => { await take(conn, tx); pid = conn.ProcessID; taken.SetResult(); await release.Task; }, None);
         await taken.Task;
         var running = work();
-        var finishedEarly = await Task.WhenAny(running, Task.Delay(700)) == running;
+        var waited = await LockWait.BlockedByAsync(app.Db, pid, running);
         release.SetResult();
         await holder;
         await running;
-        return !finishedEarly;
+        return waited;
     }
 
     [Fact]

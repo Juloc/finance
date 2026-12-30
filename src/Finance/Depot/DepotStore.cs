@@ -47,9 +47,6 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         return Page<Trade>.From(rows, page.Limit, t => $"{t.Day:yyyyMMdd}_{t.Id}");
     }
 
-    public async Task<Trade?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
-        await db.FirstAsync($"select {Columns} from depot_trades where user_id = $1 and id = $2", Read, ct, userId, id);
-
     /// <summary>The snapshots of one depot, or with no account of all of them (two trips either way).</summary>
     public async Task<List<Snapshot>> SnapshotsAsync(Guid userId, Guid? accountId, CancellationToken ct = default)
     {
@@ -132,20 +129,6 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         return await CheckAsync(w, userId, accountId, ct);
     }
 
-    public async Task<Result<Trade>> UpdateAsync(Guid userId, Guid id, TradeFields f, CancellationToken ct = default)
-    {
-        try
-        {
-            await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                var r = await UpdateAsync(new ConnDb(conn, tx), userId, id, f, ct);
-                return r.Ok ? r : throw new Refused(r.Error!);
-            }, ct);
-            return (await FindAsync(userId, id, ct))!;
-        }
-        catch (Refused e) { return e.Error; }
-    }
-
     /// <summary>Takes a trade out in the caller's transaction; taking out a buy can leave a later sale without its pieces, which is refused.</summary>
     public async Task<Result> DeleteAsync(IWriteDb w, Guid userId, Guid id, CancellationToken ct = default)
     {
@@ -158,19 +141,6 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         if (!checkd.Ok) return checkd;
         await audit.AddAsync(w, userId, "depot.trade_deleted", id, null, ct);
         return Result.Success;
-    }
-
-    public async Task<Result> DeleteAsync(Guid userId, Guid id, CancellationToken ct = default)
-    {
-        try
-        {
-            return await db.InTransactionAsync<Result>(async (conn, tx) =>
-            {
-                var r = await DeleteAsync(new ConnDb(conn, tx), userId, id, ct);
-                return r.Ok ? r : throw new Refused(r.Error!);
-            }, ct);
-        }
-        catch (Refused e) { return e.Error; }
     }
 
     private static readonly Error OversellError = Error.Conflict("depot.oversell", "That trade would take a position below zero.");
@@ -190,9 +160,6 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
 
     public async Task<HashSet<Guid>> DismissedAsync(Guid userId, CancellationToken ct = default) =>
         [.. await db.QueryAsync("select booking_id from depot_booking_dismissals where user_id = $1", r => r.GetGuid(0), ct, userId)];
-
-    public Task DismissAsync(Guid userId, IReadOnlyList<Guid> bookingIds, CancellationToken ct = default) =>
-        db.ExecAsync("insert into depot_booking_dismissals (user_id, booking_id, at) select $1, id, $3 from bookings where user_id = $1 and id = any($2) on conflict do nothing", ct, userId, bookingIds.ToArray(), time.GetUtcNow());
 
     /// <summary>"Kein Wertpapierkauf": the bookings of the person (never another's) are not proposed again, in the caller's transaction.</summary>
     public ValueTask<int> DismissAsync(IWriteDb w, Guid userId, IReadOnlyList<Guid> bookingIds, CancellationToken ct = default) =>

@@ -14,7 +14,7 @@ public sealed record JobEnd(string Outcome, object? Result = null, Error? Failur
 }
 
 /// <summary>
-/// The long jobs of the person (docs/MOVE-1.0.md, decision 6): an import's dry run and apply, a rollback, an export, a restore. A form post makes the job and answers at once with a redirect to the step's page that carries its id; the job runs
+/// The long jobs of the person: an import's dry run and apply, a rollback, an export, a restore. A form post makes the job and answers at once with a redirect to the step's page that carries its id; the job runs
 /// beside the request, and the page shows its progress as a live part (<see cref="Base.Ui.LiveRegion"/>: this registry tells the person's stream when a step moves) that can be taken up again by the id after a reload or a lost connection. What is
 /// kept is memory only and per person: the step, the numbers, how it ended and what it made (a plan's counts, the path of an export's ZIP); an ended job is dropped after ten minutes (and its file with it), a running one after two hours.
 /// Another person's id is "not found", as one that does not exist (DATA-03). The jobs of the 0.x endpoints that have not moved yet use <see cref="Begin"/>: the request itself is the work and reports into it.

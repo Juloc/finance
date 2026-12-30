@@ -41,4 +41,11 @@ public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time, PersonDa
     /// <summary>The people who have anything that could count: the runner captures each in a transaction of its own.</summary>
     public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) =>
         db.QueryAsync("select user_id from (select user_id from accounts union select user_id from assets union select user_id from loans) p where not access_halted(user_id)", r => r.GetGuid(0), ct);
+
+    /// <summary>Two accounts that are one (16.16): what was measured of the one that goes is the other's; a day both have is the other's alone. No day is written, only the account.</summary>
+    public static async Task JoinAccountAsync(Base.Data.SqlTx tx, Guid userId, Guid from, Guid to, CancellationToken ct)
+    {
+        await tx.ExecAsync("delete from net_worth_parts p where p.user_id = $1 and p.account_id = $2 and exists (select 1 from net_worth_parts o where o.user_id = $1 and o.account_id = $3 and o.day = p.day and o.currency = p.currency)", ct, userId, from, to);
+        await tx.ExecAsync("update net_worth_parts set account_id = $3 where user_id = $1 and account_id = $2", ct, userId, from, to);
+    }
 }

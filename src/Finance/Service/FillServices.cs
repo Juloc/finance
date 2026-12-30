@@ -4,18 +4,8 @@ using Finance.Categories;
 
 namespace Finance.Services;
 
-/// <summary>The notice of the one open fill, or none (<see cref="Notice"/> null).</summary>
-public sealed record FillNoticeView(FillNotice? Notice);
-
 /// <summary>A fill by its id (the id of <see cref="FillNotice.RunId"/>).</summary>
 public sealed record FillRef(Guid? Id);
-
-/// <summary>What the notice on Start and Buchungen says: how many bookings the last fill categorised, while the person has not hidden or taken it back.</summary>
-[NoTool("feeds the notice of Start and Buchungen; the person's own view of what the app did for them")]
-public sealed class ReadFillNotice(CategoryFillStore store) : StoreRead<None, FillNoticeView>
-{
-    protected override async ValueTask<Result<FillNoticeView>> Run(Call<None> c) => new FillNoticeView(await store.NoticeAsync(c.UserId, c.Ct));
-}
 
 /// <summary>"Ansehen": the bookings of a fill with what it gave them, newest first (at most 500).</summary>
 [NoTool("feeds the list behind the notice of Start and Buchungen")]

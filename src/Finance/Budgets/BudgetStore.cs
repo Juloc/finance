@@ -431,13 +431,6 @@ public sealed partial class BudgetStore(DataSources sources, AppAuditStore audit
         return Statuses(await SnapshotAsync(sql, userId, day, day, ct));
     }
 
-    /// <summary>The snapshot for a part that has not moved yet (the start page): on a scope of its own.</summary>
-    public async Task<Snapshot> SnapshotAsync(Guid userId, DateOnly today, DateOnly through, CancellationToken ct = default)
-    {
-        await using var sql = new SqlScope(sources.Read);
-        return await SnapshotAsync(sql, userId, today, through, ct);
-    }
-
     /// <summary>One budget with the spends of its last six periods for the small line. Two trips.</summary>
     public async Task<BudgetRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly? at, CancellationToken ct = default) => (await DetailAsync(sql, userId, id, at, false, ct))?.Row;
 
