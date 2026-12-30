@@ -7,6 +7,15 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 - A payment that comes from a file and from the bank is one booking, whichever came first; the bank takes over the file's booking with your category, note and split
 - A later file books a pending payment of an earlier one, and says which pending ones fall away
 - An account made from a file can be chosen when you connect its bank
+- The head of each day with its balance stays on top while the day passes, directly under the search and its filter chips
+- The page of an account opens at its card; days to come after the next 7 are folded into one row there and on a bank's page
+- "Ohne Konto", "Später" and whether the account is enough are rows like the others, not loose or underlined lines
+- The line until the salary always names the next salary, says what is missing after it, and that a salary is overdue
+- Fixed: the list of an account's page was wider than the screen and cut its amounts; one chosen account's chip says its name
+- The page of an account and of a bank show the same list as Buchungen: to come, noted and booked, with the balance per day
+- What is to come belongs to an account: with accounts filtered you see theirs (of a budget their share); what names no account is counted in one line above
+- An account says whether it is enough until the next salary, on its page and on Buchungen while it is the one filtered
+- Fixed: a list filtered to some accounts showed no or a wrong balance at the day heads; a long account name in a line of a booking is cut with dots
 - A planned transfer can leave on the account what its contracts take until the next salary, plus an amount you want to keep there; only the rest is shared out, and the preview lists the payments. New plans have it on, existing ones stay as they are. The export is version 12
 - The bank's small sign stands before the account's name wherever it is named beside other facts, also in bookings on a phone, contracts, budgets and the loan; a bank without a picture shows its short name ("DKB") in its colour
 - The small bank sign in a line under a title or beside a value (contract page, bank and account pages, a booking or planned payment) is no longer drawn large

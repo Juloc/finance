@@ -5,6 +5,7 @@ using Finance.Accounts;
 using Finance.Balances;
 using Finance.Banks;
 using Finance.Bookings;
+using Finance.Forecast;
 using Finance.Services;
 
 namespace Finance.Pages;
@@ -14,11 +15,14 @@ namespace Finance.Pages;
 /// says which one is shown (<c>?part=</c>, so it works without script and has an address). The list of all its bookings stays at <c>/accounts/{id}</c>, where every link to an account already leads.
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
-[Budget(Trips = 14)]    // a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+[Budget(Trips = 14, Kb = 110, Ms = 200)]    // the list of Buchungen as on its own page, and the line until the salary; a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
+public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings bookings, ReadAccountReach reach, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
+    private BookingsQuery _query = new();
+    private BookingsView? _list;
+    private AccountReach? _reach;
     private string _part = "bookings";
     private bool _write;
     private DateOnly _today;
@@ -36,6 +40,12 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
         _view = result.Value;
         if (_view.Card is null && _part == "rates") _part = "bookings";
         if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _view = _view with { Account = DepotValues.On(Account, d.Value) };
+        if (Account.Kind == "depot") return;
+        _query = new BookingsQuery(Account.Id, After: c.Query("after"), Before: c.Query("before"));
+        var list = await c.Run(bookings, _query);
+        if (!list.Ok) { c.Fail(list.Error!); return; }
+        _list = list.Value;
+        if (await c.Run(reach, new ById(Account.Id)) is { Ok: true } r) _reach = r.Value.Reach;
     }
 
     /// <summary>The switch "Zählt in der Summe mit" (the same field as the check mark of its card on Konten).</summary>
@@ -81,6 +91,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part); if (p._view.Card is not null) h.Class("has-rates"u8);
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
+            if (p._reach is { } enough) new ReachLine(p.Account.Id, enough).Write(ref h);
             if (p._write) p.Keys(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-choice"u8);
@@ -88,7 +99,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
             if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) }) { Variant = ListVariant.Tray }).Write(ref h);
-            else new PlaceBookings(p._view.Bookings, "/accounts/" + p.Account.Id.ToString() + "#today", false).Write(ref h);
+            else p.Bookings(ref h);
             h.Close(Tag.Div);
             if (p._view.Card is { } card) new PlacePart("cards.plans", null, new CardRates(card, p._today)) { Name = "rates" }.Write(ref h);
             p.Details().Write(ref h);
@@ -96,6 +107,17 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
             if (p._write) p.End(ref h);
             h.Close(Tag.Div);
         }
+    }
+
+    /// <summary>The list of Buchungen of this account: what is to come, noted and booked, with its balance at the head of each day. Searching and choosing are on the list's own page.</summary>
+    private void Bookings(ref Html h)
+    {
+        var all = new LinkButton("/accounts/" + Account.Id.ToString() + "#today", "place.search_all", ButtonKind.Quiet) { IconName = Ic.Search };
+        new PlacePart("place.part.bookings", all, new Piece((ref Html w) =>
+        {
+            BookingTimeline.Slim(ref w, _list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))));
+        })) { Name = "bookings" }.Write(ref h);
+        h.Use(BookingRows.Css);
     }
 
     /// <summary>The card of the account: what is available (a card's debt, a depot's value) large, the balance and what is noted under it, when the bank was read, the last digits.</summary>
