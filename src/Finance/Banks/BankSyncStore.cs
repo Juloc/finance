@@ -117,7 +117,7 @@ public sealed class BankSyncStore(NpgsqlDataSource db, SecretBox box, AppAuditSt
             """
             select c.user_id, c.id, not exists (select 1 from bank_sync_runs r where r.user_id = c.user_id and r.connection_id = c.id)
             from bank_connections c
-            where c.state in ('active', 'failing') and c.next_run_at <= $1 and (c.rest_until is null or c.rest_until <= $1)
+            where c.state in ('active', 'failing') and not access_halted(c.user_id) and c.next_run_at <= $1 and (c.rest_until is null or c.rest_until <= $1)
               and (c.provider = 'fints' or exists (select 1 from bank_profiles p where p.user_id = c.user_id))
               and coalesce((select s.value from user_settings s where s.user_id = c.user_id and s.key = 'bank.auto_sync'), 'true'::jsonb) = 'true'::jsonb
             order by c.next_run_at, c.id limit $2

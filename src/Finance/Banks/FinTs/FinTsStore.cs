@@ -127,7 +127,7 @@ public sealed class FinTsStore(NpgsqlDataSource db, SecretBox box, ContentMac ma
     /// </summary>
     public async Task<List<UnreadReport>> NextUnreadReportsAsync(int limit, CancellationToken ct)
     {
-        var rows = await db.QueryAsync("select user_id, id, account_id, captured_at, body from bank_raw_reports where read_at is null order by captured_at, id limit $1",
+        var rows = await db.QueryAsync("select user_id, id, account_id, captured_at, body from bank_raw_reports where read_at is null and not access_halted(user_id) order by captured_at, id limit $1",
             r => (UserId: r.GetGuid(0), Id: r.GetGuid(1), AccountId: r.GetGuid(2), At: r.Time(3), Body: r.GetFieldValue<byte[]>(4)), ct, limit);
         return [.. rows.Select(r => new UnreadReport(r.UserId, r.Id, r.AccountId, r.At, box.Open("bank_raw_reports", "body", r.Id, r.Body)))];
     }

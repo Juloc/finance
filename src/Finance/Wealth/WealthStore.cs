@@ -40,5 +40,5 @@ public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time, PersonDa
 
     /// <summary>The people who have anything that could count: the runner captures each in a transaction of its own.</summary>
     public Task<List<Guid>> PeopleAsync(CancellationToken ct = default) =>
-        db.QueryAsync("select user_id from accounts union select user_id from assets union select user_id from loans", r => r.GetGuid(0), ct);
+        db.QueryAsync("select user_id from (select user_id from accounts union select user_id from assets union select user_id from loans) p where not access_halted(user_id)", r => r.GetGuid(0), ct);
 }

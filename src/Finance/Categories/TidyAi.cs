@@ -125,7 +125,7 @@ public sealed class TidyAi(NpgsqlDataSource db, AskTidyAi ask, TimeProvider time
     }
 
     /// <summary>The people who want the look once a week.</summary>
-    public Task<List<Guid>> WeeklyPeopleAsync(CancellationToken ct) => db.QueryAsync("select s.user_id from user_settings s where s.key = $1 and s.value = 'true'::jsonb order by s.user_id", r => r.GetGuid(0), ct, Finance.Services.TidyAiWeekly.Key);
+    public Task<List<Guid>> WeeklyPeopleAsync(CancellationToken ct) => db.QueryAsync("select s.user_id from user_settings s where s.key = $1 and s.value = 'true'::jsonb and not access_halted(s.user_id) order by s.user_id", r => r.GetGuid(0), ct, Finance.Services.TidyAiWeekly.Key);
 
     private async Task<IReadOnlyList<TidyTarget>> TargetsAsync(Guid userId, CancellationToken ct) => await db.QueryAsync(
         """

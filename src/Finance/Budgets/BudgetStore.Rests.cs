@@ -23,7 +23,7 @@ public sealed partial class BudgetStore
     }
 
     /// <summary>The people with a budget whose rest goes to a goal.</summary>
-    public Task<List<Guid>> RestPeopleAsync(CancellationToken ct) => sources.Read.QueryAsync("select distinct user_id from budgets where rest_goal_id is not null and is_active order by user_id", r => r.GetGuid(0), ct);
+    public Task<List<Guid>> RestPeopleAsync(CancellationToken ct) => sources.Read.QueryAsync("select distinct user_id from budgets where rest_goal_id is not null and is_active and not access_halted(user_id) order by user_id", r => r.GetGuid(0), ct);
 
     /// <summary>
     /// What was left of the closed periods of a person's budgets goes to the goals that were chosen (ARCHITECTURE 14.2): once for each period, from the period of the day the goal was chosen on, with a step in the course of the goal.

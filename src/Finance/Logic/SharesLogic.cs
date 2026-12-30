@@ -48,7 +48,7 @@ public static class SharesLogic
         if (await CountAsync(db, "select count(*) from account_shares where account_id = $1", ct, accountId) >= maxPeople) return Error.Conflict("share.too_many", "The account is shared with as many people as it can be.");
         if (await CountAsync(db, "select count(*) from account_shares s join accounts a on a.id = s.account_id where a.user_id = $1 and s.state = 'invited'", ct, owner) >= maxOpen)
             return Error.Conflict("share.too_many_invites", "Too many invitations are open.");
-        var found = await db.QueryAsync("select id, name from users where lower(name) = lower($1) and id <> $2 and state = 'active' and (totp_confirmed or hub_sub is not null)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), ct, name.Trim(), owner);
+        var found = await db.QueryAsync("select id, name from users where lower(name) = lower($1) and id <> $2 and state = 'active' and hub_ended_at is null and (totp_confirmed or hub_sub is not null)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), ct, name.Trim(), owner);
         if (found.Count == 0) return PersonUnknown;
         var (person, personName) = found[0];
         if (await CountAsync(db, "select count(*) from account_shares where account_id = $1 and person_id = $2", ct, accountId, person) > 0) return Error.Conflict("share.exists", "The account is shared with this person already.");
