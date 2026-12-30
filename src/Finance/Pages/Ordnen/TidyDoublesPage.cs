@@ -63,11 +63,14 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerSamePayment answ
         page.Title("tidyup.title").Layout("stack");
         page.Add(TidyShell.Head(Address));
         var (pairs, accounts, clear) = (_found.Single, _found.Accounts, _found.Clear);
-        foreach (var a in accounts) page.Add(Accounts(a, _write, pictures));
-        foreach (var card in clear) page.Add(Clear(card, _write, pictures));
+        // what a window over the page changes is one part: after a merge it is put in place anew, the page is not loaded again and never stands empty (decision 1053 of base)
+        var parts = new List<IComponent>();
+        foreach (var a in accounts) parts.Add(Accounts(a, _write, pictures));
+        foreach (var card in clear) parts.Add(Clear(card, _write, pictures));
         var items = pairs.Select(d => Item(d, pictures)).ToList();
-        if (items.Count == 0 && accounts.Count + clear.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
-        else if (items.Count > 0) page.Add(new TidyList("tidy-doubles", TidyShell.Waiting(pairs.Count, TidyPage.Said("tidyup.head_doubles", pairs.Count)), items, _write));
+        if (items.Count == 0 && accounts.Count + clear.Count == 0) parts.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
+        else if (items.Count > 0) parts.Add(new TidyList("tidy-doubles", TidyShell.Waiting(pairs.Count, TidyPage.Said("tidyup.head_doubles", pairs.Count)), items, _write));
+        page.Add(new SwapPart("doubles", new El(Tag.Div, [.. parts]).Class("stack")) { AfterDialog = true });
         if (_write) page.Add(TidyShell.Bar(null, null));
     }
 

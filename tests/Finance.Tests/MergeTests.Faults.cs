@@ -286,8 +286,11 @@ public partial class MergeTests
         Assert.Equal(1, (await PairsAsync(p, account)).Count);
         var html = await HtmlAsync(p, "/tidy/double/pairs/" + account);
         Assert.Matches($@"{file.Day}\. [^ ,<]+ Datei, {bank.Day}\. [^ ,<]+ Bank", html);
-        // months are the base's fold rows, the pairs its rows with a tick
-        Assert.Contains("class=\"fr\"", html);
+        // a month is named large with how many under it, the pairs are the base's rows with a tick
+        Assert.Matches("<details[^>]*>", html);
+        Assert.Contains("1 Zahlung<", html);
+        // a merge in a window over Aufräumen puts its content anew, the page is not loaded again
+        Assert.Contains("data-swap=\"doubles\"", await HtmlAsync(p, "/tidy/double"));
         Assert.Contains("class=\"check pick\"", html);
     }
 

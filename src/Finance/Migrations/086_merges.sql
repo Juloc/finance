@@ -79,7 +79,7 @@ end $$;
 
 -- the columns that only make sense together: they go back together or not at all
 create function merge_group(p_column text) returns text[] language sql immutable as $$
-  select coalesce((select g from (values (array['transfer_id', 'is_transfer', 'transfer_source']), (array['category_id', 'category_source']), (array['contract_id', 'contract_source']),
+  select coalesce((select g from (values (array['transfer_id', 'is_transfer', 'transfer_source']), (array['category_id', 'category_source', 'category_by_guest']), (array['state', 'accepted_at']), (array['contract_id', 'contract_source']),
     (array['merchant_id', 'merchant_source']), (array['keep_iban', 'iban_sealed']), (array['iban_token', 'iban_last4'])) v (g) where p_column = any (g)), array[p_column])
 $$;
 

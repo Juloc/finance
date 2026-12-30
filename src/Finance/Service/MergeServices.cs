@@ -146,9 +146,9 @@ internal static class MergeReads
         decimal? Of(IEnumerable<Balance> of) => CurrentBalance.Choose(of, two.File.Currency).Headline?.Amount;
         var (a, b) = (Of(balances.Where(x => x.AccountId == ask.File)), Of(balances.Where(x => x.AccountId == ask.Bank)));
         decimal? now = a is null && b is null ? null : (file.Worth ? a ?? 0 : 0) + (bank.Worth ? b ?? 0 : 0);
-        // the balances of the one account: the bank's, and the file's from before the bank's first
+        // the balances of the one account: the bank's, the file's from before the bank's first, and what a person typed
         var first = balances.Where(x => x.AccountId == ask.Bank).Select(x => (DateOnly?)x.AsOf).Min();
-        decimal? after = a is null && b is null ? null : file.Worth ? Of(balances.Where(x => x.AccountId == ask.Bank || first is null || x.AsOf < first)) : 0;
+        decimal? after = a is null && b is null ? null : file.Worth ? Of(balances.Where(x => x.AccountId == ask.Bank || first is null || x.AsOf < first || x.Source == "manual")) : 0;
         var (spending, then) = await SpendingAsync(db, userId, joined, (ask.File, ask.Bank, file.Spending), ct);
         var (spentNow, spentAfter) = (spending.GetValueOrDefault(two.File.Currency), then.GetValueOrDefault(two.File.Currency));
         var with = await db.QueryAsync("select s.account_id, s.person_id, s.mode from account_shares s join accounts x on x.id = s.account_id where x.user_id = $1 and x.id = any($2) order by 1, 2",

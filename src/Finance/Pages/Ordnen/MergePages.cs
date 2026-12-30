@@ -99,7 +99,8 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
             page.AddDialog(new DialogCard("merge.title", back, [.. content], [], [cancel, new Button("merge.do", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-yes" }], 'm'));
             return;
         }
-        var list = new List<IComponent> { MergeWords.Line("merge.list_intro"), Left, new FoldRows([.. _view.Lines.GroupBy(l => new DateOnly(l.Day.Year, l.Day.Month, 1)).Select(m => Month(m.Key, [.. m]))]) };
+        var list = new List<IComponent> { MergeWords.Line("merge.list_intro"), Left };
+        list.AddRange(_view.Lines.GroupBy(l => new DateOnly(l.Day.Year, l.Day.Month, 1)).Select(m => Month(m.Key, [.. m])));
         page.AddDialog(new DialogCard("merge.title", back, [new Form(here, [new HiddenField("do", "check"), .. list]) { Id = "merge-list", Layout = "stack" }], [],
             [cancel, new Button("common.next", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-list" }], 'l'));
     }
@@ -118,19 +119,19 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
     });
 
     /// <summary>
-    /// A month that can be folded away, a row per pair: its tick, the name, the day (both where they differ) and the amount. The rows are the base's (<c>check pick</c>); its <c>CheckList</c> would say its label in every month,
+    /// A month that can be folded away (its name large, how many under it), a row per pair: its tick, the name, the day (both where they differ) and the amount. The rows are the base's (<c>check pick</c>); its <c>CheckList</c> would say its label in every month,
     /// so the group is named here for a screen reader only.
     /// </summary>
     private static IComponent Month(DateOnly month, DoubleLine[] lines) => new Piece((ref Html h) =>
     {
-        var said = month.Year.ToString(CultureInfo.InvariantCulture) + " · " + h.Plain(lines.Length == 1 ? "merge.payments.one" : "merge.payments.other").Replace("{n}", lines.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        new FoldRow("analysis.month" + month.Month.ToString(CultureInfo.InvariantCulture), new Piece((ref Html r) =>
+        var count = h.Plain(lines.Length == 1 ? "merge.payments.one" : "merge.payments.other").Replace("{n}", lines.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        new FoldCard("merge.pairs", new Piece((ref Html r) =>
         {
             r.Use("c/CheckList.css");
             r.Open(Tag.Div); r.Class("check-rows"u8); r.Set(Attr.Role, "group"); r.AttrT(Attr.AriaLabel, "merge.pairs");
             foreach (var l in lines) Pair(ref r, l);
             r.Close(Tag.Div);
-        })) { Value = said, Icon = Ic.Calendar, Open = true }.Write(ref h);
+        })) { TitleText = BudgetPieces.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture), SubText = count, Open = true }.Write(ref h);
     });
 
     private static void Pair(ref Html h, DoubleLine l)
