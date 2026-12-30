@@ -24,6 +24,18 @@ document.addEventListener('change', e => {
     for (const part of texts(key))
       part.nodeValue = part.nodeValue.replace(/\d+/, n);
 });
+// A long list is posted as what was unticked, in one field: a form holds only so many values
+document.addEventListener('submit', e => {
+  const form = e.target;
+  const left = form instanceof HTMLFormElement && form.querySelector('input[data-left]');
+  if (!left) return;
+  const boxes = [...form.querySelectorAll('input[name=pair]')];
+  left.value = boxes.filter(b => !b.checked).map(b => b.value).join(',');
+  form.querySelector('input[data-joined]').value = '1';
+  // left out of this post only: the list stays as it is when the window comes back
+  for (const b of boxes) b.disabled = true;
+  setTimeout(() => boxes.forEach(b => { b.disabled = false; }));
+}, true);
 function texts(node) {
   const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), found = [];
   while (walk.nextNode()) found.push(walk.currentNode);

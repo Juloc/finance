@@ -24,7 +24,6 @@ internal static class MergeWords
 
     public static IComponent Line(string key, params (string Name, string Value)[] values) => new Piece((ref Html h) => { h.Open(Tag.P); h.T(key, values); h.Close(Tag.P); });
 
-    public static IComponent Count(string key, int n) => new Piece((ref Html h) => { h.Open(Tag.P); h.Plural(key, n); h.Close(Tag.P); });
 }
 
 /// <summary>
@@ -54,7 +53,8 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
         var all = await c.Run(read, new PairsAsk(account));
         if (!all.Ok) return PageResult.Fail(all.Error!);
         _view = all.Value;
-        if (form.Get("do") == "check")
+        // the script posts what was unticked in one field: a list of thousands stays within the form's limit; without it every tick is posted
+        if (form.Get("do") == "check" && form.Get("joined") != "1")
         {
             var ticked = form.GetAll("pair").ToHashSet(StringComparer.Ordinal);
             _leave = [.. _view.Lines.Select(l => l.File).Where(id => !ticked.Contains(id.ToString("N")))];
@@ -89,64 +89,53 @@ public sealed class DoublePairsPage(ReadDoublePairs read, MergeDoublePairs merge
         {
             var content = new List<IComponent>();
             if (_changed) content.Add(new Notice("warn", new Say("err.merge.changed")));
-            content.Add(MergeWords.Count("merge.confirm", _view.Count));
-            if (_view.TooMuch.Count > 0) content.Add(new Piece((ref Html h) => { h.Open(Tag.P); h.T("merge.less", "sum", MergeWords.Sums(h, _view.TooMuch)); h.Close(Tag.P); }));
-            if (_view.Lines.Count > _view.Count) content.Add(MergeWords.Count("merge.left", _view.Lines.Count - _view.Count));
+            var view = _view;
+            content.Add(new Facts(
+                ("merge.q_pairs", new Piece((ref Html h) => h.Number(view.Count))),
+                ("merge.q_less", new Piece((ref Html h) => h.Text(view.TooMuch.Count > 0 ? MergeWords.Sums(h, view.TooMuch) : PlanText.Money(h, 0m, view.Lines[0].Currency)))),
+                ("merge.q_left", new Piece((ref Html h) => h.Number(view.Lines.Count - view.Count)))));
             content.Add(MergeWords.Line("merge.keeps"));
             content.Add(new Form(here, new HiddenField("do", "merge"), new HiddenField("print", _view.Fingerprint), new HiddenField("leave", string.Join(',', _leave.Select(l => l.ToString("N"))))) { Id = "merge-yes" });
             page.AddDialog(new DialogCard("merge.title", back, [.. content], [], [cancel, new Button("merge.do", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-yes" }], 'm'));
             return;
         }
-        var list = new List<IComponent> { MergeWords.Line("merge.list_intro") };
-        foreach (var month in _view.Lines.GroupBy(l => new DateOnly(l.Day.Year, l.Day.Month, 1))) list.Add(Month(month.Key, [.. month]));
+        var list = new List<IComponent> { MergeWords.Line("merge.list_intro"), Left, new FoldRows([.. _view.Lines.GroupBy(l => new DateOnly(l.Day.Year, l.Day.Month, 1)).Select(m => Month(m.Key, [.. m]))]) };
         var count = _view.Lines.Count.ToString(CultureInfo.InvariantCulture);
         page.AddDialog(new DialogCard("merge.title", back, [new Form(here, [new HiddenField("do", "check"), .. list]) { Id = "merge-list", Layout = "stack" }], [],
             [cancel, new Button("merge.n_do", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-list", Words = [("n", count)] }], 'l'));
     }
 
-    private static IComponent Month(DateOnly month, DoubleLine[] lines)
+    /// <summary>Where the script writes what is unticked (TidyPage.js).</summary>
+    private static readonly IComponent Left = new Piece((ref Html h) =>
     {
-        var rows = new Piece((ref Html h) =>
+        h.Use(TidyShell.Js);
+        foreach (var name in new[] { "leave", "joined" })
         {
-            h.Use(TidyShell.Css); h.Use(TidyShell.Js);
-            h.Open(Tag.Div); h.Class("tu-list"u8);
-            h.Open(Tag.Ul);
-            foreach (var l in lines)
-            {
-                h.Open(Tag.Li);
-                h.Open(Tag.Label); h.Class("tu-who"u8);
-                h.Open(Tag.Input); h.Set(Attr.Type, "checkbox"); h.Set(Attr.NameOf, "pair"); h.Set(Attr.Value, l.File.ToString("N")); h.Flag(Attr.Data("picked")); h.Flag(Attr.Checked);
-                h.Open(Tag.Span); h.Class("tu-what"u8);
-                h.Open(Tag.B); h.Text(l.BankName.Length > 0 ? l.BankName : "–"); h.Close(Tag.B);
-                h.Open(Tag.Small); h.Text(TidyShell.Line(AnalysisWords.Day(h, l.Day), l.FileName)); h.Close(Tag.Small);
-                h.Close(Tag.Span);
-                h.Close(Tag.Label);
-                h.Open(Tag.B); h.Text(PlanText.Money(h, l.Amount, l.Currency)); h.Close(Tag.B);
-                h.Close(Tag.Li);
-            }
-            h.Close(Tag.Ul);
-            h.Close(Tag.Div);
-        });
-        var title = new Piece((ref Html h) => { h.Text(BudgetPieces.Month(h, month)); h.Text(" "); h.Number(month.Year); h.Text(" · "); h.Number(lines.Length); });
-        return new Section(title, rows);
-    }
-
-    /// <summary>A month that can be folded away.</summary>
-    private sealed class Section(IComponent title, IComponent body) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Open(Tag.Details); h.Flag(Attr.Open);
-            h.Open(Tag.Summary); title.Write(ref h); h.Close(Tag.Summary);
-            body.Write(ref h);
-            h.Close(Tag.Details);
+            h.Open(Tag.Input); h.Set(Attr.Type, "hidden"); h.Set(Attr.NameOf, name); h.Set(Attr.Value, ""); h.Flag(Attr.Data(name == "leave" ? "left" : "joined")); h.Close(Tag.Input);
         }
-    }
+    });
+
+    /// <summary>A month that can be folded away, a row per pair: its tick, the name, the day (both where they differ) and the amount.</summary>
+    private static IComponent Month(DateOnly month, DoubleLine[] lines) => new Piece((ref Html h) =>
+    {
+        var rows = new CheckRow[lines.Length];
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var l = lines[i];
+            var day = l.Day == l.FileDay ? AnalysisWords.Day(h, l.Day)
+                : h.Plain("merge.day_file").Replace("{day}", AnalysisWords.Day(h, l.FileDay), StringComparison.Ordinal) + ", " + h.Plain("merge.day_bank").Replace("{day}", AnalysisWords.Day(h, l.Day), StringComparison.Ordinal);
+            var name = l.BankName.Length > 0 ? l.BankName : l.FileName.Length > 0 ? l.FileName : "–";
+            var other = string.Equals(l.FileName.Trim(), name.Trim(), StringComparison.CurrentCultureIgnoreCase) ? "" : l.FileName;
+            rows[i] = new CheckRow(l.File.ToString("N"), null, true, name, TidyShell.Line(day, other), PlanText.Money(h, l.Amount, l.Currency));
+        }
+        var said = BudgetPieces.Month(h, month) + " " + month.Year.ToString(CultureInfo.InvariantCulture) + " · " + lines.Length.ToString(CultureInfo.InvariantCulture);
+        new FoldRow("merge.pairs", new CheckList("pair", "merge.pairs", FormState.Empty, rows) { Id = "pairs-" + month.ToString("yyyy-MM", CultureInfo.InvariantCulture) }) { Value = said, Icon = Ic.Calendar, Open = true }.Write(ref h);
+    });
 }
 
 /// <summary>Two accounts that are one, a window over Aufräumen with the numbers; "Zusammenlegen" sends their fingerprint, and a change since shows the new ones and asks again (C-33).</summary>
 [Page(MergeWords.AccountsAddress + "{file:guid}/{bank:guid}", FinanzenHost.Perm.Write)]
-public sealed class DoubleAccountsPage(ReadDoubleAccounts read, MergeDoubleAccounts merge) : Page
+public sealed class DoubleAccountsPage(ReadDoubleAccounts read, MergeDoubleAccounts merge, Finance.Banks.BankPictures pictures) : Page
 {
     private DoubleAccountsView _view = null!;
     private bool _changed;
@@ -180,31 +169,43 @@ public sealed class DoubleAccountsPage(ReadDoubleAccounts read, MergeDoubleAccou
         var here = MergeWords.AccountsAddress + _view.File.ToString("D") + "/" + _view.Bank.ToString("D");
         var content = new List<IComponent>();
         if (_changed) content.Add(new Notice("warn", new Say("err.merge.changed")));
-        content.AddRange(Numbers(_view));
+        content.Add(Numbers(_view, pictures));
         content.Add(MergeWords.Line("merge.name_stays", ("name", _view.FileName)));
         content.Add(new Form(here, new HiddenField("print", _view.Fingerprint)) { Id = "merge-yes" });
         page.AddDialog(new DialogCard("merge.accounts_title", back, [.. content], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("merge.do", ButtonKind.Primary) { IconName = Ic.Check, FormId = "merge-yes" }], 'm'));
     }
 
-    /// <summary>The numbers of the two, the same on the card and in the window.</summary>
-    public static IEnumerable<IComponent> Numbers(DoubleAccountsView v)
+    /// <summary>The two and their numbers now and after, the same on the card and in the window.</summary>
+    public static IComponent Numbers(DoubleAccountsView v, Finance.Banks.BankPictures pictures) => new Piece((ref Html h) =>
     {
-        yield return MergeWords.Line("merge.same_account", ("file", v.FileName), ("bank", v.BankName));
-        yield return new Piece((ref Html h) =>
+        IComponent Row(Finance.Accounts.AccountFace? face, string name, string from, int bookings)
         {
-            h.Open(Tag.Ul); h.Class("muted"u8);
-            Item(ref h, "merge.file_has", v.FileBookings);
-            Item(ref h, "merge.bank_has", v.BankBookings);
-            Item(ref h, "merge.match", v.Pairs);
-            Item(ref h, "merge.only_file", v.OnlyFile);
-            if (v.Kept > 0) Item(ref h, "merge.kept", v.Kept);
-            if (v.WorthNow is { } now && v.WorthAfter is { } after) { h.Open(Tag.Li); h.T("merge.worth", ("now", PlanText.Money(h, now, v.Currency)), ("after", PlanText.Money(h, after, v.Currency))); h.Close(Tag.Li); }
-            h.Open(Tag.Li); h.T("merge.spending", ("now", PlanText.Money(h, v.SpendingNow, v.Currency)), ("after", PlanText.Money(h, v.SpendingAfter, v.Currency))); h.Close(Tag.Li);
-            if (v.Shares > 0) Item(ref h, "merge.shares", v.Shares);
-            h.Close(Tag.Ul);
-        });
-    }
+            var sub = new Piece((ref Html w) => { w.T(from); w.Text(" · "); w.Plural("merge.bookings", bookings); });
+            return new ListRow(face is null ? null : new AccountMark(face, pictures), new Text(name), sub, []);
+        }
+        new RowList(Row(v.FileFace, v.FileName, "merge.from_file", v.FileBookings), Row(v.BankFace, v.BankName, "merge.from_bank", v.BankBookings)) { Variant = ListVariant.Tray }.Write(ref h);
+        h.Open(Tag.Table); h.Class("table"u8); h.Class("rich"u8);
+        h.Open(Tag.Thead); h.Open(Tag.Tr);
+        h.Open(Tag.Th); h.Close(Tag.Th);
+        foreach (var key in new[] { "merge.col_now", "merge.col_after" }) { h.Open(Tag.Th); h.Class("r"u8); h.T(key); h.Close(Tag.Th); }
+        h.Close(Tag.Tr); h.Close(Tag.Thead);
+        h.Open(Tag.Tbody);
+        var all = v.FileBookings + v.BankBookings;
+        Line(ref h, "merge.row_bookings", all.ToString(CultureInfo.InvariantCulture), (all - v.Pairs).ToString(CultureInfo.InvariantCulture));
+        Line(ref h, "merge.row_spending", PlanText.Money(h, v.SpendingNow, v.Currency), PlanText.Money(h, v.SpendingAfter, v.Currency));
+        if (v.WorthNow is { } now && v.WorthAfter is { } after) Line(ref h, "merge.row_worth", PlanText.Money(h, now, v.Currency), PlanText.Money(h, after, v.Currency));
+        h.Close(Tag.Tbody); h.Close(Tag.Table);
+        if (v.OnlyFile > 0) { h.Open(Tag.P); h.Plural(v.OnlyOlder ? "merge.older" : "merge.more", v.OnlyFile); h.Close(Tag.P); }
+        if (v.Kept > 0) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("merge.kept", v.Kept); h.Close(Tag.P); }
+        if (v.Shares > 0) { h.Open(Tag.P); h.Class("muted"u8); h.Plural("merge.shares", v.Shares); h.Close(Tag.P); }
+    });
 
-    private static void Item(ref Html h, string key, int n) { h.Open(Tag.Li); h.Plural(key, n); h.Close(Tag.Li); }
+    private static void Line(ref Html h, string key, string now, string after)
+    {
+        h.Open(Tag.Tr);
+        h.Open(Tag.Td); h.T(key); h.Close(Tag.Td);
+        foreach (var value in new[] { now, after }) { h.Open(Tag.Td); h.Class("r"u8); h.Text(value); h.Close(Tag.Td); }
+        h.Close(Tag.Tr);
+    }
 }

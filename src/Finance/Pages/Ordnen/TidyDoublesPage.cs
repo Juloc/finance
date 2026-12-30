@@ -63,8 +63,8 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerSamePayment answ
         page.Title("tidyup.title").Layout("stack");
         page.Add(TidyShell.Head(Address));
         var (pairs, accounts, clear) = (_found.Single, _found.Accounts, _found.Clear);
-        foreach (var a in accounts) page.Add(Accounts(a, _write));
-        foreach (var card in clear) page.Add(Clear(card, _write));
+        foreach (var a in accounts) page.Add(Accounts(a, _write, pictures));
+        foreach (var card in clear) page.Add(Clear(card, _write, pictures));
         var items = pairs.Select(d => Item(d, pictures)).ToList();
         if (items.Count == 0 && accounts.Count + clear.Count == 0) page.Add(new Card(null, new EmptyState(Ic.Check, "tidyup.none.doubles_title", "tidyup.none.doubles")));
         else if (items.Count > 0) page.Add(new TidyList("tidy-doubles", TidyShell.Waiting(pairs.Count, TidyPage.Said("tidyup.head_doubles", pairs.Count)), items, _write));
@@ -72,11 +72,14 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerSamePayment answ
     }
 
     /// <summary>"Girokonto: 37 Zahlungen stehen doppelt, 1.240,50 € zu viel Ausgaben" and the way to the list.</summary>
-    private static IComponent Clear(ClearDouble card, bool write) => new Piece((ref Html h) =>
+    private static IComponent Clear(ClearDouble card, bool write, Finance.Banks.BankPictures pictures) => new Piece((ref Html h) =>
     {
         h.Use(TidyShell.Css); h.Use(TidyShell.Js);
         h.Open(Tag.Section); h.Class("tu-part"u8);
-        h.Open(Tag.H3); h.Text(card.Name + ": "); h.Plural("merge.stand_twice", card.Count); h.Close(Tag.H3);
+        h.Open(Tag.H3);
+        if (card.Face is { } face) { new AccountMark(face, pictures) { Inline = true }.Write(ref h); h.Text(" "); }
+        h.Text(card.Name + ": "); h.Plural("merge.stand_twice", card.Count);
+        h.Close(Tag.H3);
         if (card.TooMuch.Count > 0) { h.Open(Tag.P); h.T("merge.too_much", "sum", MergeWords.Sums(h, card.TooMuch)); h.Close(Tag.P); }
         if (write)
         {
@@ -87,11 +90,12 @@ public sealed class TidyDoublesPage(ReadTidyDoubles read, AnswerSamePayment answ
         h.Close(Tag.Section);
     });
 
-    private static IComponent Accounts(DoubleAccountsView v, bool write) => new Piece((ref Html h) =>
+    private static IComponent Accounts(DoubleAccountsView v, bool write, Finance.Banks.BankPictures pictures) => new Piece((ref Html h) =>
     {
         h.Use(TidyShell.Css);
         h.Open(Tag.Section); h.Class("tu-part"u8);
-        foreach (var line in DoubleAccountsPage.Numbers(v)) line.Write(ref h);
+        h.Open(Tag.H3); h.T("merge.account_title", ("file", v.FileName), ("bank", v.BankName)); h.Close(Tag.H3);
+        DoubleAccountsPage.Numbers(v, pictures).Write(ref h);
         if (write)
         {
             h.Open(Tag.Div); h.Class("tu-keys"u8);
