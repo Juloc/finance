@@ -198,8 +198,7 @@ public class ShareWriteTests(FinanceApp app) : IClassFixture<FinanceApp>
         var who = await Access.ForBookingAsync(new Finance.Logic.ConnDb(conn, tx), ben.Id, w.Booking, SharedAction.Note, None);
         Assert.True(who.Ok);
         var revoke = w.Owner.Delete($"/api/accounts/{w.Shared}/shares/{ben.Id}");
-        await Task.Delay(700);
-        Assert.False(revoke.IsCompleted, "a revoke must wait for the write that is running");
+        Assert.True(await LockWait.BlockedByAsync(app.Db, conn.ProcessID, revoke), "a revoke must wait for the write that is running");
         await tx.CommitAsync(None);
         Assert.Equal(HttpStatusCode.NoContent, (await revoke).Status);
         // the next one fails
@@ -211,7 +210,7 @@ public class ShareWriteTests(FinanceApp app) : IClassFixture<FinanceApp>
         await using var tx2 = await conn2.BeginTransactionAsync(None);
         await conn2.ExecAsync(tx2, "delete from account_shares where account_id = $1 and person_id = $2", None, w.Shared, ben.Id);
         var write = ben.Put($"/api/bookings/{w.Booking}/note", new { note = "racing", updatedAt = version });
-        await Task.Delay(300);
+        Assert.True(await LockWait.BlockedByAsync(app.Db, conn2.ProcessID, write), "a write must wait for the revoke that is running");
         await tx2.CommitAsync(None);
         Assert.Equal(HttpStatusCode.NotFound, (await write).Status);
         Assert.Equal("Notiz " + w.CanaryAccount, (await w.Owner.OkAsync(w.Owner.Get($"/api/bookings/{w.Booking}"))).GetProperty("booking").GetProperty("note").GetString());
