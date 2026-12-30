@@ -109,6 +109,8 @@ internal sealed class BankReadBody(BankReadView view, Guid job, string back) : I
         if (s.Result == "failed") { new Notice("danger", new ErrorWords(s.ErrorCode ?? "bank.sync_failed")).Write(ref h); return; }
         if (s.Result == "partial") { new Notice("warn", new Partial(s.Counts)).Write(ref h); return; }
         new Notice("ok", added > 0 ? new Plural("banks.refreshed", added) : new T("banks.refreshed_none")).Write(ref h);
+        if (s.Counts.ValueKind == System.Text.Json.JsonValueKind.Object && s.Counts.TryGetProperty("taken", out var t) && t.TryGetInt32(out var taken) && taken > 0)
+            new Notice("", new Plural("banks.refreshed_taken", taken)).Write(ref h);
     }
 
     private sealed class ErrorWords(string code) : IComponent

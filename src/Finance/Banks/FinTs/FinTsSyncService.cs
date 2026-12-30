@@ -124,11 +124,25 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
         var (read, seen, pages, complete, newest) = (new BankIngest.ReadState(), new HashSet<string>(StringComparer.Ordinal), 0, true, (DateOnly?)null);
         var reached = false;     // the end of the list, whatever single rows were like
         string? touchdown = null;
+        // on an account a file brought bookings to, the pages are applied together at the end (which booking a row takes over is decided over all of them)
+        var held = await store.HasFileRowsAsync(userId, account.AccountId, ct) ? new List<BankPage>() : null;
+        void Took(PageApplied applied)
+        {
+            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
+            seen.UnionWith(applied.SeenKeys);
+            if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
+        }
+        async Task ApplyHeldAsync()
+        {
+            if (held is not { Count: > 0 }) return;
+            foreach (var applied in await store.ApplyPagesAsync(userId, account.AccountId, held, read, counts, ct)) Took(applied);
+            held.Clear();
+        }
         while (true)
         {
             var page = await client.GetTransactionsAsync(bank, credentials, session, known, from, today, touchdown, ct);
             session = page.Session;
-            if (page.Kind is FinTsResultKind.TanRequired or FinTsResultKind.TanPending) return new(session, new(session, page.Challenge!), false);
+            if (page.Kind is FinTsResultKind.TanRequired or FinTsResultKind.TanPending) { await ApplyHeldAsync(); return new(session, new(session, page.Challenge!), false); }
             pages++;
             counts.Add("pages");
             // the statements as the bank sent them stay (sealed, once per content): a better reader can read them again without a TAN
@@ -136,14 +150,14 @@ public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, Fi
             var (rows, refused) = FinTsRows.Read(page.Value ?? [], account.AccountId.ToString(), tokens, read);
             foreach (var (reason, n) in refused) counts.Refuse(reason, n);
             if (refused.Count > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            var applied = await store.ApplyPageAsync(userId, account.AccountId, rows, read, counts, ct, new Finance.Sources.OriginStamp("bank", null, runId, dump));
-            if (applied.Duplicates > 0) { complete = false; counts.Flag(SyncCounts.RowsUnreadable); }
-            seen.UnionWith(applied.SeenKeys);
-            if (applied.NewestBooked is { } day && (newest is null || day > newest)) newest = day;
+            var keyed = new BankPage(rows, new Finance.Sources.OriginStamp("bank", null, runId, dump));
+            if (held is not null) held.Add(keyed);
+            else Took(await store.ApplyPageAsync(userId, account.AccountId, keyed.Rows, read, counts, ct, keyed.Origin));
             if (string.IsNullOrWhiteSpace(touchdown = page.Touchdown)) { reached = true; break; }
             if (pages >= MaxPages) { counts.Flag(SyncCounts.HistoryPageLimit); complete = false; break; }
         }
 
+        await ApplyHeldAsync();
         if (reached)
         {
             var (resolved, ended) = await store.ResolvePendingAsync(userId, account.AccountId, seen, from, today, complete ? null : today.AddDays(-BankSyncStore.SurelyGone), ct);
