@@ -34,7 +34,8 @@ public static class BookingRows
     public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true, bool cards = false) =>
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
-            Sub = static (ref Html h, BRow r) => Sub(ref h, r),
+            // cards of two lines only (a narrow column) have no column for the category: it stands behind the purpose at every width
+            Sub = dense ? static (ref Html h, BRow r) => Sub(ref h, r) : static (ref Html h, BRow r) => { Sub(ref h, r); SubCategory(ref h, r); },
             Dense = dense,
             // Buchungen itself (cards): each day's head above its card, square marks, the line that parts what is planned
             HeadAbove = cards,
@@ -77,7 +78,7 @@ public static class BookingRows
             Dot(ref h, ref first); h.T(plan.Source == ExpectedGenerator.TransferSource ? "booking.transfer_mark" : plan.Source == ExpectedGenerator.CardSource ? "booking.card_mark" : plan.Source == ExpectedGenerator.PlannedSource ? "booking.planned_mark" : plan.Source == ExpectedGenerator.BudgetSource ? "booking.budget_mark" : plan.Amount > 0 ? "booking.income_mark" : "booking.contract_mark");
             if (plan.About) { Dot(ref h, ref first); h.T("planned.about"); }
             if (plan.Late) { Dot(ref h, ref first); h.T("booking.late"); }
-            if (AccountOf(r) is not null && r.Mark is { } from) { h.Open(Tag.Span); h.Class("day-sub-low"u8); h.Text(" · "); from.Write(ref h); h.Close(Tag.Span); }
+            if (AccountOf(r) is not null && r.Mark is { } from) { h.Open(Tag.Span); h.Class("day-sub-low"u8); h.Text(" "); from.InLine().Write(ref h); h.Close(Tag.Span); }
             return;
         }
         // the mark of a noted row comes first: the line is cut at its end, never the mark
@@ -87,7 +88,7 @@ public static class BookingRows
         {
             h.Open(Tag.Span); h.Class("day-sub-low"u8);
             if (!first) h.Text(" · ");
-            account.Write(ref h);
+            account.InLine().Write(ref h);
             if (HasOwnText(r)) h.Text(" · ");
             h.Close(Tag.Span);
             first = true;
