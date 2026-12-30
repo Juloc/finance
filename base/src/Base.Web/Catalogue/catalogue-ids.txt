@@ -47,6 +47,7 @@ chart-close-to-its-values
 chart-data-selector
 chart-donut
 chart-lines
+chart-on-a-card
 chart-with-gaps
 chart-with-legend
 chat
