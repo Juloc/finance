@@ -1,3 +1,4 @@
-/* the bar of a page in one of its looks, one line also on a phone: tokens only */
-.lk-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s1) var(--s2); background: var(--surface-2); border-radius: var(--r-l); }
+/* the keys A, B, C of a page in one of its looks: a small pill that is always in sight, above the bar at the foot on a phone (the key "Heute" stands at its right), at the top right on a computer. Tokens only */
+.lk-bar { position: fixed; z-index: 30; left: var(--s3); bottom: calc(110px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: var(--s1); padding: var(--s1); background: var(--surface); border-radius: var(--r-full); box-shadow: var(--sh); }
 .lk-bar > .chips { flex: 0 1 auto; flex-wrap: nowrap; margin: 0; }
+@media (min-width: 900px) { .lk-bar { left: auto; bottom: auto; right: var(--s5); top: var(--s3); } }

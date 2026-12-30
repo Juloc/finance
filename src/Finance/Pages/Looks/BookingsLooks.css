@@ -1,45 +1,80 @@
-/* The head of the list in three looks (this branch only). Where it stays on top it is the base's list bar (decision 1155), which holds its place and height; here stands only what is in it. */
-.fin-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); min-width: 0; }
-.fin-head:not(.list-bar) { position: relative; }
-.fin-row { display: flex; flex: 1 1 auto; align-items: center; gap: var(--s2); min-width: 0; height: var(--stay-row, var(--touch)); }
-.fin-row > .fin-search { flex: 1 1 auto; min-width: 0; }
-.fin-head .fin-search .input { width: 100%; }
-.fin-head .fin-round { position: relative; flex: none; width: var(--stay-row, var(--touch)); height: var(--stay-row, var(--touch)); min-height: 0; padding: 0; border-radius: var(--r-full); display: inline-grid; place-items: center; }
-.fin-head .fin-round.worded { display: inline-flex; width: auto; gap: var(--s2); padding: 0 var(--s4); align-self: start; }
-.fin-head .fin-round > .list-bar-count { position: absolute; top: -2px; right: -2px; }
+/* The head of the list in three looks (this branch only). It is the base's list bar (decision 1155), which holds its place; here stands what is in its one row. */
+.page.stack.fin-page-b { --stay-row: 58px; }
+.page.stack.fin-page-c { --stay-row: 92px; }
+.fin-row { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: var(--s2); min-width: 0; height: var(--stay-row, var(--touch)); }
+.fin-round { position: relative; flex: none; width: var(--touch); height: var(--touch); min-height: 0; padding: 0; border-radius: var(--r-full); display: inline-grid; place-items: center; }
+.fin-round > .list-bar-count { position: absolute; top: -2px; right: -2px; }
+.fin-top > a > .list-bar-count { position: absolute; top: 4px; right: 2px; }
+.fin-head .fin-search { flex: 1 1 auto; min-width: 0; }
+.fin-head .fin-search input { width: 100%; }
+.fin-searching { display: flex; flex: 1 1 auto; align-items: center; gap: var(--s2); min-width: 0; }
 
-/* A: the accounts as keys, one row that scrolls sideways */
-.fin-keys { display: flex; align-items: center; gap: var(--s2); overflow-x: auto; scrollbar-width: none; }
-.fin-keys > .chip { flex: none; min-height: 0; height: 40px; white-space: nowrap; }
-.fin-keys > .chip > span:last-child { max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
-
-/* what opens: a panel over the list, as wide as the head */
-.fin-find > summary, .fin-months > summary { list-style: none; cursor: pointer; }
+/* "Suche": pressed, the row is the field and the key at its end is ✕ */
+.fin-find { flex: none; }
+.fin-find > summary { list-style: none; cursor: pointer; }
 .fin-find > summary::-webkit-details-marker, .fin-months > summary::-webkit-details-marker { display: none; }
-.fin-drop { position: absolute; z-index: 5; inset-inline: 0; top: 100%; display: flex; flex-wrap: wrap; gap: var(--s2); max-height: 60vh; overflow-y: auto; padding: var(--s3); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
-.fin-drop > .fin-search { flex: 1 1 100%; }
+.fin-find:not([open]) .fin-opened, .fin-find[open] .fin-shut { display: none; }
+.fin-find[open] > summary { position: absolute; z-index: 7; right: 0; top: calc(50% - var(--touch) / 2); }
+.fin-cover { position: absolute; z-index: 6; inset: 0; display: flex; align-items: center; padding-right: calc(var(--touch) + var(--s2)); background: var(--bg); }
 
-/* B: one slim line that stays, the card with the money under it scrolls away */
-.fin-b .fin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; }
-.fin-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fin-small { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
-@supports (animation-timeline: scroll()) {
-  .fin-small { animation: fin-show linear both; animation-timeline: scroll(root block); animation-range: 60px 140px; }
-  @keyframes fin-show { from { opacity: 0; } to { opacity: 1; } }
+/* A: the accounts as keys, one row that swipes */
+.fin-keys { display: flex; flex: 1 1 0; align-items: center; gap: var(--s2); min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 var(--s5) 0 2px; mask-image: linear-gradient(to right, #000 calc(100% - var(--s5)), transparent); }
+.fin-key { flex: none; gap: var(--s2); padding-inline: var(--s3); white-space: nowrap; }
+.fin-key > span:last-child { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+
+/* B and C: one raised plate */
+.fin-plate { display: flex; flex: 1 1 auto; align-items: center; gap: var(--s2); min-width: 0; height: 100%; padding: 0 var(--s2); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.fin-pick { display: flex; flex: 1 1 auto; align-items: center; gap: var(--s2); min-width: 0; color: inherit; text-decoration: none; }
+.fin-two { display: grid; min-width: 0; }
+.fin-title { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
+.fin-title > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-title > .icon { flex: none; }
+.fin-small { color: var(--text-2); font-size: 13px; line-height: 1.25; }
+.fin-small.bad { color: var(--danger); font-weight: 600; }
+.fin-big { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* C: ‹ month › and under it the three figures with their words */
+.fin-c .fin-plate { flex-direction: column; justify-content: center; gap: 0; padding: 0 var(--s2); }
+.fin-who { display: none; }
+.fin-step { display: flex; align-items: center; justify-content: space-between; align-self: stretch; }
+.fin-months > summary { display: flex; align-items: center; gap: var(--s1); list-style: none; cursor: pointer; font-weight: 700; white-space: nowrap; min-height: var(--touch); }
+.fin-drop { position: absolute; z-index: 5; inset-inline: 0; top: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); max-height: 60vh; overflow-y: auto; padding: var(--s3); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
+.fin-sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; margin: 0; padding-bottom: var(--s1); text-align: center; line-height: 1.3; white-space: nowrap; }
+.fin-sums dt { color: var(--text-2); font-size: var(--text-s); }
+.fin-sums dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fin-sums dd.in { color: var(--ok); }
+.fin-sums dd.about { font-style: italic; }
+
+/* a phone: B and C have search and filter in the top bar; every look has import and choosing in "⋯" with their words */
+@media (max-width: 899px) {
+  .fin-row > .fin-wide { display: none; }
+  .fin-top { display: flex; flex: 1 1 0; align-items: center; min-width: 0; }
+  .fin-top > a { position: relative; flex: none; width: var(--touch); height: var(--touch); }
+  .fin-pagename { display: flex; flex: 1 1 0; align-items: center; gap: var(--s1); min-width: 0; padding-inline: var(--s2); font: 600 17px/1.2 var(--font-head); white-space: nowrap; }
+  .fin-pagename > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .shell:has(.fin-head) > .shell-body > .shell-head > .top-keys > .top-key:is([href="/settings/import"], [data-select-for]) { display: none; }
+  .shell:has(.fin-head) .shell-head .head-more-menu > .menu-item.top-line:is([href="/settings/import"], [data-select-for]) { display: flex; }
 }
-.fin-card { display: grid; gap: var(--s1); padding: var(--s4); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--sh); }
-.fin-label { color: var(--text-2); font-size: var(--text-s); }
-.fin-big { font-size: 34px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.fin-course { width: 100%; height: 48px; overflow: visible; }
-.fin-course path { fill: none; stroke: var(--accent-ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.fin-course path.ahead { stroke-dasharray: 4 4; }
-.fin-course path.now { stroke: var(--text-3); stroke-width: 1; }
 
-/* C: the month, and under it what came, what went and what is there at its end */
-.fin-months { flex: 1 1 auto; min-width: 0; text-align: center; }
-.fin-months > summary { display: inline-flex; align-items: center; gap: var(--s1); height: var(--stay-row, var(--touch)); font-weight: 700; white-space: nowrap; }
-.fin-sums { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); height: var(--touch); white-space: nowrap; overflow: hidden; font-size: var(--text-s); font-variant-numeric: tabular-nums; }
-.fin-who { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; max-width: 24em; color: inherit; font-weight: 600; text-decoration: none; }
-.fin-who > span:first-child { overflow: hidden; text-overflow: ellipsis; }
-/* a phone has no room for the account's name beside what came and went: it takes a line of its own inside the same height */
-@media (max-width: 599px) { .fin-sums:has(.fin-who) { flex-wrap: wrap; align-content: center; row-gap: 0; line-height: 1.5; } .fin-sums > .fin-who { flex: 0 0 100%; max-width: 100%; } }
+/* a computer: the same in one line, left with the list's edge and no wider than it needs */
+@media (min-width: 900px) {
+  .fin-row { flex: 0 1 auto; width: min(760px, 100%); }
+  .fin-b .fin-plate { flex: 0 1 430px; }
+}
+/* C needs about 700 px for its one line; on a narrow computer window the plate keeps its two lines */
+@media (min-width: 1200px) {
+  .page.stack.fin-page-c { --stay-row: 58px; }
+  .fin-c .fin-plate { flex: 0 1 auto; flex-direction: row; gap: var(--s3); }
+  .fin-who { display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 4em; }
+  .fin-who > b { max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fin-step { flex: none; align-self: center; }
+  .fin-sums { align-self: center; grid-template-columns: repeat(3, auto); gap: var(--s3); padding: 0; }
+}
+@media (min-width: 900px) and (max-width: 1199px) { .fin-c .fin-row { width: min(560px, 100%); } }
+/* under 1400 px the pill A B C at the top right would lie on the line: the page and what stays of it start a step lower, and nothing passes above the line */
+@media (min-width: 900px) and (max-width: 1399px) {
+  .page.stack.fin-page-a, .page.stack.fin-page-b, .page.stack.fin-page-c { --stay-top: var(--s6); padding-top: var(--s6); }
+  .fin-head.list-bar::before { content: ""; position: absolute; inset-inline: calc(-1 * var(--s2)); bottom: 100%; height: var(--s7); background: var(--bg); }
+}
+.fin-send { margin-top: var(--s3); }
+@media (scripting: enabled) { .fin-send { display: none; } }

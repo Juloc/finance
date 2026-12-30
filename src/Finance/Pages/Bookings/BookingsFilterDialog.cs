@@ -137,13 +137,16 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
 
         Open(ref h, Tag.Div, "bf-quick", "quick");
         new Chips("filter.quick",
+        [
+            // a look of an account's own list has no choice of accounts: the way back to all stands first
+            .. OnAccount && _look is not null ? new[] { new Chip(Looks.With(BookingsAddress.Href("/bookings", _q with { AccountId = null }), _look), "looks.head_every", IconName: "bank") } : [],
             new Chip(To(_q with { Uncategorised = !_q.Uncategorised, CategoryIds = null }, _part), "filter.uncategorised", _q.Uncategorised, IconName: Ic.Help),
             new Chip(To(_q with { Min = Big ? null : 100, Max = null }, _part), "filter.big", Big, IconName: "trend-up"),
             new Chip(To(_q with { WithContract = !_q.WithContract }, _part), "filter.contracts", _q.WithContract, IconName: Ic.Clock),
             new Chip(To(_q with { NoTransfers = !_q.NoTransfers, Transfers = false }, _part), "filter.no_transfers", _q.NoTransfers, IconName: Sym.Arrows),
             new Chip(To(_q with { Unconfirmed = !_q.Unconfirmed }, _part), "filter.review", _q.Unconfirmed, IconName: Sym.Tag),
             new Chip(To(_q with { Transfers = !_q.Transfers, NoTransfers = false }, _part), "filter.transfers", _q.Transfers, IconName: Sym.Arrows),
-            new Chip(To(_q with { NoFuture = !_q.NoFuture }, _part), "filter.no_future", _q.NoFuture, IconName: Ic.Clock)).Write(ref h);
+            new Chip(To(_q with { NoFuture = !_q.NoFuture }, _part), "filter.no_future", _q.NoFuture, IconName: Ic.Clock)]).Write(ref h);
         h.Close(Tag.Div);
 
         h.Open(Tag.Div); h.Class("bf-rows"u8);

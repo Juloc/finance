@@ -71,7 +71,7 @@ public static class BookingTimeline
     /// <summary>
     /// The list in a part of another page (an account's, a bank's): above the days stand what has no account and, folded into one row "Später", the days to come after the next <see cref="Near"/> ones.
     /// </summary>
-    public static void Slim(ref Html h, BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, string? look = null)
+    public static void Slim(ref Html h, BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty)
     {
         var rows = Rows(view, query, today, pictures);
         var first = query.After is null && query.Before is null;
@@ -80,7 +80,7 @@ public static class BookingTimeline
         var folded = later.Count > 0 ? Later(ref h, later, today) : null;
         Above(ref h, view, query, folded);
         if (rows.Count == 0 && later.Count > 0) return;
-        List(view, query, rows, today, path, empty, null, false, slim: true, look).Write(ref h);
+        List(view, query, rows, today, path, empty, null, false, slim: true, null).Write(ref h);
     }
 
     // the days far ahead as a row that folds open: "Later", under it how many rows of which days, and what they add up to

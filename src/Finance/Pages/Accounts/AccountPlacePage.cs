@@ -16,15 +16,13 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/{id:guid}/details", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14, Kb = 110, Ms = 200)]    // the list of Buchungen as on its own page, and the line until the salary; a depot's value is read by the depot service, as on Konten; only the page of a depot pays for it
-public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings bookings, ReadAccountReach reach, ReadBookingHead readHead, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
+public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings bookings, ReadAccountReach reach, SetAccountInSum setInSum, SetAccountKeepsIban setKeeps, ReadDepots depots, TimeProvider clock, BankPictures pictures) : Page
 {
     private static readonly string[] Parts = ["bookings", "rates", "details", "fetch"];
     private AccountPlace _view = null!;
     private BookingsQuery _query = new();
     private BookingsView? _list;
     private AccountReach? _reach;
-    private string? _look;
-    private BookingHeadView? _head;
     private string _part = "bookings";
     private bool _write;
     private DateOnly _today;
@@ -43,14 +41,7 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
         if (_view.Card is null && _part == "rates") _part = "bookings";
         if (Account.Kind == "depot" && await c.Run(depots, new DepotsQuery()) is { Ok: true } d) _view = _view with { Account = DepotValues.On(Account, d.Value) };
         if (Account.Kind == "depot") return;
-        _look = Looks.Of(c);
-        _query = _look is null ? new BookingsQuery(Account.Id, After: c.Query("after"), Before: c.Query("before")) : BookingsAddress.Read(c, Account.Id);
-        if (_look is not null)
-        {
-            var head = await c.Run(readHead, new BookingHeadQuery([Account.Id], BookingsHead.Month(_query, _today)));
-            if (!head.Ok) { c.Fail(head.Error!); return; }
-            _head = head.Value;
-        }
+        _query = new BookingsQuery(Account.Id, After: c.Query("after"), Before: c.Query("before"));
         var list = await c.Run(bookings, _query);
         if (!list.Ok) { c.Fail(list.Error!); return; }
         _list = list.Value;
@@ -100,11 +91,11 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
             h.Open(Tag.Div); h.Class("ak-place"u8); h.Class("show-" + p._part); if (p._view.Card is not null) h.Class("has-rates"u8);
             h.Open(Tag.Div); h.Class("ak-side"u8);
             p.Head(ref h);
-            if (p._look is null && p._reach is { } enough) new ReachLine(p.Account.Id, enough).Write(ref h);
+            if (p._reach is { } enough) new ReachLine(p.Account.Id, enough).Write(ref h);
             if (p._write) p.Keys(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-choice"u8);
-            new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(Looks.With(p.Here + (x == "bookings" ? "" : "?part=" + x), p._look), "place.part." + x, p._part == x))]).Write(ref h);
+            new Capsule("place.parts", [.. Parts.Where(x => x != "rates" || p._view.Card is not null).Select(x => new NavLink(p.Here + (x == "bookings" ? "" : "?part=" + x), "place.part." + x, p._part == x))]).Write(ref h);
             h.Close(Tag.Div);
             h.Open(Tag.Div); h.Class("ak-col"u8); h.Class("part-bookings"u8);
             if (p.Account.Kind == "depot") new PlacePart("place.part.bookings", null, new RowList(new ListRow(new Lead("chart"), new T("place.depot"), null, []) { Href = DepotPage.Address(p.Account.Id) }) { Variant = ListVariant.Tray }).Write(ref h);
@@ -121,12 +112,10 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
     /// <summary>The list of Buchungen of this account: what is to come, noted and booked, with its balance at the head of each day. Searching and choosing are on the list's own page.</summary>
     private void Bookings(ref Html h)
     {
-        var all = new LinkButton(Looks.With("/accounts/" + Account.Id.ToString() + "#today", _look), "place.search_all", ButtonKind.Quiet) { IconName = Ic.Search };
-        if (_look is not null) new LookBar(Here, _look).Write(ref h);
+        var all = new LinkButton("/accounts/" + Account.Id.ToString() + "#today", "place.search_all", ButtonKind.Quiet) { IconName = Ic.Search };
         new PlacePart("place.part.bookings", all, new Piece((ref Html w) =>
         {
-            if (_look is not null) new BookingsHead(_look, Here, _query, _head!, _list!, _reach, _today, pictures).Write(ref w);
-            BookingTimeline.Slim(ref w, _list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))), _look);
+            BookingTimeline.Slim(ref w, _list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))));
         })) { Name = "bookings" }.Write(ref h);
         h.Use(BookingRows.Css);
     }
