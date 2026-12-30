@@ -86,8 +86,12 @@ public static class SamePayment
             && !a.Ignored && !b.Ignored && !a.Transfer && !b.Transfer
             && a.RefundOfId != b.Id && b.RefundOfId != a.Id
             && (a.ContractId is null || b.ContractId is null || a.ContractId == b.ContractId)
-            && Alike(a, b) && !ShareASource(a, b);
+            && (Alike(a, b) || FileAndBank(a, b) && first == second) && !ShareASource(a, b);
     }
+
+    // the bank's read takes a file's booking over only when the two are clearly the same: of one day and amount, one from each, is asked about whatever the names say
+    private static bool FileAndBank(PaymentRow a, PaymentRow b) =>
+        (OriginOf(a.Key), OriginOf(b.Key)) is (PaymentOrigin.File, PaymentOrigin.Bank) or (PaymentOrigin.Bank, PaymentOrigin.File);
 
     private static bool Alike(PaymentRow a, PaymentRow b) =>
         a.CounterpartyNorm.Length > 0 && a.CounterpartyNorm == b.CounterpartyNorm || Likeness.Similar(a.CounterpartyNorm, b.CounterpartyNorm) || Likeness.PurposeRank(a.PurposeNorm, b.PurposeNorm) < 3;

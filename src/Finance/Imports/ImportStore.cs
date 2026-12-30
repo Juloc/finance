@@ -301,6 +301,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             if (!makeAccount && !stored.Source.Skipped && Reference(stored.Source) is { } reference && stored.Source.IbanLast4 is { } last4) await accounts.SetReferenceIfMissingAsync(conn, tx, userId, account, reference, last4, ct);
             // the whole number, when the person wants it kept: only on the account the file's IBAN is of
             if (stored.Source is { Skipped: false, Iban: { } whole } && Reference(stored.Source) is { } token) await AccountNumbers.FromFileAsync(inDb, box, userId, account, whole, token, keepIban, now, ct);
+            // the raw rows are opened one chunk at a time (the last one stays until a row of another is written), never all
+            (int Chunk, byte[][] Raws) openRaws = (-1, []);
+            byte[] RawOf(int row, Candidate c)
+            {
+                if (stored.RawPieces is not { Count: > 0 } pieces) return c.Raw;
+                if (openRaws.Chunk != row / PlanChunkRows)
+                    openRaws = (row / PlanChunkRows, Unpack<byte[][]>(box.Open("import_runs", $"plan.w{row / PlanChunkRows}", runId, pieces[row / PlanChunkRows]) ?? throw new InvalidDataException("A piece of the plan does not open.")));
+                return openRaws.Raws[row % PlanChunkRows];
+            }
             var fresh = new List<(Guid Id, int Row, string Key)>();
             var confirmed = new List<Guid>();
             var sameNamed = new List<(Guid Id, int Row)>();
@@ -331,7 +340,9 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                     await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, [id], stamp, Finance.Sources.BookingOrigins.Enriched, now, ct);
                 }
                 else if (row.Outcome == Ingest.Same && row.Matches.Count == 1) { confirmed.Add(row.Matches[0]); sameNamed.Add((row.Matches[0], row.Row)); }
+                else if (row.Outcome == Ingest.Books) await BookAsync(conn, tx, userId, runId, row.Matches[0], row.Key!, c, box.Seal("bookings", "raw", row.Matches[0], Convert.ToBase64String(RawOf(row.Row, c))), stamp, now, ct);
             }
+            await DropAsync(conn, tx, userId, runId, account, plan.Drops, now, ct);
             // "Dieselbe" with the file's name as who: that booking's merchant is the file's name, nothing of the bank's data is written (the bank's text becomes a spelling after the commit, for a payee that is not a payment provider)
             foreach (var pick in same ?? [])
             {
@@ -365,15 +376,6 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             foreach (var chunk in confirmed.Chunk(BatchRows)) await Finance.Sources.BookingOrigins.AddAsync(inDb, userId, chunk, stamp, Finance.Sources.BookingOrigins.Confirmed, now, ct);
             // new bookings in batches: one statement per row made a file of 100 000 rows take longer than a minute (dev/measure.sh)
             var writtenRows = 0;
-            // the raw rows are opened one chunk at a time (the last one stays until a row of another is written), never all
-            (int Chunk, byte[][] Raws) openRaws = (-1, []);
-            byte[] RawOf(int row, Candidate c)
-            {
-                if (stored.RawPieces is not { Count: > 0 } pieces) return c.Raw;
-                if (openRaws.Chunk != row / PlanChunkRows)
-                    openRaws = (row / PlanChunkRows, Unpack<byte[][]>(box.Open("import_runs", $"plan.w{row / PlanChunkRows}", runId, pieces[row / PlanChunkRows]) ?? throw new InvalidDataException("A piece of the plan does not open.")));
-                return openRaws.Raws[row % PlanChunkRows];
-            }
             foreach (var batch in fresh.Chunk(BatchRows))
             {
                 if (applying is not null) applying.Rows(writtenRows, fresh.Count); else progress?.Step("writing", writtenRows, fresh.Count);
@@ -436,6 +438,70 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         // the bank's text of a "Dieselbe" as another spelling of the merchant: a merchant's change decides its bookings again under every account's lock, so it is its own step; a text another merchant has already stays that one's
         if (result.Ok && result.Value is Applied) foreach (var (merchant, text) in spellings) await merchants.AddSpellingAsync(userId, merchant, text, ct);
         return result;
+    }
+
+    /// <summary>A pending booking of a file that a later file has booked: the file's day, amount and raw row; everything of the person's stays. What it was is recorded for the rollback.</summary>
+    private static async Task BookAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid runId, Guid booking, string key, Candidate c, byte[] raw, Finance.Sources.OriginStamp stamp, DateTimeOffset now, CancellationToken ct)
+    {
+        await conn.ExecAsync(tx,
+            """
+            insert into import_effects (run_id, user_id, booking_id, effect, before)
+            select $1, $2, id, 'booked', jsonb_build_object('status', status, 'booking_day', booking_day, 'value_day', value_day, 'amount', amount::text, 'currency', trim(currency), 'key', key,
+              'raw', encode(raw, 'base64'), 'updated_at', updated_at) from bookings where user_id = $2 and id = $3
+            """, ct, runId, userId, booking);
+        await conn.ExecAsync(tx, "update bookings set status = 'booked', booking_day = $3, value_day = $4, amount = $5, currency = $6, key = $7, raw = $8, updated_at = $9 where user_id = $1 and id = $2", ct,
+            userId, booking, c.BookingDay, c.ValueDay, c.Money.Amount, c.Money.Currency, key, raw, now);
+        await Finance.Sources.BookingOrigins.AddAsync(new Finance.Logic.ConnDb(conn, tx), userId, [booking], stamp, Finance.Sources.BookingOrigins.Enriched, now, ct);
+    }
+
+    /// <summary>
+    /// The pending bookings this file no longer lists go. The row, the effects that made it and its origins are kept beside the run, so the rollback puts them back; its id is remembered as gone (ARCHITECTURE 3.2).
+    /// </summary>
+    private static async Task DropAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid runId, Guid account, IReadOnlyList<Guid> ids, DateTimeOffset now, CancellationToken ct)
+    {
+        if (ids.Count == 0) return;
+        await conn.ExecAsync(tx,
+            """
+            insert into import_dropped (run_id, user_id, account_id, booking_id, row, effects, origins)
+            select $1, $2, b.account_id, b.id, to_jsonb(b) - 'day',
+              coalesce((select jsonb_agg(to_jsonb(e)) from import_effects e where e.user_id = $2 and e.booking_id = b.id), '[]'::jsonb),
+              coalesce((select jsonb_agg(to_jsonb(o)) from booking_origins o where o.user_id = $2 and o.booking_id = b.id), '[]'::jsonb)
+            from bookings b where b.user_id = $2 and b.account_id = $3 and b.id = any($4)
+            """, ct, runId, userId, account, ids.ToArray());
+        await conn.ExecAsync(tx, "delete from bookings where user_id = $1 and account_id = $2 and id = any($3)", ct, userId, account, ids.ToArray());
+        await conn.ExecAsync(tx, "insert into booking_successors (user_id, old_id, account_id, at) select $1, id, $2, $3 from unnest($4::uuid[]) as id", ct, userId, account, now, ids.ToArray());
+    }
+
+    /// <summary>What a run dropped comes back as it was, unless the import that made it was taken back since or its key is on the account again. How many came back.</summary>
+    private static async Task<int> UndropAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid runId, CancellationToken ct)
+    {
+        var columns = (string)(await conn.Cmd(tx, "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = 'bookings' and is_generated = 'NEVER'")
+            .ExecuteScalarAsync(ct))!;
+        var back = await QueryAsync(conn, tx, "select booking_id from import_dropped where user_id = $1 and run_id = $2", r => r.GetGuid(0), ct, userId, runId);
+        var restored = 0;
+        foreach (var id in back)
+        {
+            // a category, merchant or contract deleted since then is left out
+            var made = await conn.ExecAsync(tx,
+                $"""
+                 insert into bookings ({columns})
+                 select {"p." + columns.Replace(", ", ", p.")} from import_dropped d cross join lateral jsonb_populate_record(null::bookings, d.row || jsonb_build_object(
+                   'category_id', (select c.id from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid),
+                   'category_source', case when exists (select 1 from categories c where c.user_id = $1 and c.id = (d.row ->> 'category_id')::uuid) then d.row ->> 'category_source' end,
+                   'merchant_id', (select m.id from merchants m where m.user_id = $1 and m.id = (d.row ->> 'merchant_id')::uuid),
+                   'contract_id', (select k.id from contracts k where k.user_id = $1 and k.id = (d.row ->> 'contract_id')::uuid))) p
+                 where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3
+                   and not exists (select 1 from jsonb_array_elements(d.effects) e join import_runs r on r.user_id = $1 and r.id = (e ->> 'run_id')::uuid where e ->> 'effect' = 'created' and r.state = 'rolled_back')
+                 on conflict do nothing
+                 """, ct, userId, runId, id);
+            if (made == 0) continue;
+            restored++;
+            await conn.ExecAsync(tx, "insert into import_effects select p.* from import_dropped d cross join lateral jsonb_populate_recordset(null::import_effects, d.effects) p join import_runs r on r.user_id = p.user_id and r.id = p.run_id where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3 on conflict do nothing", ct, userId, runId, id);
+            await conn.ExecAsync(tx, "insert into booking_origins select p.* from import_dropped d cross join lateral jsonb_populate_recordset(null::booking_origins, d.origins) p where d.user_id = $1 and d.run_id = $2 and d.booking_id = $3 on conflict do nothing", ct, userId, runId, id);
+            await conn.ExecAsync(tx, "delete from booking_successors where user_id = $1 and old_id = $2", ct, userId, id);
+        }
+        await conn.ExecAsync(tx, "delete from import_dropped where user_id = $1 and run_id = $2", ct, userId, runId);
+        return restored;
     }
 
     /// <summary>The file's day and purpose as what is shown of an existing booking, where the person chose them in Doppelte (the bank's day and purpose stay): only a value that differs from the booking's own is stored.</summary>
@@ -517,6 +583,15 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                  {Effects} and e.effect = 'enriched' and {own}
                  """,
                 ct, userId, runId);
+            // a pending booking the run booked is pending again, unless somebody changed it since (the bank took it over, the person wrote a note)
+            restored += await conn.ExecAsync(tx,
+                $"""
+                 update bookings b set status = e.before ->> 'status', booking_day = (e.before ->> 'booking_day')::date, value_day = (e.before ->> 'value_day')::date, amount = (e.before ->> 'amount')::numeric,
+                   currency = e.before ->> 'currency', key = e.before ->> 'key', raw = decode(e.before ->> 'raw', 'base64'), updated_at = (e.before ->> 'updated_at')::timestamptz
+                 {Effects} and e.effect = 'booked' and {own}
+                   and not exists (select 1 from bookings o where o.user_id = $1 and o.account_id = b.account_id and o.id <> b.id and o.key = e.before ->> 'key')
+                 """, ct, userId, runId);
+            restored += await UndropAsync(conn, tx, userId, runId, ct);
             // what Doppelte named or labelled on bookings that were there before (a merchant of the file's name, a shown day or purpose) goes back to what it was, unless the person chose the merchant since
             await conn.ExecAsync(tx,
                 """
@@ -554,13 +629,17 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
         var days = candidates.SelectMany(c => new[] { c.BookingDay, c.ValueDay }).OfType<DateOnly>().Distinct().ToArray();
         // every file meets the account's bookings of the days around its own (Ingest.WindowBefore/After): one pairing rule for every format
         var (from, to) = days.Length > 0 ? (days.Min().AddDays(-Ingest.WindowBefore), days.Max().AddDays(Ingest.WindowAfter)) : (DateOnly.MaxValue, DateOnly.MinValue);
+        // a pending booking may have been booked up to ten days later (PendingSupersession)
+        var pendingFrom = days.Length > 0 ? days.Min().AddDays(-Ingest.WindowAfter) : DateOnly.MaxValue;
         var bookings = await QueryAsync(conn, tx,
-            """
-            select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose, b.value_day
-            from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or b.value_day = any($4) or ($5 and b.day is null) or b.day between $6 and $7)
-            """,
-            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), Ingest.PurposeNorm(r.GetString(7)), r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8)),
-            ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null), from, to);
+            $"""
+             select b.id, b.key, b.day, b.amount, b.currency, b.counterparty_norm, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id), b.purpose, b.value_day, b.status,
+               b.status = 'pending' and {BookingStore.Untouched("b")},
+               case when b.status = 'pending' then (select r.format from import_effects e join import_runs r on r.user_id = e.user_id and r.id = e.run_id where e.user_id = $1 and e.booking_id = b.id and e.effect = 'created' limit 1) end
+             from bookings b where b.user_id = $1 and b.account_id = $2 and (b.key = any($3) or b.day = any($4) or b.value_day = any($4) or ($5 and b.day is null) or b.day between $6 and $7 or (b.status = 'pending' and b.day between $8 and $7))
+             """,
+            r => new StoredBooking(r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6), Ingest.PurposeNorm(r.GetString(7)), r.IsDBNull(8) ? null : r.GetFieldValue<DateOnly>(8), r.GetString(9), r.GetBoolean(10), r.TextOrNull(11)),
+            ct, userId, accountId, keys, days, candidates.Any(c => c.Day is null), from, to, pendingFrom);
         var balances = await QueryAsync(conn, tx,
             "select amount, currency, as_of from balances where user_id = $1 and account_id = $2 and source = 'file' and as_of = any($3)",
             r => new StoredBalance(r.GetDecimal(0), r.GetString(1), r.GetFieldValue<DateOnly>(2)),
