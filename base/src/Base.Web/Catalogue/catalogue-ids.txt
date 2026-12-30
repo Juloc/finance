@@ -82,6 +82,7 @@ day--from-and-to
 day-balance
 day-lead
 day-list
+day-list-under-what-stays
 day-list-without-a-date
 day-marks
 day-marks--small
@@ -153,6 +154,7 @@ grouped-columns-of-task-rows
 grouped-list
 head-field
 head-of-an-item
+heart-key
 hero-card-with-a-number-trio
 hero-carousel
 hint
