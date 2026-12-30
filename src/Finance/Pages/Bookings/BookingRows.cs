@@ -31,7 +31,7 @@ public static class BookingRows
 {
     public const string Css = "p/BookingList.css";
 
-    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true, bool cards = false) =>
+    public static DayList<BRow> List(IReadOnlyList<BRow> rows, DateOnly today, string id, DayMore? earlier, DayMore? later, bool fragment, TableSelection<BRow>? selection, IComponent? empty, bool selectInBar = false, bool dense = true, bool cards = false, bool folded = false) =>
         new(rows, static r => r.Day, "bookings.label", static (ref Html h, BRow r) => Title(ref h, r))
         {
             // cards of two lines only (a narrow column) have no column for the category: it stands behind the purpose at every width
@@ -52,7 +52,9 @@ public static class BookingRows
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source switch { ExpectedGenerator.BudgetSource => "/budgets/", ExpectedGenerator.PlannedSource => "/planned/", ExpectedGenerator.CardSource => "/accounts/", ExpectedGenerator.TransferSource => "/transfers/", _ => "/contracts/" }, plan.RefId, plan.Source == ExpectedGenerator.CardSource ? CardWords.Part : plan.Source == ExpectedGenerator.TransferSource ? "/edit" : ""); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
             Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,
-            DayValue = static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
+            // inside a row that folds open there is less room: an expected balance stands as its figure (in the look of an expected one), the row already says "later"
+            DayValue = folded ? static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from], "{amount}")
+                : static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from]),
             Today = today, Earlier = earlier, Later = later, Fragment = fragment, Selection = selection, Empty = empty, Id = id, SelectInBar = selectInBar,
         };
 
@@ -196,14 +198,14 @@ public static class BookingRows
             new BulkAction("bulk.category", "category", Ic.Bookmark), new BulkAction("bulk.confirm", "confirm_category", Ic.Check), new BulkAction("bulk.collection", "collection", Ic.Bookmark),
             new BulkAction("bulk.note", "note", Ic.Edit), new BulkAction("bulk.ignore", "ignore", Sym.EyeOff), new BulkAction("bulk.unignore", "unignore", Ic.Eye), new BulkAction("bulk.delete", "delete", Ic.Trash, ButtonKind.QuietDanger));
 
-    private static void EndOfDay(ref Html h, BRow first)
+    private static void EndOfDay(ref Html h, BRow first, string? words = null)
     {
         if (first.Today) { h.Open(Tag.Span); h.Set(Attr.Id, "today"); h.Close(Tag.Span); }
         var incomplete = first.Warn ? h.Plain("bookings.incomplete") : null;
         if (first.Expected is { Amount: { } expected } coming)
         {
             // a day that is still to come: what the balance is expected to be at its end, as a sentence (never the figure alone, so it cannot be read as measured)
-            new Base.Ui.DayEndAmount(h.Plain("bookings.expected_balance").Replace("{amount}", PlanText.Money(h, expected, first.Currency), StringComparison.Ordinal), Base.Ui.MoneyTone.Plain, true, coming.Complete ? null : incomplete).Write(ref h);
+            new Base.Ui.DayEndAmount((words ?? h.Plain("bookings.expected_balance")).Replace("{amount}", PlanText.Money(h, expected, first.Currency), StringComparison.Ordinal), Base.Ui.MoneyTone.Plain, true, coming.Complete ? null : incomplete).Write(ref h);
             return;
         }
         if (first.End is not { Amount: { } amount } end) return;

@@ -5,7 +5,8 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 ## Unreleased
 
 - The head of each day with its balance stays on top while the day passes, directly under the search and its filter chips
-- The page of an account opens at its card; days to come after the next 7 are folded into one line there and on a bank's page
+- The page of an account opens at its card; days to come after the next 7 are folded into one row there and on a bank's page
+- "Ohne Konto", "Später" and whether the account is enough are rows like the others, not loose or underlined lines
 - The line until the salary always names the next salary, says what is missing after it, and that a salary is overdue
 - Fixed: the list of an account's page was wider than the screen and cut its amounts; one chosen account's chip says its name
 - The page of an account and of a bank show the same list as Buchungen: to come, noted and booked, with the balance per day

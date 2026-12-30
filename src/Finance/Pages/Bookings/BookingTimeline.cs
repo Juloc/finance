@@ -66,41 +66,64 @@ public static class BookingTimeline
     private const int Near = 7;
 
     /// <summary>
-    /// The list in a part of another page (an account's, a bank's): the days to come of the next <see cref="Near"/> days stand above today, the later ones are folded into one line above them, "Später: 24 bis 31. März".
+    /// The list in a part of another page (an account's, a bank's): above the days stand what has no account and, folded into one row "Später: 24 bis 31. März", the days to come after the next <see cref="Near"/> ones.
     /// </summary>
     public static void Slim(ref Html h, BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty)
     {
         var rows = Rows(view, query, today, pictures);
         var first = query.After is null && query.Before is null;
         var later = first ? rows.Where(r => r.Day > today.AddDays(Near)).ToList() : [];
-        if (later.Count > 0)
-        {
-            rows = rows.Where(r => r.Day <= today.AddDays(Near)).ToList();
-            var (from, to) = (later.Min(r => r.Day), later.Max(r => r.Day));
-            // the year once, at the end, where it is another than this one
-            string Day(in Html w, DateOnly d) => ForecastText.Day(w, d, d.Year != today.Year && (d == to || from.Year != to.Year));
-            var title = h.Plain(from == to ? "bookings.later_one" : "bookings.later")
-                .Replace("{day}", Day(h, from), StringComparison.Ordinal)
-                // of one month the first is only its number: "24 bis 31. März"
-                .Replace("{from}", from.Year == to.Year && from.Month == to.Month ? from.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : Day(h, from), StringComparison.Ordinal)
-                .Replace("{to}", Day(h, to), StringComparison.Ordinal);
-            new FoldCard("bookings.label", BookingRows.List(later, today, Id + "-later", null, null, false, null, null, false, dense: false, cards: true)) { TitleText = title, Quiet = true }.Write(ref h);
-        }
+        if (later.Count > 0) rows = rows.Where(r => r.Day <= today.AddDays(Near)).ToList();
+        var folded = later.Count > 0 ? Later(ref h, later, today) : null;
+        Above(ref h, view, query, folded);
         if (rows.Count == 0 && later.Count > 0) return;
         List(view, query, rows, today, path, empty, null, false, slim: true).Write(ref h);
     }
 
-    /// <summary>With accounts chosen: one quiet line above the days to come, how much of them names no account, leading to it.</summary>
-    public static void Unassigned(ref Html h, BookingsView view, BookingsQuery query)
+    // the days far ahead as a row that folds open: which days, how many rows, and what they add up to
+    private static ListRow Later(ref Html h, List<BRow> later, DateOnly today)
     {
-        if (view.Unassigned.Count == 0) return;
-        var sums = string.Empty;
-        foreach (var g in view.Unassigned.GroupBy(r => r.Currency, StringComparer.Ordinal))
-            sums += (sums.Length > 0 ? " · " : "") + MoneyText.Shown(ref h, g.Sum(r => r.Amount), g.Key);
-        new LinkButton(BookingsAddress.Href("/bookings/unassigned", query with { After = null, Before = null }, account: true), "bookings.unassigned", ButtonKind.Quiet)
+        var (from, to) = (later.Min(r => r.Day), later.Max(r => r.Day));
+        // the year once, at the end, where it is another than this one
+        string Day(in Html w, DateOnly d) => ForecastText.Day(w, d, d.Year != today.Year && (d == to || from.Year != to.Year));
+        var title = h.Plain(from == to ? "bookings.later_one" : "bookings.later")
+            .Replace("{day}", Day(h, from), StringComparison.Ordinal)
+            // of one month the first is only its number: "24 bis 31. März"
+            .Replace("{from}", from.Year == to.Year && from.Month == to.Month ? from.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : Day(h, from), StringComparison.Ordinal)
+            .Replace("{to}", Day(h, to), StringComparison.Ordinal) + " · " + later.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var sum = Sum(ref h, later.Select(r => (r.B.Value, r.B.Currency)));
+        return new ListRow(null, new Text(title), null, new RowAmount(new Text(sum)))
         {
-            Dialog = true, Words = [("n", view.Unassigned.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("sum", sums)],
-        }.Write(ref h);
+            Fold = [BookingRows.List(later, today, Id + "-later", null, null, false, null, null, false, dense: false, cards: true, folded: true)],
+        };
+    }
+
+    // one sum per currency, never added
+    private static string Sum(ref Html h, IEnumerable<(decimal Amount, string Currency)> amounts)
+    {
+        var text = string.Empty;
+        foreach (var g in amounts.GroupBy(a => a.Currency, StringComparer.Ordinal))
+            text += (text.Length > 0 ? " · " : "") + MoneyText.Shown(ref h, g.Sum(a => a.Amount), g.Key);
+        return text;
+    }
+
+    /// <summary>With accounts chosen: one row above the days to come, how much of them names no account, leading to it.</summary>
+    public static void Unassigned(ref Html h, BookingsView view, BookingsQuery query) => Above(ref h, view, query, null);
+
+    // the rows that stand above the days, in one tray
+    private static void Above(ref Html h, BookingsView view, BookingsQuery query, ListRow? later)
+    {
+        List<IComponent> rows = [];
+        if (view.Unassigned.Count > 0)
+        {
+            var name = h.Plain("bookings.unassigned").Replace("{n}", view.Unassigned.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            rows.Add(new ListRow(null, new Text(name), null, new RowAmount(new Text(Sum(ref h, view.Unassigned.Select(r => (r.Amount, r.Currency))))))
+            {
+                Href = BookingsAddress.Href("/bookings/unassigned", query with { After = null, Before = null }, account: true),
+            });
+        }
+        if (later is not null) rows.Add(later);
+        if (rows.Count > 0) new RowList(rows) { Variant = ListVariant.Tray }.Write(ref h);
     }
 
     /// <summary>The key back to today, which the page's script shows while today is out of sight.</summary>

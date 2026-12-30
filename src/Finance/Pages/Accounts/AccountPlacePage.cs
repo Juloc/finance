@@ -115,7 +115,6 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
         var all = new LinkButton("/accounts/" + Account.Id.ToString() + "#today", "place.search_all", ButtonKind.Quiet) { IconName = Ic.Search };
         new PlacePart("place.part.bookings", all, new Piece((ref Html w) =>
         {
-            BookingTimeline.Unassigned(ref w, _list!, _query);
             BookingTimeline.Slim(ref w, _list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))));
         })) { Name = "bookings" }.Write(ref h);
         h.Use(BookingRows.Css);

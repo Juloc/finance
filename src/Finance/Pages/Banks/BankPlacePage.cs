@@ -94,7 +94,6 @@ public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, Sav
             var empty = new Card(null, new Muted(new T("place.none")));
             if (_list is null) { empty.Write(ref w); return; }
             var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
-            BookingTimeline.Unassigned(ref w, _list, _query);
             BookingTimeline.Slim(ref w, _list with { Older = null }, _query, today, pictures, "/bookings", empty);
         })) { Name = "booked" }.Write(ref h);
         h.Use(BookingRows.Css);

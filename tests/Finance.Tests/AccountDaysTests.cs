@@ -90,7 +90,9 @@ public partial class AccountDaysTests(FinanceApp app) : IClassFixture<FinanceApp
             Assert.Contains($"href=\"/forecast?q=acc%3D{account}\"", html);       // the line until the salary
         }
         Assert.NotEmpty(Heads(list));
-        Assert.Equal(Heads(list), Heads(details));
+        // on the page of an account the days folded away say their expected balance as the figure alone
+        static string[] Figures(string html) => [.. Heads(html).Select(h => h.Replace("voraussichtlich ", "", StringComparison.Ordinal))];
+        Assert.Equal(Figures(list), Figures(details));
         Assert.Equal(Heads(list), Heads(filtered));
         // several accounts: their sum per day; a chosen account in another currency leaves the heads without a figure
         var other = await AccountAsync(p, "Franken Beispiel", 50, "CHF");
