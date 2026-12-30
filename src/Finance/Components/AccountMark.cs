@@ -56,6 +56,9 @@ public sealed class AccountMark(AccountFace face, BankPictures? pictures) : ICom
         h.Close(Tag.Span);
     }
 
+    /// <summary>The sign as the tile of a fact, the name stands beside it.</summary>
+    public Avatar Tile(ref Html h) => Sign(ref h, AvatarSize.Tray, null, null);
+
     // a bank without a picture: its short name where it has up to three letters, else its first one, in its own colour where the app knows the bank
     private Avatar Sign(ref Html h, AvatarSize size, string? label, string? title)
     {
@@ -76,10 +79,14 @@ public sealed class AccountMarks(IEnumerable<Guid> accounts, IReadOnlyDictionary
 {
     public const int Most = 4;
 
+    /// <summary>One account alone is said by its name too, after a dot: where the line has room for it.</summary>
+    public bool NameOne { get; init; }
+
     public void Write(ref Html h)
     {
         var known = accounts.Where(faces.ContainsKey).Select(id => faces[id]).ToList();
         if (known.Count == 0) return;
+        if (NameOne && known.Count == 1) { h.Text(" · "); new AccountMark(known[0], pictures) { Named = true }.Write(ref h); return; }
         foreach (var face in known.Take(Most)) { h.Text(" "); new AccountMark(face, pictures) { Inline = true }.Write(ref h); }
         if (known.Count > Most) { h.Open(Tag.Span); h.Class("muted"u8); h.Text(" +" + (known.Count - Most).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Close(Tag.Span); }
     }

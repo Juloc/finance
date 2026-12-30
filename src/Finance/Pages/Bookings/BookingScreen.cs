@@ -122,20 +122,21 @@ public sealed class BookingScreen(BookingView item, BookingChoices names, Overvi
     }
 
     /// <summary>One fact as a tile: the sign, the word over it and the value. The page of a planned payment shows its facts the same way.</summary>
-    internal static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null, IComponent? shown = null)
+    internal static void Fact(ref Html h, string key, string value, string icon, int cat, string? href, string? number = null, AccountMark? bank = null)
     {
         var tag = href is null ? Tag.Div : Tag.A;
         h.Open(tag); h.Class("bp-fact"u8); if (href is not null) h.Set(Attr.Href, href);
-        new Avatar(value) { IconName = icon, Cat = cat, Square = true, Size = AvatarSize.Tray }.Write(ref h);
+        // an account's tile is its bank's sign
+        (bank?.Tile(ref h) ?? new Avatar(value) { IconName = icon, Cat = cat, Square = true, Size = AvatarSize.Tray }).Write(ref h);
         h.Open(Tag.Span); h.Class("bp-words"u8);
         h.Open(Tag.Span); h.Class("rm"u8); h.T(key); h.Close(Tag.Span);
         h.Open(Tag.Span); h.Class("rn"u8); h.Class("bp-value"u8);
-        if (number is null) { if (shown is null) h.Text(value); else shown.Write(ref h); }
+        if (number is null) h.Text(value);
         else
         {
             // a long name is cut, the last digits never
             h.Class("bp-numbered"u8);
-            h.Open(Tag.Span); if (shown is null) h.Text(value); else shown.Write(ref h); h.Close(Tag.Span);
+            h.Open(Tag.Span); h.Text(value); h.Close(Tag.Span);
             h.Open(Tag.Span); h.Text(number); h.Close(Tag.Span);
         }
         h.Close(Tag.Span);
