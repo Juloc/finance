@@ -4,7 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
-- The head of each day with its balance stays on top while the day passes, on a phone directly under the search
+- The head of each day with its balance stays on top while the day passes, directly under the search and its filter chips
+- The page of an account opens at its card; days to come after the next 7 are folded into one line there and on a bank's page
+- The line until the salary always names the next salary, says what is missing after it, and that a salary is overdue
+- Fixed: the list of an account's page was wider than the screen and cut its amounts; one chosen account's chip says its name
 - The page of an account and of a bank show the same list as Buchungen: to come, noted and booked, with the balance per day
 - What is to come belongs to an account: with accounts filtered you see theirs (of a budget their share); what names no account is counted in one line above
 - An account says whether it is enough until the next salary, on its page and on Buchungen while it is the one filtered

@@ -159,7 +159,8 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         if (_query.Counted) Chip("filter.counted", "counted");
         if (_query.Uncategorised) Chip("filter.uncategorised", "uncategorised");
         if (_query.NotSavings) Chip("filter.not_savings", "notSavings");
-        if (_query.AccountIds is not null) Chip("filter.accounts", "accountIds");
+        if (_query.AccountIds is { Length: 1 }) Named(_view.Named?.Account, "accountIds");
+        else if (_query.AccountIds is not null) Chip("filter.accounts", "accountIds");
         if (_query.NoFuture && !_query.Counted) Chip("filter.no_future", "noFuture");
         if (_query.Unconfirmed) Chip("filter.review", "unconfirmed");
         if (_query.Transfers) Chip("filter.transfers", "transfers");

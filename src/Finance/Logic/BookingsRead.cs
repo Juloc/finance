@@ -83,7 +83,7 @@ public static class BookingsRead
         var mode = q.AccountId is { } sharedId ? batch.Add("select access, name from shared_accounts where person_id = $1 and id = $2 and owner_id <> all($3::uuid[])", r => (Mode: r.GetString(0), Name: r.GetString(1)), userId, sharedId, (object)(hidden ?? [])) : null;
         var currency = batch.Add("select currency from accounts where user_id = $1 and (($2::uuid[] is null and is_active) or id = any($2)) group by currency order by count(*) desc, currency limit 1", r => r.GetString(0), userId, q.AccountIds is { Length: > 0 } picked ? picked : null);
         var categories = q.CategoryIds is { Length: > 0 } c ? batch.Add("select id, name from categories where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Name: r.GetString(1)), userId, c) : null;
-        var accountsOwned = q.AccountIds is { Length: > 0 } ids ? batch.Add("select count(*) from accounts where user_id = $1 and id = any($2)", r => r.GetInt64(0), userId, ids) : null;
+        var accountsOwned = q.AccountIds is { Length: > 0 } ids ? batch.Add("select count(*), min(name) from accounts where user_id = $1 and id = any($2)", r => (Count: r.GetInt64(0), Name: r.TextOrNull(1)), userId, ids) : null;
         var merchant = q.MerchantId is { } m ? batch.Add("select 1 from merchants where user_id = $1 and id = $2", r => r.GetInt32(0), userId, m) : null;
         var collection = q.CollectionId is { } col ? batch.Add("select name from collections where user_id = $1 and id = $2", r => r.GetString(0), userId, col) : null;
         var contract = q.ContractId is { } con ? batch.Add("select name from contracts where user_id = $1 and id = $2", r => r.GetString(0), userId, con) : null;
@@ -127,7 +127,7 @@ public static class BookingsRead
         if (q.AccountId is not null && own!.Items.Count == 0 && sharedMode is null) return Error.NotFound();
         if (sharedMode is not null && (q.CategoryIds is not null || q.MerchantId is not null || q.CollectionId is not null || q.ContractId is not null || q.AccountIds is not null || q.Unconfirmed || q.Transfers || q.Counted || q.Uncategorised || q.NotSavings || q.WithContract || q.NoTransfers)) return Error.NotFound();
         if (categories is not null && categories.Items.Count != q.CategoryIds!.Distinct().Count()) return Error.NotFound();
-        if (accountsOwned is not null && accountsOwned.Items[0] != q.AccountIds!.Distinct().Count()) return Error.NotFound();
+        if (accountsOwned is not null && accountsOwned.Items[0].Count != q.AccountIds!.Distinct().Count()) return Error.NotFound();
         if (merchant?.Items.Count == 0 || collection?.Items.Count == 0 || contract?.Items.Count == 0) return Error.NotFound();
 
         List<BookingDto> list = sharedMode is not null ? guest!.Items : rows.Items;
@@ -216,7 +216,7 @@ public static class BookingsRead
         var coming = shown.OrderBy(b => b.Day).ToList();
         coming.Reverse();
         var account = own is { Items.Count: > 0 } ? own.Items[0].Account : sharedAccount2 is { } sa ? new BookingsAccount(sa.Name, true, false) : null;
-        var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault());
+        var named = new BookingsNames(categories?.Items.ToDictionary(x => x.Id, x => x.Name) ?? [], collection?.Items.FirstOrDefault(), contract?.Items.FirstOrDefault(), q.AccountIds is { Length: 1 } ? accountsOwned!.Items[0].Name : null);
         var look = lookCategories is null ? null : new PlanLook(lookCategories.Items.ToDictionary(x => x.Id, x => x.Look), lookAccounts!.Items.ToDictionary(x => x.Id, x => x.Name));
         return new BookingsView(coming, list, older, newerCursor, dayEnds.Where(e => e.Day <= today).ToList(), currencyCode, sharedMode, account, named, plan, expectedEnds) { Look = look, Faces = faces?.Faces ?? Finance.Accounts.AccountFaces.None, Unassigned = unassigned };
     }

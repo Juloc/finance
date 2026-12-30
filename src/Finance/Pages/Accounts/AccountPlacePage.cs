@@ -112,20 +112,13 @@ public sealed class AccountPlacePage(ReadAccountPlace read, ReadBookings booking
     /// <summary>The list of Buchungen of this account: what is to come, noted and booked, with its balance at the head of each day. Searching and choosing are on the list's own page.</summary>
     private void Bookings(ref Html h)
     {
-        var count = _view.Bookings.Count;
         var all = new LinkButton("/accounts/" + Account.Id.ToString() + "#today", "place.search_all", ButtonKind.Quiet) { IconName = Ic.Search };
         new PlacePart("place.part.bookings", all, new Piece((ref Html w) =>
         {
             BookingTimeline.Unassigned(ref w, _list!, _query);
-            BookingTimeline.List(_list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))), null, false, slim: true).Write(ref w);
+            BookingTimeline.Slim(ref w, _list!, _query, _today, pictures, Here, new Card(null, new Muted(new T("place.none"))));
         })) { Name = "bookings" }.Write(ref h);
         h.Use(BookingRows.Css);
-        if (count > 0 && _query.After is null && _query.Before is null)
-        {
-            // opens at today, with the key back to it (the same lines as Buchungen)
-            h.Use("p/AccountBookingsPage.js");
-            BookingTimeline.TodayKey(ref h);
-        }
     }
 
     /// <summary>The card of the account: what is available (a card's debt, a depot's value) large, the balance and what is noted under it, when the bank was read, the last digits.</summary>

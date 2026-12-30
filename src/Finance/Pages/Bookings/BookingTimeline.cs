@@ -50,13 +50,44 @@ public static class BookingTimeline
     /// <summary>
     /// The days with their ways to older and newer ones. <paramref name="path"/> is the page the real links lead to. <paramref name="slim"/>: the list stands in a part of another page: cards of two lines, no choosing.
     /// </summary>
-    public static DayList<BRow> List(BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, TableSelection<BRow>? selection, bool selectInBar, bool slim = false)
+    public static DayList<BRow> List(BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty, TableSelection<BRow>? selection, bool selectInBar) =>
+        List(view, query, Rows(view, query, today, pictures), today, path, empty, selection, selectInBar, slim: false);
+
+    private static DayList<BRow> List(BookingsView view, BookingsQuery query, List<BRow> rows, DateOnly today, string path, IComponent empty, TableSelection<BRow>? selection, bool selectInBar, bool slim)
     {
         (string, string)? as_ = slim ? ("slim", "1") : null;
         var older = view.Older is { } o ? new DayMore(BookingsAddress.Href(path, query, after: o), BookingsAddress.Href("/bookings/days", query, after: o, account: true, also: as_)) : (DayMore?)null;
         var newer = view.Newer is { } n ? new DayMore(BookingsAddress.Href(path, query, before: n), BookingsAddress.Href("/bookings/days", query, before: n, account: true, also: as_))
             : query.Before is not null || query.After is not null ? new DayMore(BookingsAddress.Href(path, query)) : (DayMore?)null;
-        return BookingRows.List(Rows(view, query, today, pictures), today, Id, older, newer, false, selection, empty, selectInBar, dense: !slim, cards: true);
+        return BookingRows.List(rows, today, Id, older, newer, false, selection, empty, selectInBar, dense: !slim, cards: true);
+    }
+
+    /// <summary>How many days to come stand open above today on the page of an account and of a bank.</summary>
+    private const int Near = 7;
+
+    /// <summary>
+    /// The list in a part of another page (an account's, a bank's): the days to come of the next <see cref="Near"/> days stand above today, the later ones are folded into one line above them, "Später: 24 bis 31. März".
+    /// </summary>
+    public static void Slim(ref Html h, BookingsView view, BookingsQuery query, DateOnly today, BankPictures pictures, string path, IComponent empty)
+    {
+        var rows = Rows(view, query, today, pictures);
+        var first = query.After is null && query.Before is null;
+        var later = first ? rows.Where(r => r.Day > today.AddDays(Near)).ToList() : [];
+        if (later.Count > 0)
+        {
+            rows = rows.Where(r => r.Day <= today.AddDays(Near)).ToList();
+            var (from, to) = (later.Min(r => r.Day), later.Max(r => r.Day));
+            // the year once, at the end, where it is another than this one
+            string Day(in Html w, DateOnly d) => ForecastText.Day(w, d, d.Year != today.Year && (d == to || from.Year != to.Year));
+            var title = h.Plain(from == to ? "bookings.later_one" : "bookings.later")
+                .Replace("{day}", Day(h, from), StringComparison.Ordinal)
+                // of one month the first is only its number: "24 bis 31. März"
+                .Replace("{from}", from.Year == to.Year && from.Month == to.Month ? from.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : Day(h, from), StringComparison.Ordinal)
+                .Replace("{to}", Day(h, to), StringComparison.Ordinal);
+            new FoldCard("bookings.label", BookingRows.List(later, today, Id + "-later", null, null, false, null, null, false, dense: false, cards: true)) { TitleText = title, Quiet = true }.Write(ref h);
+        }
+        if (rows.Count == 0 && later.Count > 0) return;
+        List(view, query, rows, today, path, empty, null, false, slim: true).Write(ref h);
     }
 
     /// <summary>With accounts chosen: one quiet line above the days to come, how much of them names no account, leading to it.</summary>

@@ -85,7 +85,6 @@ src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-le
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-row
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-sub
 src/Finance/Pages/Bookings/BookingList.css	.day-list.day-cards.day-dense .day-title
-src/Finance/Pages/Bookings/BookingList.css	.page.search-stays .list-bar
 src/Finance/Pages/Bookings/BookingPage.css	.bp-amount .money
 src/Finance/Pages/Bookings/BookingPage.css	.bp-budget .meter-row
 src/Finance/Pages/Bookings/BookingPage.css	.bp-fact .avatar
