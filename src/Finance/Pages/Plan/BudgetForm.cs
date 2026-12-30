@@ -197,7 +197,7 @@ internal sealed class BudgetGround(string? key, params IComponent[] parts) : ICo
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public abstract class BudgetFormPage(ReadBudgetForm offer, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BudgetFormChoices _choices = new([], [], null, []);
 
@@ -211,13 +211,13 @@ public abstract class BudgetFormPage(ReadBudgetForm offer, TimeProvider time, Fi
     protected ValueTask<Result<BudgetFormChoices>> Offer(PageContext c) => c.Run(offer, new None());
 
     private protected DialogCard Window(string titleKey, string action, string back, BudgetRow? row) => new(titleKey, back,
-        [new BudgetForm(Form, row, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action, pictures)], [],
+        [new BudgetForm(Form, row, _choices, days.Today, action, pictures)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = BudgetForm.FormId }], 'l');
 }
 
 /// <summary>A budget by hand: what it is and the categories and accounts it counts; merchants and collections have pages of their own.</summary>
 [Page("/budgets/new", FinanzenHost.Perm.Write)]
-public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, time, pictures)
+public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, PersonDay days, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, pictures, days)
 {
     public override ValueTask Load(PageContext c) => Begin(c);
 
@@ -238,7 +238,7 @@ public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, Tim
 // the budget (2 trips) and what the form offers
 [Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
 [Budget(Calls = 3, Trips = 5)]
-public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, TimeProvider time, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, time, pictures)
+public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, PersonDay days, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, pictures, days)
 {
     private BudgetRow _row = null!;
 

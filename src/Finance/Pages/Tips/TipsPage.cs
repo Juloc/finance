@@ -14,7 +14,7 @@ namespace Finance.Pages;
 // the currency (the settings, the accounts and their figures, each on its own connection), one batch for the tips and the loan payments
 [Page("/tips", FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 8)]
-public sealed class TipsPage(ReadTips read, EditTips edit, TimeProvider time) : Page
+public sealed class TipsPage(ReadTips read, EditTips edit, PersonDay days) : Page
 {
     private TipsView _view = null!;
     private bool _write;
@@ -44,7 +44,7 @@ public sealed class TipsPage(ReadTips read, EditTips edit, TimeProvider time) : 
     {
         page.Title("tips.title").Back("/analysis").Layout("stack");
         var view = _view;
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var words = new TipWords(view.Currency, today);
         if (view.Tips.Count == 0)
         {

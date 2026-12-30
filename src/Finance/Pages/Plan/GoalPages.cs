@@ -10,7 +10,7 @@ namespace Finance.Pages;
 /// <summary>Planung › Sparziele (draft "Sparziele A"): what is saved and what a month needs on top, a card per goal, under each card what was put aside lately (<see cref="GoalsScreen"/>).</summary>
 [Page("/goals", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 16)]
-public sealed class GoalsPage(ReadSavingsGoals read, ReadReserve reserve, TimeProvider time) : Page
+public sealed class GoalsPage(ReadSavingsGoals read, ReadReserve reserve, PersonDay days) : Page
 {
     private GoalsView _view = new([]);
     private Reserve? _reserve;
@@ -33,7 +33,7 @@ public sealed class GoalsPage(ReadSavingsGoals read, ReadReserve reserve, TimePr
         if (_reserve is { } r)
             page.Add(PartRow.Rows([new PartRow(PartRow.Tile("piggy", 1), new T("reserve.title"), new Piece((ref Html h) => h.Text(r.Accounts.Count == 0 ? h.Plain("reserve.no_account") : ReserveWords.Lasts(h, r)))) { Href = ReserveWords.Href }]));
         if (_view.Goals.Count == 0) page.Add(new EmptyState(Ic.Clock, "goals.empty.title", "goals.empty.text", _write ? "/goals/new" : null, "goal.new_short"));
-        else page.Add(new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime)));
+        else page.Add(new GoalsScreen(_view, days.Today));
         if (_write) page.Add(new ActionBar(null, null, new LinkButton("/goals/new", "goal.new_short", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }));
     }
 }
@@ -96,7 +96,7 @@ public sealed class GoalNewPage(AddSavingsGoal add) : Page
 
 /// <summary>One goal, to read: what is saved, what is missing and what a month needs, the course of six months and what was put aside. "Bearbeiten" opens the form as a window (<see cref="GoalEditPage"/>). Another person's goal is "not found".</summary>
 [Page("/goals/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class GoalPage(ReadSavingsGoals read, TimeProvider time) : Page
+public sealed class GoalPage(ReadSavingsGoals read, PersonDay days) : Page
 {
     private const int MovesShown = 12;
     private GoalsView _view = new([]);
@@ -117,7 +117,7 @@ public sealed class GoalPage(ReadSavingsGoals read, TimeProvider time) : Page
         var g = _goal;
         var here = "/goals/" + g.Id;
         page.TitleOf(g.Name).Back("/goals").HeadUnseen();
-        var screen = new GoalsScreen(_view, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var screen = new GoalsScreen(_view, days.Today);
         page.Add(new ResultScreen(Head(screen), [new ResultPart("goal.course", new Piece((ref Html h) => screen.CourseOf(ref h, g)))], [Moves(screen)]));
         if (_write)
             page.Add(new ActionBar(null, null, new LinkButton(here + "/edit", "common.edit", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true },

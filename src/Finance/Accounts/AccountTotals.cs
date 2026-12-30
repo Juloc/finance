@@ -11,12 +11,12 @@ public sealed record AccountTotalsDto(string Currency, TotalDto Total, IReadOnly
 /// rounded once at the display. A currency without a rate leaves its part out and says so; the page keeps the per-currency figures beside it. Hidden accounts do not count.
 /// No page asks for it yet: the group cards of Konten add per currency, and the sum across currencies is the net worth of Vermögen (M6, docs/MOVE-1.0.md), which reads it; the tests call it directly.
 /// </summary>
-public sealed class AccountTotals(AccountStore accounts, BalanceStore balances, RateStore rates, ReportCurrency report, TimeProvider time)
+public sealed class AccountTotals(AccountStore accounts, BalanceStore balances, RateStore rates, ReportCurrency report, PersonDay days)
 {
     public async Task<AccountTotalsDto> ForAsync(Guid userId, string? requested, CancellationToken ct)
     {
         var currency = await report.ResolveAsync(userId, requested, ct);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var shown = (await accounts.AllAsync(userId, ct)).Where(a => a.IsActive).ToList();
         var latest = (await balances.LatestDayAsync(userId, [.. shown.Select(a => a.Id)], ct)).ToLookup(b => b.AccountId);
         var perAccount = shown.Select(a => (Account: a, Held: CurrentBalance.Choose(latest[a.Id], a.Currency).PerCurrency)).ToList();

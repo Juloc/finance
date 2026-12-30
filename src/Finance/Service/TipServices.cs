@@ -17,13 +17,13 @@ public sealed record TipsView(IReadOnlyList<Tip> Tips, IReadOnlyList<Tip> Hidden
 
 /// <summary>Where the person's own bookings show money going out needlessly, worked out when asked from what is stored (<see cref="TipRules"/>): no advice, no comparison with anything outside.</summary>
 [NoTool("the figures of a page")]
-public sealed class ReadTips(ReportCurrency currencies, TimeProvider time) : StoreRead<TipsAsk, TipsView>
+public sealed class ReadTips(ReportCurrency currencies, PersonDay days) : StoreRead<TipsAsk, TipsView>
 {
     protected override async ValueTask<Result<TipsView>> Run(Call<TipsAsk> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var currency = await currencies.ResolveAsync(c.UserId, null, c.Ct);
-        var data = await TipReads.LoadAsync(c.Sql, c.UserId, today, time.LocalTimeZone, c.In.Contract is null, c.Ct);
+        var data = await TipReads.LoadAsync(c.Sql, c.UserId, today, days.Zone, c.In.Contract is null, c.Ct);
         var tips = TipRules.Dearer(data.Contracts, data.Payments, currency, today);
         tips.AddRange(TipRules.Similar(data.Contracts, data.Categories, currency));
         if (c.In.Contract is { } contract) tips = [.. tips.Where(t => t.Contracts.Contains(contract))];
@@ -45,7 +45,7 @@ public sealed record TipsEdit(string? Do, string? Key);
 
 /// <summary>Hides a tip or brings it back, in the person's own setting <c>tips.hidden</c>, under the person's lock so two at once lose none.</summary>
 [NoTool("a key of the tips page")]
-public sealed class EditTips(TimeProvider time) : Service<TipsEdit, None>
+public sealed class EditTips(PersonDay days) : Service<TipsEdit, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -62,7 +62,7 @@ public sealed class EditTips(TimeProvider time) : Service<TipsEdit, None>
         await c.Tx.ExecAsync(PersonLock.Sql, c.Ct, c.UserId);
         var stored = (await c.Tx.QueryAsync("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), c.Ct, c.UserId, TipsHidden.Key)).FirstOrDefault();
         var hidden = TipsHidden.Read(stored);
-        var next = c.In.Do == "hide" ? hidden.Hide(c.In.Key!, DateOnly.FromDateTime(time.GetLocalNow().DateTime)) : hidden.Show(c.In.Key!);
+        var next = c.In.Do == "hide" ? hidden.Hide(c.In.Key!, days.Today) : hidden.Show(c.In.Key!);
         await c.Tx.ExecAsync("insert into user_settings (user_id, key, value) values ($1, $2, $3::text::jsonb) on conflict (user_id, key) do update set value = excluded.value, updated_at = now()", c.Ct, c.UserId, TipsHidden.Key, next.Write());
         return new None();
     }

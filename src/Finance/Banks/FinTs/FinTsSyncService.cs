@@ -13,14 +13,14 @@ namespace Finance.Banks.FinTs;
 /// nobody yet. A TAN in the middle of a read parks the dialog and stops: the runner never asks for a TAN twice, because a connection in
 /// <c>tan_needed</c> has no time. A wrong PIN is never tried again by itself.
 /// </summary>
-public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, FinTsStore fints, Finance.Sources.SourceStore dumps, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log)
+public sealed class FinTsSyncService(BankSyncStore store, AccountIdStore ids, FinTsStore fints, Finance.Sources.SourceStore dumps, Func<FinTsClient> clients, IbanToken tokens, BankConfig config, TimeProvider time, ILogger<FinTsSyncService> log, PersonDay days)
 {
     /// <summary>At most this many pages of touchdowns an account and read: a fuse against a bank that never ends its list.</summary>
     public const int MaxPages = 50;
 
     private static readonly Error Off = Error.Conflict(FinTsFailure.Off, "FinTS is not set up on this installation: the product id is missing.");
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <summary>What a dialog left: whether every account was read to its end, a TAN the bank wants, a failure that ended it, and the data cache the bank updated.</summary>
     private sealed record Outcome(bool Complete, FinTsParked? Tan, FinTsFailure? Failure, FinTsFailure? AccountFailure, FinTsBankParameters Parameters);

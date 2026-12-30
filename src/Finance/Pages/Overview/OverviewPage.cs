@@ -14,7 +14,7 @@ namespace Finance.Pages;
 // the names, sums and rows of the set (one trip; a budget's set takes two more to find its rows, counted money that went out one more for the loan payments) with the shell
 [Page("/overview", FinanzenHost.Perm.Read)]
 [Budget(Calls = 2, Trips = 4)]
-public sealed class OverviewPage(ReadOverview read, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class OverviewPage(ReadOverview read, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingsQuery _query = new();
     private OverviewView _view = null!;
@@ -24,7 +24,7 @@ public sealed class OverviewPage(ReadOverview read, TimeProvider time, Finance.B
 
     public override async ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         _query = BookingsAddress.Read(c, null);
         _all = c.QueryFlag("all") == true;
         _budget = c.QueryGuid("budget");

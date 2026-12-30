@@ -19,8 +19,8 @@ namespace Finance.Pages;
 // one batch for what depends on nothing else, one for the rows the budgets count and the rates, then only what a person has (a depot, a loan that splits, the forecast). Measured with the rows of the walkthrough (a depot, a loan): 8 trips; 10 leaves room for the rates of another currency
 // The window that puts a card together (?edit=1&own=…) reads the person's cards once more before, to know which card it opens
 [Budget(Calls = 4, Trips = 10, Kb = 100, Ms = 150)]
-public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit, TimeProvider time,
-    Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Finance.Banks.BankPictures pictures) : Page
+public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCard preview, ReadBookings bookings, EditStartLayout edit,
+    Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private StartAnswer _answer = null!;
     private IReadOnlyList<BookingDto> _last = [];
@@ -47,7 +47,7 @@ public sealed class StartPage(ReadStart start, ReadStartLayout layout, ReadOwnCa
         _editing = _write && c.Query("edit") == "1";
         _phone = c.Query("device") == "phone";
         _hidden = c.Request.Cookies[HiddenCookie] == "1";
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         // the line "not as a notification on this device": where push can work, until it is put away
         _line = DevicePush.Possible(site, options, env) && c.Request.Cookies[DevicePush.LineCookie] != "0" ? c.Request.Cookies[DevicePush.StateCookie] == "off" : null;
         if (_editing && c.Query("own") is { Length: > 0 } own)

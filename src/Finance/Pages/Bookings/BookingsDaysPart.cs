@@ -9,7 +9,7 @@ namespace Finance.Pages;
 /// them. Asked without script it is the page with the shell around the part, so the link of "Earlier" never leads nowhere. The address carries the filters of the page and, for an account's list, <c>accountId</c>.
 /// </summary>
 [Part("/bookings/days", FinanzenHost.Perm.Read)]
-public sealed class BookingsDaysPart(ReadBookings read, TimeProvider time, Finance.Banks.BankPictures pictures) : Part
+public sealed class BookingsDaysPart(ReadBookings read, Finance.Banks.BankPictures pictures, PersonDay days) : Part
 {
     private BookingsQuery _query = new();
     private BookingsView? _view;
@@ -18,7 +18,7 @@ public sealed class BookingsDaysPart(ReadBookings read, TimeProvider time, Finan
     public override async ValueTask Load(PageContext c)
     {
         _query = BookingsAddress.Read(c, null);
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         var result = await c.Run(read, _query);
         if (!result.Ok) { c.Fail(result.Error!); return; }
         _view = result.Value;

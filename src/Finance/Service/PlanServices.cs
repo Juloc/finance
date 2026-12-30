@@ -42,22 +42,22 @@ public sealed record AheadQuery(DateOnly? From = null, Guid? AccountId = null, s
 /// <summary>The budgets of the person with the status of the period that holds the asked day, and the budgets other people shared with them. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, ToolReach reach, TimeProvider time) : Service<BudgetsQuery, BudgetsView>
+public sealed class ReadBudgets(BudgetStore budgets, SharedPlanning shared, ToolReach reach, PersonDay days) : Service<BudgetsQuery, BudgetsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override Error? Validate(BudgetsQuery input) => BudgetInput.At(input.At, days.Today);
 
     protected override async ValueTask<Result<BudgetsView>> Run(Call<BudgetsQuery> c) => await budgets.ViewAsync(c.Sql, shared, c.UserId, c.In.At, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct), c.In.ForPage);
 }
 
 /// <summary>One budget with its figures and the spends of its last periods. Two trips; another person's budget is "not found".</summary>
 [Tool]
-public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetRow>
+public sealed class ReadBudget(BudgetStore budgets, PersonDay days) : Service<BudgetQuery, BudgetRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, days.Today);
 
     protected override async ValueTask<Result<BudgetRow>> Run(Call<BudgetQuery> c) =>
         await budgets.GetAsync(c.Sql, c.UserId, c.In.Id, c.In.At, c.Ct) is { } row ? row : Error.NotFound();
@@ -65,11 +65,11 @@ public sealed class ReadBudget(BudgetStore budgets, TimeProvider time) : Service
 
 /// <summary>One budget for its page: the figures, the spends of the last periods and the names of what it counts. Two trips; another person's budget is "not found".</summary>
 [Tool]
-public sealed class ReadBudgetDetail(BudgetStore budgets, TimeProvider time) : Service<BudgetQuery, BudgetDetail>
+public sealed class ReadBudgetDetail(BudgetStore budgets, PersonDay days) : Service<BudgetQuery, BudgetDetail>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override Error? Validate(BudgetQuery input) => BudgetInput.At(input.At, days.Today);
 
     protected override async ValueTask<Result<BudgetDetail>> Run(Call<BudgetQuery> c) =>
         await budgets.DetailAsync(c.Sql, c.UserId, c.In.Id, c.In.At, true, c.Ct, c.In.ForPage) is { } detail ? detail : Error.NotFound();
@@ -89,11 +89,11 @@ public sealed class ReadBudgetScope(BudgetStore budgets) : Service<BudgetScopeQu
 
 /// <summary>The bookings a budget counts in the period that holds the asked day, newest first, a page of them by cursor (LIST-01).</summary>
 [Tool]
-public sealed class ReadBudgetBookings(BudgetStore budgets, TimeProvider time) : Service<BudgetRowsQuery, Page<BookingDto>>
+public sealed class ReadBudgetBookings(BudgetStore budgets, PersonDay days) : Service<BudgetRowsQuery, Page<BookingDto>>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(BudgetRowsQuery input) => BudgetInput.At(input.At, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override Error? Validate(BudgetRowsQuery input) => BudgetInput.At(input.At, days.Today);
 
     protected override async ValueTask<Result<Page<BookingDto>>> Run(Call<BudgetRowsQuery> c)
     {
@@ -125,7 +125,7 @@ public sealed record BudgetsRequest(IReadOnlyList<BudgetRequest> Budgets);
 
 /// <summary>Several budgets at once, all or none. Gives what <see cref="UndoBudgets"/> takes them back with.</summary>
 [NoTool("the page's way to make several at once; a tool makes them one by one with create_budget")]
-public sealed class CreateBudgets(BudgetStore budgets, TimeProvider time) : Service<BudgetsRequest, long>
+public sealed class CreateBudgets(BudgetStore budgets, PersonDay days) : Service<BudgetsRequest, long>
 {
     private const int Most = 100;
 
@@ -145,7 +145,7 @@ public sealed class CreateBudgets(BudgetStore budgets, TimeProvider time) : Serv
     protected override async ValueTask<Result<long>> Run(Call<BudgetsRequest> c) =>
         await budgets.CreateManyAsync(new TxDb(c.Tx), c.UserId, [.. c.In.Budgets.Select(b => BudgetInput.Fields(b, Today, out _)!)], c.Ct);
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 }
 
 public sealed record BudgetsMade(long Made);
@@ -199,34 +199,34 @@ public sealed class DismissBudgetProposal(BudgetStore budgets) : Service<BudgetP
 }
 
 [Tool]
-public sealed class CreateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetRequest, Guid>
+public sealed class CreateBudget(BudgetStore budgets, PersonDay days) : Service<BudgetRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BudgetRequest input)
     {
-        BudgetInput.Fields(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        BudgetInput.Fields(input, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<Guid>> Run(Call<BudgetRequest> c) =>
-        await budgets.CreateAsync(new TxDb(c.Tx), c.UserId, BudgetInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        await budgets.CreateAsync(new TxDb(c.Tx), c.UserId, BudgetInput.Fields(c.In, days.Today, out _)!, c.Ct);
 }
 
 [Tool]
-public sealed class UpdateBudget(BudgetStore budgets, TimeProvider time) : Service<BudgetChange, None>
+public sealed class UpdateBudget(BudgetStore budgets, PersonDay days) : Service<BudgetChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(BudgetChange input)
     {
-        BudgetInput.Fields(input.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        BudgetInput.Fields(input.Fields, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<BudgetChange> c)
     {
-        var done = await budgets.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, BudgetInput.Fields(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        var done = await budgets.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, BudgetInput.Fields(c.In.Fields, days.Today, out _)!, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
@@ -245,14 +245,14 @@ public sealed class DeleteBudget(BudgetStore budgets) : Service<ById, None>
 
 /// <summary>"Vorschlag aus meinen Ausgaben": the amount a budget could have, from the closed periods. A scope that names a row of somebody else is "not found".</summary>
 [Tool]
-public sealed class SuggestBudget(BudgetStore budgets, TimeProvider time) : Service<SuggestRequest, SuggestionRow>
+public sealed class SuggestBudget(BudgetStore budgets, PersonDay days) : Service<SuggestRequest, SuggestionRow>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     private Error? Read(SuggestRequest b, out string currency, out string period, out BudgetScope scope)
     {
         var v = new Validator();
-        PlanDates.Check(v, "anchorOn", b.AnchorOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        PlanDates.Check(v, "anchorOn", b.AnchorOn, days.Today);
         currency = MoneyJson.Currency(v, b.Currency);
         // a project happens once: there is nothing before it to suggest from
         period = v.OneOf("period", b.Period ?? "monthly", [.. BudgetCycle.Periods.Where(p => p != "project")]);
@@ -308,48 +308,48 @@ public sealed class ReadContract(ContractStore contracts) : Service<ById, Contra
 }
 
 [Tool]
-public sealed class CreateContract(ContractStore contracts, TimeProvider time) : Service<ContractRequest, Guid>
+public sealed class CreateContract(ContractStore contracts, PersonDay days) : Service<ContractRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractRequest input)
     {
-        ContractInput.Fields(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        ContractInput.Fields(input, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<Guid>> Run(Call<ContractRequest> c) =>
-        await contracts.CreateAsync(new TxDb(c.Tx), c.UserId, ContractInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        await contracts.CreateAsync(new TxDb(c.Tx), c.UserId, ContractInput.Fields(c.In, days.Today, out _)!, c.Ct);
 }
 
 [Tool]
-public sealed class UpdateContract(ContractStore contracts, TimeProvider time) : Service<ContractChange, None>
+public sealed class UpdateContract(ContractStore contracts, PersonDay days) : Service<ContractChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractChange input)
     {
-        ContractInput.Fields(input.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        ContractInput.Fields(input.Fields, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<ContractChange> c)
     {
-        var done = await contracts.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, ContractInput.Fields(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        var done = await contracts.UpdateAsync(new TxDb(c.Tx), c.UserId, c.In.Id, ContractInput.Fields(c.In.Fields, days.Today, out _)!, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
 
 /// <summary>"Gekündigt": the contract gets its last day and the state "confirmed"; it runs and counts as a fixed cost until then, and stands under "Beendet" after it. The last day.</summary>
 [Tool]
-public sealed class CancelContract(ContractStore contracts, TimeProvider time) : Service<ContractCancel, DateOnly>
+public sealed class CancelContract(ContractStore contracts, PersonDay days) : Service<ContractCancel, DateOnly>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(ContractCancel input)
     {
         var v = new Validator();
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         PlanDates.Check(v, "endsOn", input.EndsOn, today);
         if (input.CancelledOn > today) v.Fail("cancelledOn", "contract.cancelled_ahead");
         else PlanDates.Check(v, "cancelledOn", input.CancelledOn, today);
@@ -409,7 +409,7 @@ public sealed class DismissProposal(ContractStore contracts) : Service<ProposalR
 
 /// <summary>"Gekündigt": the proposal is added as a contract that has already ended, on the given day or the day of its last payment.</summary>
 [Tool]
-public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider time) : Service<ProposalEnded, Guid>
+public sealed class AcceptProposalEnded(ContractStore contracts, PersonDay days) : Service<ProposalEnded, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -417,7 +417,7 @@ public sealed class AcceptProposalEnded(ContractStore contracts, TimeProvider ti
     {
         if (ContractInput.Proposal(input.Proposal, true, out var error) is null) return error;
         var v = new Validator();
-        PlanDates.CheckPast(v, "endsOn", input.EndsOn, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        PlanDates.CheckPast(v, "endsOn", input.EndsOn, days.Today);
         return v.Error;
     }
 
@@ -445,7 +445,7 @@ public sealed class AttachProposal(ContractStore contracts) : Service<ProposalAt
 
 /// <summary>"Geändert ab": a contract takes a new amount and/or another account from a day (default today); a new amount is kept as a price change in its history. For a day to come it is kept apart until then (14.14).</summary>
 [Tool]
-public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider time) : Service<ContractChangeFrom, None>
+public sealed class ChangeContractFrom(ContractStore contracts, PersonDay days) : Service<ContractChangeFrom, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -454,13 +454,13 @@ public sealed class ChangeContractFrom(ContractStore contracts, TimeProvider tim
         var v = new Validator();
         if (input.Amount is null && input.AccountId is null) v.Fail("amount", Validator.Required);
         if (input.Amount is <= 0) v.Fail("amount", "contract.amount");
-        PlanDates.Check(v, "from", input.From, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        PlanDates.Check(v, "from", input.From, days.Today);
         return v.Error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<ContractChangeFrom> c)
     {
-        var done = await contracts.ChangeFromAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.Amount, c.In.AccountId, c.In.From ?? DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.In.Replaces, c.Ct);
+        var done = await contracts.ChangeFromAsync(new TxDb(c.Tx), c.UserId, c.In.Id, c.In.Amount, c.In.AccountId, c.In.From ?? days.Today, c.In.Replaces, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }
@@ -555,7 +555,7 @@ public sealed class SetBookingContract(ContractStore contracts) : Service<Bookin
 /// categories the question names must be the person's own. Two trips (three with a foreign currency).
 /// </summary>
 [Tool]
-public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Service<AheadQuery, AheadPage>
+public sealed class ReadAhead(ExpectedStore expected, PersonDay days) : Service<AheadQuery, AheadPage>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
@@ -578,7 +578,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
     protected override async ValueTask<Result<AheadPage>> Run(Call<AheadQuery> c)
     {
         Read(c.In, out var text, out var ids);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         if (expected.Window(c.In.From) is not { } window) return new AheadPage([], null, today.AddDays(ExpectedStore.Years * 365), false, [], false);
         var (start, to, capDay) = window;
         var filter = new AheadFilter(c.In.AccountId, text.Length == 0 ? null : text, c.In.Direction, ids, c.In.ContractId);
@@ -590,7 +590,7 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
         var real = first.Add($"{BookingStore.With} select {BookingStore.Columns} from bookings where {BookingStore.Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", BookingStore.Read,
             BookingStore.Arguments(c.UserId, filter.AccountId, null, null, BookingStore.AheadLimit + 1, new BookingFilter(filter.Text, filter.Direction, To: to, CategoryIds: filter.CategoryIds, ContractId: filter.ContractId, Part: "ahead", Today: today)));
         var contracts = expected.AddContracts(first, c.UserId, today);
-        var basics = BudgetStore.AddPlanSnapshot(first, c.UserId, today);
+        var basics = BudgetStore.AddPlanSnapshot(first, c.UserId, today, days.Zone);
         await first.RunAsync(c.Ct);
         if (account?.Items.Count == 0 || contract?.Items.Count == 0 || (owned is not null && owned.Items[0] != ids!.Length)) return Error.NotFound();
 
@@ -608,15 +608,15 @@ public sealed class ReadAhead(ExpectedStore expected, TimeProvider time) : Servi
 
 /// <summary>The forecast (ARCHITECTURE 16.3): the series, the moves of a day and the names a chip speaks of, from one plan. The scenario (<c>skip</c>, <c>extra</c>) is in the question; nothing is saved.</summary>
 [Tool(Main = true)]
-public sealed class ReadForecast(ForecastService forecast, TimeProvider time) : Service<ForecastAsk, ForecastView>
+public sealed class ReadForecast(ForecastService forecast, PersonDay days) : Service<ForecastAsk, ForecastView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(ForecastAsk input) => input.Read(DateOnly.FromDateTime(time.GetLocalNow().DateTime), forecast.Cap, out _);
+    protected override Error? Validate(ForecastAsk input) => input.Read(days.Today, forecast.Cap, out _);
 
     protected override async ValueTask<Result<ForecastView>> Run(Call<ForecastAsk> c)
     {
-        c.In.Read(DateOnly.FromDateTime(time.GetLocalNow().DateTime), forecast.Cap, out var query);
+        c.In.Read(days.Today, forecast.Cap, out var query);
         if (query!.Skip is { Length: > 0 } skip
             && (await c.Sql.QueryAsync("select count(*) from contracts where user_id = $1 and id = any($2)", r => r.GetInt64(0), c.Ct, c.UserId, skip))[0] != skip.Length) return Error.NotFound();
         var view = await forecast.ViewAsync(c.Sql, c.UserId, query, c.In.Day, c.Ct);

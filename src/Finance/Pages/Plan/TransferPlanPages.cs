@@ -43,7 +43,7 @@ internal static class TransferWords
 
 /// <summary>The planned transfers (PAGES.md): a card a plan, where its money goes row by row with what the next run moves and what became of the last one, and the keys of the plan behind its menu.</summary>
 [Page("/transfers", FinanzenHost.Perm.Read)]
-public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan pause, DeleteTransferPlan delete, AnswerHint answer, UndoHint unanswer, Finance.Banks.BankPictures pictures, TimeProvider time) : Page
+public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan pause, DeleteTransferPlan delete, AnswerHint answer, UndoHint unanswer, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private const string Here = "/transfers";
     private TransferPlansView _view = null!;
@@ -91,7 +91,7 @@ public sealed class TransferPlansPage(ReadTransferPlans read, PauseTransferPlan 
 
     public override void Define(PageBody page)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         page.Title("transfer.title").Back("/forecast").Layout("stack");
         if (_view.Plans.Count == 0) page.Add(new EmptyState(Ic.Repeat, "transfer.empty.title", "transfer.empty.text", _write ? TransferWords.New : null, "transfer.plan") { Dialog = true });
         if (_view.Plans.Count > 0)

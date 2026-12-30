@@ -32,7 +32,8 @@ public static class SavingsGoals
 
     public sealed record Raw(Guid Id, string Name, decimal Target, decimal Saved, string Currency, DateOnly? Due, DateTimeOffset UpdatedAt, DateTimeOffset CreatedAt = default, string? Icon = null);
 
-    private static Raw Map(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetString(1), r.GetDecimal(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.GetFieldValue<DateTimeOffset>(6), r.GetFieldValue<DateTimeOffset>(7), r.IsDBNull(8) ? null : r.GetString(8));
+    // the day a goal was made is the person's, so its time comes in as their wall clock
+    private static Func<NpgsqlDataReader, Raw> Map(TimeZoneInfo zone) => r => new(r.GetGuid(0), r.GetString(1), r.GetDecimal(2), r.GetDecimal(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5), r.GetFieldValue<DateTimeOffset>(6), TimeZoneInfo.ConvertTime(r.GetFieldValue<DateTimeOffset>(7), zone), r.IsDBNull(8) ? null : r.GetString(8));
 
     /// <summary>The whole months from today to the day, never fewer than one: the month a goal falls due in counts as the last one to put money aside.</summary>
     public static int MonthsLeft(DateOnly today, DateOnly due)
@@ -67,18 +68,18 @@ public static class SavingsGoals
         return new(raw.Id, raw.Name, MoneyJson.Text(raw.Target), MoneyJson.Text(raw.Saved), raw.Currency, raw.Due, decimal.Round(raw.Saved / raw.Target * 100, 1, MidpointRounding.AwayFromZero), perMonth, raw.UpdatedAt)
         {
             Icon = raw.Icon,
-            Behind = Behind(raw.Target, raw.Saved, DateOnly.FromDateTime(raw.CreatedAt.LocalDateTime), raw.Due, today, Money.Digits(raw.Currency)),
+            Behind = Behind(raw.Target, raw.Saved, DateOnly.FromDateTime(raw.CreatedAt.DateTime), raw.Due, today, Money.Digits(raw.Currency)),
         };
     }
 
     /// <summary>The goals as a statement of the caller's batch (the forecast reads them beside the rest).</summary>
-    public static SqlBatch.Rows<Raw> Add(SqlBatch batch, Guid userId) => batch.Add($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map, userId);
+    public static SqlBatch.Rows<Raw> Add(SqlBatch batch, Guid userId, TimeZoneInfo zone) => batch.Add($"select {Columns} from savings_goals where user_id = $1 order by created_at desc, id", Map(zone), userId);
 
     /// <summary><see cref="Add"/> under a further condition of the caller's own, which may name <c>$1</c> (the owner).</summary>
-    internal static SqlBatch.Rows<Raw> AddWhere(SqlBatch batch, Guid userId, string condition) => batch.Add($"select {Columns} from savings_goals where user_id = $1 and {condition} order by created_at desc, id", Map, userId);
+    internal static SqlBatch.Rows<Raw> AddWhere(SqlBatch batch, Guid userId, TimeZoneInfo zone, string condition, params object[] more) => batch.Add($"select {Columns} from savings_goals where user_id = $1 and {condition} order by created_at desc, id", Map(zone), [userId, .. more]);
 
-    public static async ValueTask<GoalRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly today, CancellationToken ct) =>
-        (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2", Map, ct, userId, id)).FirstOrDefault() is { } raw ? Row(raw, today) : null;
+    public static async ValueTask<GoalRow?> GetAsync(SqlScope sql, Guid userId, Guid id, DateOnly today, TimeZoneInfo zone, CancellationToken ct) =>
+        (await sql.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2", Map(zone), ct, userId, id)).FirstOrDefault() is { } raw ? Row(raw, today) : null;
 
     /// <summary>The checked fields of a goal, or the error that names every wrong field (FORM-02).</summary>
     public static (string Name, decimal Target, string Currency, decimal Saved, DateOnly? Due)? Check(string? name, decimal? target, string? currency, decimal? saved, DateOnly? due, DateOnly today, out Error? error)
@@ -123,9 +124,9 @@ public static class SavingsGoals
         return id;
     }
 
-    public static async ValueTask<Result<(GoalRow Before, GoalRow After)>> UpdateAsync(IWriteDb db, Guid userId, GoalChange c, DateOnly today, DateTimeOffset now, CancellationToken ct)
+    public static async ValueTask<Result<(GoalRow Before, GoalRow After)>> UpdateAsync(IWriteDb db, Guid userId, GoalChange c, DateOnly today, TimeZoneInfo zone, DateTimeOffset now, CancellationToken ct)
     {
-        var rows = await db.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2 for update", Map, ct, userId, c.Id);
+        var rows = await db.QueryAsync($"select {Columns} from savings_goals where user_id = $1 and id = $2 for update", Map(zone), ct, userId, c.Id);
         if (rows.FirstOrDefault() is not { } old) return Error.NotFound();
         var due = c.ClearDue == true ? null : c.Due ?? old.Due;
         // the currency stays: a goal changes what it wants, never what it is counted in

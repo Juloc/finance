@@ -56,7 +56,7 @@ public sealed partial class AnalysisService
         var savings = SavingsTree(all);
         var filter = new AnalysisFilter(q.Accounts, q.CollectionId);
         var split = await LoanSplitsAsync(userId, ct);
-        var today = Today(time);
+        var today = days.Today;
         static DateOnly FirstOf(DateOnly d) => new(d.Year, d.Month, 1);
 
         // the picture ends with the current month as long as the period lies in its twelve months, else with the period's own month
@@ -159,7 +159,7 @@ public sealed partial class AnalysisService
     /// </summary>
     public async Task<(string Currency, Dictionary<Guid, (decimal Spent, decimal Income)> Totals)> CategoryMonthAsync(Guid userId, IReadOnlyList<Category> all, CancellationToken ct)
     {
-        var today = Today(time);
+        var today = days.Today;
         var from = new DateOnly(today.Year, today.Month, 1);
         var currency = await report.ResolveAsync(userId, null, ct);
         var cells = await store.CellsAsync(userId, AnalysisStore.ByCategory, from, today, new AnalysisFilter(null, null), currency, [], ct);

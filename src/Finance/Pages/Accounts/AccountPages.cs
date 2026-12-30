@@ -146,7 +146,7 @@ public sealed class AccountDeletePage(ReadAccountForm read, DeleteAccount delete
 
 /// <summary>A figure the person enters: what the bank or the wallet says, for a day that is not in the future.</summary>
 [Page("/accounts/{id:guid}/balance", FinanzenHost.Perm.Write)]
-public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, TimeProvider time) : Page
+public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, PersonDay days) : Page
 {
     private AccountDto? _account;
 
@@ -171,7 +171,7 @@ public sealed class AccountBalancePage(ReadAccountForm read, AddBalance add, Tim
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime).ToString("yyyy-MM-dd");
+        var today = days.Today.ToString("yyyy-MM-dd");
         page.TitleOf(_account!.Name).AddDialog(new DialogCard("balance.title", "/accounts", [new Form($"/accounts/{_account.Id}/balance", new FormGrid(
             new AmountField("amount", "balance.amount", Form, _account.Currency) { Required = true, Autofocus = true, Signed = true, HintKey = "balance.amount_hint", Currencies = AmountField.Offer([], _account.Currency) },
             new FormControl("asOf", "balance.day", Form, ControlKind.Date, start: today).Required().Range(null, today),

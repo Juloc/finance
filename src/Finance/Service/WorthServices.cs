@@ -49,7 +49,7 @@ public sealed record WorthDone(string? Before);
 /// The bookings that are asked about and the answered ones, of the person's own bookings only. Nothing is stored here: what a booking cost is what the sums count of it (split lines, refunds).
 /// </summary>
 [Tool]
-public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvider time) : Service<None, WorthView>
+public sealed class ReadWorth(ReportCurrency report, RateStore rates, PersonDay days) : Service<None, WorthView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
@@ -57,7 +57,7 @@ public sealed class ReadWorth(ReportCurrency report, RateStore rates, TimeProvid
 
     protected override async ValueTask<Result<WorthView>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var january = new DateOnly(today.Year, 1, 1);
         var since = today.AddDays(-WorthRules.Days);
         var answeredFrom = since < january ? since : january;

@@ -7,11 +7,11 @@ namespace Finance.Rates;
 /// then the daily part. It is due at every tick while the table does not reach back or is older than 12 hours, so a fill of many years takes a few ticks and a restart loses nothing.
 /// A window that failed changed nothing, and the next tick asks for the same one. A failure is a code and ends the run (the runner backs off).
 /// </summary>
-public sealed class RateService(RateStore store, RateFetcher fetcher, RatesConfig config, RatePace pace, TimeProvider time, ILogger<RateService> log)
+public sealed class RateService(RateStore store, RateFetcher fetcher, RatesConfig config, RatePace pace, TimeProvider time, ILogger<RateService> log, PersonDay days)
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(12);
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     public async Task RunAsync(CancellationToken ct)
     {

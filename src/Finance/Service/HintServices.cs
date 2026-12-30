@@ -41,7 +41,7 @@ public sealed class ReadHints(HintService hints) : StoreRead<HintsQuery, HintsPa
 
 /// <summary>Hides one hint for 30 days (the key names the specific thing, so the next period's hint is a new one). Hiding it again only moves the day; at most 500 hints are hidden at a time.</summary>
 [Tool]
-public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
+public sealed class DismissHint(PersonDay days) : Service<HintDismiss, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -59,7 +59,7 @@ public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
         await Finance.Accounts.PersonLock.TakeAsync(db, c.UserId, c.Ct);
         var others = await db.QueryAsync("select count(*) from hint_dismissals where user_id = $1 and key <> $2", r => r.GetInt64(0), c.Ct, c.UserId, key);
         if (others[0] >= Finance.Hints.HintStore.MaxDismissals) return Error.Conflict("hint.too_many", "Too many hints are hidden.");
-        var until = DateOnly.FromDateTime(time.GetLocalNow().DateTime).AddDays(Finance.Hints.HintStore.HiddenDays);
+        var until = days.Today.AddDays(Finance.Hints.HintStore.HiddenDays);
         await db.ExecAsync("insert into hint_dismissals (user_id, key, until) values ($1, $2, $3) on conflict (user_id, key) do update set until = excluded.until", c.Ct, c.UserId, key, until);
         return new None();
     }
@@ -70,7 +70,7 @@ public sealed class DismissHint(TimeProvider time) : Service<HintDismiss, None>
 /// another price. It changes nothing but the hint: the contract, its amount and its bookings stay as they are. The answer to a contract that was found is the "no" to its proposal. Another answer to the same hint replaces the first.
 /// </summary>
 [Tool]
-public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimeProvider time) : Service<HintAnswer, None>
+public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimeProvider time, PersonDay days) : Service<HintAnswer, None>
 {
     /// <summary>The key of a found contract holds its provider's text, so it may be longer than the others.</summary>
     internal const int MaxKey = 200, MaxProposalKey = 300;
@@ -102,7 +102,7 @@ public sealed class AnswerHint(Finance.Contracts.ContractStore contracts, TimePr
         var (key, answer) = (c.In.Key!.Trim(), c.In.Answer!);
         var db = new Finance.Logic.TxDb(c.Tx);
         if (SamePayment.TryKey(key, out var older, out var younger))
-            return await SamePaymentAnswers.AnswerAsync(c.Tx, time, c.UserId, older, younger, answer, c.Ct) is { } refused ? refused : new None();
+            return await SamePaymentAnswers.AnswerAsync(c.Tx, time, days, c.UserId, older, younger, answer, c.Ct) is { } refused ? refused : new None();
         if (Finance.Contracts.ContractHints.Proposal(key) is { } p)
         {
             var done = await contracts.DismissProposalAsync(db, c.UserId, p.ProviderKey!, p.Currency!, p.Amount, c.Ct, answer);
@@ -164,7 +164,7 @@ public sealed record SamePaymentView(string Key, IReadOnlyList<SamePaymentSide> 
 
 /// <summary>The two bookings behind one question "is this the same payment?" (its hint key). A pair that is not asked about (any more) is "not found".</summary>
 [Tool]
-public sealed class ReadSamePayment(TimeProvider time) : Service<HintDismiss, SamePaymentView>
+public sealed class ReadSamePayment(PersonDay days) : Service<HintDismiss, SamePaymentView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
@@ -179,7 +179,7 @@ public sealed class ReadSamePayment(TimeProvider time) : Service<HintDismiss, Sa
     {
         if (!SamePayment.TryKey(c.In.Key!.Trim(), out var older, out var younger)) return Error.NotFound();
         if (await SamePaymentStore.PairAsync(c.Sql, c.UserId, older, younger, c.Ct) is not { } rows
-            || SamePayment.Asked(rows.Older, rows.Younger, DateOnly.FromDateTime(time.GetLocalNow().DateTime)) is not { } pair) return Error.NotFound();
+            || SamePayment.Asked(rows.Older, rows.Younger, days.Today) is not { } pair) return Error.NotFound();
         return SamePaymentView.Of(pair);
     }
 }

@@ -8,6 +8,7 @@ using Finance.Accounts;
 using Finance.Bookings;
 using Finance.Categories;
 using Finance.Services;
+using Microsoft.AspNetCore.Http;
 using Finance.Shares;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -199,6 +200,8 @@ public sealed partial class ServiceRoutes(IServiceProvider services)
         await using var owner = services.CreateAsyncScope();
         var scope = owner.ServiceProvider.GetRequiredService<RequestScope>();
         await scope.ResolveCallerAsync(cookie[(cookie.IndexOf('=') + 1)..], CancellationToken.None);
+        // as in a request: what reads the caller from it (the person's day) finds this one
+        if (owner.ServiceProvider.GetService<IHttpContextAccessor>() is { } accessor) accessor.HttpContext = new DefaultHttpContext { RequestServices = owner.ServiceProvider };
         return await work(scope, owner.ServiceProvider);
     }
 

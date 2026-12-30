@@ -31,9 +31,11 @@ public sealed partial class BudgetStore
     /// </summary>
     public async Task<int> SaveRestsAsync(Guid userId, CancellationToken ct)
     {
+        // the days of this work are those of the person it is for
+        using var zone = days.As(await days.ZoneOfAsync(userId, ct));
         await using var sql = new SqlScope(sources.Read);
         var batch = sql.Batch();
-        var basics = AddBasics(batch, userId, null, true);
+        var basics = AddBasics(batch, userId, days.Zone, null, true);
         var since = batch.Add("select id, rest_since from budgets where user_id = $1 and is_active and rest_goal_id is not null and rest_since is not null", r => (Id: r.GetGuid(0), Since: r.GetFieldValue<DateOnly>(1)), userId);
         var done = batch.Add("select budget_id, period_start from budget_rests where user_id = $1", r => (Id: r.GetGuid(0), Start: r.GetFieldValue<DateOnly>(1)), userId);
         await batch.RunAsync(ct);
@@ -50,14 +52,14 @@ public sealed partial class BudgetStore
             // a budget that ended closes with its last period; else the period that holds today is still open
             var open = cycle.Current(f.EndsOn is { } e && e < today ? e.AddDays(1) : today);
             if (f.EndsOn is { } last && last < today && cycle.Current(last).Start == open.Start) open = cycle.Next(last);
-            var carries = f.Carry == "off" ? first : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), cycle);
+            var carries = f.Carry == "off" ? first : BudgetCarryOver.ActiveFrom(f.CarryStart, f.CarryFrom, f.StartsOn, DateOnly.FromDateTime(raw.CreatedAt.DateTime), cycle);
             var periods = BudgetCarryOver.PriorPeriods(cycle, carries < first ? carries : first, open);
             bool Due(BudgetPeriod p) => p.Start >= first && (f.EndsOn is { } e2 && e2 < p.End ? e2 : p.End).AddDays(RestDays) < today && !saved.Contains((raw.Id, p.Start));
             if (!periods.Any(Due)) continue;
             var scope = Expand(f.Scope, tree);
             var ledger = await LedgerAsync(sql, userId, periods[0].Start, periods[^1].End, scope.Collections, [f.Currency], ct);
-            var days = ledger.DaySums(scope, f.Currency, periods[0].Start, periods[^1].End, false);
-            var rests = BudgetCarryOver.Rests(f.Carry, f.Amount, [.. periods.Select(p => Spend(days, p, f.StartsOn, f.EndsOn, f.Currency))]);
+            var sums = ledger.DaySums(scope, f.Currency, periods[0].Start, periods[^1].End, false);
+            var rests = BudgetCarryOver.Rests(f.Carry, f.Amount, [.. periods.Select(p => Spend(sums, p, f.StartsOn, f.EndsOn, f.Currency))]);
             for (var i = 0; i < periods.Count; i++) if (Due(periods[i])) due.Add((raw, periods[i], rests[i]));
         }
         if (due.Count == 0) return 0;

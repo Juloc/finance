@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// goes. A day ahead is offered as a planned payment.
 /// </summary>
 [Page("/bookings/new", FinanzenHost.Perm.Write)]
-public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, CreateTransfer transfer, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, CreateTransfer transfer, PlanPayment plan, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private string? _preset;
@@ -56,7 +56,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
         var account = BookingNewForm.Manual(r.Value).FirstOrDefault(a => a.Id == Id(form.Get("accountId")));
         var category = Id(form.Get("categoryId"));
         // a day that lies ahead is no booking yet: the app offers to keep it as a planned payment, with what was typed (14.13); one too far ahead for a plan is refused at its field as ever
-        var now = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var now = days.Today;
         if (day > now && day <= now.AddYears(PlanDates.Years))
         {
             _choices = r.Value;
@@ -82,7 +82,7 @@ public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking cre
 
     public override void Define(PageBody page)
     {
-        var now = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var now = days.Today;
         var form = _typed ?? Form;
         var ahead = form.Value("kind") != "transfer" && PlanText.ReadDay(form.Value("day")) > now;
         page.Title("booking.new");

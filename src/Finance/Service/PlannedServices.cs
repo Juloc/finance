@@ -39,7 +39,7 @@ public sealed record PlannedAnswer(Guid Id, Guid? BookingId, bool? Yes);
 public sealed record PlannedState(Guid Id, bool? Dropped);
 
 [Tool]
-public sealed class ReadPlannedPayments(TimeProvider time) : Service<PlannedQuery, PlannedList>
+public sealed class ReadPlannedPayments(PersonDay days) : Service<PlannedQuery, PlannedList>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -48,14 +48,14 @@ public sealed class ReadPlannedPayments(TimeProvider time) : Service<PlannedQuer
         var batch = c.Sql.Batch();
         var rows = PlannedStore.AddList(batch, c.UserId, c.In.ContractId, c.In.Open ?? true);
         await batch.RunAsync(c.Ct);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         return new PlannedList([.. rows.Items.Select(p => PlannedView.Of(p, today))]);
     }
 }
 
 /// <summary>One planned payment. Another person's is "not found".</summary>
 [NoTool("read_planned_payments answers with the same payments; this one feeds the page")]
-public sealed class ReadPlannedPayment(TimeProvider time) : Service<ById, PlannedPageView>
+public sealed class ReadPlannedPayment(PersonDay days) : Service<ById, PlannedPageView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
@@ -65,7 +65,7 @@ public sealed class ReadPlannedPayment(TimeProvider time) : Service<ById, Planne
         var one = PlannedStore.AddOne(batch, c.UserId, c.In.Id);
         var open = PlannedStore.AddOpen(batch, c.UserId);
         var bookings = PlannedStore.AddCandidates(batch, c.UserId);
-        var refused = HintStore.AddAnswers(batch, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var refused = HintStore.AddAnswers(batch, c.UserId, days.Today);
         var names = batch.Add(
             """
             select (select name from accounts x where x.user_id = $1 and x.id = p.account_id), (select name from categories x where x.user_id = $1 and x.id = p.category_id), (select name from contracts x where x.user_id = $1 and x.id = p.contract_id)
@@ -84,7 +84,7 @@ public sealed class ReadPlannedPayment(TimeProvider time) : Service<ById, Planne
         var asked = PlannedRules.Find(open.Items, bookings.Items, refused.Keys()).FirstOrDefault(f => f.Payment.Id == p.Id)?.Booking;
         var known = faces.Faces;
         var done = met.Items.Count == 0 ? null : met.Items[0].Booking with { Face = known.GetValueOrDefault(met.Items[0].Account) };
-        return new PlannedPageView(PlannedView.Of(p, DateOnly.FromDateTime(time.GetLocalNow().DateTime)), names.Items[0].Account, names.Items[0].Category, names.Items[0].Contract, done, p.MetByHand,
+        return new PlannedPageView(PlannedView.Of(p, days.Today), names.Items[0].Account, names.Items[0].Category, names.Items[0].Contract, done, p.MetByHand,
             asked is null ? null : new PlannedBooking(asked.Id, asked.Day, MoneyJson.Text(asked.Amount), asked.Currency, asked.Counterparty, accounts.Items.First(a => a.Id == asked.AccountId).Name) { Face = known.GetValueOrDefault(asked.AccountId) })
         { Face = p.Fields.AccountId is { } own ? known.GetValueOrDefault(own) : null };
     }
@@ -92,35 +92,35 @@ public sealed class ReadPlannedPayment(TimeProvider time) : Service<ById, Planne
 
 /// <summary>Plans one single payment. It moves no money: the app only counts it in what is coming.</summary>
 [Tool]
-public sealed class PlanPayment(TimeProvider time) : Service<PlannedRequest, Guid>
+public sealed class PlanPayment(TimeProvider time, PersonDay days) : Service<PlannedRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(PlannedRequest input)
     {
-        PlannedInput.Fields(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        PlannedInput.Fields(input, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<Guid>> Run(Call<PlannedRequest> c) =>
-        await PlannedStore.CreateAsync(new TxDb(c.Tx), time, c.UserId, PlannedInput.Fields(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        await PlannedStore.CreateAsync(new TxDb(c.Tx), time, c.UserId, PlannedInput.Fields(c.In, days.Today, out _)!, c.Ct);
 }
 
 /// <summary>Changes a planned payment: every field is replaced by what is sent.</summary>
 [Tool]
-public sealed class UpdatePlannedPayment(TimeProvider time) : Service<PlannedUpdate, None>
+public sealed class UpdatePlannedPayment(TimeProvider time, PersonDay days) : Service<PlannedUpdate, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(PlannedUpdate input)
     {
-        PlannedInput.Fields(input.Request, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        PlannedInput.Fields(input.Request, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<PlannedUpdate> c)
     {
-        var done = await PlannedStore.UpdateAsync(new TxDb(c.Tx), time, c.UserId, c.In.Id, PlannedInput.Fields(c.In.Request, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!, c.Ct);
+        var done = await PlannedStore.UpdateAsync(new TxDb(c.Tx), time, c.UserId, c.In.Id, PlannedInput.Fields(c.In.Request, days.Today, out _)!, c.Ct);
         return done.Ok ? new None() : done.Error!;
     }
 }

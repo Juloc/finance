@@ -35,9 +35,9 @@ public sealed record DepotHoldings(IReadOnlyDictionary<Guid, Security> Known, Pr
 /// worth adds up. A position is computed when asked (<see cref="DepotPositions"/>): nothing of it is stored but the bank's snapshot and the person's trades.
 /// </summary>
 public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, SecurityStore securities, FinTsStore reports, AccountStore accounts, BookingStore bookings, RateStore rates, ReportCurrency report,
-    AppAuditStore audit, TimeProvider time, ILogger<DepotService> log)
+    AppAuditStore audit, TimeProvider time, ILogger<DepotService> log, PersonDay days)
 {
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     // ---- the snapshots made from the bank's reports (the runner job)
 
@@ -57,12 +57,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
             try
             {
                 var holdings = report.Body is null ? [] : Mt535Parser.Parse(report.Body);
+                using var zone = days.As(await days.ZoneOfAsync(report.UserId, ct));
                 await db.InTransactionAsync(async (conn, tx) =>
                 {
                     apart.Clear();
                     await PersonLock.TakeAsync(conn, tx, report.UserId, ct);
                     await conn.ExecAsync(tx, AccountLock.Sql, ct, report.AccountId);
-                    var asOf = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(report.CapturedAt, time.LocalTimeZone).DateTime);
+                    var asOf = days.DayOf(report.CapturedAt);
                     var positions = new Dictionary<Guid, SnapPosition>();
                     // a block the parser made nothing of has neither a name nor a number: still one holding of the bank
                     for (var i = report.Body is null ? 0 : Mt535Parser.Count(report.Body) - holdings.Count; i > 0; i--) apart.Add(new("", null, null, null));

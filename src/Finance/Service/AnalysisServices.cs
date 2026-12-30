@@ -59,11 +59,11 @@ internal static class AnalysisInput
 /// </summary>
 // stopgap (move to base 1.0): the cells, the categories and the rate book are read on their own connections; M7 makes this an Op.Read
 [Tool(Main = true)]
-public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisAnswer>
+public sealed class ReadAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, PersonDay days) : StoreRead<AnalysisAsk, AnalysisAnswer>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
+    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, days.Today);
 
     protected override async ValueTask<Result<AnalysisAnswer>> Run(Call<AnalysisAsk> c)
     {
@@ -106,9 +106,9 @@ public sealed record AnalysisView(AnalysisLookData? Look, string? Problem, IRead
 /// <summary>The page Auswertung as one read: the figures and the names it needs (categories, merchants, the person's accounts for the filter, the collection) in one call.</summary>
 // stopgap (move to base 1.0): see ReadAnalysis
 [NoTool("feeds the page; the tool reads the analysis, the categories, the merchants and the accounts one by one")]
-public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore accounts, CollectionExists collections, CategoryStore categories, NpgsqlDataSource db, TimeProvider time) : StoreRead<AnalysisAsk, AnalysisView>
+public sealed class ReadAnalysisView(AnalysisService analysis, AccountStore accounts, CollectionExists collections, CategoryStore categories, NpgsqlDataSource db, PersonDay days) : StoreRead<AnalysisAsk, AnalysisView>
 {
-    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, AnalysisService.Today(time));
+    protected override Error? Validate(AnalysisAsk input) => AnalysisInput.Check(input, days.Today);
 
     protected override async ValueTask<Result<AnalysisView>> Run(Call<AnalysisAsk> c)
     {
@@ -142,7 +142,7 @@ public sealed record AnalysisExported(Guid Id, string Name, int Rows);
 /// The file of the period Auswertung shows (CSV): the booked rows its figures count, of the person alone. Ten an hour, audited without amounts; kept and sent like the tax export (<c>/settings/data/export/{id}/file</c>).
 /// </summary>
 [NoTool("a file for the person to fetch; the figures are read by the analysis")]
-public sealed class ExportAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, ExportLimiter limiter, JobRegistry jobs, AppAuditStore audit, NpgsqlDataSource db, TimeProvider time) : Service<AnalysisAsk, AnalysisExported>
+public sealed class ExportAnalysis(AnalysisService analysis, AccountStore accounts, CollectionExists collections, ExportLimiter limiter, JobRegistry jobs, AppAuditStore audit, NpgsqlDataSource db, PersonDay days) : Service<AnalysisAsk, AnalysisExported>
 {
     private const int PerHour = 10;
 
@@ -151,7 +151,7 @@ public sealed class ExportAnalysis(AnalysisService analysis, AccountStore accoun
     protected override async ValueTask<Result<AnalysisExported>> Run(Call<AnalysisAsk> c)
     {
         var who = c.UserId;
-        if (AnalysisInput.Check(c.In, AnalysisService.Today(time)) is { } invalid) return invalid;
+        if (AnalysisInput.Check(c.In, days.Today) is { } invalid) return invalid;
         if (await AnalysisInput.OwnedAsync(c.In, who, accounts, collections, c.Ct) is { } stranger) return stranger;
         if (limiter.Try(who, PerHour, "analysis") is > 0 and var wait) return new Error(ErrorKind.TooMany, "analysis.export_rate_limited", "Too many exports. Try again later.", RetryAfter: wait);
         if (await analysis.ExportAsync(who, AnalysisInput.Query(c.In), c.Ct) is not var (bytes, range, rows))

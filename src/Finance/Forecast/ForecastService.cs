@@ -51,12 +51,12 @@ public sealed record ForecastPlan(string Currency, DateOnly Today, DateOnly To, 
 /// The forecast (ARCHITECTURE 16.3): the booked balance of the accounts plus what is coming, as the one generator of 14.4 gives it. Nothing here is stored. The starting figure is the <b>booked</b> balance, never an
 /// available one that already holds the pending rows (they would count twice); an account whose only figure is an available one starts from it and its pending rows are left out, and the answer says so.
 /// </summary>
-public sealed class ForecastService(ExpectedStore expected, DataSources sources, TimeProvider time)
+public sealed class ForecastService(ExpectedStore expected, DataSources sources, PersonDay days)
 {
     public static readonly string[] Steps = ["day", "week", "month"];
     public const int MaxExtra = 20;
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
     public DateOnly Cap => Today.AddDays(ForecastSeries.MaxYears * 365);
 
     /// <summary>The accounts that are liquid by default: current, savings, cash and wallet accounts that are active and counted in the net worth. A credit card is settled by a transfer from the current account (it would count twice); depots and loans are no cash.</summary>
@@ -122,9 +122,9 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
         var setting = q.Currency is null && shared is null ? first.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency) : null;
         var needRows = !(shared?.Rows is not null && q.Skip is null);
         var contracts = needRows ? expected.AddContracts(first, userId, today) : null;
-        var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today) : null;
-        var planned = TransferPlanStore.Add(first, userId, today, time.LocalTimeZone);
-        if (page is not null) page.GoalRows = SavingsGoals.Add(first, userId);
+        var basics = needRows && shared?.Budgets is null ? BudgetStore.AddPlanSnapshot(first, userId, today, days.Zone) : null;
+        var planned = TransferPlanStore.Add(first, userId, today, days.Zone);
+        if (page is not null) page.GoalRows = SavingsGoals.Add(first, userId, days.Zone);
         await first.RunAsync(ct);
 
         var all = shared?.Accounts ?? accountRows!.Items;
