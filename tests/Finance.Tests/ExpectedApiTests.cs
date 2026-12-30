@@ -42,7 +42,9 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(("contract", "Streaming Beispiel GmbH", Ahead(2), "-9.99"), Short(before.First(r => r.GetProperty("source").GetString() == "contract")));
         var budgetRow = before.First(r => r.GetProperty("source").GetString() == "budget");
-        Assert.Equal(("Alles", Day(new DateOnly(Today.Year, 12, 31)), "-490.01"), (budgetRow.GetProperty("label").GetString(), budgetRow.GetProperty("day").GetString(), budgetRow.GetProperty("amount").GetString()));
+        // on the last two days of a year the contract's day is in the next year, so the budget of this one holds nothing for it
+        var rest = Today.AddDays(2).Year == Today.Year ? "-490.01" : "-500";
+        Assert.Equal(("Alles", Day(new DateOnly(Today.Year, 12, 31)), rest), (budgetRow.GetProperty("label").GetString(), budgetRow.GetProperty("day").GetString(), budgetRow.GetProperty("amount").GetString()));
         Assert.True(before.Select(r => r.GetProperty("day").GetString()).SequenceEqual(before.Select(r => r.GetProperty("day").GetString()).Order()));      // ascending
 
         // the booking arrives, by hand today: it is linked, it meets the occurrence two days away, and the row is gone, with nothing to clean up
