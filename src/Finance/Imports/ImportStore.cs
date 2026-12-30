@@ -512,6 +512,62 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
     }
 
     /// <summary>
+    /// The bookings of a run are taken back: what it created goes, what it enriched or booked is as before, where nobody changed it since. The rollback's own part, and the way back of a merge runs it again for a run that was taken back in between.
+    /// </summary>
+    public static async Task<(int Deleted, int Unlinked, int Restored, List<Guid> Kept, long TaxKept)> TakeBackRowsAsync(Finance.Logic.IWriteDb db, Guid userId, Guid runId, DateTimeOffset now, CancellationToken ct)
+    {
+        const string Effects =
+            """
+            from import_effects e join import_runs r on r.user_id = e.user_id and r.id = e.run_id
+            where e.user_id = $1 and e.run_id = $2 and b.user_id = $1 and b.id = e.booking_id
+            """;
+        // a booking whose tax case the person decided is theirs as much as one they changed: it goes with its case, so it stays (named in the audit)
+        var decided = BookingStore.DecidedCase("b");
+        var own = $"b.updated_at = r.applied_at and not {decided}";
+        var kept = await db.QueryAsync($"select b.id from bookings b where exists (select 1 {Effects} and e.effect <> 'named' and (b.updated_at <> r.applied_at or {decided})) order by b.id", r => r.GetGuid(0), ct, userId, runId);
+        var taxKept = (await db.QueryAsync($"select count(*) from bookings b where {decided} and exists (select 1 {Effects} and e.effect <> 'named')", r => r.GetInt64(0), ct, userId, runId))[0];
+        // What the run touches and still owns (nobody changed it since) loses its links first. A transfer the app linked by itself after the apply left the booking's
+        // updated_at alone, so the partner on the other account would keep a transfer_id with no leg left (and fall out of counted_rows), and an enriched leg could not go
+        // back to is_transfer = false while it is linked. The partner becomes an ordinary booking again, or keeps the mark a file or a rule gave it (never one the app
+        // made). A refund of a booking that is deleted loses its link, which the foreign key would drop without a word.
+        var touched = $"select b.id from bookings b where exists (select 1 {Effects} and {own})";
+        var unlinked = await db.ExecAsync(
+            $"""
+             update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
+             where x.user_id = $1 and x.transfer_id in (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id is not null and t.id in ({touched}))
+             """, ct, userId, runId);
+        await db.ExecAsync(
+            $"update bookings set refund_of_id = null where user_id = $1 and refund_of_id in (select b.id from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}))",
+            ct, userId, runId);
+        // an id that existed is remembered as gone (ARCHITECTURE 3.2): another app may keep it as a link
+        var deleted = await db.ExecAsync(
+            $"""
+             with gone as (delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}) returning b.id, b.account_id)
+             insert into booking_successors (user_id, old_id, account_id, at) select $1, id, account_id, $3 from gone
+             """, ct, userId, runId, now);
+        await db.ExecAsync(
+            $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and {own}))",
+            ct, userId, runId);
+        var restored = await db.ExecAsync(
+            $"""
+             update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (select c.id from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid),
+               category_source = case when exists (select 1 from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid) then e.before ->> 'category_source' end,
+               is_transfer = (e.before ->> 'is_transfer')::boolean, transfer_source = e.before ->> 'transfer_source'
+             {Effects} and e.effect = 'enriched' and {own}
+             """,
+            ct, userId, runId);
+        // a pending booking the run booked is pending again, unless somebody changed it since (the bank took it over, the person wrote a note)
+        restored += await db.ExecAsync(
+            $"""
+             update bookings b set status = e.before ->> 'status', booking_day = (e.before ->> 'booking_day')::date, value_day = (e.before ->> 'value_day')::date, amount = (e.before ->> 'amount')::numeric,
+               currency = e.before ->> 'currency', key = e.before ->> 'key', raw = decode(e.before ->> 'raw', 'base64'), updated_at = (e.before ->> 'updated_at')::timestamptz
+             {Effects} and e.effect = 'booked' and {own}
+               and not exists (select 1 from bookings o where o.user_id = $1 and o.account_id = b.account_id and o.id <> b.id and o.key = e.before ->> 'key')
+             """, ct, userId, runId);
+        return (deleted, unlinked, restored, kept, taxKept);
+    }
+
+    /// <summary>
     /// Takes an applied run back (ARCHITECTURE 3.1), reading only what it recorded: what it created is deleted, what it enriched is put back, the
     /// balance it anchored is deleted. A booking a person changed since (a note, ignored, a refund) is kept and named: that change would go with it.
     /// </summary>
@@ -532,54 +588,7 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
             // another writer's order the wrong way round (without its account the run's bookings went with it, and there is nothing left to take back but the run's state)
             await AccountLock.TakeAllAsync(conn, tx, userId, ct);
 
-            const string Effects =
-                """
-                from import_effects e join import_runs r on r.user_id = e.user_id and r.id = e.run_id
-                where e.user_id = $1 and e.run_id = $2 and b.user_id = $1 and b.id = e.booking_id
-                """;
-            // a booking whose tax case the person decided is theirs as much as one they changed: it goes with its case, so it stays (named in the audit)
-            var decided = BookingStore.DecidedCase("b");
-            var own = $"b.updated_at = r.applied_at and not {decided}";
-            var kept = await QueryAsync(conn, tx, $"select b.id from bookings b where exists (select 1 {Effects} and e.effect <> 'named' and (b.updated_at <> r.applied_at or {decided})) order by b.id", r => r.GetGuid(0), ct, userId, runId);
-            var taxKept = Convert.ToInt64(await conn.Cmd(tx, $"select count(*) from bookings b where {decided} and exists (select 1 {Effects} and e.effect <> 'named')", userId, runId).ExecuteScalarAsync(ct));
-            // What the run touches and still owns (nobody changed it since) loses its links first. A transfer the app linked by itself after the apply left the booking's
-            // updated_at alone, so the partner on the other account would keep a transfer_id with no leg left (and fall out of counted_rows), and an enriched leg could not go
-            // back to is_transfer = false while it is linked. The partner becomes an ordinary booking again, or keeps the mark a file or a rule gave it (never one the app
-            // made). A refund of a booking that is deleted loses its link, which the foreign key would drop without a word.
-            var touched = $"select b.id from bookings b where exists (select 1 {Effects} and {own})";
-            var unlinked = await conn.ExecAsync(tx,
-                $"""
-                 update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
-                 where x.user_id = $1 and x.transfer_id in (select t.transfer_id from bookings t where t.user_id = $1 and t.transfer_id is not null and t.id in ({touched}))
-                 """, ct, userId, runId);
-            await conn.ExecAsync(tx,
-                $"update bookings set refund_of_id = null where user_id = $1 and refund_of_id in (select b.id from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}))",
-                ct, userId, runId);
-            // an id that existed is remembered as gone (ARCHITECTURE 3.2): another app may keep it as a link
-            var deleted = await conn.ExecAsync(tx,
-                $"""
-                 with gone as (delete from bookings b where exists (select 1 {Effects} and e.effect = 'created' and {own}) returning b.id, b.account_id)
-                 insert into booking_successors (user_id, old_id, account_id, at) select $1, id, account_id, $3 from gone
-                 """, ct, userId, runId, time.GetUtcNow());
-            await conn.ExecAsync(tx,
-                $"delete from booking_lines l where l.user_id = $1 and exists (select 1 from bookings b where b.id = l.booking_id and exists (select 1 {Effects} and e.effect = 'enriched' and {own}))",
-                ct, userId, runId);
-            var restored = await conn.ExecAsync(tx,
-                $"""
-                 update bookings b set updated_at = (e.before ->> 'updated_at')::timestamptz, category_id = (select c.id from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid),
-                   category_source = case when exists (select 1 from categories c where c.user_id = $1 and c.id = (e.before ->> 'category_id')::uuid) then e.before ->> 'category_source' end,
-                   is_transfer = (e.before ->> 'is_transfer')::boolean, transfer_source = e.before ->> 'transfer_source'
-                 {Effects} and e.effect = 'enriched' and {own}
-                 """,
-                ct, userId, runId);
-            // a pending booking the run booked is pending again, unless somebody changed it since (the bank took it over, the person wrote a note)
-            restored += await conn.ExecAsync(tx,
-                $"""
-                 update bookings b set status = e.before ->> 'status', booking_day = (e.before ->> 'booking_day')::date, value_day = (e.before ->> 'value_day')::date, amount = (e.before ->> 'amount')::numeric,
-                   currency = e.before ->> 'currency', key = e.before ->> 'key', raw = decode(e.before ->> 'raw', 'base64'), updated_at = (e.before ->> 'updated_at')::timestamptz
-                 {Effects} and e.effect = 'booked' and {own}
-                   and not exists (select 1 from bookings o where o.user_id = $1 and o.account_id = b.account_id and o.id <> b.id and o.key = e.before ->> 'key')
-                 """, ct, userId, runId);
+            var (deleted, unlinked, restored, kept, taxKept) = await TakeBackRowsAsync(new Finance.Logic.ConnDb(conn, tx), userId, runId, time.GetUtcNow(), ct);
             restored += await UndropAsync(conn, tx, userId, runId, ct);
             // what Doppelte named or labelled on bookings that were there before (a merchant of the file's name, a shown day or purpose) goes back to what it was, unless the person chose the merchant since
             await conn.ExecAsync(tx,

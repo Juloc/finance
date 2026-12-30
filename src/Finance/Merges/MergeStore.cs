@@ -5,6 +5,7 @@ using Base.Data;
 using Finance.Accounts;
 using Finance.Audit;
 using Finance.Secrets;
+using Npgsql;
 
 namespace Finance.Merges;
 
@@ -40,7 +41,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
     public async Task<Guid> BeginAsync(SqlTx tx, Guid userId, string kind, Guid accountId, Guid? goneId, string name, int pairs, CancellationToken ct)
     {
         var id = Ids.New();
-        await tx.ExecAsync("insert into merges (id, user_id, kind, account_id, gone_account_id, name, pairs, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)", ct, id, userId, kind, accountId, goneId, name, pairs, time.GetUtcNow());
+        await tx.ExecAsync("insert into merges (id, user_id, kind, account_id, gone_account_id, name, pairs, created_at, rolled_back) values ($1, $2, $3, $4, $5, $6, $7, $8, array(select id from import_runs where user_id = $2 and state = 'rolled_back'))", ct, id, userId, kind, accountId, goneId, name, pairs, time.GetUtcNow());
         await tx.ExecAsync("select set_config('finance.merge', $1::text, true)", ct, id.ToString());
         return id;
     }
@@ -60,12 +61,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         async Task Run(string sql, params object?[] args) => await tx.ExecAsync(sql, ct, [userId, .. args]);
         var now = time.GetUtcNow();
 
-        // a transfer the app linked by itself on the row that goes, where the one that stays has its own say: the partner is an ordinary booking again
-        await Run($"""
-            update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
-            where x.user_id = $1 and x.id not in (select keep from {Pairs}) and x.transfer_id in (select g.transfer_id from {Pairs} m join bookings g on g.user_id = $1 and g.id = m.gone join bookings k on k.user_id = $1 and k.id = m.keep
-              where g.transfer_id is not null and k.transfer_id is distinct from g.transfer_id and (k.transfer_id is not null or k.transfer_source = 'none'))
-            """);
+        await SettleTransfersAsync(tx, userId, pairs, ct);
         await Run($"update booking_lines l set booking_id = m.keep from {Pairs} m where l.user_id = $1 and l.booking_id = m.gone");
         // a tax case: the decided one is kept (two decided ones contradict and are no pair), else the one that stays keeps its own
         await Run($"delete from tax_candidates t using {Pairs} m where t.user_id = $1 and t.booking_id = m.keep and {Decided("m.gone")}");
@@ -77,10 +73,9 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         await Run($"update contract_price_changes t set evidence_id = m.keep from {Pairs} m where t.user_id = $1 and t.evidence_id = m.gone");
         await Run($"update booking_origins t set booking_id = m.keep from {Pairs} m where t.user_id = $1 and t.booking_id = m.gone");
         await Run($"update booking_successors t set new_id = m.keep from {Pairs} m where t.user_id = $1 and t.new_id = m.gone");
-        await Run($"update bookings b set refund_of_id = null where b.user_id = $1 and b.id in (select gone from {Pairs}) and b.refund_of_id in (select gone from {Pairs})");
-        await Run($"update bookings b set ended_by_id = null where b.user_id = $1 and b.id in (select gone from {Pairs}) and b.ended_by_id in (select gone from {Pairs})");
-        await Run($"update bookings b set refund_of_id = m.keep from {Pairs} m where b.user_id = $1 and b.refund_of_id = m.gone and b.id <> m.keep and b.id <> m.gone");
-        await Run($"update bookings b set ended_by_id = m.keep from {Pairs} m where b.user_id = $1 and b.ended_by_id = m.gone and b.id <> m.keep and b.id <> m.gone");
+        // what points at the row that goes points at the one that stays, also from a row that goes itself (a payment and its refund, both here twice)
+        await Run($"update bookings b set refund_of_id = m.keep from {Pairs} m where b.user_id = $1 and b.refund_of_id = m.gone and b.id <> m.keep");
+        await Run($"update bookings b set ended_by_id = m.keep from {Pairs} m where b.user_id = $1 and b.ended_by_id = m.gone and b.id <> m.keep");
         await Run($"""
             update contract_changes c set booking_ids = (select coalesce(jsonb_agg(coalesce(m.keep::text, e.id)), '[]'::jsonb) from jsonb_array_elements_text(c.booking_ids) e (id) left join {Pairs} m on m.gone::text = e.id)
             where c.user_id = $1 and c.booking_ids ?| (select array_agg(gone::text) from {Pairs})
@@ -112,7 +107,6 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
               {Bank("mcc")}, {Bank("counter_iban_token")}, {Bank("counter_iban_last4")},
               note = case when k.note = '' then g.note else k.note end,
               {Stronger("category_source", "category_id", "category_source")}, {Stronger("contract_source", "contract_id", "contract_source")}, {Stronger("merchant_source", "merchant_id", "merchant_source")},
-              {Stronger("transfer_source", "transfer_id", "is_transfer", "transfer_source")},
               refund_of_id = coalesce(k.refund_of_id, g.refund_of_id), shown_day = coalesce(k.shown_day, g.shown_day), shown_purpose = coalesce(k.shown_purpose, g.shown_purpose), made_by = coalesce(k.made_by, g.made_by),
               is_ignored = k.is_ignored and g.is_ignored, first_seen_at = least(k.first_seen_at, g.first_seen_at), updated_at = $2
             from merge_gone g where k.user_id = $1 and k.id = g.keep
@@ -129,6 +123,30 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         await tx.ExecAsync($"drop table {Pairs}", ct);
     }
 
+    /// <summary>The transfers of the pairs and their other sides as <see cref="Settle.Transfers"/> says, written before a row goes.</summary>
+    private static async Task SettleTransfersAsync(SqlTx tx, Guid userId, IReadOnlyList<DoublePair> pairs, CancellationToken ct)
+    {
+        var stays = pairs.ToDictionary(p => p.Gone.Id, p => p.Keep.Id);
+        var rows = await tx.QueryAsync(SharingTransfers, r => new TransferRow(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetBoolean(3)), ct, userId, stays.Keys.Concat(stays.Values).ToArray());
+        var said = Settle.Transfers(rows, stays);
+        var now = rows.ToDictionary(r => r.Id);
+        var changed = said.Where(s => now[s.Key] is var r && (r.TransferId, r.Source, r.IsTransfer) != (s.Value.TransferId, s.Value.Source, s.Value.IsTransfer)).ToArray();
+        if (changed.Length == 0) return;
+        await tx.ExecAsync(
+            "update bookings b set transfer_id = x.transfer_id, transfer_source = x.source, is_transfer = x.is_transfer from unnest($2::uuid[], $3::uuid[], $4::text[], $5::bool[]) as x (id, transfer_id, source, is_transfer) where b.user_id = $1 and b.id = x.id",
+            ct, userId, changed.Select(c => c.Key).ToArray(), changed.Select(c => c.Value.TransferId).ToArray(), changed.Select(c => c.Value.Source).ToArray(), changed.Select(c => c.Value.IsTransfer).ToArray());
+    }
+
+    /// <summary>The bookings named and every booking that shares a transfer with one of them.</summary>
+    public const string SharingTransfers =
+        """
+        with want as (
+          select unnest($2::uuid[]) as id
+          union select o.id from bookings t join bookings o on o.user_id = $1 and o.transfer_id = t.transfer_id where t.user_id = $1 and t.id = any($2) and t.transfer_id is not null
+        )
+        select b.id, b.transfer_id, b.transfer_source, b.is_transfer from want w join bookings b on b.user_id = $1 and b.id = w.id
+        """;
+
     private static string Decided(string booking) => $"exists (select 1 from tax_candidates d where d.user_id = $1 and d.booking_id = {booking} and (d.status <> 'suggested' or d.reviewed_at is not null))";
 
     /// <summary>
@@ -142,7 +160,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         // one loan per account: two cannot become one
         if ((await tx.QueryAsync("select count(distinct account_id)::int from loans where user_id = $1 and account_id in ($2, $3)", r => r.GetInt32(0), ct, userId, from, to))[0] > 1)
             return Error.Conflict("merge.two_loans", "Both accounts have a loan of their own.");
-        await PutTogetherAsync(tx, userId, [.. two.Pairs.Where(p => !p.Contradicts)], ct);
+        await PutTogetherAsync(tx, userId, [.. two.Pairs.Where(p => p.Clear)], ct);
         if ((await tx.QueryAsync("select 1 from bookings a join bookings b on b.user_id = $1 and b.account_id = $3 and b.key = a.key where a.user_id = $1 and a.account_id = $2 limit 1", r => r.GetInt32(0), ct, userId, from, to)).Count > 0)
             return Error.Conflict("merge.same_key", "Both accounts hold a row of one and the same id that does not pair up.");
 
@@ -151,6 +169,8 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
             update bookings x set transfer_id = null, is_transfer = coalesce(x.transfer_source, 'auto') <> 'auto', transfer_source = case when x.transfer_source = 'auto' then null else x.transfer_source end
             where x.user_id = $1 and x.transfer_id in (select a.transfer_id from bookings a join bookings b on b.user_id = $1 and b.transfer_id = a.transfer_id and b.account_id = $3 where a.user_id = $1 and a.account_id = $2)
             """);
+        await OneContractAsync(tx, userId, from, to, ct);
+        var plans = await PlansOfAsync(tx, userId, from, to, ct);
         await Run("update bookings set account_id = $3 where user_id = $1 and account_id = $2");
         // the history before the bank's first figure is the file's; what the file says of later days is the bank's to say
         await Run("delete from balances where user_id = $1 and account_id = $2 and as_of >= coalesce((select min(as_of) from balances where user_id = $1 and account_id = $3), 'infinity'::date)");
@@ -190,12 +210,15 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         await Run("delete from transfer_plan_parts x using transfer_plans p where x.user_id = $1 and p.user_id = $1 and p.id = x.plan_id and x.to_account_id = $3 and p.from_account_id = $3 and $2::uuid is not null");
         await Run("update transfer_plans p set deleted_at = $4 where p.user_id = $1 and p.deleted_at is null and p.from_account_id = $3 and $2::uuid is not null and not exists (select 1 from transfer_plan_parts x where x.user_id = $1 and x.plan_id = p.id)", time.GetUtcNow());
 
+        await OnePlanAsync(tx, userId, plans, ct);
+
         await Run("delete from hint_answers where user_id = $1 and (strpos(key, replace($2::text, '-', '')) > 0 or strpos(key, $2::text) > 0) and $3::uuid is not null");
         await Run("delete from hint_dismissals where user_id = $1 and (strpos(key, replace($2::text, '-', '')) > 0 or strpos(key, $2::text) > 0) and $3::uuid is not null");
         await RenameInSettingsAsync(tx, userId, from, to, ct);
 
         await Run("update accounts set counts_as_id = null where user_id = $1 and id = $3 and counts_as_id in ($2, $3)");
         await Run("update accounts set counts_as_id = case when id = $3 then null else $3 end where user_id = $1 and counts_as_id = $2");
+        await KeepNumberAsync(tx, userId, from, to, ct);
         await Run("""
             update accounts b set name = a.name, group_id = a.group_id, in_net_worth = a.in_net_worth, in_sum = a.in_sum, in_free = a.in_free, in_forecast = a.in_forecast, in_spending = a.in_spending,
               ai_hidden = a.ai_hidden or b.ai_hidden, kind = case when a.kind_set then a.kind else b.kind end, kind_set = a.kind_set or b.kind_set, is_active = a.is_active or b.is_active,
@@ -215,6 +238,82 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
                 throw new InvalidOperationException($"{table}.{column} still names the account that goes");
         await Run("delete from accounts where user_id = $1 and id = $2 and $3::uuid is not null");
         return null;
+    }
+
+    /// <summary>The whole number the person asked to keep for the account of files is kept for the one that stays, sealed for that row, where it has none of its own.</summary>
+    private async Task KeepNumberAsync(SqlTx tx, Guid userId, Guid from, Guid to, CancellationToken ct)
+    {
+        var kept = await tx.QueryAsync("select a.iban_sealed from accounts a join accounts b on b.user_id = $1 and b.id = $3 where a.user_id = $1 and a.id = $2 and a.iban_sealed is not null and b.iban_sealed is null",
+            r => r.GetFieldValue<byte[]>(0), ct, userId, from, to);
+        var number = kept.Count == 0 ? null : box.Open("accounts", "iban", from, kept[0]);
+        await tx.ExecAsync("update accounts b set keep_iban = true, iban_sealed = coalesce($4, b.iban_sealed) from accounts a where a.user_id = $1 and a.id = $2 and a.keep_iban and b.user_id = $1 and b.id = $3",
+            ct, userId, from, to, number is null ? null : box.Seal("accounts", "iban", to, number));
+    }
+
+    /// <summary>
+    /// A contract both accounts have (the same provider, amount and rhythm) is one after: the person's own stays over one the app found, else the bank's. Two of the person's own stay two.
+    /// What named the one that goes names the other; the rest of it goes with it.
+    /// </summary>
+    private static async Task OneContractAsync(SqlTx tx, Guid userId, Guid from, Guid to, CancellationToken ct)
+    {
+        var same = await tx.QueryAsync(
+            """
+            select case when a.auto_detected then a.id else b.id end, case when a.auto_detected then b.id else a.id end
+            from contracts a join contracts b on b.user_id = $1 and b.account_id = $3 and b.provider_key = a.provider_key and b.currency = a.currency and b.direction = a.direction
+              and b.cycle = a.cycle and b.interval = a.interval and b.amount = a.amount
+            where a.user_id = $1 and a.account_id = $2 and (a.auto_detected or b.auto_detected)
+            order by a.id, b.id
+            """, r => (Goes: r.GetGuid(0), Stays: r.GetGuid(1)), ct, userId, from, to);
+        var done = new HashSet<Guid>();
+        foreach (var (goes, stays) in same)
+        {
+            if (done.Contains(goes) || done.Contains(stays)) continue;
+            done.Add(goes);
+            done.Add(stays);
+            async Task Run(string sql) => await tx.ExecAsync(sql, ct, userId, goes, stays);
+            await Run("update bookings set contract_id = $3 where user_id = $1 and contract_id = $2");
+            await Run("update planned_payments set contract_id = $3 where user_id = $1 and contract_id = $2");
+            await Run("update loans set contract_id = $3 where user_id = $1 and contract_id = $2");
+            await Run("update transfer_plans set income_contract_id = $3 where user_id = $1 and income_contract_id = $2");
+            await Run("update contract_changes set contract_id = $3 where user_id = $1 and contract_id = $2");
+            await Run("update contract_merges set contract_id = $3 where user_id = $1 and contract_id = $2");
+            foreach (var (table, other) in new[] { ("contract_aliases", "provider_key"), ("asset_contracts", "asset_id"), ("contract_price_changes", "new_amount"), ("contract_changes_ahead", "day") })
+            {
+                await Run($"update {table} t set contract_id = $3 where t.user_id = $1 and t.contract_id = $2 and not exists (select 1 from {table} o where o.user_id = $1 and o.contract_id = $3 and o.{other} = t.{other})");
+                await Run($"delete from {table} where user_id = $1 and contract_id = $2 and $3::uuid is not null");
+            }
+            await Run("delete from contracts where user_id = $1 and id = $2 and $3::uuid is not null");
+        }
+    }
+
+    /// <summary>The planned transfers that name one of the two accounts, and which of them named the account of files.</summary>
+    private static async Task<(Guid[] Files, Guid[] Banks)> PlansOfAsync(SqlTx tx, Guid userId, Guid from, Guid to, CancellationToken ct)
+    {
+        var found = await tx.QueryAsync(
+            """
+            select p.id, p.from_account_id = $2 or exists (select 1 from transfer_plan_parts x where x.user_id = $1 and x.plan_id = p.id and x.to_account_id = $2)
+            from transfer_plans p where p.user_id = $1 and p.deleted_at is null
+              and (p.from_account_id in ($2, $3) or exists (select 1 from transfer_plan_parts x where x.user_id = $1 and x.plan_id = p.id and x.to_account_id in ($2, $3)))
+            order by p.created_at, p.id
+            """, r => (Id: r.GetGuid(0), Files: r.GetBoolean(1)), ct, userId, from, to);
+        return ([.. found.Where(f => f.Files).Select(f => f.Id)], [.. found.Where(f => !f.Files).Select(f => f.Id)]);
+    }
+
+    /// <summary>A planned transfer that is the same as one of the bank's account once both name it: the bank's stays, the other is deleted as the person deletes one.</summary>
+    private async Task OnePlanAsync(SqlTx tx, Guid userId, (Guid[] Files, Guid[] Banks) plans, CancellationToken ct)
+    {
+        if (plans.Files.Length == 0 || plans.Banks.Length == 0) return;
+        var said = (await tx.QueryAsync(
+            """
+            select p.id, concat_ws('|', p.from_account_id, p.currency, p.kind, p.income_contract_id, p.delay_days, p.day_of_month, p.weekday, p.once_on, p.ends_on, p.keep_amount, p.keep_contracts, p.is_active,
+              (select string_agg(concat_ws(':', x.to_account_id, x.currency, x.kind, x.amount, x.percent), ',' order by x.to_account_id, x.kind, x.amount, x.percent) from transfer_plan_parts x where x.user_id = $1 and x.plan_id = p.id))
+            from transfer_plans p where p.user_id = $1 and p.deleted_at is null and p.id = any($2)
+            """, r => (Id: r.GetGuid(0), Says: r.GetString(1)), ct, userId, plans.Files.Concat(plans.Banks).ToArray())).ToDictionary(p => p.Id, p => p.Says);
+        var free = plans.Banks.Where(said.ContainsKey).ToList();
+        var goes = new List<Guid>();
+        foreach (var file in plans.Files.Where(said.ContainsKey))
+            if (free.FindIndex(b => said[b] == said[file]) is var at and >= 0) { goes.Add(file); free.RemoveAt(at); }
+        if (goes.Count > 0) await tx.ExecAsync("update transfer_plans set deleted_at = $3 where user_id = $1 and id = any($2)", ct, userId, goes.ToArray(), time.GetUtcNow());
     }
 
     /// <summary>Every stored setting that names the account that goes (start cards, own charts, the choices of "Frei" and the reserve, the accounts a budget had before) names the one that stays, each once.</summary>
@@ -259,6 +358,25 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         return id;
     }
 
+    /// <summary>
+    /// An import that was taken back while its bookings were put together stays taken back: the rollback kept them then (they had changed), and they are as the run left them again now, so it takes them.
+    /// </summary>
+    private async Task TakeBackAgainAsync(SqlTx tx, Guid userId, Guid mergeId, CancellationToken ct)
+    {
+        var runs = await tx.QueryAsync(
+            """
+            select r.id from import_runs r join merges m on m.user_id = $1 and m.id = $2 where r.user_id = $1 and r.state = 'rolled_back' and not r.id = any(m.rolled_back)
+              and exists (select 1 from import_effects e where e.user_id = $1 and e.run_id = r.id) order by r.id
+            """, r => r.GetGuid(0), ct, userId, mergeId);
+        var db = new Finance.Logic.TxDb(tx);
+        foreach (var run in runs)
+        {
+            await Finance.Imports.ImportStore.TakeBackRowsAsync(db, userId, run, time.GetUtcNow(), ct);
+            await tx.ExecAsync("delete from balances where user_id = $1 and import_run_id = $2", ct, userId, run);
+            await Finance.Cards.CardStore.ForgetAsync(db, userId, run, ct);
+        }
+    }
+
     private sealed record BankVersion(Guid Id, string Key, bool ChangedByMerge, string Row);
 
     /// <summary>
@@ -292,7 +410,9 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
             "select distinct on (old ->> 'id') old::text from merge_journal where merge_id = $2 and user_id = $1 and tbl = 'bookings' and old is not null and (old ->> 'id')::uuid = any($3) order by old ->> 'id', seq",
             r => r.GetString(0), ct, userId, mergeId, taken.ToArray());
 
-        await tx.QueryAsync("select merge_undo($2, $1)", r => 0, ct, userId, mergeId);
+        try { await tx.QueryAsync("select merge_undo($2, $1)", r => 0, ct, userId, mergeId); }
+        // a row that cannot be put back: nothing is taken back, and the person is told (the transaction goes with the error)
+        catch (PostgresException e) when (e.SqlState.StartsWith("23", StringComparison.Ordinal)) { return Error.Conflict("merge.cannot_undo", "This cannot be taken back any more. Nothing was changed."); }
 
         const string BankColumns = "status, booking_day, value_day, amount, currency, key, counterparty, counterparty_norm, purpose, mcc, counter_iban_token, counter_iban_last4, raw";
         foreach (var old in before)
@@ -320,6 +440,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
                 """, ct, userId, ids.ToArray(), rows.ToArray());
         if (sealedAgain.Count > 0)
             await tx.ExecAsync("update bookings b set raw = x.raw from unnest($2::uuid[], $3::bytea[]) as x (id, raw) where b.user_id = $1 and b.id = x.id", ct, userId, sealedAgain.Select(r => r.Id).ToArray(), sealedAgain.Select(r => r.Raw).ToArray());
+        await TakeBackAgainAsync(tx, userId, mergeId, ct);
         await tx.ExecAsync("update merges set undone_at = $3 where user_id = $1 and id = $2", ct, userId, mergeId, time.GetUtcNow());
         await tx.ExecAsync("delete from merge_journal where user_id = $1 and merge_id = $2", ct, userId, mergeId);
         await audit.AddAsync(tx, userId, "merge.undone", mergeId, null, ct);

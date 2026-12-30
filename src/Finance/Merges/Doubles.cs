@@ -24,12 +24,15 @@ public sealed record DoublePair(DoubleRow File, DoubleRow Bank)
     /// <summary>Both carry something by hand that says another thing: it cannot be put together without losing one of the two, so it stays a single question.</summary>
     public bool Contradicts => Doubles.Contradicts(File, Bank);
 
+    /// <summary>Clearly one payment: nothing contradicts and the two stand at most <see cref="Doubles.ClearDays"/> days apart. Only such a pair is put together with the others; any other stays a single question.</summary>
+    public bool Clear => !Contradicts && Math.Abs(File.Day.DayNumber - Bank.Day.DayNumber) <= Doubles.ClearDays;
+
     /// <summary>The row that stays: the one the person worked on more, else the file's.</summary>
     public DoubleRow Keep => Doubles.Worked(Bank) > Doubles.Worked(File) ? Bank : File;
     public DoubleRow Gone => ReferenceEquals(Keep, File) ? Bank : File;
 }
 
-/// <summary>Two accounts that are probably one, with their pairs (also those that contradict: they stay two bookings, on the one account).</summary>
+/// <summary>Two accounts that are probably one, with their pairs (also those that are not clear: they stay two bookings, on the one account).</summary>
 public sealed record DoubleAccounts(DoubleAccount File, DoubleAccount Bank, IReadOnlyList<DoublePair> Pairs)
 {
     public string Key => Doubles.TwoKey(File.Id, Bank.Id);
@@ -44,6 +47,8 @@ public static class Doubles
 
     /// <summary>At least this many days' pairs make two accounts without a known number one.</summary>
     public const int LeastPairs = 3;
+
+    public const int ClearDays = 2;
 
     public static string TwoKey(Guid file, Guid bank) => $"{TwoPrefix}{file:N}:{bank:N}";
 
@@ -81,10 +86,10 @@ public static class Doubles
         return [.. Ingest.OneToOne(possible).Select(p => new DoublePair(byId[p.Id], bank[p.Row]))];
     }
 
-    /// <summary>The clear pairs inside one account: from a file and from the bank, nothing by hand that contradicts; the newest first.</summary>
+    /// <summary>The clear pairs inside one account: from a file and from the bank, nothing by hand that contradicts, at most two days apart; the newest first.</summary>
     public static IReadOnlyList<DoublePair> Clear(IEnumerable<DoubleRow> rows, IReadOnlySet<string> own, IReadOnlySet<string> answered) =>
         [.. rows.GroupBy(r => r.AccountId).SelectMany(g => Match([.. g.Where(r => r.Origin == PaymentOrigin.File)], [.. g.Where(r => r.Origin == PaymentOrigin.Bank)], own, answered))
-            .Where(p => !p.Contradicts).OrderByDescending(p => p.Bank.Day).ThenBy(p => p.Bank.Id)];
+            .Where(p => p.Clear).OrderByDescending(p => p.Bank.Day).ThenBy(p => p.Bank.Id)];
 
     /// <summary>Whether an account of files and one of a bank may be the same by what is known of them; null when the account numbers say no, true when they say yes.</summary>
     public static bool? SameNumber(DoubleAccount a, DoubleAccount b) =>

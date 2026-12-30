@@ -14,7 +14,10 @@ public sealed record TidyDouble(SamePaymentView Pair, string Account, IReadOnlyL
 }
 
 /// <summary>The clear pairs of one account: how many payments are there twice and what that adds to the spending.</summary>
-public sealed record ClearDouble(Guid Account, string Name, int Count, IReadOnlyList<DoubleSum> TooMuch);
+public sealed record ClearDouble(Guid Account, string Name, int Count, IReadOnlyList<DoubleSum> TooMuch)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public Finance.Accounts.AccountFace? Face { get; init; }
+}
 
 /// <summary>What "Doppelte" shows: the accounts that are probably one, the clear pairs by account, and the single questions.</summary>
 public sealed record TidyDoubles(IReadOnlyList<DoubleAccountsView> Accounts, IReadOnlyList<ClearDouble> Clear, IReadOnlyList<TidyDouble> Single);
@@ -36,8 +39,9 @@ public sealed class ReadTidyDoubles(PersonDay days) : Service<None, TidyDoubles>
         if (state.Pairs.Count > 0)
         {
             var names = (await c.Sql.QueryAsync("select id, name from accounts where user_id = $1", r => (Id: r.GetGuid(0), Name: r.GetString(1)), c.Ct, c.UserId)).ToDictionary(a => a.Id, a => a.Name);
+            var faces = await MergeReads.FacesAsync(c.Sql, c.UserId, c.Ct);
             foreach (var mine in state.Pairs.GroupBy(p => p.File.AccountId))
-                clear.Add(new(mine.Key, names[mine.Key], mine.Count(), await MergeReads.SpendingAsync(c.Sql, c.UserId, [.. mine.Select(p => p.Gone.Id)], c.Ct)));
+                clear.Add(new(mine.Key, names[mine.Key], mine.Count(), await MergeReads.TooMuchAsync(c.Sql, c.UserId, [.. mine], c.Ct)) { Face = faces.GetValueOrDefault(mine.Key) });
         }
 
         var batch = c.Sql.Batch();

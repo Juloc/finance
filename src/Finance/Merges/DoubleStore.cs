@@ -65,10 +65,10 @@ public static class DoubleStore
     public sealed record State(IReadOnlyList<DoublePair> Pairs, IReadOnlyList<DoubleAccounts> Accounts)
     {
         /// <summary>The bookings that are in a clear pair or in a pair of two accounts: they are not asked about one by one.</summary>
-        public HashSet<Guid> Taken() => [.. Pairs.Concat(Accounts.SelectMany(a => a.Pairs.Where(p => !p.Contradicts))).SelectMany(p => new[] { p.File.Id, p.Bank.Id })];
+        public HashSet<Guid> Taken() => [.. Pairs.Concat(Accounts.SelectMany(a => a.Pairs.Where(p => p.Clear))).SelectMany(p => new[] { p.File.Id, p.Bank.Id })];
 
         /// <summary>How many payments are here twice.</summary>
-        public int Count => Pairs.Count + Accounts.Sum(a => a.Pairs.Count(p => !p.Contradicts));
+        public int Count => Pairs.Count + Accounts.Sum(a => a.Pairs.Count(p => p.Clear));
     }
 
     public static async Task<State> ReadAsync(ISqlRead db, Guid userId, CancellationToken ct)
