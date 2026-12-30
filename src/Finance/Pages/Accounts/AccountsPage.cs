@@ -125,9 +125,7 @@ public sealed class AccountsPage(ReadAccounts read, SetAccountActive setActive, 
             else if (shown.Count > 0 && (p._view.AsList || p._look is not null)) new AccountList(shown, p._write, p.Pictures) { Action = Looks.With("/accounts", p._look) }.Write(ref h);
             else if (shown.Count > 0)
             {
-                h.Open(Tag.Div); h.Class("ak-cards"u8); h.Class("n" + AccountCards.Columns(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Class("w" + AccountCards.ColumnsBig(shown.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)); if (shown.Count <= 8) h.Class("few"u8);
-                foreach (var a in shown) new AccountCard(a, p._write, p._today, p.Pictures).Write(ref h);
-                h.Close(Tag.Div);
+                new ColorCardGrid([.. shown.Select(a => new AccountCard(a, p._write, p._today, p.Pictures))]).Write(ref h);
             }
             if (banks.Count > 0) new BankConnections(banks, p._write, p.ConnectHref, p.Pictures).Write(ref h);
             if (p._write && p.FetchAll() is { Count: > 0 } all)

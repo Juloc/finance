@@ -103,42 +103,31 @@ public sealed class AccountPlacePage(ReadAccountPlace read, SetAccountInSum setI
     {
         var a = Account;
         var stand = a.Standings.Count > 0 ? a.Standings[0] : null;
-        h.Open(Tag.Section); h.Class("ak-card"u8); h.Class("ak-big"u8); h.Class(BankLook.Class(a.Institution, a.Kind));
-        h.Open(Tag.Div); h.Class("ak-top"u8);
-        new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind), false, pictures.AddressOf(a.Institution)).Write(ref h);
-        Sign(ref h);
-        h.Close(Tag.Div);
-        h.Open(Tag.H2); h.Class("ak-name"u8); h.Open(Tag.Span); h.Text(a.Name); h.Close(Tag.Span);
-        if (_write) new LinkButton(EditHref, "place.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true }.Write(ref h);
-        h.Close(Tag.H2);
-        h.Open(Tag.Span); h.Class("ak-over-sum"u8); h.T(a.Kind switch { "depot" => "place.value", "credit_card" => "accounts.card.debt", _ => "place.free" }); h.Close(Tag.Span);
-        h.Open(Tag.B); h.Class("ak-sum"u8);
-        if (a.Depot is { } depot) h.Text(AccountCards.Sum(ref h, depot.Amount, depot.Currency));
-        else if (stand is null) h.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
-        else h.Text(AccountCards.Sum(ref h, stand.Free, stand.Currency));
-        h.Close(Tag.B);
-        h.Open(Tag.Span); h.Class("ak-line"u8);
-        if (a.Depot is { } value) { if (value.Day is { } day && day != _today) h.T("accounts.depot_day", "day", PlanText.Day(day)); else h.T("accounts.depot_today"); }
-        else if (stand is { NotedCount: > 0 }) h.Text(PlanText.Together(h.Plain("place.balance_noted").Replace("{stand}", AccountCards.Sum(ref h, stand.Booked, stand.Currency), StringComparison.Ordinal).Replace("{sum}", AccountCards.Noted(ref h, stand), StringComparison.Ordinal)));
-        else if (stand is not null) h.T("place.nothing_noted");
-        foreach (var more in a.Standings.Skip(1)) { h.Text(" · "); h.Text(AccountCards.Sum(ref h, more.Free, more.Currency)); }
-        h.Close(Tag.Span);
-        h.Open(Tag.Div); h.Class("ak-foot"u8);
-        h.Open(Tag.Span); Read(ref h, a.Bank); h.Close(Tag.Span);
-        if (_view.Number.Iban is null && a.IbanLast4 is { } last) { h.Open(Tag.Span); h.Class("ak-digits"u8); h.Text("…" + last); h.Close(Tag.Span); }
-        h.Close(Tag.Div);
-        AccountNumberPart.OnCard(ref h, _view, Here, _write ? EditHref : null);
-        h.Close(Tag.Section);
-    }
-
-    /// <summary>The sign of the account on a white tile; a person who may change it gets the pencil on it and the form behind it.</summary>
-    private void Sign(ref Html h)
-    {
-        h.Open(_write ? Tag.A : Tag.Span); h.Class("ak-sign"u8);
-        if (_write) { h.Set(Attr.Href, EditHref); h.AttrT(Attr.AriaLabel, "account.edit"); h.AttrT(Attr.Title, "account.edit"); h.Use("c/DialogHost.js"); h.Flag(Attr.DataDialog); }
-        new Avatar(Account.Name) { IconName = AccountRows.KindIcon(Account.Kind), Cat = 0, Square = true }.Write(ref h);
-        if (_write) { h.Open(Tag.Span); h.Class("ak-pen"u8); Icon.WriteSmall(ref h, Ic.Edit); h.Close(Tag.Span); }
-        h.Close(_write ? Tag.A : Tag.Span);
+        new ColorCard(a.Name)
+        {
+            Class = "ak-card", Size = ColorCardSize.Large, Color = BankLook.Class(a.Institution, a.Kind),
+            Plate = new BankPlate(a.Institution.Length > 0 ? a.Institution : h.Plain("kind." + a.Kind), false, pictures.AddressOf(a.Institution)),
+            // the sign of the account; a person who may change it gets the pencil on it and the form behind it
+            Sign = new ColorSign(new Avatar(a.Name) { IconName = AccountRows.KindIcon(a.Kind), Cat = 0, Square = true }) { Href = _write ? EditHref : null, LabelKey = "account.edit", Dialog = true },
+            NameKey = _write ? new LinkButton(EditHref, "place.rename", ButtonKind.Quiet) { IconName = Ic.Edit, IconOnly = true, Dialog = true } : null,
+            Label = new T(a.Kind switch { "depot" => "place.value", "credit_card" => "accounts.card.debt", _ => "place.free" }),
+            Figure = new Piece((ref Html w) =>
+            {
+                if (a.Depot is { } depot) w.Text(AccountCards.Sum(ref w, depot.Amount, depot.Currency));
+                else if (stand is null) w.T(a.Kind == "depot" ? "accounts.depot_none" : "accounts.no_balance");
+                else w.Text(AccountCards.Sum(ref w, stand.Free, stand.Currency));
+            }),
+            Line = new Piece((ref Html w) =>
+            {
+                if (a.Depot is { } value) { if (value.Day is { } day && day != _today) w.T("accounts.depot_day", "day", PlanText.Day(day)); else w.T("accounts.depot_today"); }
+                else if (stand is { NotedCount: > 0 }) w.Text(PlanText.Together(w.Plain("place.balance_noted").Replace("{stand}", AccountCards.Sum(ref w, stand.Booked, stand.Currency), StringComparison.Ordinal).Replace("{sum}", AccountCards.Noted(ref w, stand), StringComparison.Ordinal)));
+                else if (stand is not null) w.T("place.nothing_noted");
+                foreach (var more in a.Standings.Skip(1)) { w.Text(" · "); w.Text(AccountCards.Sum(ref w, more.Free, more.Currency)); }
+            }),
+            Foot = new Piece((ref Html w) => Read(ref w, a.Bank)),
+            Tail = _view.Number.Iban is null && a.IbanLast4 is { } last ? new Text("…" + last) : null,
+            Extra = [new Piece((ref Html w) => AccountNumberPart.OnCard(ref w, _view, Here, _write ? EditHref : null))],
+        }.Write(ref h);
     }
 
     /// <summary>When the bank was read last, or that there is none.</summary>

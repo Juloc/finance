@@ -2,7 +2,7 @@
 
 All of a person's money in one place: accounts and every booking straight from their banks, contracts, budgets, wealth and taxes, on their own server.
 
-Built on the shared framework. base version: **2.0.1-dev.182** (the copy in `base/`, never edited here).
+Built on the shared framework. base version: **2.0.1-dev.184** (the copy in `base/`, never edited here).
 
 **Read first:** [base/START.md](base/START.md) (how an app is built; until this copy has it, [base/RULES-INDEX.md](base/RULES-INDEX.md)), then [docs/STATE.md](docs/STATE.md) (what runs, what is open).
 
