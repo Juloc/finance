@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development only (ARCHITECTURE 9, BUILD-PLAN A1): the fixed targets, measured on a throwaway stack with invented data. Prints PASS or FAIL per target
+# Development only (ARCHITECTURE 9): the fixed targets, measured on a throwaway stack with invented data. Prints PASS or FAIL per target
 # and exits with the number of failures.
 #   1. idle CPU of the app below 0.1 % of one core      2. idle memory of the app, ANONYMOUS, below 80 MB      3. PostgreSQL, idle, below 100 MB
 #   4. an import of 100 000 Finanzguru rows (the page of the import: the file posted, the job of its dry run polled, the apply posted and polled) under 60 s, with the peak anonymous memory of the app at most 256 MB

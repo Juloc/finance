@@ -10,7 +10,7 @@ using Finance.Services;
 
 namespace Finance.Pages;
 
-/// <summary>Analyse is one place with five pages: Auswertung, Geldfluss, Sammlungen, Steuern and Eigene. The capsule on top of each says which one this is (the draft, M6 of docs/MOVE-1.0.md). Steuern is always in it; the page itself says when the assistant is off.</summary>
+/// <summary>Analyse is one place with five pages: Auswertung, Geldfluss, Sammlungen, Steuern and Eigene. The capsule on top of each says which one this is (the draft). Steuern is always in it; the page itself says when the assistant is off.</summary>
 public sealed class AnalysisCapsule(string current) : IComponent
 {
     public void Write(ref Html h) =>

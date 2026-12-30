@@ -12,7 +12,7 @@ namespace Finance.Banks;
 public sealed record BankReadView(string State, Guid? ConnectionId, string? Step, long Done, long Total, SyncSummary? Summary, Error? Error);
 
 /// <summary>
-/// A read of a bank that a person asked for, run beside the request that asked (MOVE-1.0.md: "live progress across page loads"): the post starts it and answers at once with the id of the job, the page it leads to shows the progress (the
+/// A read of a bank that a person asked for, run beside the request that asked (live progress across page loads): the post starts it and answers at once with the id of the job, the page it leads to shows the progress (the
 /// <see cref="JobRegistry"/> holds the step, <see cref="Region"/> of the live stream tells the page to ask again) and finds the outcome here when it has ended. The work is <see cref="BankSyncService.SyncAsync"/> and nothing else: the same
 /// lock, the same rest after a rate limit, the same runs in the database. In this process only, as the live hub is; an ended read is kept for ten minutes, so a page that was lost can still say how it ended.
 /// </summary>

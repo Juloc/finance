@@ -70,8 +70,6 @@ public sealed class AssetStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
         return () => rows.Items;
     }
 
-    public async Task<AssetData?> GetAsync(Guid userId, Guid id, CancellationToken ct = default) => (await ListAsync(userId, ct, id)).FirstOrDefault();
-
     /// <summary>Makes the asset (with its first value, when there is one) in the call's transaction; the id of it.</summary>
     public async Task<Result<Guid>> CreateAsync(IWriteDb db, Guid userId, AssetFields f, Valuation? first, CancellationToken ct = default)
     {

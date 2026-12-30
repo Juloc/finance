@@ -51,14 +51,6 @@ public static class StartLayout
     /// <summary>The page of the draft: the four figures, "Wichtig" beside income and spending, the budgets and the categories beside the net worth of twelve months. A person who never changed the page sees it.</summary>
     public static IReadOnlyList<StartWidget> Default() => [.. Board.Select((k, i) => Make(Find(k)!, "w" + (i + 1)))];
 
-    /// <summary>The stored layout, or the default when none is stored (or the stored text is not a layout: it is never shown half).</summary>
-    public static IReadOnlyList<StartWidget> Read(string? json)
-    {
-        if (json is null) return Default();
-        try { using var doc = JsonDocument.Parse(json); return Check(doc.RootElement, out var list, out _) ? list : Default(); }
-        catch (JsonException) { return Default(); }
-    }
-
     /// <summary>The rule of the setting: the layout in its stored form, or null when it is not valid.</summary>
     public static string? Normalize(JsonElement value) => Check(value, out var list, out _) ? Write(list) : null;
 
@@ -125,14 +117,4 @@ public static class StartLayout
     {
         id = w.Id, kind = w.Kind, width = w.Width, title = w.Title, settings = new SortedDictionary<string, string>(w.Settings.ToDictionary(s => s.Key, s => s.Value), StringComparer.Ordinal),
     }), new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
-
-    /// <summary>The setting of a widget, or what its kind has when nothing is said.</summary>
-    public static string Setting(StartWidget w, string key) =>
-        w.Settings.TryGetValue(key, out var v) ? v : Find(w.Kind)?.Settings.FirstOrDefault(s => s.Key == key)?.Default ?? "";
-
-    /// <summary>The next free id for a new widget ("w1", "w2", ...).</summary>
-    public static string NewId(IReadOnlyList<StartWidget> list)
-    {
-        for (var n = 1; ; n++) if (list.All(w => w.Id != "w" + n)) return "w" + n;
-    }
 }

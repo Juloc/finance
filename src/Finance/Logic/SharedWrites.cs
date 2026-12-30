@@ -18,7 +18,7 @@ public sealed record Written<T>(Resolved Who, T Value);
 /// <b>The four things a person who may change can do on a shared account</b> (ARCHITECTURE 17.2): book, split, categorise, note. Each runs in the transaction of the calling write service (<see cref="SqlTx"/>) in which
 /// <see cref="Access"/> resolves the owner first (the share row read <c>for share</c>), then the existing store body runs with <i>the owner's</i> id, never one the request supplied; a person who is not
 /// the owner leaves <c>booking.shared_changed</c> in the owner's history. Lock order: the share row, then what the store takes. The stores take the account lock and, where they take it, the owner's
-/// person lock; the guest's own person lock is never taken, because nothing of the guest's is written (decided in 17.9). Logic since M7 (docs/MOVE-1.0.md): no connection of its own, no second transaction.
+/// person lock; the guest's own person lock is never taken, because nothing of the guest's is written (decided in 17.9). Logic since M7: no connection of its own, no second transaction.
 /// </summary>
 public sealed class SharedWrites(ToolReach reach, AppAuditStore audit, BookingStore bookings, SplitStore splits, BookingCategories categories, TimeProvider time)
 {

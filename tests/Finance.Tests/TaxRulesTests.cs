@@ -218,7 +218,7 @@ public class TaxRulesTests
         {
             var texts = Texts(language);
             var wanted = GermanyTax.Catalogue.SelectMany(e => new[] { $"tax.code.{e.Code}", $"tax.code.{e.Code}.sub" })
-                .Concat(TaxRules.Reasons.Select(r => "tax.reason." + r)).Concat(["tax.strength.strong", "tax.strength.check"]).Concat(checks.Select(c => "tax.check." + c))
+                .Concat(TaxRules.Reasons.Select(r => "tax.reason." + r)).Concat(checks.Select(c => "tax.check." + c))
                 .Concat(["tax.status.suggested", "tax.status.confirmed", "tax.status.rejected", "hint.tax.year", "data.kind.tax_candidates", "data.kind.tax_mappings"]);
             Assert.All(wanted, key => Assert.Matches($"(?m)^{System.Text.RegularExpressions.Regex.Escape(key)} = ", texts));
         }

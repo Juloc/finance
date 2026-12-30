@@ -8,7 +8,7 @@ using Finance.Merchants;
 namespace Finance.Services;
 
 /// <summary>What a person did that can be undone: bookings got a category or became transfers, bank texts became one merchant, a proposed merchant stays apart, two bookings are one payment or two.</summary>
-public enum HistoryKind { Category, Transfer, Merchant, Apart, OnePayment, TwoPayments }
+public enum HistoryKind { Category, Transfer, Merchant, Apart, OnePayment, TwoPayments, MergedPayments, MergedAccounts }
 
 /// <summary>
 /// One entry. <see cref="Undo"/> is what takes it back: the id of a step or the key of an answer. <see cref="Name"/> is whom it was about (empty when it was several: then <see cref="Many"/> says how many),
@@ -55,13 +55,17 @@ public sealed class ReadHistory : Service<None, HistoryView>
              where h.user_id = $1 and h.key like '{SamePayment.Prefix}%' order by h.answered_at desc, h.key limit $2
              """,
             r => new HistoryEntry(r.GetString(2) == HintStore.Done ? HistoryKind.OnePayment : HistoryKind.TwoPayments, r.GetString(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(3), 1, 2), c.UserId, Most);
+        // a merge can be taken back for 30 days; after that it goes (the daily job)
+        var merged = batch.Add($"select id, kind, name, pairs, created_at, undone_at from merges where user_id = $1 and created_at > now() - interval '{Finance.Merges.MergeStore.KeptDays} days' order by created_at desc, id limit $2",
+            r => new HistoryEntry(r.GetString(1) == "accounts" ? HistoryKind.MergedAccounts : HistoryKind.MergedPayments, r.GetGuid(0).ToString("D"), r.GetFieldValue<DateTimeOffset>(4), r.GetString(2), 1, r.GetInt32(3))
+            { UndoneAt = r.IsDBNull(5) ? null : r.GetFieldValue<DateTimeOffset>(5) }, c.UserId, Most);
         var apart = batch.Add($"select key, answered_at from hint_answers where user_id = $1 and key like '{MerchantGroups.ApartPrefix}%' order by answered_at desc, key limit $2",
             r => (Key: r.GetString(0)[MerchantGroups.ApartPrefix.Length..], At: r.GetFieldValue<DateTimeOffset>(1)), c.UserId, Most);
         var categories = batch.Add("select id, parent_id, name, color, icon, archived_at is not null from categories where user_id = $1 order by sort, name, id",
             r => new ChoiceCategory(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetGuid(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetBoolean(5)), c.UserId);
         await batch.RunAsync(c.Ct);
 
-        IEnumerable<HistoryEntry> all = [.. steps.Items, .. merchants.Items, .. pairs.Items];
+        IEnumerable<HistoryEntry> all = [.. steps.Items, .. merchants.Items, .. pairs.Items, .. merged.Items];
         if (apart.Items.Count > 0)
         {
             // an answer keeps only the key of its group: the group is found again as if it had not been answered

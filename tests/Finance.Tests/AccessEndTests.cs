@@ -263,6 +263,22 @@ public class AccessEndTests(FinanceApp app) : IClassFixture<FinanceApp>
     // what the hook ends: the row goes, or the column is emptied or made new
     private static readonly string[] Ended = ["bank_profiles.private_key", "bank_connections.secret", "bank_accounts.iban_token", "bank_callbacks.state_hash", "import_runs.plan", "import_runs.plan_digest", "legal_texts.slug"];
 
+    // merges and merge_journal are kept when access ends. merges holds names and counts. merge_journal holds rows as jsonb, sealed columns included, but only rows of the watched tables that a merge changed: the person's own content
+    // (the short list above), sealed as it was for its row and opened for nobody else. No bank connection, application key, PIN or session is watched. Two watched tables have columns the hook ends: bank_accounts, which no merge
+    // changes (MergeTests asserts that it is in no journal), and import_runs, whose sealed plan the journal's trigger leaves out (MergeTests asserts that too). So both merge tables are kept.
+    [Fact]
+    public async Task The_journal_of_a_merge_can_hold_nothing_that_gives_access()
+    {
+        FinanceApp.SkipIfMissing();
+        var columns = await app.Db.QueryAsync("""
+            select table_name || '.' || column_name from information_schema.columns
+            where table_schema = current_schema() and (data_type = 'bytea' or column_name ~ '(token|secret|sealed|password|slug|private_key|api_key|(^|_)pin($|_))')
+              and table_name in (select c.relname from pg_trigger g join pg_class c on c.oid = g.tgrelid where g.tgname = 'merge_journal' and c.relnamespace = current_schema()::regnamespace)
+            """, r => r.GetString(0), None);
+        Assert.Contains("bookings.raw", columns);
+        Assert.Equal(["bank_accounts.iban_token", "import_runs.plan", "import_runs.plan_digest"], columns.Except(NoAccess).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task Every_sealed_column_and_token_is_ended_by_the_hook_or_is_on_the_short_list()
     {

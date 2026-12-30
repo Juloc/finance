@@ -152,6 +152,9 @@ public sealed record SamePaymentSide(Guid Id, DateOnly Day, string Amount, strin
 /// <summary>The two bookings, the older first. <see cref="Missing"/> are what the one that would be hidden has and the other has not (<c>category</c>, <c>note</c>, <c>split</c>): nothing is taken over.</summary>
 public sealed record SamePaymentView(string Key, IReadOnlyList<SamePaymentSide> Sides, IReadOnlyList<string> Missing)
 {
+    /// <summary>Whether "one payment" on a page puts the two together (a file's and the bank's, nothing contradicts) instead of hiding one.</summary>
+    public bool Merges { get; init; }
+
     public static SamePaymentView Of(PaymentPair pair)
     {
         var (keep, hide) = SamePayment.Keep(pair);
@@ -180,6 +183,6 @@ public sealed class ReadSamePayment(PersonDay days) : Service<HintDismiss, SameP
         if (!SamePayment.TryKey(c.In.Key!.Trim(), out var older, out var younger)) return Error.NotFound();
         if (await SamePaymentStore.PairAsync(c.Sql, c.UserId, older, younger, c.Ct) is not { } rows
             || SamePayment.Asked(rows.Older, rows.Younger, days.Today) is not { } pair) return Error.NotFound();
-        return SamePaymentView.Of(pair);
+        return SamePaymentView.Of(pair) with { Merges = await MergeReads.SingleAsync(c.Sql, c.UserId, older, younger, days.Today, c.Ct) is not null };
     }
 }

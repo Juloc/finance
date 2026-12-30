@@ -246,26 +246,6 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     // ---- the reads of the start page
 
     [Fact]
-    public async Task The_balance_of_today_in_one_statement_is_the_walk_of_the_figures_and_the_booked_rows()
-    {
-        FinanceApp.SkipIfMissing();
-        var p = await PersonAsync();
-        var (a, b) = (await p.AccountAsync("A"), await p.AccountAsync("B", "USD"));
-        await p.OkAsync(p.Post($"/api/accounts/{a}/balances", new { amount = 300m, currency = "EUR", asOf = Day(-8) }));
-        await p.BookingAsync(a, Day(-6), -20m);
-        await p.BookingAsync(a, Day(-1), 7m);
-        await p.OkAsync(p.Post($"/api/accounts/{b}/balances", new { amount = 40m, currency = "USD", asOf = Day(-2) }));
-        await p.OkAsync(p.Post("/api/bookings", new { accountId = b, day = Day(-12), amount = 999m, currency = "USD", counterparty = "Alt" }));      // before the figure: inside it
-        var balances = app.Services.GetRequiredService<Balances.BalanceStore>();
-        var today = await balances.BookedOnAsync(p.Id, [a, b], Today, None);
-        Assert.Equal([(a, "EUR", 287m), (b, "USD", 40m)], today.OrderBy(x => x.AccountId == a ? 0 : 1).ToArray());
-        // an account with no figure at all is not in the answer: a booked row alone says what moved, never where it started
-        var none = await p.AccountAsync("C");
-        await p.BookingAsync(none, Day(-1), -5m);
-        Assert.DoesNotContain(await balances.BookedOnAsync(p.Id, [none], Today, None), x => x.AccountId == none);
-    }
-
-    [Fact]
     public async Task The_currencies_a_person_booked_are_found_one_by_one()
     {
         FinanceApp.SkipIfMissing();

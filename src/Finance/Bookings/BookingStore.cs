@@ -49,7 +49,7 @@ public sealed record BookingFilter(string? Text = null, string? Direction = null
 /// composite keys, so it ends as "not found". Bookings by hand exist only on manual accounts: on an account a file or a bank fills, they would
 /// stand beside the real ones and count twice.
 /// </summary>
-public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assigner assigner, TransferService transfers, TimeProvider time)
+public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assigner assigner, TimeProvider time)
 {
     public const string ManualPrefix = "manual:";
 
@@ -146,36 +146,6 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     /// <summary>Most real rows of the future one answer holds.</summary>
     public const int AheadLimit = 2000;
 
-    /// <summary>
-    /// The pending rows and those dated after today, from <paramref name="today"/> to <paramref name="to"/>, oldest day first (at most <see cref="AheadLimit"/>): the real rows of the future
-    /// (ARCHITECTURE 14.4). <c>Truncated</c> says there were more: the caller then ends its answer before the last day it has and the rest is asked for from there.
-    /// </summary>
-    public async Task<(List<Booking> Rows, bool Truncated)> AheadAsync(Guid userId, Guid? accountId, BookingFilter filter, DateOnly today, DateOnly to, CancellationToken ct = default)
-    {
-        var rows = await db.QueryAsync($"{With} select {Columns} from bookings where {Conditions} and $3::uuid is null and $4::date is null and $5 > 0 order by day, id limit $5", Read, ct,
-            Arguments(userId, accountId, null, null, AheadLimit + 1, filter with { To = to, Part = "ahead", Today = today }));
-        return rows.Count > AheadLimit ? (rows[..AheadLimit], true) : (rows, false);
-    }
-
-    /// <summary>
-    /// The timeline, newest day first, then newest id; bookings without a day come last (LIST-01). The cursor is the (day, id) of the last row,
-    /// and the condition below is exactly "comes after it" in that order, so the index <c>bookings_timeline_idx</c> reads straight on.
-    /// </summary>
-    public async Task<Page<Booking>> ListAsync(Guid userId, Guid? accountId, BookingFilter filter, PageRequest page, CancellationToken ct = default)
-    {
-        var (afterDay, afterId) = BookingCursor.Parse(page.Cursor);
-        var rows = await db.QueryAsync(
-            $"""
-             {With} select {Columns} from bookings
-             where {Conditions}
-               and ($3::uuid is null
-                    or ($4::date is not null and (day < $4 or (day = $4 and id < $3) or day is null))
-                    or ($4::date is null and day is null and id < $3))
-             order by day desc nulls last, id desc limit $5
-             """, Read, ct, Arguments(userId, accountId, afterId, afterDay, page.Limit + 1, filter));
-        return Page<Booking>.From(rows, page.Limit, b => BookingCursor.Of(b.Day, b.Id));
-    }
-
     /// <summary>One row that has not moved the booked balance yet: a pending one (whatever its day) or a booked one dated after <c>today</c>.</summary>
     public sealed record Coming(Guid Id, Guid AccountId, DateOnly? Day, decimal Amount, string Currency, string Label, bool Pending);
 
@@ -192,27 +162,9 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
 
     private static Coming ReadComing(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetString(5), r.GetBoolean(6));
 
-    /// <summary>
-    /// The rows the forecast adds to the booked balance (ARCHITECTURE 16.3): every pending row and every booked row dated after <paramref name="today"/>, of the accounts named, never an ignored one. A transfer counts: it moves the
-    /// money of the account the forecast looks at. At most <see cref="AheadLimit"/> (a person has a handful).
-    /// </summary>
-    public Task<List<Coming>> ComingAsync(Guid userId, Guid[] accountIds, DateOnly today, CancellationToken ct = default) =>
-        db.QueryAsync(ComingSql, ReadComing, ct, userId, accountIds, today, AheadLimit);
-
-    /// <summary><see cref="ComingAsync"/> as a statement of a batch of the caller's, for every account of the person.</summary>
+    /// <summary>The rows the forecast adds to the booked balance (ARCHITECTURE 16.3) as a statement of a batch of the caller's, for every account of the person: every pending row and every booked row dated after <paramref name="today"/>, never an ignored one, at most <see cref="AheadLimit"/>.</summary>
     public static SqlBatch.Rows<Coming> AddComing(SqlBatch batch, Guid userId, DateOnly today) =>
         batch.Add(ComingSql.Replace("account_id = any($2) and ", "account_id = any(select id from accounts where user_id = $1) and $2::uuid[] is null and ", StringComparison.Ordinal), ReadComing, userId, null, today, AheadLimit);
-
-    /// <summary>
-    /// The sum of the booked rows of each day, per account, in one currency: what the walk of a balance from one day to another adds up
-    /// (<see cref="Balances.BalanceHistory"/>). Pending rows have not moved the money yet, and a row without a day belongs to no day.
-    /// </summary>
-    public Task<List<(Guid AccountId, DateOnly Day, decimal Sum)>> DailySumsAsync(Guid userId, Guid[] accountIds, string currency, CancellationToken ct = default) =>
-        db.QueryAsync(
-            """
-            select account_id, day, sum(amount) from bookings
-            where user_id = $1 and account_id = any($2) and currency = $3 and status = 'booked' and day is not null group by account_id, day
-            """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2)), ct, userId, accountIds, currency);
 
     /// <summary>
     /// The debits that could be the purchase of a security: booked, not ignored, not a transfer, with an ISIN-like or WKN-like text (the depot's matcher decides whether it is one). The counterparty and the purpose
@@ -241,19 +193,7 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
             """, r => (r.GetGuid(0), r.GetString(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3)), ct, userId, accountIds, since);
 
     /// <summary>
-    /// A booking by hand on a manual account, booked on <paramref name="day"/>, under the account's lock: an import of the same account is not
-    /// reading its bookings while this one is written (<see cref="AccountLock"/>). It is inserted by <see cref="BookingWriter"/> like every booking, so it has
-    /// its category and merchant at once.
-    /// </summary>
-    public async Task<Result<Booking>> AddManualAsync(Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, CancellationToken ct = default)
-    {
-        var result = await db.InTransactionAsync(async (conn, tx) => await AddManualInAsync(conn, tx, userId, accountId, day, money, counterparty, purpose, note, null, ct), ct);
-        if (result.Ok) await transfers.DetectAfterAsync(userId, [accountId]);
-        return result;
-    }
-
-    /// <summary>
-    /// The body of <see cref="AddManualAsync"/> inside the caller's transaction, for a person who may book on a shared account (ARCHITECTURE 17.2): <paramref name="userId"/> is the
+    /// A booking by hand inside the caller's transaction, also for a person who may book on a shared account (ARCHITECTURE 17.2): <paramref name="userId"/> is the
     /// owner, <paramref name="madeBy"/> the person who booked (null: the owner). The booking is the account's: its owner is the owner's; a guest's booking is assigned nothing (<see cref="AssignmentContext.None"/>). The caller looks for transfers after the commit (not for a guest's).
     /// </summary>
     public async Task<Result<Booking>> AddManualInAsync(Finance.Logic.IWriteDb db, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct)
@@ -271,10 +211,6 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
         return (await db.QueryAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id))[0];
     }
 
-    /// <summary>The same on a connection and transaction a store opened itself.</summary>
-    public Task<Result<Booking>> AddManualInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid accountId, DateOnly day, Money money, string counterparty, string purpose, string note, Guid? madeBy, CancellationToken ct) =>
-        AddManualInAsync(new Finance.Logic.ConnDb(conn, tx), userId, accountId, day, money, counterparty, purpose, note, madeBy, ct);
-
     /// <summary>
     /// Sets the note of a booking inside the caller's transaction. <paramref name="expected"/> is the <c>updated_at</c> the person read: a booking that changed meanwhile is
     /// <c>booking.changed</c>, so two people editing one booking never overwrite each other silently (ARCHITECTURE 17.2). Null checks nothing (the owner's own page).
@@ -290,23 +226,10 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
         return (await db.QueryAsync("select exists (select 1 from bookings where user_id = $1 and id = $2)", r => r.GetBoolean(0), ct, userId, id))[0] ? Changed : Error.NotFound();
     }
 
-    public Task<Result> SetNoteInAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, Guid id, string note, DateTimeOffset? expected, CancellationToken ct) =>
-        SetNoteInAsync(new Finance.Logic.ConnDb(conn, tx), userId, id, note, expected, ct);
-
     public static readonly Error Changed = Error.Conflict("booking.changed", "The booking was changed by somebody else meanwhile.");
 
     public Task<Booking?> FindAsync(Guid userId, Guid id, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from bookings where user_id = $1 and id = $2", Read, ct, userId, id);
-
-    /// <summary>The bookings a booking is tied to: the other leg of its transfer, the booking it refunds, and the refunds of it.</summary>
-    public async Task<(LinkedBooking? Partner, LinkedBooking? RefundOf, List<LinkedBooking> Refunds)> RelatedAsync(Guid userId, Booking b, CancellationToken ct = default)
-    {
-        static LinkedBooking Link(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
-        const string Select = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and ";
-        var partner = b.TransferId is { } t ? (await db.QueryAsync(Select + "transfer_id = $2 and id <> $3", Link, ct, userId, t, b.Id)).FirstOrDefault() : null;
-        var original = b.RefundOfId is { } o ? (await db.QueryAsync(Select + "id = $2", Link, ct, userId, o)).FirstOrDefault() : null;
-        return (partner, original, await db.QueryAsync(Select + "refund_of_id = $2 order by day, id", Link, ct, userId, b.Id));
-    }
 
     /// <summary>
     /// What a booking id is (ARCHITECTURE 3.2, 6.6): the booking, or the booking that replaced it (the chain is followed, at most 5 links), or gone

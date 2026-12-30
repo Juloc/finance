@@ -9,7 +9,7 @@ using Finance.Logic;
 
 namespace Finance.Services;
 
-// Sparziele, and the spending summary (docs/plans/AI-TOOLS-GOALS.md). Every statement names the person (DATA-03).
+// Sparziele, and the spending summary. Every statement names the person (DATA-03).
 
 public sealed record GoalsView(IReadOnlyList<GoalRow> Goals)
 {

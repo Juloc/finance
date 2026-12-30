@@ -1,4 +1,5 @@
 using Base.Data;
+using Finance.Bookings;
 using Finance.Merchants;
 
 namespace Finance.Tests;
@@ -16,14 +17,14 @@ public class MerchantBrandTests(FinanceApp app) : IClassFixture<FinanceApp>
     [InlineData("Amazon.de")]
     [InlineData("AMZN Digital")]
     [InlineData("Amazon Prime")]
-    public void Every_amazon_text_is_the_amazon_brand(string text) => Assert.Equal("Amazon", MerchantBrands.FindText(text));
+    public void Every_amazon_text_is_the_amazon_brand(string text) => Assert.Equal("Amazon", MerchantBrands.Find(Counterparty.Normalise(text)));
 
     [Theory]
     [InlineData("Amazonas Apotheke")]
     [InlineData("Dschungel Amazon Tours")]
     [InlineData("AMZNX Shop")]
     [InlineData("")]
-    public void Other_texts_are_no_brand(string text) => Assert.Null(MerchantBrands.FindText(text));
+    public void Other_texts_are_no_brand(string text) => Assert.Null(MerchantBrands.Find(Counterparty.Normalise(text)));
 
     [Fact]
     public async Task A_booking_with_an_amazon_text_gets_the_one_amazon_merchant_by_rule_and_a_chosen_merchant_stays()

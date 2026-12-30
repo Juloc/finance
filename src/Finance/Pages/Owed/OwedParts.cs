@@ -40,8 +40,6 @@ internal static class OwedWords
 
     public static string Name(OwedItem i) => i.Plan is null ? i.Name : CardWords.Merchant(i.Name);
 
-    public static Avatar Mark(OwedItem i) => new(Name(i)) { IconName = i.Plan is null ? Ic.Clock : Icon, Cat = i.Plan is null ? LaterCat : Cat, Square = true };
-
     public static string Link(OwedItem i) => i.Plan is null ? "/bookings/" + i.RefId : "/accounts/" + i.RefId + CardWords.Part;
 
     /// <summary>"Rate 5 von 12", or that it is paid at once.</summary>

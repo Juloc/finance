@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Finance.Tests;
 
-/// <summary>Fixes of the review "AI gate and core" (docs/reviews/2026-12-13-ai-core.md): what the tool door sees of a service is its <see cref="ServiceInfo"/>.</summary>
+/// <summary>Fixes of the review "AI gate and core": what the tool door sees of a service is its <see cref="ServiceInfo"/>.</summary>
 public class AiCoreFixTests(FinanceApp app) : IClassFixture<FinanceApp>
 {
     private static bool Derives(Type t, Type open)

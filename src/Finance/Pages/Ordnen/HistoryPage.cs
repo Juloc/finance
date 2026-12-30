@@ -47,6 +47,7 @@ public sealed class HistoryPage(ReadHistory read) : Page
         HistoryKind.Category or HistoryKind.Transfer => "/tidy?undo=" + e.Undo,
         HistoryKind.Merchant => TidyNamesPage.Address + "?undo=" + e.Undo,
         HistoryKind.Apart => TidyNamesPage.Address + "?again=" + e.Undo,
+        HistoryKind.MergedPayments or HistoryKind.MergedAccounts => TidyDoublesPage.Address + "?unmerge=" + e.Undo,
         _ => TidyDoublesPage.Address + "?again=" + Uri.EscapeDataString(e.Undo),
     } + "&" + From;
 }
@@ -62,7 +63,7 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
     public static readonly (string Name, string Key, string Icon, HistoryKind[] Of)[] Kinds =
     [
         ("category", "steps.kind_category", Sym.Tag, [HistoryKind.Category, HistoryKind.Transfer]), ("merchant", "steps.kind_merchant", "cart", [HistoryKind.Merchant, HistoryKind.Apart]),
-        ("double", "steps.kind_double", Ic.Copy, [HistoryKind.OnePayment, HistoryKind.TwoPayments]),
+        ("double", "steps.kind_double", Ic.Copy, [HistoryKind.OnePayment, HistoryKind.TwoPayments, HistoryKind.MergedPayments, HistoryKind.MergedAccounts]),
     ];
 
     public void Write(ref Html h)
@@ -97,7 +98,7 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
         return new Avatar("") { IconName = Icon(e.Kind), Cat = Cat(e.Kind), Square = true };
     }
 
-    private static string Icon(HistoryKind k) => k switch { HistoryKind.Category => Sym.Tag, HistoryKind.Transfer => Sym.Arrows, HistoryKind.Merchant => Ic.Link, HistoryKind.Apart => Ic.X, HistoryKind.OnePayment => Ic.Check, _ => Ic.List };
+    private static string Icon(HistoryKind k) => k switch { HistoryKind.Category => Sym.Tag, HistoryKind.Transfer => Sym.Arrows, HistoryKind.Merchant => Ic.Link, HistoryKind.Apart => Ic.X, HistoryKind.OnePayment or HistoryKind.MergedPayments or HistoryKind.MergedAccounts => Ic.Check, _ => Ic.List };
 
     private static int Cat(HistoryKind k) => k switch { HistoryKind.Category => 0, HistoryKind.Transfer => 4, HistoryKind.Merchant => 6, HistoryKind.Apart => 6, _ => 5 };
 
@@ -111,6 +112,8 @@ internal sealed class HistoryList(HistoryView view, string? kind, bool write) : 
         HistoryKind.Merchant => TidyShell.Line(h.Plain("steps.merchant"), h.Plain("tidyup.texts_n").Replace("{n}", TidyShell.Number(e.Count), StringComparison.Ordinal)),
         HistoryKind.Apart => h.Plain("steps.apart"),
         HistoryKind.OnePayment => h.Plain("steps.one"),
+        HistoryKind.MergedPayments => h.Plain("steps.merged").Replace("{n}", TidyShell.Number(e.Count), StringComparison.Ordinal),
+        HistoryKind.MergedAccounts => h.Plain("steps.merged_accounts").Replace("{n}", TidyShell.Number(e.Count), StringComparison.Ordinal),
         _ => h.Plain("steps.two"),
     };
 
