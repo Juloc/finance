@@ -106,15 +106,24 @@ public class LookTests(FinanceApp app) : IClassFixture<FinanceApp>
         foreach (var look in All)
         {
             Assert.Contains($"/bookings?look={look}", choose);
-            Assert.Contains($"/details?look={look}", choose);
             var all = await HtmlAsync(p, $"/bookings?look={look}");
             foreach (var part in new[] { $"fin-head fin-{look}", "Laden Kopf", $"at=%2Fbookings&look={look}" }) Assert.Contains(part, all);
             var one = await HtmlAsync(p, $"/accounts/{giro}?look={look}");
-            Assert.Contains("Giro mit einem sehr langen Namen Beispiel", one);
-            Assert.Contains("Reicht bis", one);
-            var details = await HtmlAsync(p, $"/accounts/{giro}/details?look={look}");
-            foreach (var part in new[] { $"fin-head fin-{look}", "Laden Kopf", $"details?part=fetch&look={look}" }) Assert.Contains(part, details);
+            foreach (var part in new[] { $"fin-head fin-{look}", "Giro mit einem sehr langen Namen Beispiel", "Laden Kopf" }) Assert.Contains(part, one);
+            Assert.Contains(look == "b" ? "reicht bis" : "Reicht bis", one);
+            // the account's own page has no look
+            Assert.DoesNotContain("fin-head", await HtmlAsync(p, $"/accounts/{giro}/details?look={look}"));
+            // a search is the list's own page, in the same look, with the way out of it
+            var searched = await HtmlAsync(p, $"/bookings?q=Kopf&look={look}");
+            foreach (var part in new[] { "fin-searching", "value=\"Kopf\"", $"href=\"/bookings?look={look}\"" }) Assert.Contains(part, searched);
         }
+        Assert.Contains("15 Konten", await HtmlAsync(p, "/bookings?look=b"));
+        // B: the choice of accounts sends the list of that account
+        var chosen = await HtmlAsync(p, $"/bookings?look=b&accountId={giro}");
+        Assert.Contains("id=\"fin-accounts\"", chosen);
+        Assert.Contains($"value=\"{giro}\" checked", chosen);
+        // C: an account's own list leads back to all from its filter
+        Assert.Contains("Alle Konten", await HtmlAsync(p, $"/bookings/filter?at=/accounts/{giro}&look=c"));
         // A: a key for all and one for each account, each keeping the look
         var keys = await HtmlAsync(p, "/bookings?look=a");
         Assert.Contains($"/bookings?accountId={giro}&look=a", keys);

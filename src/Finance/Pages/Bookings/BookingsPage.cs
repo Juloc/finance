@@ -77,7 +77,7 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         _look = _guest ? null : Looks.Of(c);
         if (_look is not null)
         {
-            var head = await c.Run(readHead, new BookingHeadQuery(BookingsHead.Chosen(_query), BookingsHead.Month(_query, _today)));
+            var head = await c.Run(readHead, new BookingHeadQuery(HeadData.Chosen(_query), HeadData.MonthOf(_query, _today)));
             if (!head.Ok) { c.Fail(head.Error!); return; }
             _head = head.Value;
         }
@@ -97,12 +97,22 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         }
         else
         {
+            var data = new HeadData(_look, _path, _query, _head!, _view, _reach?.Reach, _today, pictures);
             page.SearchInPage();    // each look's head stays by the base's rule for a list's bar (decision 1155)
             page.Add(new LookBar(BookingsAddress.Href(_path, _query, account: !_account), _look));
-            page.Add(new BookingsHead(_look, _path, _query, _head!, _view, _reach?.Reach, _today, pictures));
+            page.Add(new BookingsHead(data));
+            if (_look != "a") { page.TopBarSlot(new HeadTop(data)); foreach (var sheet in HeadSheets.Of(data)) page.Add(sheet); }
+            // B says in its head whether the account is enough
+            if (_look != "b" && _reach is { Reach: { } enough } shown) page.Add(new ReachLine(shown.Account, enough));
             page.Add(new Piece((ref Html h) => h.Use("c/DialogHost.js")));
         }
         Spec().Apply(page);
+        if (_look is not null)
+        {
+            page.Layout("stack fin-page-" + _look);
+            // C: the chosen account is the page's name
+            if (_look == "c" && (_query.AccountId ?? (_query.AccountIds is { Length: 1 } only ? only[0] : null)) is { } id && _head!.Accounts.FirstOrDefault(a => a.Id == id) is { } chosen) page.TitleOf(chosen.Face.Name);
+        }
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
         List<IComponent> actions = [];
         if (_write && !_guest) actions.AddRange([new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }]);

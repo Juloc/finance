@@ -31,7 +31,7 @@ public sealed class LooksPage(ReadLoans loans, ReadBookingHead head, TimeProvide
         Choice(page, "wealth", "/wealth");
         Choice(page, "accounts", "/accounts");
         Choice(page, "bookings", "/bookings");
-        if (_account is { } one) Choice(page, "bookings_account", "/accounts/" + one.ToString("D") + "/details");
+        if (_account is { } one) Choice(page, "bookings_account", "/accounts/" + one.ToString("D"));
     }
 
     private static void Choice(PageBody page, string name, string? address) => page.Add(new Card("looks." + name, new Piece((ref Html h) =>

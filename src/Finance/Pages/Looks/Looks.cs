@@ -28,7 +28,7 @@ internal sealed class LookBar(string address, string look) : IComponent
         h.Use(Looks.Css);
         h.Open(Tag.Div); h.Class("lk-bar"u8);
         new Chips("looks.versions", [.. new[] { "a", "b", "c" }.Select(x => new Chip(Looks.With(address, x), null, x == look, x.ToUpperInvariant()))]) { Wrap = true }.Write(ref h);
-        new LinkButton(Looks.Choose, "looks.back_short", ButtonKind.Quiet) { IconName = Ic.Left }.Write(ref h);
+        new LinkButton(Looks.Choose, "looks.back_short", ButtonKind.Quiet) { IconName = Ic.Left, Size = ButtonSize.Small }.Write(ref h);
         h.Close(Tag.Div);
     }
 }
