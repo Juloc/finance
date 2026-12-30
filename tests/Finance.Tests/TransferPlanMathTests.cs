@@ -31,6 +31,14 @@ public class TransferPlanMathTests
     }
 
     [Fact]
+    public void Several_percentages_are_together_their_exact_share_of_the_whole()
+    {
+        Assert.Equal([50.01m, 50m], TransferPlanMath.Amounts([Share(0, Saving, 50), Share(1, Extra, 50)], 0, 100.01m, salary: true));
+        // the cent goes to the part that lost the most by cutting
+        Assert.Equal([33.34m, 33.33m, 33.34m], TransferPlanMath.Amounts([Share(0, Saving, 33.33m), Share(1, Extra, 33.33m), Share(2, Shared, 33.34m)], 0, 100.01m, salary: true));
+    }
+
+    [Fact]
     public void A_salary_smaller_than_the_fixed_amounts_leaves_no_rest_and_an_unknown_one_no_share()
     {
         Assert.Equal([300m, 200m, 0m], TransferPlanMath.Amounts([Fixed(0, Saving, 300), Fixed(1, Extra, 200), Rest(2, Shared)], 50, 400, salary: true));

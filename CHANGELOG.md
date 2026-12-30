@@ -4,6 +4,10 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- "Today", "this month" and "this year" are yours, by your time zone: after midnight budgets, Start, the forecast and the tax year no longer show yesterday
+- A CSV file with a single quote mark keeps all its rows; a cell that opens a quote and never closes it, or a last line that is cut off, is refused. Amounts in KWD from a CSV are no longer a thousand times too large
+- A category set by somebody you share an account with stays on that booking, but no longer teaches your own automatic categories
+- A planned transfer with several percentages adds up to the cent
 - A planned transfer can leave on the account what its contracts take until the next salary, plus an amount you want to keep there; only the rest is shared out, and the preview lists the payments. New plans have it on, existing ones stay as they are. The export is version 12
 - The bank's small sign stands before the account's name wherever it is named beside other facts, also in bookings on a phone, contracts, budgets and the loan; a bank without a picture shows its short name ("DKB") in its colour
 - The small bank sign in a line under a title or beside a value (contract page, bank and account pages, a booking or planned payment) is no longer drawn large

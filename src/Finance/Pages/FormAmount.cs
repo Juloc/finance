@@ -14,7 +14,7 @@ internal static class FormAmount
     {
         wrong = false;
         if (string.IsNullOrWhiteSpace(text)) return null;
-        if (ImportNumber.TryParse(text, Money.Digits(currency) == 3 ? ImportNumber.ThreeDigitTail.Decimal : ImportNumber.ThreeDigitTail.Grouping, out var amount)) return amount;
+        if (ImportNumber.TryParse(text, ImportNumber.TailFor(currency), out var amount)) return amount;
         wrong = true;
         return null;
     }

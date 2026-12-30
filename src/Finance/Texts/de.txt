@@ -575,6 +575,7 @@ err.import.too_many_rows = Die Datei hat mehr als 100 000 Zeilen. Teile sie auf.
 err.import.too_many_accounts = Die Datei enthält mehr als 20 Konten. Teile sie auf.
 err.import.cursor_stale = Die Vorschau hat sich geändert. Lade die Liste von vorn.
 err.import.too_wide = Die Datei hat mehr als 200 Spalten oder eine Zelle mit mehr als 32 768 Zeichen. Prüfe, ob es ein Bankexport ist.
+err.import.quote_open = Eine Zelle beginnt mit einem Anführungszeichen, das nicht schließt. Prüfe die Datei.
 err.import.zip_refused = Die Arbeitsmappe ist zu groß oder zu stark gepackt, um sie sicher zu lesen.
 err.import.xlsx_invalid = Das ist keine lesbare Excel-Arbeitsmappe.
 err.import.xml_refused = Die XML-Datei ist nicht lesbar oder enthält eine DTD, die nicht gelesen wird.
