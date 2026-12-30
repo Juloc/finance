@@ -123,7 +123,7 @@ internal sealed class LimitChart(string id, IReadOnlyList<LimitBar> bars, int he
         if (limit > 0) LineName.Write(ref h, h.Plain("budget.legend_limit") + " " + PlanText.Number(german, limit, "#,##0"));
         new Chart(id, [ChartSeries.Keyed("budget.legend_spent") with { Cat = cat ?? 5 }, ChartSeries.Keyed("budget.legend_over", -1, "danger")], points)
         {
-            Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
+            Bare = true, Kind = ChartKind.BarsStacked, Form = PartForm.B, Height = height, Targets = limit > 0 ? [ChartTarget.Keyed("budget.legend_limit", (double)limit)] : null,
             Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
         h.Close(Tag.Div);

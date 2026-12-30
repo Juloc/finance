@@ -175,15 +175,12 @@ src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-total .fg .number-top > .dot
 src/Finance/Pages/Plan/BudgetOffersPage.css	.bv-who > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-answers .btn
 src/Finance/Pages/Plan/BudgetPages.css	.bg-block > .card
-src/Finance/Pages/Plan/BudgetPages.css	.bg-chart .panel.chart
 src/Finance/Pages/Plan/BudgetPages.css	.bg-mini .spark.f-b
 src/Finance/Pages/Plan/BudgetPages.css	.bg-offer > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-row > .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .list > li > .row
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray .money
 src/Finance/Pages/Plan/BudgetPages.css	.bg-tray > ul, .bg-tray > .list
-src/Finance/Pages/Plan/BudgetPages.css	.bo-head .ch-legend
-src/Finance/Pages/Plan/BudgetPages.css	.bo-head .panel.chart
 src/Finance/Pages/Plan/BudgetPages.css	.bo-sign .avatar
 src/Finance/Pages/Plan/BudgetPages.css	.bo-sign .avatar .icon
 src/Finance/Pages/Plan/BudgetPages.css	.bo-who > .muted

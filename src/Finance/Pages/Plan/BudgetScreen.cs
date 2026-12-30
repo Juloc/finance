@@ -99,7 +99,7 @@ internal sealed class BudgetScreen(BudgetDetail detail, bool write, Finance.Bank
             }
             var (language, currency) = (h.Texts.Language, B.Currency);
             new Chart("budget-course", [ChartSeries.Keyed("budget.even") with { Cat = 9 }, ChartSeries.Keyed("budget.legend_spent") with { Cat = BudgetPieces.Colour(B.Id, Look.Sign) }], points)
-            { AreaForm = AreaForm.Band, Height = 210, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
+            { Bare = true, Legend = ChartLegend.UnderReversed, AreaForm = AreaForm.Band, Height = 210, Format = v => PlanText.Whole(language, (decimal)v, currency) }.Write(ref h);
         }
         EndCard(ref h);
     }
