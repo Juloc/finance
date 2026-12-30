@@ -306,7 +306,7 @@ internal sealed class AnalysisMonths(AnalysisLookData look, AnalysisAddress a, D
     public void Write(ref Html h)
     {
         h.Open(Tag.Div); h.Class("an-flow"u8);
-        new MonthsChart("an-months", [.. look.Months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], look.Currency).Write(ref h);
+        new MonthsChart("an-months", [.. look.Months.Select(m => new MonthFlow(m.Month, m.Income, m.Spending))], look.Currency) { Bare = true, Clipped = true }.Write(ref h);
         h.Open(Tag.Nav); h.Class("an-jump"u8); h.AttrT(Attr.AriaLabel, "analysis.period.month");
         foreach (var m in look.Months)
         {
@@ -404,7 +404,7 @@ internal sealed class AnalysisWhat(AnalysisLookData look, AnalysisAddress addres
         h.Open(Tag.Span); h.Class("an-six-title"u8); h.T("analysis.six_months"); h.Close(Tag.Span);
         new Chart("an-six-" + (c.Id?.ToString("N") ?? "none"), [ChartSeries.Keyed("analysis.spending") with { Cat = color }], points)
         {
-            Kind = ChartKind.Bars, Form = PartForm.B, Height = 100, Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
+            Bare = true, Clipped = true, Legend = ChartLegend.None, Kind = ChartKind.Bars, Form = PartForm.B, Height = 100, Format = v => PlanText.Number(german, (decimal)v, "#,##0"),
         }.Write(ref h);
         h.Close(Tag.Div);
     }

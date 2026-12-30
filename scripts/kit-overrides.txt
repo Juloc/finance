@@ -38,11 +38,9 @@ src/Finance/Pages/Accounts/AccountCountingPage.css	.cn-line > .check, .cn-no
 src/Finance/Pages/Accounts/CardRates.css	.cr
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-fold > summary > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-fold[open] > summary > .icon, .an-open[open] > summary > .icon:last-child
-src/Finance/Pages/Analysis/AnalysisPage.css	.an-inside .ch-legend
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-line > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-more > .icon
 src/Finance/Pages/Analysis/AnalysisPage.css	.an-word > .icon
-src/Finance/Pages/Analysis/AnalysisPage.css	:is(.an-flow, .an-inside) .panel.chart
 src/Finance/Pages/Analysis/FlowPage.css	.fl
 src/Finance/Pages/Analysis/FlowPage.css	.fl-left .fl-row
 src/Finance/Pages/Analysis/FlowPage.css	.fl-row
