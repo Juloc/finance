@@ -20,7 +20,7 @@ public sealed record JobEnd(string Outcome, object? Result = null, Error? Failur
 /// Another person's id is "not found", as one that does not exist (DATA-03). The jobs of the 0.x endpoints that have not moved yet use <see cref="Begin"/>: the request itself is the work and reports into it.
 /// </summary>
 /// <remarks>A step that works through a list reports the place it is at (1 of n), so the page can say "3 von 5"; a step that counts what it did (rows written) reports that.</remarks>
-public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApplicationLifetime? lifetime = null, ILogger<JobRegistry>? log = null)
+public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApplicationLifetime? lifetime = null, ILogger<JobRegistry>? log = null, PersonDay? days = null)
 {
     /// <summary>The topic of a person's stream, and the region of the page that follows it.</summary>
     public static string Topic(Guid userId) => "jobs:" + userId.ToString("N");
@@ -52,8 +52,10 @@ public sealed class JobRegistry(TimeProvider time, LiveHub? hub = null, IHostApp
         var job = new JobProgress(time, Told(userId)) { About = about };
         if (!jobs.TryAdd((userId, id), job)) return false;
         job.Step("starting");
+        var zone = days?.Zone;       // the request is over before the job is: its person's day goes with it
         _ = Task.Run(async () =>
         {
+            using var theirs = zone is null ? null : days!.As(zone);
             try
             {
                 var end = await work(job, lifetime?.ApplicationStopping ?? CancellationToken.None);

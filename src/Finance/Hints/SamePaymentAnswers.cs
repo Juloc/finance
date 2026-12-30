@@ -19,14 +19,14 @@ public static class SamePaymentAnswers
         await db.ExecAsync("delete from hint_answers where user_id = $1 and key in (select key from hint_answers where user_id = $1 order by answered_at desc, key offset $2)", ct, userId, HintStore.MaxAnswers);
     }
 
-    public static async Task<Error?> AnswerAsync(SqlTx tx, TimeProvider time, Guid userId, Guid older, Guid younger, string answer, CancellationToken ct)
+    public static async Task<Error?> AnswerAsync(SqlTx tx, TimeProvider time, PersonDay days, Guid userId, Guid older, Guid younger, string answer, CancellationToken ct)
     {
         var db = new Finance.Logic.TxDb(tx);
         await PersonLock.TakeAsync(db, userId, ct);
         await CollectionsLogic.TakeLocksAsync(tx, userId, [older, younger], ct);
         // looked at again under the locks: both are the person's and they are still a pair
         if (await SamePaymentStore.PairAsync(db, userId, older, younger, ct) is not { } rows
-            || SamePayment.Asked(rows.Older, rows.Younger, DateOnly.FromDateTime(time.GetLocalNow().DateTime)) is not { } pair) return Error.NotFound();
+            || SamePayment.Asked(rows.Older, rows.Younger, days.Today) is not { } pair) return Error.NotFound();
         var now = time.GetUtcNow();
         if (answer == HintStore.Done)
         {

@@ -47,11 +47,11 @@ public sealed class ReadAccountForm : Service<AccountLookup, AccountFormView>
 
 /// <summary>What the page of an account shows: where it stands, its latest bookings, its bank and the last file. One trip.</summary>
 [NoTool("only feeds a page; read_accounts and read_bookings have the same figures")]
-public sealed class ReadAccountPlace(SettingRules rules, TimeProvider time, SecretBox box) : Service<ById, AccountPlace>
+public sealed class ReadAccountPlace(SettingRules rules, SecretBox box, PersonDay days) : Service<ById, AccountPlace>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
-    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, box, c.UserId, c.In.Id, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+    protected override async ValueTask<Result<AccountPlace>> Run(Call<ById> c) => await PlacesRead.AccountAsync(c.Sql, rules, box, c.UserId, c.In.Id, days.Today, c.Ct);
 }
 
 [Tool]
@@ -296,11 +296,11 @@ public sealed class DeleteAccount(AppAuditStore audit) : Service<ById, None>
 
 /// <summary>A figure the person enters, on any of their accounts: an import that cannot know a balance must never leave the account without one (P0-4).</summary>
 [Tool]
-public sealed class AddBalance(TimeProvider time) : Service<BalanceEntry, BalanceDto>
+public sealed class AddBalance(TimeProvider time, PersonDay days) : Service<BalanceEntry, BalanceDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
-    protected override Error? Validate(BalanceEntry input) => Check(input.Balance, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _);
+    protected override Error? Validate(BalanceEntry input) => Check(input.Balance, days.Today, out _, out _);
 
     internal static Error? Check(BalanceRequest b, DateOnly today, out Money? money, out string note)
     {
@@ -314,7 +314,7 @@ public sealed class AddBalance(TimeProvider time) : Service<BalanceEntry, Balanc
 
     protected override async ValueTask<Result<BalanceDto>> Run(Call<BalanceEntry> c)
     {
-        Check(c.In.Balance, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var note);
+        Check(c.In.Balance, days.Today, out var money, out var note);
         var added = await AccountsWrite.AddBalanceAsync(c.Tx, time, c.UserId, c.In.Id, money!, c.In.Balance.AsOf!.Value, note, c.Ct);
         return added.Ok ? BalanceDto.Of(added.Value) : added.Error!;
     }

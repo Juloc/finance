@@ -18,7 +18,7 @@ namespace Finance.Pages;
 /// </summary>
 [Page("/accounts/banks/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Trips = 14, Kb = 110, Ms = 200)]    // a depot's value is read by the depot service, as on Konten; only the page of a bank with a depot pays for it
-public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, SaveSettings save, ReadDepots depots, BankPictures pictures, TimeProvider clock) : Page
+public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, SaveSettings save, ReadDepots depots, BankPictures pictures, PersonDay days) : Page
 {
     private BankPlace _view = null!;
     private BookingsQuery _query = new();
@@ -93,7 +93,7 @@ public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, Sav
         {
             var empty = new Card(null, new Muted(new T("place.none")));
             if (_list is null) { empty.Write(ref w); return; }
-            var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+            var today = days.Today;
             BookingTimeline.Slim(ref w, _list with { Older = null }, _query, today, pictures, "/bookings", empty);
         })) { Name = "booked" }.Write(ref h);
         h.Use(BookingRows.Css);
@@ -179,7 +179,7 @@ public sealed class BankPlacePage(ReadBankPlace read, ReadBookings bookings, Sav
         List<PlaceFact> facts =
         [
             new("place.by_way", new T("banks.provider." + Bank.Provider)),
-            new("place.valid_until", new Piece((ref Html h) => { if (Apart) h.T("place.access_apart"); else if (Bank.ValidUntil is { } end) h.Text(Days.Long(h, DateOnly.FromDateTime(end.UtcDateTime))); else h.T("place.access_open"); })),
+            new("place.valid_until", new Piece((ref Html h) => { if (Apart) h.T("place.access_apart"); else if (Bank.ValidUntil is { } end) h.Text(Days.Long(h, PersonDay.DayOf(end, h.Context.Zone))); else h.T("place.access_open"); })),
         ];
         if (Bank.RestUntil is { } rest && rest > now) facts.Add(new("place.rest", new Piece((ref Html h) => h.Text(h.When(rest)))));
         if (_view.Since is { } since) facts.Add(new("place.since", new Piece((ref Html h) => h.Text(Days.Long(h, since)))));

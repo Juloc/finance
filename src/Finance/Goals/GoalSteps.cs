@@ -15,16 +15,19 @@ public static class GoalSteps
 {
     public const int Months = 6, Closed = 3;
 
-    public static SqlBatch.Rows<GoalStep> Add(SqlBatch batch, Guid userId) => batch.Add(
+    public static SqlBatch.Rows<GoalStep> Add(SqlBatch batch, Guid userId, TimeZoneInfo zone) => batch.Add(
         "select goal_id, at, saved from savings_goal_steps where user_id = $1 order by goal_id, at, id",
-        r => new GoalStep(r.GetGuid(0), r.GetFieldValue<DateTimeOffset>(1), r.GetDecimal(2)), userId);
+        Read(zone), userId);
+
+    // the time comes in as the person's wall clock, so the day of a step is theirs
+    private static Func<Npgsql.NpgsqlDataReader, GoalStep> Read(TimeZoneInfo zone) => r => new(r.GetGuid(0), TimeZoneInfo.ConvertTime(r.GetFieldValue<DateTimeOffset>(1), zone), r.GetDecimal(2));
 
     /// <summary><see cref="Add"/> under a further condition of the caller's own, which may name <c>$1</c> (the owner).</summary>
-    internal static SqlBatch.Rows<GoalStep> AddWhere(SqlBatch batch, Guid userId, string condition) => batch.Add(
+    internal static SqlBatch.Rows<GoalStep> AddWhere(SqlBatch batch, Guid userId, TimeZoneInfo zone, string condition, params object[] more) => batch.Add(
         $"select goal_id, at, saved from savings_goal_steps where user_id = $1 and {condition} order by goal_id, at, id",
-        r => new GoalStep(r.GetGuid(0), r.GetFieldValue<DateTimeOffset>(1), r.GetDecimal(2)), userId);
+        Read(zone), [userId, .. more]);
 
-    private static DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(at.LocalDateTime);
+    private static DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(at.DateTime);
 
     private static DateOnly MonthOf(DateOnly day) => new(day.Year, day.Month, 1);
 

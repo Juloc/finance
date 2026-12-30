@@ -11,9 +11,9 @@ public sealed record MeasuredPart(DateOnly Day, string Kind, Guid SourceId, stri
 /// written only for today</b> (<see cref="WriteTodayAsync"/> takes no day and no other statement inserts into the table: a source test holds it), so every row is observed by construction and a past day
 /// is never touched again. Nothing converted is stored.
 /// </summary>
-public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time)
+public sealed class WealthStore(NpgsqlDataSource db, TimeProvider time, PersonDay days)
 {
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <summary>Replaces today's parts of the person by the sources as they are now, in one transaction (the last capture of a day is the day's measurement).</summary>
     public Task WriteTodayAsync(Guid userId, IReadOnlyList<SourceValue> sources, CancellationToken ct = default) =>

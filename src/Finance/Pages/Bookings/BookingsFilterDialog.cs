@@ -44,7 +44,7 @@ public static class FilterWords
 // the numbers of every choice come from one pass over all of a person's bookings (measured: 220 ms with 85 000 of them, 5 ms with 300)
 [Page("/bookings/filter", FinanzenHost.Perm.Read)]
 [Budget(Ms = 250)]
-public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider time, BankPictures pictures) : Page
+public sealed class BookingsFilterDialog(ReadBookingFilter read, BankPictures pictures, PersonDay days) : Page
 {
     private const string Here = "/bookings/filter", FormId = "dialog-form";
     private BookingFilterView _view = null!;
@@ -62,7 +62,7 @@ public sealed class BookingsFilterDialog(ReadBookingFilter read, TimeProvider ti
 
     public override async ValueTask Load(PageContext c)
     {
-        _today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        _today = days.Today;
         _at = At(c.Query("at"));
         _look = Looks.Of(c);
         _part = c.Query("part") is "time" or "accounts" or "categories" or "amount" ? c.Query("part")! : "";

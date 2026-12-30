@@ -24,7 +24,7 @@ public sealed class AnalysisCapsule(string current) : IComponent
 // the trips are the stopgap of the wrappers: the categories, the rows, the rate book, the accounts and the names are read on connections of their own (every one counts); M7 brings it to a handful
 [Page("/analysis/{q?}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 1, Trips = 20, Kb = 150, Ms = 150)]
-public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Page
+public sealed class AnalysisPage(ReadAnalysisView read, PersonDay days) : Page
 {
     private AnalysisAddress _address = new();
     private AnalysisView _view = null!;
@@ -34,7 +34,7 @@ public sealed class AnalysisPage(ReadAnalysisView read, TimeProvider time) : Pag
     public override async ValueTask Load(PageContext c)
     {
         _address = AnalysisAddress.Read(c.Route("q"));
-        _today = AnalysisService.Today(time);
+        _today = days.Today;
         _write = c.Allows(FinanzenHost.Perm.Write);
         var r = await c.Run(read, _address.Ask());
         if (!r.Ok) { c.Fail(r.Error!); return; }
@@ -553,7 +553,7 @@ public sealed class AnalysisPeriodPage(ReadAnalysisAccounts read, Finance.Banks.
 
 /// <summary>The dialog "Exportieren": the bookings of the period as a file, the tax year of the period and everything in one file.</summary>
 [Page("/analysis/choose/export", FinanzenHost.Perm.Write)]
-public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time) : Page
+public sealed class AnalysisExportPage(ExportAnalysis export, PersonDay days) : Page
 {
     private AnalysisAddress _address = new();
     private int _year;
@@ -562,7 +562,7 @@ public sealed class AnalysisExportPage(ExportAnalysis export, TimeProvider time)
     public override ValueTask Load(PageContext c)
     {
         _address = AnalysisAddress.Read(c.Query("q"));
-        _year = (_address.To ?? _address.At ?? AnalysisService.Today(time)).Year;
+        _year = (_address.To ?? _address.At ?? days.Today).Year;
         return ValueTask.CompletedTask;
     }
 

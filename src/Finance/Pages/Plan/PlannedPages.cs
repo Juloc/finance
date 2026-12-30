@@ -32,7 +32,7 @@ internal static class PlannedWords
 /// person was and its message takes it back.
 /// </summary>
 [Page("/planned/{id:guid}", FinanzenHost.Perm.Read)]
-public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment answer, DropPlannedPayment drop, UnlinkPlannedPayment unlink, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment answer, DropPlannedPayment drop, UnlinkPlannedPayment unlink, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private PlannedPageView _view = null!;
     private bool _write;
@@ -87,7 +87,7 @@ public sealed class PlannedPage(ReadPlannedPayment read, AnswerPlannedPayment an
     {
         var p = _view.Payment;
         var here = PlannedWords.Href(p.Id);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var open = p.Status is "open" or "late" or "missing";
         // what is to be answered stands in a tray of its own, first on the page
         List<IComponent> ask = [], keys = [];
@@ -193,7 +193,7 @@ internal sealed class PlannedScreen(PlannedPageView view, DateOnly today, IReadO
 }
 
 /// <summary>The window of the form, new or changed: what both pages share.</summary>
-public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public abstract class PlannedFormPage(ReadBookingChoices choices, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
 
@@ -208,13 +208,13 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, TimeProvider t
     }
 
     private protected DialogCard Window(string titleKey, string action, string back, PlannedStart start) => new(titleKey, back,
-        [new PlannedForm(Form, start, _choices, DateOnly.FromDateTime(time.GetLocalNow().DateTime), action, pictures)], [],
+        [new PlannedForm(Form, start, _choices, days.Today, action, pictures)], [],
         [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = PlannedForm.FormId }], 'l');
 }
 
 /// <summary>A planned payment by hand; the address may name the contract it belongs to.</summary>
 [Page("/planned/new", FinanzenHost.Perm.Write)]
-public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract contract, PlanPayment plan, TimeProvider time, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, time, pictures)
+public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract contract, PlanPayment plan, PersonDay days, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, pictures, days)
 {
     private PlannedStart _start = new();
     private string _back = "/contracts", _query = "";
@@ -246,7 +246,7 @@ public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract cont
 
 /// <summary>The form of one planned payment that is still open.</summary>
 [Page("/planned/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, UpdatePlannedPayment update, TimeProvider time, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, time, pictures)
+public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, UpdatePlannedPayment update, PersonDay days, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, pictures, days)
 {
     private PlannedView _payment = null!;
 

@@ -174,13 +174,13 @@ public sealed record ContractDetail(ContractRow Contract, IReadOnlyList<Contract
 /// (<c>contract_id</c>, <c>contract_source</c>); an <c>auto</c> link is computed like a merchant and is recomputed whenever a contract is made or changed, while a
 /// person's <c>manual</c> and <c>none</c> are never touched. Every statement names the owner (DATA-03). Reads run on the request's connection (<see cref="SqlScope"/>), writes in the call's transaction (<see cref="IWriteDb"/>).
 /// </summary>
-public sealed partial class ContractStore(DataSources sources, AppAuditStore audit, TimeProvider time, ILogger<ContractStore> logger)
+public sealed partial class ContractStore(DataSources sources, AppAuditStore audit, TimeProvider time, ILogger<ContractStore> logger, PersonDay days)
 {
     public const int PaymentsShown = 12, CourseShown = 60, MaxKey = 200;
     public const int MaxContracts = 500;
     public static readonly string[] Directions = ["expense", "income"], NoticeUnits = ["days", "weeks", "months"], CancelStates = ["none", "planned", "sent", "confirmed"], States = ["active", "ended", "income", "cancelled", "running"];
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <summary>
     /// SQL: the booking <paramref name="b"/> counts as a payment. A pending row that ended (<c>ended_at</c>: the bank dropped it, or a booking took its place) counts
@@ -241,12 +241,12 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     private static (Guid Account, DateOnly? Day) ReadToRow(NpgsqlDataReader r, TimeZoneInfo zone) =>
         (r.GetGuid(0), r.IsDBNull(1) ? Day(r, 2) : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(r.Time(1), zone).DateTime));
 
-    private (Guid Account, DateOnly? Day) ReadReadTo(NpgsqlDataReader r) => ReadToRow(r, time.LocalTimeZone);
+    private (Guid Account, DateOnly? Day) ReadReadTo(NpgsqlDataReader r) => ReadToRow(r, days.Zone);
 
     private static Dictionary<Guid, DateOnly> ReadTo(IEnumerable<(Guid Account, DateOnly? Day)> rows) => rows.Where(r => r.Day is not null).ToDictionary(r => r.Account, r => r.Day!.Value);
 
     /// <summary>The derived parts of a contract at <paramref name="today"/>; <paramref name="payments"/> are its linked bookings of the last days, <paramref name="readTo"/> how far each account has been read (none: nothing is missing).</summary>
-    private static ContractRow Derive(Raw raw, DateOnly today, IReadOnlyCollection<Payment> payments, IReadOnlyDictionary<Guid, DateOnly>? readTo = null)
+    private static ContractRow Derive(Raw raw, DateOnly today, IReadOnlyCollection<Payment> payments, TimeZoneInfo zone, IReadOnlyDictionary<Guid, DateOnly>? readTo = null)
     {
         var f = raw.Fields;
         var ended = !f.IsActive || (f.EndsOn is { } end && end < today);
@@ -262,7 +262,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         // the contract's account, else the one it was last paid from: what has not been read cannot be missing
         DateOnly? read = (f.AccountId ?? raw.PaidFrom) is { } of && readTo is not null && readTo.TryGetValue(of, out var until) ? until : null;
         var watched = !ended && f.CountsAsFixedCost && read is not null && raw.PaidFrom is not null;
-        IReadOnlyList<DateOnly> missed = watched ? ContractSchedule.Unmet(anchor, f.Cycle, f.Interval, f.EndsOn, DateOnly.FromDateTime(raw.CreatedAt.UtcDateTime), payments, today, readTo: read) : [];
+        IReadOnlyList<DateOnly> missed = watched ? ContractSchedule.Unmet(anchor, f.Cycle, f.Interval, f.EndsOn, PersonDay.DayOf(raw.CreatedAt, zone), payments, today, readTo: read) : [];
         // the newest booked payments can be older than what the page reads of every contract: a yearly one was paid a year ago
         var paid = payments.Concat(raw.Recent.Where(d => payments.All(p => p.Day != d)).Select(d => new Payment(Guid.NewGuid(), d))).ToList();
         var gap = watched ? ContractSchedule.Gap(anchor, f.AnchorOn, f.Cycle, f.Interval, f.EndsOn, paid, today, read!.Value) : [];
@@ -292,11 +292,12 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         private readonly SqlBatch.Rows<string> _answered;
         private readonly SqlBatch.Rows<ChangeAhead> _ahead;
         private readonly DateOnly _today;
+        private readonly TimeZoneInfo _zone;
         private List<ContractRow>? _rows;
 
         internal Standing(SqlBatch batch, Guid userId, DateOnly today, TimeZoneInfo zone)
         {
-            _today = today;
+            (_today, _zone) = (today, zone);
             _raws = batch.Add($"select {Columns} from contracts c where c.user_id = $1", ReadRaw, userId);
             _payments = batch.Add(PaymentsSql, ReadPayment, userId, today.AddDays(-140));
             _read = batch.Add(ReadToSql, r => ReadToRow(r, zone), userId, today);
@@ -314,7 +315,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             if (_rows is not null) return _rows;
             var (payments, readTo) = (Payments(), ReadTo());
             var ahead = _ahead.Items.ToLookup(a => a.ContractId);
-            var rows = _raws.Items.Select(r => Derive(r, _today, payments.GetValueOrDefault(r.Id) ?? [], readTo) with { Ahead = [.. ahead[r.Id].Where(a => !(a.Day > r.Fields.EndsOn)).Select(a => new ChangeAheadRow(a.Id, a.Day, a.Amount is { } to ? MoneyJson.Text(to) : null, a.AccountId))] }).ToList();
+            var rows = _raws.Items.Select(r => Derive(r, _today, payments.GetValueOrDefault(r.Id) ?? [], _zone, readTo) with { Ahead = [.. ahead[r.Id].Where(a => !(a.Day > r.Fields.EndsOn)).Select(a => new ChangeAheadRow(a.Id, a.Day, a.Amount is { } to ? MoneyJson.Text(to) : null, a.AccountId))] }).ToList();
             return _rows = ContractRenames.Open(rows, _answered.Items.ToHashSet(StringComparer.Ordinal));
         }
 
@@ -326,7 +327,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             var ahead = _ahead.Items.ToLookup(a => a.ContractId);
             var (payments, stopped) = (Payments(), Rows().Where(r => r.StoppedSince is not null).Select(r => r.Id).ToHashSet());
             return [.. _raws.Items.Where(r => Counted(r.Fields, endedSince) && !stopped.Contains(r.Id)).Select(r => new ExpectedContract(r.Id, r.Fields.Name, r.Fields.Direction, r.Fields.Amount, r.Fields.Currency,
-                r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, DateOnly.FromDateTime(r.CreatedAt.UtcDateTime), payments.GetValueOrDefault(r.Id) ?? []) { Ahead = [.. ahead[r.Id]] })];
+                r.Fields.Cycle, r.Fields.Interval, r.DueAnchor, r.Fields.EndsOn, r.Fields.AccountId, r.Fields.CategoryId, PersonDay.DayOf(r.CreatedAt, _zone), payments.GetValueOrDefault(r.Id) ?? []) { Ahead = [.. ahead[r.Id]] })];
         }
 
         /// <summary>The contracts whose payments are no everyday spending: the expected ones and those that stopped.</summary>
@@ -349,7 +350,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     public async Task<List<ContractRow>> ListAsync(SqlScope sql, Guid userId, string? state, CancellationToken ct = default)
     {
         var batch = sql.Batch();
-        var standing = AddStanding(batch, userId, Today, time.LocalTimeZone);
+        var standing = AddStanding(batch, userId, Today, days.Zone);
         await batch.RunAsync(ct);
         return Filtered(standing.Rows(), state);
     }
@@ -399,7 +400,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     {
         var today = Today;
         var batch = sql.Batch();
-        var standing = AddStanding(batch, userId, today, time.LocalTimeZone);
+        var standing = AddStanding(batch, userId, today, days.Zone);
         var linked = batch.Add(LinkedSql, r => new LinkedPayment(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), r.GetDecimal(3), r.GetString(4), r.GetBoolean(5)), userId, new DateOnly(today.Year, today.Month, 1));
         var found = AddDetection(batch, userId, today);
         var changes = batch.Add(PriceChangesSql, ReadPriceChange, userId);
@@ -465,7 +466,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var today = Today;
         var batch = sql.Batch();
         // every contract, not only this one: the hints at the top of the page are those of "Braucht dich", and one of them names two
-        var standing = AddStanding(batch, userId, today, time.LocalTimeZone);
+        var standing = AddStanding(batch, userId, today, days.Zone);
         var answers = HintStore.AddAnswers(batch, userId, today);
         var last = batch.Add($"select id, day, amount, currency, status from bookings where user_id = $1 and contract_id = $2 and not is_ignored and ended_at is null order by day desc nulls last, id desc limit {PaymentsShown}",
             r => new ContractPayment(r.GetGuid(0), r.IsDBNull(1) ? null : r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), userId, id);
@@ -506,12 +507,12 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var hints = answers.Apply(ContractHints.Of(rows, changes.Items, today))
             .Where(h => h.Answer is null && (asked.Contains(h.Key) || (h.Key.StartsWith("contract:", StringComparison.Ordinal) || h.Key.StartsWith("rename:", StringComparison.Ordinal)) && h.Key.Contains(own, StringComparison.Ordinal))).ToList();
         return new(rows.First(r => r.Id == id), last.Items, changes.Items.FirstOrDefault(c => c.ContractId == id), others.Items, history.Items,
-            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Planned = [.. planned.Items.Select(p => Finance.Services.PlannedView.Of(p, today))], Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
+            [.. log.Items.Select(l => new ContractChangeRow(l.Item1, l.Item2, l.Item3, l.Item4, l.Item5, l.Item6, l.Item7, l.Item8, l.Item9, !l.Item9 && l.Item1 == newest) { Merged = l.Item10 })]) { Hints = hints, Planned = [.. planned.Items.Select(p => Finance.Services.PlannedView.Of(p, today))], Rows = rows.ToDictionary(r => r.Id), SuggestedEnd = SuggestedEnd(raw, today, today, days.Zone), ThisYear = year.Items, Course = [.. course.Items.AsEnumerable().Reverse()], AccountLast4 = digits.Items.FirstOrDefault() };
     }
 
-    private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn)
+    private static DateOnly? SuggestedEnd(Raw raw, DateOnly today, DateOnly cancelledOn, TimeZoneInfo zone)
     {
-        var (f, row) = (raw.Fields, Derive(raw, today, []));
+        var (f, row) = (raw.Fields, Derive(raw, today, [], zone));
         return row.Ended || row.Cancelled ? null : f.EndsOn ?? ContractTerm.SuggestedEnd(f.MinTermEndsOn, f.NoticeValue, f.NoticeUnit, f.AutoRenews, f.Cycle, f.Interval, row.DueAnchor, f.CancelSentOn ?? cancelledOn, today, f.RenewMonths);
     }
 
@@ -597,8 +598,8 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var found = await db.QueryAsync($"select {Columns} from contracts c where c.user_id = $1 and c.id = $2 for update", ReadRaw, ct, userId, id);
         if (found.Count == 0) return Error.NotFound();
         var (raw, today) = (found[0], Today);
-        if (Derive(raw, today, []).Ended) return Error.Conflict("contract.already_ended", "This contract has ended already.");
-        var end = endsOn ?? SuggestedEnd(raw, today, today) ?? raw.Fields.EndsOn ?? today;
+        if (Derive(raw, today, [], days.Zone).Ended) return Error.Conflict("contract.already_ended", "This contract has ended already.");
+        var end = endsOn ?? SuggestedEnd(raw, today, today, days.Zone) ?? raw.Fields.EndsOn ?? today;
         await db.ExecAsync("update contracts set ends_on = $3, cancel_state = 'confirmed', cancel_confirmed_on = coalesce($4, cancel_confirmed_on), updated_at = $5, note = coalesce($6, note) where user_id = $1 and id = $2", ct, userId, id, end, cancelledOn, time.GetUtcNow(), note);
         await RelinkAsync(db, userId, ct);
         await audit.AddAsync(db, userId, "contract.cancelled", id, null, ct);
@@ -1106,12 +1107,13 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     /// </summary>
     public async Task DetectPriceChangesAsync(CancellationToken ct = default)
     {
-        var today = Today;
         foreach (var userId in await sources.Write.QueryAsync("select distinct user_id from contracts where is_active", r => r.GetGuid(0), ct))
         {
             // one person that fails (a database error, a row that cannot be read) is logged and skipped: the others are still done today
             try
             {
+                using var zone = days.As(await days.ZoneOfAsync(userId, ct));
+                var today = Today;
                 await ApplyChangesAsync(userId, today, ct);
                 await DetectForAsync(userId, today, ct);
             }

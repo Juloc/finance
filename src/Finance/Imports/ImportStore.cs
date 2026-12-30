@@ -64,12 +64,12 @@ public sealed record RolledBack(int Deleted, int Restored, IReadOnlyList<Guid> K
 /// The import runs of a person (ARCHITECTURE 3.1): a dry run is kept encrypted in its row, an apply writes it in one transaction under the lock of
 /// the account, a rollback takes it back. Every statement names the owner (DATA-03); an account of somebody else is refused by the composite keys.
 /// </summary>
-public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, Banks.BankStore banks, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, Finance.Merchants.MerchantStore merchants, TimeProvider time, Zones zones)
+public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStore audit, AccountStore accounts, AccountGroupStore groups, Banks.BankStore banks, BookingWriter writer, Assigner assigner, CategoryStore categories, TransferService transfers, Finance.Merchants.MerchantStore merchants, TimeProvider time, PersonDay days)
 {
     private static readonly TimeSpan PlanLifetime = TimeSpan.FromHours(24);
     private const int BatchRows = 2000, PlanChunkRows = 5000;
     /// <summary>The day when the caller names none (a bank's sync, a test): the installation's zone, never the server's own. A person's import names their own day (IMP-11).</summary>
-    private DateOnly Today => PersonDay.Of(time, zones.Default);
+    private DateOnly Today => days.Today;
     internal static readonly JsonSerializerOptions CountsJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <summary>

@@ -9,7 +9,7 @@ namespace Finance.Pages;
 /// <summary>"Zum Aussuchen" (this branch only): the three pages with three looks each, with keys that open them.</summary>
 [Page(Looks.Choose, FinanzenHost.Perm.Read)]
 [Budget(Trips = 8)]
-public sealed class LooksPage(ReadLoans loans, ReadBookingHead head, TimeProvider time) : Page
+public sealed class LooksPage(ReadLoans loans, ReadBookingHead head, PersonDay days) : Page
 {
     private Guid? _loan, _account;
 
@@ -18,7 +18,7 @@ public sealed class LooksPage(ReadLoans loans, ReadBookingHead head, TimeProvide
         var r = await c.Run(loans, new None());
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _loan = r.Value.Count == 0 ? null : r.Value[0].Id;
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var accounts = await c.Run(head, new BookingHeadQuery(null, new DateOnly(today.Year, today.Month, 1)));
         if (!accounts.Ok) { c.Fail(accounts.Error!); return; }
         _account = accounts.Value.Accounts.Count == 0 ? null : accounts.Value.Accounts[0].Id;

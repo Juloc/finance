@@ -35,12 +35,12 @@ public sealed record SourceCourse(SourceValue Source, Dictionary<DateOnly, decim
 /// joined per source, not per day, so a late import fills the past and no measurement is ever overwritten by an estimate. Every day converts at <b>its own</b> day's rate; a day with a missing rate or an
 /// unvalued part is a gap. The last point is today's figure itself (the headline is the last point, always).
 /// </summary>
-public sealed class WealthService(WealthSources sources, WealthStore store, AccountStore accounts, BalanceStore balances, BookingStore bookings, AssetStore assets, LoanStore loans, DepotService depots, RateStore rates, ReportCurrency report, TimeProvider time)
+public sealed class WealthService(WealthSources sources, WealthStore store, AccountStore accounts, BalanceStore balances, BookingStore bookings, AssetStore assets, LoanStore loans, DepotService depots, RateStore rates, ReportCurrency report, PersonDay days)
 {
     public const int DefaultMonths = 12, MaxPoints = 400;
     public static readonly string[] Steps = ["day", "week", "month"];
 
-    private DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+    private DateOnly Today => days.Today;
 
     /// <param name="list">What counts toward the net worth, when the caller has read it already (the start page).</param>
     public async Task<WealthToday> TodayAsync(Guid userId, string? requested, CancellationToken ct, IReadOnlyList<SourceValue>? list = null)
@@ -52,7 +52,11 @@ public sealed class WealthService(WealthSources sources, WealthStore store, Acco
     }
 
     /// <summary>The runner's capture: today's parts of a person, exactly what <see cref="NetWorth.Today"/> adds up.</summary>
-    public async Task CaptureAsync(Guid userId, CancellationToken ct) => await store.WriteTodayAsync(userId, await sources.TodayAsync(userId, ct), ct);
+    public async Task CaptureAsync(Guid userId, CancellationToken ct)
+    {
+        using var zone = days.As(await days.ZoneOfAsync(userId, ct));
+        await store.WriteTodayAsync(userId, await sources.TodayAsync(userId, ct), ct);
+    }
 
     /// <summary>What today's value and the history are made of, when the caller has read it already in its own batch (the start page): nothing of it is read again. Every list is one person's.</summary>
     public sealed record WealthRead(IReadOnlyList<Account> Accounts, List<Balance> Latest, List<Balance> Anchors, List<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)> Sums, List<AssetData> Assets,

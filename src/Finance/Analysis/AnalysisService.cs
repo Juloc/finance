@@ -20,7 +20,7 @@ public sealed record AnalysisAnswer(PeriodDto Period, PeriodDto? PreviousPeriod,
 /// <summary>The figures of a period without its tables: what the start page needs (two reads of the cells, none of the categories, merchants or pending rows).</summary>
 public sealed record PeriodFigures(PeriodDto Period, FigureDto Figures, FigureDto? Previous, ChangeDto? Change, IncompleteDto Incomplete);
 
-public sealed partial class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, LoanStore loans, SettingsStore settings, TimeProvider time)
+public sealed partial class AnalysisService(AnalysisStore store, CategoryStore categories, RateStore rates, ReportCurrency report, LoanStore loans, SettingsStore settings, PersonDay days)
 {
     /// <summary>The splits of the person's loan payments when their switch "Kreditraten aufteilen" is on (the default), else null: the sums then count a payment whole (ARCHITECTURE 15.12).</summary>
     public async Task<LoanSplitBook?> LoanSplitsAsync(Guid userId, CancellationToken ct) =>
@@ -28,7 +28,6 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
 
     public const int DayBucketsUpTo = 62;
 
-    public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
 
     /// <summary>The ids of the category tree <c>savings</c> (by key, never by name): set aside, not spent.</summary>
     public static HashSet<Guid> SavingsTree(IReadOnlyList<Category> all)
@@ -44,7 +43,7 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
 
     /// <summary>The range a query asks for, or null when it cannot be (a pay cycle without an income contract, a custom range that ends before it begins).</summary>
     public async Task<PeriodRange?> ResolveAsync(Guid userId, AnalysisQuery q, CancellationToken ct) =>
-        Periods.Resolve(q.Period, q.At, Today(time), q.From, q.To, q.Period == "pay_cycle" ? await store.PayDayAsync(userId, ct) : null, q.Period == "all" ? await store.FirstDayAsync(userId, ct) : null);
+        Periods.Resolve(q.Period, q.At, days.Today, q.From, q.To, q.Period == "pay_cycle" ? await store.PayDayAsync(userId, ct) : null, q.Period == "all" ? await store.FirstDayAsync(userId, ct) : null);
 
     /// <summary>The file of the period a query asks for, with its first and last day and how many rows it holds; null when the period cannot be.</summary>
     public async Task<(byte[] Bytes, PeriodRange Range, int Rows)?> ExportAsync(Guid userId, AnalysisQuery q, CancellationToken ct)
@@ -85,7 +84,7 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
     /// <summary>The figures of the month that holds today against the same days of the one before (the report currency and the set-aside categories of a caller that has them already; the start page does): the same <see cref="AnalysisMath"/> as <see cref="AnalyzeAsync"/> over the same cells, so the two agree to the cent.</summary>
     public async Task<PeriodFigures> MonthFiguresAsync(Guid userId, CancellationToken ct, string? reportCurrency = null, Guid[]? savingsIds = null)
     {
-        var range = Periods.Resolve("month", null, Today(time))!;
+        var range = Periods.Resolve("month", null, days.Today)!;
         var currency = reportCurrency ?? await report.ResolveAsync(userId, null, ct);
         var savings = savingsIds ?? [.. await categories.SavingsIdsAsync(userId, ct)];
         var filter = new AnalysisFilter(null, null);

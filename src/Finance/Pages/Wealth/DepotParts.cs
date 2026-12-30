@@ -66,7 +66,7 @@ internal sealed class Positions(IReadOnlyList<PositionView> items) : IComponent
         {
             if (p.Quantity is { } q) { h.T("depot.pieces", "n", DepotText.Pieces(h, PlanText.Num(q))); h.Text(" · "); }
             if (p.Price is not { } price) h.T("depot.no_price");
-            else { h.T("depot.at", "price", PlanText.Money(h, PlanText.Num(price.Price), price.Currency)); if (price.Stale) h.Text(" · " + WealthText.PriceOf(h.Texts, price.Day)); }
+            else { h.T("depot.at", "price", PlanText.Money(h, PlanText.Num(price.Price), price.Currency)); if (price.Stale) h.Text(" · " + WealthText.PriceOf(h, price.Day)); }
         }), new Piece((ref Html h) =>
         {
             if (p.Value is { } v) h.Text(PlanText.Money(h, PlanText.Num(v), currency)); else h.Text("–");

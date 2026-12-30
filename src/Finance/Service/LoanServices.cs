@@ -41,38 +41,38 @@ public sealed class ReadLoanSchedule(LoanStore loans) : StoreRead<ById, Schedule
 
 /// <summary>Writes down a loan with the remaining debt on a day (or the loan account whose balance is the debt).</summary>
 [Tool]
-public sealed class CreateLoan(LoanStore loans, TimeProvider time) : Service<LoanRequest, Guid>
+public sealed class CreateLoan(LoanStore loans, PersonDay days) : Service<LoanRequest, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LoanRequest input)
     {
-        LoanInput.Create(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        LoanInput.Create(input, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<Guid>> Run(Call<LoanRequest> c)
     {
-        var (fields, first) = LoanInput.Create(c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _);
+        var (fields, first) = LoanInput.Create(c.In, days.Today, out _);
         return await loans.CreateAsync(new TxDb(c.Tx), c.UserId, fields!, first, c.Ct);
     }
 }
 
 [Tool]
-public sealed class UpdateLoan(LoanStore loans, TimeProvider time) : Service<LoanChange, None>
+public sealed class UpdateLoan(LoanStore loans, PersonDay days) : Service<LoanChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(LoanChange input)
     {
-        LoanInput.Update(input.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        LoanInput.Update(input.Fields, days.Today, out var error);
         return error;
     }
 
     protected override async ValueTask<Result<None>> Run(Call<LoanChange> c)
     {
         var db = new TxDb(c.Tx);
-        var fields = LoanInput.Update(c.In.Fields, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _)!;
+        var fields = LoanInput.Update(c.In.Fields, days.Today, out _)!;
         // a change that does not say whether the loan counts keeps what was decided (the form has no switch)
         if (c.In.Fields.InNetWorth is null && await loans.RawAsync(db, c.UserId, c.In.Id, c.Ct) is { } before) fields = fields with { InNetWorth = before.Fields.InNetWorth };
         var done = await loans.UpdateAsync(db, c.UserId, c.In.Id, fields, c.Ct);
@@ -94,7 +94,7 @@ public sealed class DeleteLoan(LoanStore loans) : Service<ById, None>
 
 /// <summary>A new remaining debt on a day (after a special repayment, a rate change): it re-bases the plan. A second figure for the same day replaces the first. The loan is read first (its currency), so another person's loan is "not found" before any field is judged.</summary>
 [Tool]
-public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<FigureChange, None>
+public sealed class AddLoanFigure(LoanStore loans, PersonDay days) : Service<FigureChange, None>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -102,7 +102,7 @@ public sealed class AddLoanFigure(LoanStore loans, TimeProvider time) : Service<
     {
         var db = new TxDb(c.Tx);
         if (await loans.RawAsync(db, c.UserId, c.In.Id, c.Ct) is not { } raw) return Error.NotFound();
-        var (figure, note) = LoanInput.Figure(c.In.Fields, raw.Fields.Currency, DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var error);
+        var (figure, note) = LoanInput.Figure(c.In.Fields, raw.Fields.Currency, days.Today, out var error);
         if (figure is null) return error!;
         var done = await loans.AddFigureAsync(db, c.UserId, c.In.Id, figure, note, c.Ct);
         return done.Ok ? new None() : done.Error!;

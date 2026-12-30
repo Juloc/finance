@@ -45,40 +45,40 @@ public sealed record ContractName(Guid Id, string Name);
 /// <summary>Buchungen: the day list in both directions by cursor, with the search and the filters of the address, the future above today, and the balance at the end of each day. Two trips.</summary>
 [GuestMay(SharedAction.Read)]
 [Tool(Main = true)]
-public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolReach reach, TimeProvider time) : Service<BookingsQuery, BookingsView>
+public sealed class ReadBookings(Finance.Expected.ExpectedStore expected, ToolReach reach, PersonDay days) : Service<BookingsQuery, BookingsView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
     protected override async ValueTask<Result<BookingsView>> Run(Call<BookingsQuery> c) =>
-        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
+        await BookingsRead.LoadAsync(c.Sql, expected, c.UserId, c.In, days.Today, c.Ct, await reach.HiddenOwnersAsync(c.Caller, c.Ct));
 }
 
 /// <summary>The figures of the filter of Buchungen: how many bookings a choice shows, their sum, and what the other choices would show. One trip.</summary>
 [NoTool("only feeds the form of a page")]
-public sealed class ReadBookingFilter(TimeProvider time) : Service<BookingsQuery, BookingFilterView>
+public sealed class ReadBookingFilter(PersonDay days) : Service<BookingsQuery, BookingFilterView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(BookingsQuery input) => input.Check();
 
     protected override async ValueTask<Result<BookingFilterView>> Run(Call<BookingsQuery> c) =>
-        await BookingsFilterRead.LoadAsync(c.Sql, c.UserId, c.In, DateOnly.FromDateTime(time.GetLocalNow().DateTime), c.Ct);
+        await BookingsFilterRead.LoadAsync(c.Sql, c.UserId, c.In, days.Today, c.Ct);
 }
 
 /// <summary>A booking by hand: on an account of the person's own, or on a manual account shared with them for change (ARCHITECTURE 17.2).</summary>
 [GuestMay(SharedAction.Book)]
 [Tool]
-public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Service<BookingRequest, BookingDto>
+public sealed class CreateBooking(SharedWrites writes, PersonDay days) : Service<BookingRequest, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
-    protected override Error? Validate(BookingRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _, out _);
+    protected override Error? Validate(BookingRequest input) => input.Check(days.Today, out _, out _, out _, out _);
 
     protected override async ValueTask<Result<BookingDto>> Run(Call<BookingRequest> c)
     {
-        c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var counterparty, out var purpose, out var note);
+        c.In.Check(days.Today, out var money, out var counterparty, out var purpose, out var note);
         var made = await writes.BookAsync(c.Tx, c.Caller, c.In.AccountId!.Value, c.In.Day!.Value, money!, counterparty, purpose, note, c.Ct);
         if (!made.Ok) return made.Error!;
         if (c.In.CategoryId is not { } category) return made.Value.Value;
@@ -99,15 +99,15 @@ public sealed class CreateBooking(SharedWrites writes, TimeProvider time) : Serv
 
 /// <summary>A transfer by hand between two accounts of the person's own (<see cref="SharedWrites.TransferAsync"/>): the answer is the leg that was booked, the outgoing one when both were.</summary>
 [Tool]
-public sealed class CreateTransfer(SharedWrites writes, TimeProvider time) : Service<TransferRequest, BookingDto>
+public sealed class CreateTransfer(SharedWrites writes, PersonDay days) : Service<TransferRequest, BookingDto>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false, ForeignText = true };
 
-    protected override Error? Validate(TransferRequest input) => input.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out _, out _, out _);
+    protected override Error? Validate(TransferRequest input) => input.Check(days.Today, out _, out _, out _);
 
     protected override async ValueTask<Result<BookingDto>> Run(Call<TransferRequest> c)
     {
-        c.In.Check(DateOnly.FromDateTime(time.GetLocalNow().DateTime), out var money, out var purpose, out var note);
+        c.In.Check(days.Today, out var money, out var purpose, out var note);
         return await writes.TransferAsync(c.Tx, c.UserId, c.In.FromId!.Value, c.In.ToId!.Value, c.In.Day!.Value, money!, c.In.Arrived, purpose, note, c.Ct);
     }
 }

@@ -28,13 +28,13 @@ public sealed record TransferAccount(string Name, AccountFace Face)
 }
 
 [NoTool("feeds the page; the warnings about a missing transfer are in read_hints")]
-public sealed class ReadTransferPlans(ForecastService forecast, TimeProvider time) : Service<None, TransferPlansView>
+public sealed class ReadTransferPlans(ForecastService forecast, PersonDay days) : Service<None, TransferPlansView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override async ValueTask<Result<TransferPlansView>> Run(Call<None> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         // a year and a few days ahead, so a single transfer planned for next year has its next run
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(370), null, null, null, "day", null), c.Ct);
         return new TransferPlansView(plan.Transfers.Data.Plans, plan.Transfers.Runs, TransferAccount.Of(plan.All), plan.Contracts.ToDictionary(x => x.Id, x => x.Name), plan.Transfers.Data.Plans.ToDictionary(p => p.Id, p => plan.Transfers.Next(p.Id, today)));
@@ -47,7 +47,7 @@ public sealed record TransferFormQuery(Guid? Id = null);
 public sealed record TransferFormView(IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Incomes, TransferPlan? Stored, IReadOnlyDictionary<Guid, TransferAccount> Named);
 
 [NoTool("only feeds the form of a page")]
-public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, TimeProvider time) : Service<TransferFormQuery, TransferFormView>
+public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, PersonDay days) : Service<TransferFormQuery, TransferFormView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -58,7 +58,7 @@ public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, T
             $"select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, is_active, currency, institution, kind from accounts where user_id = $1 and kind not in ('depot', 'loan') order by id limit 300",
             r => new ChoiceName(r.GetGuid(0), r.GetString(1), (r.GetBoolean(2) ? "" : ":hidden"), r.GetString(3)) { Bank = r.IsDBNull(4) ? null : r.GetString(4), Kind = r.GetString(5) }, c.UserId);
         var incomes = batch.Add("select id, name from contracts where user_id = $1 and direction = 'income' and is_active order by lower(name), id limit 300", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId);
-        var plans = c.In.Id is null ? null : expected.AddTransfers(batch, c.UserId, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        var plans = c.In.Id is null ? null : expected.AddTransfers(batch, c.UserId, days.Today);
         await batch.RunAsync(c.Ct);
         TransferPlan? stored = null;
         if (c.In.Id is { } id)
@@ -83,19 +83,19 @@ public sealed record TransferPreview(string Currency, bool Salary, DateOnly? Day
 }
 
 [NoTool("only feeds the form of a page")]
-public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore expected, TimeProvider time) : Service<TransferPlanRequest, TransferPreview>
+public sealed class PreviewTransferPlan(ForecastService forecast, ExpectedStore expected, PersonDay days) : Service<TransferPlanRequest, TransferPreview>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
     protected override Error? Validate(TransferPlanRequest input)
     {
-        TransferPlanInput.Read(input, DateOnly.FromDateTime(time.GetLocalNow().DateTime), null, out var error, needsTarget: false);
+        TransferPlanInput.Read(input, days.Today, null, out var error, needsTarget: false);
         return error;
     }
 
     protected override async ValueTask<Result<TransferPreview>> Run(Call<TransferPlanRequest> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         // the plan of a single day that has passed can still be looked at
         var draft = TransferPlanInput.Read(c.In, today, null, out _, needsTarget: false)! with { Id = c.In.PlanId ?? Guid.Empty };
         var batch = c.Sql.Batch();
@@ -135,13 +135,13 @@ public sealed record TransferPlanSave(Guid? Id, TransferPlanRequest Plan);
 public sealed record TransferPlanSwitch(Guid Id, bool On);
 
 [NoTool("a plan is made in its window")]
-public sealed class SaveTransferPlan(PersonTexts texts, TimeProvider time) : Service<TransferPlanSave, Guid>
+public sealed class SaveTransferPlan(PersonTexts texts, TimeProvider time, PersonDay days) : Service<TransferPlanSave, Guid>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override async ValueTask<Result<Guid>> Run(Call<TransferPlanSave> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         TransferPlan? stored = null;
         var db = new TxDb(c.Tx);
         if (c.In.Id is { } id)

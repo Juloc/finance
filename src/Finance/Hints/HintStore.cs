@@ -9,7 +9,7 @@ namespace Finance.Hints;
 /// What a person did with a hint (ARCHITECTURE 16.4): the dismissals (a key and the day it stops being hidden, at most <see cref="MaxDismissals"/> per person), and the answers, which stand until they are taken back.
 /// Both are written under the person's lock.
 /// </summary>
-public sealed class HintStore(NpgsqlDataSource db, TimeProvider time)
+public sealed class HintStore(NpgsqlDataSource db, PersonDay days)
 {
     public const int MaxDismissals = 500, HiddenDays = 30;
 
@@ -58,5 +58,5 @@ public sealed class HintStore(NpgsqlDataSource db, TimeProvider time)
 
     /// <summary>The job `hints` (ARCHITECTURE 16.5): the dismissals whose day has passed, for everybody, and nothing else.</summary>
     public Task<int> PurgeAsync(CancellationToken ct) =>
-        db.ExecAsync("delete from hint_dismissals where until <= $1", ct, DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        db.ExecAsync("delete from hint_dismissals where until <= $1", ct, days.Today);
 }

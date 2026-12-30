@@ -139,7 +139,7 @@ internal sealed class StartData
         }),
         ("budgets", "budgets", batch =>
         {
-            Basics = BudgetStore.AddSnapshot(batch, userId);
+            Basics = BudgetStore.AddSnapshot(batch, userId, zone);
             Signs = BudgetStore.AddSigns(batch, userId);
         }),
         ("contracts", "contracts", batch =>
@@ -167,12 +167,12 @@ internal sealed class StartData
             PlannedBookings = PlannedStore.AddCandidates(batch, userId);
         }),
         ("balance", "balance", batch => Noted = batch.Add(Standing.NotedSql.Replace("where user_id = $1 and", "where user_id = $1 and" + OnBoard("balance", every) + " and", StringComparison.Ordinal), Standing.ReadNoted, userId)),
-        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId, today)),
+        ("free", "free", batch => FreeGoals = Finance.Free.FreeGoals.Add(batch, userId, today, zone)),
         ("owed", "owed", batch => Later = OpenPurchases.Add(batch, userId, today)),
         ("goals", "goals", batch =>
         {
-            Goals = SavingsGoals.AddWhere(batch, userId, "(" + OnBoard("goals", every) + " or" + Own(OwnCard.Goals, asked) + ")");
-            Steps = GoalSteps.AddWhere(batch, userId, Own(OwnCard.Goals, asked));
+            Goals = SavingsGoals.AddWhere(batch, userId, zone, "(" + OnBoard("goals", every) + " or" + Own(OwnCard.Goals, asked) + ")");
+            Steps = GoalSteps.AddWhere(batch, userId, zone, Own(OwnCard.Goals, asked));
         }),
         ("paid", "paid", batch => Paid = batch.Add(
             """

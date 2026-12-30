@@ -106,7 +106,7 @@ public static class BookingsRead
                  """, ReadRow, BookingStore.Arguments(userId, q.AccountId, null, null, AheadRead, filter with { Part = "ahead", Today = today })) : null;
         // what contracts and budgets expect stands in the future beside the real rows: their statements travel in these two trips, not in trips of their own
         var contracts = ahead is null ? null : expected.AddContracts(batch, userId, today);
-        var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today);
+        var basics = ahead is null ? null : BudgetStore.AddPlanSnapshot(batch, userId, today, expected.Zone);
         // the list of an account also shows what planned transfers will move on it (14.17); over all accounts they add up to nothing
         var planned = ahead is null || q.AccountId is null && q.AccountIds is not { Length: > 0 } ? null : expected.AddTransfers(batch, userId, today);
         // what is left of a budget goes off its accounts by their shares (16.3): a list of some accounts shows their part of it

@@ -153,7 +153,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
         var compared = Compared(h, card, view);
         var missing = view.Sum is null ? Missing(h, card, view, course: false) : [];
         var line = missing.Count > 0 ? missing[0] : compared is { } c ? (c.Same ? "" : Money(h, Math.Abs(view.Difference!.Value)) + " ") + c.Words : Sub(h, card, view);
-        if (view.Parts.Min(p => p.PriceOf) is { } old) line += " · " + WealthText.PriceOf(h.Texts, old);
+        if (view.Parts.Min(p => p.PriceOf) is { } old) line += " · " + WealthText.PriceOf(h, old);
         var tint = missing.Count == 0 && compared is { Same: false } t ? t : default;
         new FigureTile(one?.Icon is { } sign && IconSprite.Has(sign) ? sign : icon, colour, name, Money(h, view.Sum), line, href)
             { Tone = tint.Words is null ? "" : tint.Good ? "ok" : "danger", Arrow = tint.Words is null ? 0 : tint.Up ? 1 : -1 }.Write(ref h);
@@ -348,7 +348,7 @@ internal sealed class StartOwn(BoardItem item, StartBoard board, Amounts amounts
     private void Notes(ref Html h, OwnCard card, OwnView view, bool course)
     {
         var first = First(card, view);
-        if (view.Parts.Min(p => p.PriceOf) is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h.Texts, old));
+        if (view.Parts.Min(p => p.PriceOf) is { } old) StartFrame.Note(ref h, WealthText.PriceOf(h, old));
         if (course && card.What == OwnCard.Worth && board.WorthComputed) StartFrame.Note(ref h, h.Plain("start.worth_computed"));
         if (course && first < OwnDays.Months && first > OwnDays.Months - card.Months)
         {

@@ -28,11 +28,12 @@ internal static class WealthText
     public static string Say(TextSet t, string key) => Encoding.UTF8.GetString(t.Get(key));
 
     /// <summary>"Kurs vom 3. Dezember" (with the year when it is not this one): what every figure made with an old price says.</summary>
-    public static string PriceOf(TextSet t, DateOnly day)
+    public static string PriceOf(in Html h, DateOnly day)
     {
+        var t = h.Texts;
         var month = Say(t, "booking.month." + day.Month.ToString(CultureInfo.InvariantCulture));
         var words = Say(t, "depot.price_of").Replace("{day}", day.Day.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("{month}", month, StringComparison.Ordinal);
-        return day.Year == DateTime.Now.Year ? words : words + " " + day.Year.ToString(CultureInfo.InvariantCulture);
+        return day.Year == TimeZoneInfo.ConvertTime(h.Context.Now, h.Context.Zone).Year ? words : words + " " + day.Year.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>What a total leaves out, in words: a currency without a rate ("2 Beträge in USD (Kurs fehlt)") or a part that could not be valued ("Kurs für Welt-ETF", "Stand von Baudarlehen").</summary>
@@ -219,7 +220,7 @@ internal sealed class WealthFigures(WealthView view)
     /// <summary>What the total leaves out and the old price it was made with, in words; nothing when there is nothing to say.</summary>
     public void Notes(ref Html h)
     {
-        if (view.Today.PriceOf is { } old) { h.Open(Tag.P); h.Class("wealth-note"u8); h.Text(WealthText.PriceOf(h.Texts, old)); h.Close(Tag.P); }
+        if (view.Today.PriceOf is { } old) { h.Open(Tag.P); h.Class("wealth-note"u8); h.Text(WealthText.PriceOf(h, old)); h.Close(Tag.P); }
         WealthText.Incomplete(ref h, view.Today.Total);
     }
 }

@@ -14,7 +14,7 @@ namespace Finance.Pages;
 /// (<see cref="ContractsAddress"/>). One call, one trip; the proposals are computed from the last 450 days of bookings in the same trip, never stored. A hint's answers post here; each that can be taken back offers "Zurück".
 /// </summary>
 [Page("/contracts", FinanzenHost.Perm.Read)]
-public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, UpdateContract update, UndoPriceAnswer unprice, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptProposal accept, DismissProposal dismiss, ResolvePriceChange resolve, AnswerHint answer, UndoHint unanswer, UpdateContract update, UndoPriceAnswer unprice, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private ContractsQuery _query = new();
@@ -68,7 +68,7 @@ public sealed class ContractsPage(ReadContracts read, ReadContract one, AcceptPr
 
     public override void Define(PageBody page)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         page.Title("plan.contracts").HeadUnseen();
         page.Add(new PlanCapsule("contracts"));
         page.Add(new ContractsScreen(_view, _query, _allNeeds, _write, today, pictures));
@@ -132,7 +132,7 @@ internal static class ContractUndo
 /// cancelled and a note. Until its last day the contract runs and counts. <c>?to=</c> is the page of Verträge the window was opened from.
 /// </summary>
 [Page("/contracts/{id:guid}/cancel", FinanzenHost.Perm.Write)]
-public sealed class ContractCancelPage(ReadContract read, ReadContracts all, UndoHint unanswer, CancelContract cancel, UpdateContract update, TimeProvider time) : Page
+public sealed class ContractCancelPage(ReadContract read, ReadContracts all, UndoHint unanswer, CancelContract cancel, UpdateContract update, PersonDay days) : Page
 {
     private ContractDetail _detail = null!;
     private bool _last;
@@ -179,7 +179,7 @@ public sealed class ContractCancelPage(ReadContract read, ReadContracts all, Und
     {
         const string id = "dialog-form";
         var row = _detail.Contract;
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         static string Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         var end = (_last ? row.LastPaid : null) ?? _detail.SuggestedEnd ?? row.EndsOn;
         page.Title("contracts.cancel.note").AddDialog(new DialogCard("contracts.cancel.note", _to,
@@ -194,7 +194,7 @@ public sealed class ContractCancelPage(ReadContract read, ReadContracts all, Und
 
 /// <summary>The payments of one month of the fixed costs, as a dialog over Verträge (a tap on one of the two months above the chart), with a key to the month before and after.</summary>
 [Page("/contracts/month", FinanzenHost.Perm.Read)]
-public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : Page
+public sealed class ContractMonthPage(ReadContracts read, PersonDay days) : Page
 {
     private ContractsView _view = new([], [], [], [], []);
     private FixedCostMonth _month = null!;
@@ -220,7 +220,7 @@ public sealed class ContractMonthPage(ReadContracts read, TimeProvider time) : P
     public override void Define(PageBody page)
     {
         var rows = _view.Page.All.ToDictionary(x => x.Id);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var current = _month.Month.Year == today.Year && _month.Month.Month == today.Month;
         var body = new Piece((ref Html h) =>
         {

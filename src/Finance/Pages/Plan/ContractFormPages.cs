@@ -111,7 +111,7 @@ internal static class ContractForm
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
 [Page("/contracts/new", FinanzenHost.Perm.Write)]
-public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
     private Guid? _usual;
@@ -137,7 +137,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
     public override void Define(PageBody page)
     {
         const string id = "dialog-form";
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         page.Title("contract.new").AddDialog(new DialogCard("contract.new", "/contracts", [new Form("/contracts/new", ContractForm.Fields(Form, null, _choices, today, _usual, pictures)) { Id = id }], [],
             [new LinkButton("/contracts", "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("contract.create", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
@@ -150,7 +150,7 @@ public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts co
 [Page("/contracts/{id:guid}", FinanzenHost.Perm.Read)]
 [Budget(Calls = 4, Trips = 8)]    // the tips about this contract (the report currency's reads and one batch); and before: the loan the contract pays ("Kredit: Restschuld ...") is read by the loan store on its own connection (a stopgap like the loan pages)
 public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, ResolvePriceChange resolve, UndoContractChange undo, ReadContractLoan contractLoan, ReadContracts list, AnswerHint answer, UndoHint unanswer,
-    UndoPriceAnswer unprice, ReadTips tips, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+    UndoPriceAnswer unprice, ReadTips tips, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private IReadOnlyList<Finance.Tips.Tip> _tips = [];
     private ContractDetail _detail = null!;
@@ -190,7 +190,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
             case "reactivate":
             {
                 // an end the contract always had stays while it is still to come; the end of the cancellation goes with it
-                var request = ContractForm.Of(row, true) with { CancelState = "none", CancelSentOn = null, CancelConfirmedOn = null, EndsOn = row.CancelState == "confirmed" || row.EndsOn < DateOnly.FromDateTime(time.GetLocalNow().DateTime) ? null : row.EndsOn };
+                var request = ContractForm.Of(row, true) with { CancelState = "none", CancelSentOn = null, CancelConfirmedOn = null, EndsOn = row.CancelState == "confirmed" || row.EndsOn < days.Today ? null : row.EndsOn };
                 var done = await c.Run(update, new ContractChange(id, request));
                 return done.Ok ? PageResult.Redirect(here, "contract.reactivated", action: row.IsActive ? ContractUndo.Action(here, ContractUndo.Cancel(row)) : null) : PageResult.From(done.Error!);
             }
@@ -213,7 +213,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
     {
         var row = _detail.Contract;
         var here = "/contracts/" + row.Id;
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         page.TitleOf(row.Name).Back("/contracts").HeadUnseen();
         page.Add(new ContractScreen(_detail, _choices, _loan, _write, today) { Tips = _tips, Pictures = pictures });
         if (!_write) return;
@@ -230,7 +230,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
 
 /// <summary>The form of one contract as a dialog page (<c>/contracts/{id}/edit</c>); <c>/contracts/{id}</c> is what is read and "Bearbeiten" leads here.</summary>
 [Page("/contracts/{id:guid}/edit", FinanzenHost.Perm.Write)]
-public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, TimeProvider time, Finance.Banks.BankPictures pictures) : Page
+public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private ContractRow _row = null!;
     private BookingChoices _choices = new([], [], [], []);
@@ -260,7 +260,7 @@ public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choic
     {
         const string id = "dialog-form";
         var back = "/contracts/" + _row.Id;
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         page.Title("contract.edit_title").AddDialog(new DialogCard("contract.edit_title", back, [new Form(back + "/edit", ContractForm.Fields(Form, _row, _choices, today, pictures: pictures)) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { IconName = Ic.Check, FormId = id }], 'm'));
     }
@@ -294,7 +294,7 @@ public sealed class ContractDeletePage(ReadContract read, DeleteContract delete)
 /// category, with what happens in a sentence (a preview writes nothing), then the merge, which the message takes back.
 /// </summary>
 [Page("/contracts/merge", FinanzenHost.Perm.Write)]
-public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge, TimeProvider time) : Page
+public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices choices, MergeContracts merge, PersonDay days) : Page
 {
     private const string Action = "/contracts/merge";
     private ContractsView _view = new([], [], [], [], []);
@@ -411,7 +411,7 @@ public sealed class ContractMergePage(ReadContracts read, ReadBookingChoices cho
         }
         else fields.Add(new FormControl("name", "contract.merge_name", Form, ControlKind.Text, 100, keep.Name));
         fields.Add(Picks.Category("categoryId", "booking.category", Form, _choices.Categories, preview.CategoryId, preview.CategoryId is null ? "contract.no_category" : null));
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var sentence = new Piece((ref Html h) =>
         {
             var amount = PlanText.Money(h, PlanText.Num(preview.Amount), preview.Currency);

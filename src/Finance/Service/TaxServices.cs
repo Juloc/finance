@@ -77,21 +77,21 @@ internal static class TaxInput
 
 /// <summary>The two switches (the assistant, and its suggestions once a day) and the years that have rules. Never behind the switch: it is how the person finds out.</summary>
 [Tool]
-public sealed class ReadTaxSettings(TaxStore store, TimeProvider time) : StoreRead<None, TaxSettingsView>
+public sealed class ReadTaxSettings(TaxStore store, PersonDay days) : StoreRead<None, TaxSettingsView>
 {
-    protected override async ValueTask<Result<TaxSettingsView>> Run(Call<None> c) => TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+    protected override async ValueTask<Result<TaxSettingsView>> Run(Call<None> c) => TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), days.Today);
 }
 
 /// <summary>Sets the assistant on or off and its daily suggestions on or off. One of the two at least has to be named.</summary>
 [Tool]
-public sealed class SetTaxSettings(TaxStore store, TimeProvider time) : Service<TaxSettingsChange, TaxSettingsView>
+public sealed class SetTaxSettings(TaxStore store, PersonDay days) : Service<TaxSettingsChange, TaxSettingsView>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
     protected override Error? Validate(TaxSettingsChange input) => input.Enabled is null && input.AutoSuggest is null ? TaxInput.Fields("enabled", Validator.Required) : null;
 
     protected override async ValueTask<Result<TaxSettingsView>> Run(Call<TaxSettingsChange> c) =>
-        TaxInput.Settings(await store.SetSettingsAsync(new TxDb(c.Tx), c.UserId, c.In.Enabled, c.In.AutoSuggest, c.Ct), DateOnly.FromDateTime(time.GetLocalNow().DateTime));
+        TaxInput.Settings(await store.SetSettingsAsync(new TxDb(c.Tx), c.UserId, c.In.Enabled, c.In.AutoSuggest, c.Ct), days.Today);
 }
 
 /// <summary>The catalogue of tax codes of a year (code, group, whether it usually needs a share) and the version of its rules.</summary>
@@ -155,13 +155,13 @@ public sealed class ReadTaxCandidate(TaxStore store, TaxService service) : Store
 /// <summary>Everything the page of a tax year shows in one call (decision 7): the switches and, while the assistant is on, the overview and the cases in groups.</summary>
 // stopgap (move to base 1.0): see the head of this file
 [NoTool("feeds the page; the tools read the overview and the cases one by one")]
-public sealed class ReadTaxView(TaxStore store, TaxService service, TimeProvider time) : StoreRead<TaxViewQuery, TaxView>
+public sealed class ReadTaxView(TaxStore store, TaxService service, PersonDay days) : StoreRead<TaxViewQuery, TaxView>
 {
     protected override Error? Validate(TaxViewQuery input) => input.Year is null ? null : TaxInput.Year(input.Year);
 
     protected override async ValueTask<Result<TaxView>> Run(Call<TaxViewQuery> c)
     {
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         var settings = TaxInput.Settings(await store.SettingsAsync(c.UserId, c.Ct), today);
         var year = c.In.Year ?? TaxInput.DefaultYear(today);
         if (!settings.Enabled) return new TaxView(settings, year, null, []);

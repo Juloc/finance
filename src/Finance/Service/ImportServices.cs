@@ -25,7 +25,7 @@ public sealed record ImportRowsQuery(Guid Upload, string? Show = null, string? C
 
 /// <summary>Starts the read of a file (an upload, or the column step answered): the job is the upload, its id is the upload's id. The page that follows shows its progress.</summary>
 [NoTool("import, export and restore are done on their own pages")]
-public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportUploadIn, Guid>
+public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, JobRegistry jobs, PersonDay days) : Service<ImportUploadIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write);
 
@@ -44,7 +44,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
     protected override ValueTask<Result<Guid>> Run(Call<ImportUploadIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
-        var today = PersonDay.Of(zones, time, c.Caller);
+        var today = days.TodayOf(c.Caller);
         var id = Ids.New();
         bool started;
         if (input.From is { } from)
@@ -75,7 +75,7 @@ public sealed class StartImportUpload(ImportFlow flow, ImportPending pending, Jo
 
 /// <summary>Another account for some of the file's accounts: every open run of the upload is planned again, as a job. Its id is the job's (the upload keeps its own).</summary>
 [Tool]
-public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportMapIn, Guid>
+public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, PersonDay days) : Service<ImportMapIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -90,7 +90,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zone
     protected override ValueTask<Result<Guid>> Run(Call<ImportMapIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
-        var today = PersonDay.Of(zones, time, c.Caller);
+        var today = days.TodayOf(c.Caller);
         var targets = input.Accounts!.ToDictionary(m => m.SourceKey!, m => m.Skip ? null : m.AccountId, StringComparer.Ordinal);
         var skips = input.Accounts!.Where(m => m.Skip).Select(m => m.SourceKey!).ToHashSet(StringComparer.Ordinal);
         var id = Ids.New();
@@ -100,7 +100,7 @@ public sealed class StartImportMap(ImportFlow flow, JobRegistry jobs, Zones zone
 
 /// <summary>Applies the runs of an upload, as a job: the digest of each is what the person saw, "keep" are the probably-same rows taken in anyway.</summary>
 [Tool]
-public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ImportApplyIn, Guid>
+public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, PersonDay days) : Service<ImportApplyIn, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -117,7 +117,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
     protected override ValueTask<Result<Guid>> Run(Call<ImportApplyIn> c)
     {
         var (userId, input) = (c.UserId, c.In);
-        var today = PersonDay.Of(zones, time, c.Caller);
+        var today = days.TodayOf(c.Caller);
         var id = Ids.New();
         return ValueTask.FromResult<Result<Guid>>(jobs.Start(userId, id, (job, ct) => flow.ApplyAsync(userId, input.Upload, input.Runs!, today, job, ct, input.KeepIban), input.Upload) ? id : StartImportUpload.JobBusy);
     }
@@ -125,7 +125,7 @@ public sealed class StartImportApply(ImportFlow flow, JobRegistry jobs, Zones zo
 
 /// <summary>"Neu einlesen": the kept original of an earlier upload is read again with today's reader and planned as a new dry run, exactly like an upload (the same job, the same pages), without the file being sent again. The id is the kept file's.</summary>
 [Tool]
-public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceStore kept, JobRegistry jobs, Zones zones, TimeProvider time) : Service<ById, Guid>
+public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceStore kept, JobRegistry jobs, PersonDay days) : Service<ById, Guid>
 {
     public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
 
@@ -136,7 +136,7 @@ public sealed class StartImportReplay(ImportFlow flow, Finance.Sources.SourceSto
         if (await kept.FileNameAsync(userId, sourceId, c.Ct) is null && await kept.SourceOfRunAsync(userId, c.In.Id, c.Ct) is { } ofRun) sourceId = ofRun;
         if (await kept.FileNameAsync(userId, sourceId, c.Ct) is not { } name) return Error.NotFound();
         if (await kept.OpenAsync(userId, sourceId, c.Ct) is not { } body) return Error.Conflict("import.kept_unreadable", "The kept file cannot be opened.");
-        var today = PersonDay.Of(zones, time, c.Caller);
+        var today = days.TodayOf(c.Caller);
         var id = Ids.New();
         var started = jobs.Start(userId, id, (job, ct) => flow.UploadAsync(userId, id, Convert.FromBase64String(body), name, null, null, today, job, ct, sourceId));
         return started ? id : StartImportUpload.JobBusy;

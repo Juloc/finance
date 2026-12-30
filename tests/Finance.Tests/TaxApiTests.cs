@@ -331,7 +331,7 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.False((await p.OkAsync(p.Get("/api/tax/settings"))).GetProperty("enabled").GetBoolean());
         await BookAsync(p, await p.AccountAsync("Zweit"), "2026-03-05", -60m, "Spende Neu");
         await BookAsync(other, otherAccount, "2026-03-06", -61m, "Spende Neu Zwei");
-        await new TaxService(app.Services.GetRequiredService<TaxStore>(), app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), new ManualTime(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero)), NullLogger<TaxService>.Instance).RunAsync(None);
+        await new TaxService(app.Services.GetRequiredService<TaxStore>(), app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), NullLogger<TaxService>.Instance, app.Days(new ManualTime(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero)))).RunAsync(None);
         Assert.Equal(rows, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1", None, p.Id));
         Assert.Equal(2, await app.Db.ScalarAsync<long>("select count(*) from tax_candidates where user_id = $1", None, other.Id));      // the job wrote the new case of the person who left it on
         Assert.Contains("tax.disabled", await app.Db.QueryAsync("select action from app_audit where user_id = $1", r => r.GetString(0), None, p.Id));
@@ -358,7 +358,7 @@ public class TaxApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await BookAsync(p, account, "2026-03-04", -50m, "Hilfswerk Eins");
         await BookAsync(p, account, "2025-03-04", -40m, "Hilfswerk Zwei");
         await BookAsync(p, account, "2024-03-04", -30m, "Hilfswerk Drei");
-        var service = new TaxService(app.Services.GetRequiredService<TaxStore>(), app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), new ManualTime(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero)), NullLogger<TaxService>.Instance);
+        var service = new TaxService(app.Services.GetRequiredService<TaxStore>(), app.Services.GetRequiredService<Finance.Rates.RateStore>(), new NoReceipts(), NullLogger<TaxService>.Instance, app.Days(new ManualTime(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero))));
 
         await service.RunAsync(None);
 

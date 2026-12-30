@@ -14,7 +14,7 @@ public sealed record FigureSettings(bool Split, LoanExample? Example);
 
 /// <summary>Einstellungen › Auswertung: the person's switch for loan payments (<see cref="LoanSettings"/>) with what it does to the payment of a loan of theirs, in one trip.</summary>
 [NoTool("a person's own setting is read on the settings page")]
-public sealed class ReadFigureSettings(SettingRules rules, TimeProvider time) : Service<None, FigureSettings>
+public sealed class ReadFigureSettings(SettingRules rules, PersonDay days) : Service<None, FigureSettings>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -25,7 +25,7 @@ public sealed class ReadFigureSettings(SettingRules rules, TimeProvider time) : 
         var (loans, figures) = LoanStore.Add(batch, c.UserId);
         await batch.RunAsync(c.Ct);
         var book = LoanStore.SplitBookOf(loans.Items, figures.Items);
-        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var today = days.Today;
         // the same split the analysis makes, of the plan's own payment; a loan that costs no interest shows nothing
         var example = loans.Items.Where(l => l.Fields is { IsActive: true, Payment: not null })
             .Select(l => book.Of(l.Fields.ContractId, today, l.Fields.Payment!.Value) is { Interest: > 0 } split ? new LoanExample(l.Fields.Name, l.Fields.Currency, l.Fields.Payment.Value, split) : null)
