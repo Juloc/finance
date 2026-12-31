@@ -361,10 +361,10 @@ public sealed class ImportStore(NpgsqlDataSource db, SecretBox box, AppAuditStor
                 if (pick.Alias && made.MerchantId is { } merchant && !made.OwnTransfer && !candidate.IsTransfer && made.BankText.Length > 0 && !Finance.Transfers.PaymentProviders.IsProviderText(made.BankText)) spellings.Add((merchant, made.BankText));
             }
             // a row that is the same as a stored booking whose shown name is only a code (or empty) while the file has a real name: the booking's merchant becomes the file's name; its bank text stays, a merchant the person set stays
-            foreach (var (target, row) in sameNamed)
+            var renamable = sameNamed.Select(s => (s.Id, Name: stored.Source.Candidates[s.Row].Counterparty?.Trim() ?? "")).Where(s => s.Name.Length > 0 && !CounterpartyName.IsCode(CounterpartyName.Display(s.Name))).ToList();
+            var codes = await merchants.ShowingCodeAsync(conn, tx, userId, [.. renamable.Select(s => s.Id)], ct);
+            foreach (var (target, name) in renamable.Where(s => codes.Contains(s.Id)))
             {
-                var name = stored.Source.Candidates[row].Counterparty?.Trim() ?? "";
-                if (name.Length == 0 || CounterpartyName.IsCode(CounterpartyName.Display(name)) || !await merchants.ShowsCodeAsync(conn, tx, userId, target, ct)) continue;
                 await conn.ExecAsync(tx,
                     """
                     insert into import_effects (run_id, user_id, booking_id, effect, before)

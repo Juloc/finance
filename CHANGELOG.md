@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Reading a large file again asks the database once for the names, not once per unchanged row, so the accounts are held much shorter
 - A contract in another currency than its budget is converted before it is taken off the budget's rest, so it no longer counts beside it
 - A guest of your account learns nothing of your tax cases when splitting, their bookings do not meet your planned payments, and their AI gets no names while yours is off
 - Aufräumen shows what is in the app twice: payments from a file and from the bank, per account, and two accounts that are one. You see the numbers first, one yes puts them together, and you can take it back for 30 days; Start says when there are clear doubles

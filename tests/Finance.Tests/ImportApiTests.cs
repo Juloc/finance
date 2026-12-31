@@ -43,6 +43,25 @@ public class ImportApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private static string[] Outcomes(PlannedRun run) => [.. run.Plan.Rows.Select(r => r.Outcome)];
 
+    [Fact]
+    public async Task Reading_500_unchanged_rows_again_asks_no_statement_per_row()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("i" + Guid.NewGuid().ToString("N")[..8]);
+        var account = await p.AccountAsync();
+        var rows = Enumerable.Range(0, 500).Select(i => Row(new DateOnly(2026, 1, 1).AddDays(i % 300).ToString("yyyy-MM-dd"), -1m - i)).ToArray();
+        await ApplyAsync(p, await PlanAsync(p, account, "csv", rows));
+        var again = await PlanAsync(p, account, "csv", rows);
+        Assert.All(Outcomes(again), o => Assert.Equal(Ingest.Same, o));
+
+        var counter = new DbCounter();
+        var before = RequestDb.Enter(counter);
+        try { Assert.True((await Imports.ApplyAsync(p.Id, again.Id, Convert.FromHexString(again.Digest), new HashSet<int>(), None)).Ok); }
+        finally { RequestDb.Enter(before); }
+
+        Assert.InRange(counter.Statements, 1, 100);
+    }
+
     [Theory]
     [InlineData("csv")]
     [InlineData(Ingest.Finanzguru)]
