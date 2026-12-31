@@ -38,7 +38,7 @@ public sealed class OrderCapsule(string current) : IComponent
 /// mean the same. The archived ones stand at the end, closed. The default set is made as the page first opens.
 /// </summary>
 // the categories (the tidy too), the month (the tree, the rates, the bookings without one) and the budgets; the first visit seeds and reads again
-[Budget(Calls = 6, Trips = 16)]
+[Budget(Kb = 280, Calls = 6, Trips = 16)]    // every category has its menu of seven keys, about 2.5 kB a category
 [Page("/categories", FinanzenHost.Perm.Read)]
 public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, UpdateCategory update, MoveCategory move, ReadCategoryTidy tidy, ReadCategoryMonth month, ReadBudgets budgets, KeepCategories keep, UndoHint unanswer) : Page
 {
@@ -74,20 +74,22 @@ public sealed class CategoriesPage(ReadCategories read, SeedCategories seed, Upd
             var back = await c.Run(unanswer, new HintDismiss(apart));
             return back.Ok ? PageResult.Redirect("/categories", "contracts.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect("/categories", "contracts.undone_gone") : PageResult.Fail(back.Error);
         }
-        if (!Guid.TryParse(form.Get("id"), out var id)) return PageResult.Redirect("/categories");
-        switch (form.Get("do"))
+        // a key of a row's menu says what and which in one value ("up:{id}"): the menus share one form
+        var (what, which) = form.Get("do").Split(':') is [var said, var of] ? (said, of) : (form.Get("do"), form.Get("id"));
+        if (!Guid.TryParse(which, out var id)) return PageResult.Redirect("/categories");
+        switch (what)
         {
-            case "move":
+            case "up" or "down":
             {
-                var done = await c.Run(move, new CategoryMove(id, form.Get("direction")));
+                var done = await c.Run(move, new CategoryMove(id, what));
                 return done.Ok ? PageResult.Redirect("/categories") : PageResult.Fail(done.Error!);
             }
-            case "archive":
+            case "archive" or "unarchive":
             {
                 var tree = await c.Run(read, default);
                 if (!tree.Ok) return PageResult.Fail(tree.Error!);
                 if (tree.Value.Items.FirstOrDefault(x => x.Id == id) is not { } one) return PageResult.Fail(Error.NotFound());
-                var archive = form.Get("archived") == "1";
+                var archive = what == "archive";
                 var done = await c.Run(update, new CategoryUpdate(id, new CategoryInput(one.Name, one.ParentId, one.Color, one.Icon, archive)));
                 return done.Ok ? PageResult.Redirect("/categories", archive ? "category.archived_done" : "category.unarchived") : PageResult.Fail(done.Error!);
             }
@@ -124,7 +126,14 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
         Archived(ref h);
         h.Close(Tag.Div);
         h.Close(Tag.Div);
+        if (!write) return;
+        // the one form of every row's keys (up, down, archive): a form per key and category would be most of the page
+        h.Open(Tag.Div); h.Flag(Attr.Hidden);
+        new Form("/categories") { Id = MoveForm, Layout = "" }.Write(ref h);
+        h.Close(Tag.Div);
     }
+
+    private const string MoveForm = "kg-keys";
 
     /// <summary>What is to be put in order, a row each that leads to where it is done: bookings without a category, and categories a file import made that the catalogue has already.</summary>
     private void Waiting(ref Html h)
@@ -273,9 +282,9 @@ internal sealed class CategoryBoard(IReadOnlyList<Category> all, IReadOnlyList<T
             MenuItem.Link("category.add_child", "/categories/new?parent=" + id, Ic.Plus),
             view,
             MenuItem.Link("category.merge", $"/categories/{id}/merge", Ic.List),
-            MenuItem.Post("category.up", "/categories", Sym.Up, false, ("do", "move"), ("id", id), ("direction", "up")),
-            MenuItem.Post("category.down", "/categories", Ic.Down, false, ("do", "move"), ("id", id), ("direction", "down")),
-            MenuItem.Post(archived ? "category.unarchive" : "category.archive", "/categories", Ic.Inbox, false, ("do", "archive"), ("id", id), ("archived", archived ? "0" : "1")),
+            MenuItem.Submit("category.up", "do", "up:" + id, Sym.Up, MoveForm),
+            MenuItem.Submit("category.down", "do", "down:" + id, Ic.Down, MoveForm),
+            MenuItem.Submit(archived ? "category.unarchive" : "category.archive", "do", (archived ? "unarchive:" : "archive:") + id, Ic.Inbox, MoveForm),
             MenuItem.Link("common.delete", $"/categories/{id}/delete", Ic.Trash, true)) { IconName = "more-vertical" };
     }
 
@@ -508,6 +517,7 @@ public sealed class CategoryEditPage(ReadCategories read, ReadBookingChoices cho
 
 /// <summary>"Alles aus „Kaffee“ nach …": the picker of the base chooses where everything goes; the first is deleted, or archived with the check box.</summary>
 [Page("/categories/{id:guid}/merge", FinanzenHost.Perm.Write)]
+[Budget(Kb = 125)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class CategoryMergePage(ReadCategories read, ReadBookingChoices choices, MergeCategory merge) : Page
 {
     private Category _category = null!;

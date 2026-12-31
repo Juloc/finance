@@ -111,6 +111,7 @@ internal static class ContractForm
 
 /// <summary>A contract by hand: the form as a dialog page (DIALOG-01).</summary>
 [Page("/contracts/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 180)]    // one category picker is about 96 kB (every category with its own keys, base PickList), and the accounts
 public sealed class ContractNewPage(ReadBookingChoices choices, ReadContracts contracts, CreateContract create, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
@@ -230,6 +231,7 @@ public sealed class ContractPage(ReadContract read, ReadBookingChoices choices, 
 
 /// <summary>The form of one contract as a dialog page (<c>/contracts/{id}/edit</c>); <c>/contracts/{id}</c> is what is read and "Bearbeiten" leads here.</summary>
 [Page("/contracts/{id:guid}/edit", FinanzenHost.Perm.Write)]
+[Budget(Kb = 180)]    // one category picker is about 96 kB (every category with its own keys, base PickList), and the accounts
 public sealed class ContractEditPage(ReadContract read, ReadBookingChoices choices, UpdateContract update, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private ContractRow _row = null!;

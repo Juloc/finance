@@ -14,6 +14,7 @@ namespace Finance.Pages;
 /// goes. A day ahead is offered as a planned payment.
 /// </summary>
 [Page("/bookings/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 160)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class BookingNewPage(ReadBookingChoices choices, CreateBooking create, CreateTransfer transfer, PlanPayment plan, Finance.Banks.BankPictures pictures, PersonDay days) : Page
 {
     private BookingChoices _choices = new([], [], [], []);

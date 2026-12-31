@@ -88,6 +88,7 @@ internal static class MerchantForm
 }
 
 [Page("/merchants/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 140)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class MerchantNewPage(ReadBookingChoices choices, CreateMerchant create) : Page
 {
     private BookingChoices _choices = new([], [], [], []);

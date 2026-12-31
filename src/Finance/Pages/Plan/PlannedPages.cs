@@ -207,6 +207,7 @@ public abstract class PlannedFormPage(ReadBookingChoices choices, Finance.Banks.
 
 /// <summary>A planned payment by hand; the address may name the contract it belongs to.</summary>
 [Page("/planned/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 190)]    // one category picker is about 96 kB (every category with its own keys, base PickList), and the accounts and contracts
 public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract contract, PlanPayment plan, PersonDay days, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, pictures, days)
 {
     private PlannedStart _start = new();
@@ -239,6 +240,7 @@ public sealed class PlannedNewPage(ReadBookingChoices choices, ReadContract cont
 
 /// <summary>The form of one planned payment that is still open.</summary>
 [Page("/planned/{id:guid}/edit", FinanzenHost.Perm.Write)]
+[Budget(Kb = 190)]    // one category picker is about 96 kB (every category with its own keys, base PickList), and the accounts and contracts
 public sealed class PlannedEditPage(ReadPlannedPayment read, ReadBookingChoices choices, UpdatePlannedPayment update, PersonDay days, Finance.Banks.BankPictures pictures) : PlannedFormPage(choices, pictures, days)
 {
     private PlannedView _payment = null!;

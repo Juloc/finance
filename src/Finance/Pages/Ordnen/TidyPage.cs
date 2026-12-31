@@ -15,6 +15,7 @@ namespace Finance.Pages;
 /// On a wide window the payees stand beside the open one; on a narrow one each is a tile with its two likely categories, and several can be ticked and get one category together.
 /// </summary>
 [Page("/tidy", FinanzenHost.Perm.Read, MaxBody = 128 * 1024, Window = PageWindow.Never)]
+[Budget(Kb = 170)]    // a page of 50 questions, each a card with its keys and forms (about 2.7 kB)
 public sealed class TidyPage(ReadTidyPage read, OrderPayee order, TakeTidyOffers take, UndoTidyStep undo, StartTidyAi ask, ReadJob readJob, Finance.Banks.BankPictures pictures) : Page
 {
     private TidyPageView _view = null!;

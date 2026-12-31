@@ -217,6 +217,7 @@ public abstract class BudgetFormPage(ReadBudgetForm offer, Finance.Banks.BankPic
 
 /// <summary>A budget by hand: what it is and the categories and accounts it counts; merchants and collections have pages of their own.</summary>
 [Page("/budgets/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 120)]    // every category and account to tick, in base CheckTree
 public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, PersonDay days, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, pictures, days)
 {
     public override ValueTask Load(PageContext c) => Begin(c);
@@ -237,7 +238,7 @@ public sealed class BudgetNewPage(CreateBudget create, ReadBudgetForm offer, Per
 /// <summary>The form of a budget as a dialog page (<c>/budgets/{id}/edit</c>).</summary>
 // the budget (2 trips) and what the form offers
 [Page("/budgets/{id:guid}/edit", FinanzenHost.Perm.Write)]
-[Budget(Calls = 3, Trips = 5)]
+[Budget(Kb = 120, Calls = 3, Trips = 5)]    // every category and account to tick, in base CheckTree
 public sealed class BudgetEditPage(ReadBudget read, UpdateBudget update, ReadBudgetForm offer, PersonDay days, Finance.Banks.BankPictures pictures) : BudgetFormPage(offer, pictures, days)
 {
     private BudgetRow _row = null!;

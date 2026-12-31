@@ -8,6 +8,7 @@ using Finance.Services;
 namespace Finance.Pages;
 /// <summary>The category of one booking: one press chooses, with "Immer so zuordnen" over the list (the rule that gives the same category to this merchant's other bookings) for the person's own bookings.</summary>
 [Page("/bookings/{id:guid}/category", FinanzenHost.Perm.Write)]
+[Budget(Kb = 130)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class BookingCategoryPage(ReadBooking read, ReadBookingChoices choices, SetBookingCategory set) : Page
 {
     private BookingView _view = null!;

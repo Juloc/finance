@@ -163,6 +163,7 @@ internal static class RuleForm
 }
 
 [Page("/rules/new", FinanzenHost.Perm.Write)]
+[Budget(Kb = 135)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class RuleNewPage(ReadBookingChoices choices, ReadRules read, CreateRule create) : Page
 {
     private BookingChoices _choices = new([], [], [], []);
@@ -187,6 +188,7 @@ public sealed class RuleNewPage(ReadBookingChoices choices, ReadRules read, Crea
 }
 
 [Page("/rules/{id:guid}", FinanzenHost.Perm.Write)]
+[Budget(Kb = 135)]    // one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class RuleEditPage(ReadRules read, ReadBookingChoices choices, UpdateRule update) : Page
 {
     private RulesRead _rules = null!;

@@ -403,6 +403,28 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
+    public async Task The_keys_of_a_categorys_menu_share_one_form_and_still_move_and_archive_it()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("m" + Guid.NewGuid().ToString("N")[..8]);
+        async Task<string> New(string name) => (await PostAsync(p, "/categories/new", ("name", name), ("parentId", ""))).Location!.Split("made=")[1].Split('&')[0];
+        var first = await New("Beispielteich");
+        var second = await New("Beispielhecke");
+        var html = (await GetAsync(p, "/categories")).Html;
+        Assert.Contains($"form=\"kg-keys\" name=\"do\" value=\"up:{second}\"", html);
+        Assert.Contains("id=\"kg-keys\"", html);
+        Task<int> Sort(string id) => app.Db.ScalarAsync<int>("select sort from categories where id = $1", None, Guid.Parse(id))!;
+        Assert.True(await Sort(first) < await Sort(second));
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/categories", ("do", "up:" + second))).Status);
+        Assert.True(await Sort(second) < await Sort(first));
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/categories", ("do", "archive:" + first))).Status);
+        Task<bool> Archived() => app.Db.ScalarAsync<bool>("select archived_at is not null from categories where id = $1", None, Guid.Parse(first))!;
+        Assert.True(await Archived());
+        Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(p, "/categories", ("do", "unarchive:" + first))).Status);
+        Assert.False(await Archived());
+    }
+
+    [Fact]
     public async Task A_category_is_changed_and_one_under_it_is_made_where_it_is_chosen()
     {
         FinanceApp.SkipIfMissing();

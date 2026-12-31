@@ -12,6 +12,7 @@ namespace Finance.Pages;
 /// The fields are named as the service names them (<c>lines.N.amount</c>), so a wrong one is shown at its own field. A person with a share chooses among the owner's categories and carries the version they saw.
 /// </summary>
 [Page("/bookings/{id:guid}/split", FinanzenHost.Perm.Write)]
+[Budget(Kb = 340)]    // a picker per line and one for the empty line: one category picker is about 96 kB (every category with its own keys, base PickList)
 public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choices, SetBookingLines set) : Page
 {
     private BookingView _view = null!;

@@ -13,7 +13,7 @@ namespace Finance.Pages;
 /// </summary>
 // the future above today holds what contracts and budgets expect: the counted rows of the budgets (60 000 of 100 000 bookings, from the first day a carry reaches) are read and judged in the same request, so the page declares 200 ms (measured: the list alone 55 ms)
 [Page("/bookings", FinanzenHost.Perm.Read)]
-[Budget(Ms = 200)]
+[Budget(Kb = 170, Ms = 200)]    // a row of the day list is about 1.3 kB (base DayList), and the list shows a full page of them
 public sealed class BookingsPage(ReadBookings read, ReadAccountReach reach, PersonDay days, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, pictures, days)
 {
     protected override Guid? Account(PageContext c) => null;
