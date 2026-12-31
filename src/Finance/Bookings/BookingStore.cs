@@ -171,13 +171,20 @@ public sealed class BookingStore(NpgsqlDataSource db, BookingWriter writer, Assi
     /// are the text. At most 3 000, newest first; what the depot has already made a trade of or dismissed is left out by the caller.
     /// </summary>
     public Task<List<(Guid Id, DateOnly Day, decimal Amount, string Currency, string Text)>> SecurityCandidatesAsync(Guid userId, CancellationToken ct = default) =>
-        db.QueryAsync(
-            """
-            select id, day, amount, currency, counterparty || ' ' || purpose from bookings
-            where user_id = $1 and status = 'booked' and amount < 0 and not is_ignored and not is_transfer and day is not null
-              and (purpose ~* '(wkn|[a-z]{2}[a-z0-9]{9}[0-9]|\?[0-9][0-9])' or counterparty ~* '[a-z]{2}[a-z0-9]{9}[0-9]')
-            order by day desc, id desc limit 3000
-            """, r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4)), ct, userId);
+        db.QueryAsync(SecurityCandidatesSql, ReadCandidate, ct, userId);
+
+    /// <summary><see cref="SecurityCandidatesAsync"/> as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<(Guid Id, DateOnly Day, decimal Amount, string Currency, string Text)> AddSecurityCandidates(SqlBatch batch, Guid userId) => batch.Add(SecurityCandidatesSql, ReadCandidate, userId);
+
+    private const string SecurityCandidatesSql =
+        """
+        select id, day, amount, currency, counterparty || ' ' || purpose from bookings
+        where user_id = $1 and status = 'booked' and amount < 0 and not is_ignored and not is_transfer and day is not null
+          and (purpose ~* '(wkn|[a-z]{2}[a-z0-9]{9}[0-9]|\?[0-9][0-9])' or counterparty ~* '[a-z]{2}[a-z0-9]{9}[0-9]')
+        order by day desc, id desc limit 3000
+        """;
+
+    private static (Guid Id, DateOnly Day, decimal Amount, string Currency, string Text) ReadCandidate(NpgsqlDataReader r) => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetString(3), r.GetString(4));
 
     /// <summary><see cref="DailySumsAllAsync"/> for every account of the person, as a statement of a batch of the caller's.</summary>
     public static SqlBatch.Rows<(Guid AccountId, string Currency, DateOnly Day, decimal Sum)> AddDailySums(SqlBatch batch, Guid userId) => batch.Add(

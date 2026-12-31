@@ -4,6 +4,7 @@ using Finance.Accounts;
 using Finance.Depot;
 using Finance.Jobs;
 using Finance.Logic;
+using Finance.Rates;
 using Finance.Wealth;
 using Npgsql;
 
@@ -312,7 +313,7 @@ public sealed record DepotCards(DateOnly Today, string Window, IReadOnlyList<Dep
 /// <summary>Everything the page of a depot shows, in one call (decision 7: a heavy page computes it for the request and shows it at once): each depot with its positions, proposals, the newest 50 trades and the performance over the window.</summary>
 // stopgap (move to base 1.0): see ReadDepots
 [NoTool("feeds the page; the tools read the depots, their trades, proposals and performance one by one")]
-public sealed class ReadDepotCards(DepotService depots, DepotStore store, SecurityStore securities, PersonDay days) : StoreRead<DepotCardsQuery, DepotCards>
+public sealed class ReadDepotCards(DepotService depots, DepotStore store, ReportCurrency report, PersonDay days) : StoreRead<DepotCardsQuery, DepotCards>
 {
     public static readonly string[] Windows = ["1m", "3m", "ytd", "1y", "all"];
     public const int Newest = 50;
@@ -330,19 +331,22 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
     {
         var window = c.In.Window is { } w && Windows.Contains(w) ? w : "ytd";
         var today = days.Today;
-        var names = (await securities.ListAsync(c.UserId, c.Ct)).ToDictionary(s => s.Id, s => s.Name);
+        // everything the figures of the cards are made of, in one trip; the currency is asked once
+        var read = await DepotService.ReadPageAsync(c.Sql, c.UserId, c.Ct);
+        var currency = await report.ResolveAsync(c.UserId, null, c.Ct);
+        var names = read.Securities.ToDictionary(s => s.Id, s => s.Name);
         var cards = new List<DepotCard>();
-        foreach (var summary in await depots.ListAsync(c.UserId, null, c.Ct))
+        foreach (var summary in await depots.ListAsync(c.UserId, currency, c.Ct, read))
         {
             if (c.In.Account is { } only && summary.AccountId != only) continue;
-            var view = await depots.GetAsync(c.UserId, summary.AccountId, null, null, c.Ct);
-            var proposals = await depots.ProposalsAsync(c.UserId, summary.AccountId, c.Ct);
+            var view = await depots.GetAsync(c.UserId, summary.AccountId, null, currency, c.Ct, read);
+            var proposals = await depots.ProposalsAsync(c.UserId, summary.AccountId, c.Ct, read);
             var trades = await store.ListAsync(c.UserId, summary.AccountId, new PageRequest(Newest, null), c.Ct);
             PerformanceDto? performance = null;
             var from = Start(window, today);
             if (from < today)
             {
-                var (result, start) = await depots.PerformanceAsync(c.UserId, summary.AccountId, null, from, today, c.Ct);
+                var (result, start) = await depots.PerformanceAsync(c.UserId, summary.AccountId, null, from, today, c.Ct, read);
                 string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
                 performance = new PerformanceDto(start, today, Fraction(result.Twr), Fraction(result.Mwr), result.Reason, result.Missing);
             }

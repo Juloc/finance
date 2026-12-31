@@ -25,6 +25,16 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
         await 
         sql.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
 
+    /// <summary><see cref="ListAsync(Guid, CancellationToken)"/> as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<Security> AddList(SqlBatch batch, Guid userId) => batch.Add($"select {Columns} from securities where user_id = $1 order by name, id", Read, userId);
+
+    /// <summary>The prices of <see cref="BookAsync"/> as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<PriceRow> AddPrices(SqlBatch batch, Guid userId) => batch.Add(PricesSql, ReadPrice, userId);
+
+    private const string PricesSql = "select security_id, day, source, price, currency from security_prices where user_id = $1";
+
+    private static PriceRow ReadPrice(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4));
+
     /// <summary>The person's securities inside the caller's transaction.</summary>
     public ValueTask<List<Security>> ListAsync(IWriteDb w, Guid userId, CancellationToken ct) =>
         w.QueryAsync($"select {Columns} from securities where user_id = $1 order by name, id", Read, ct, userId);
@@ -111,7 +121,7 @@ public sealed class SecurityStore(NpgsqlDataSource db, TimeProvider time, Person
         }, ct);
 
     public async Task<PriceBook> BookAsync(Guid userId, CancellationToken ct = default) =>
-        new(await db.QueryAsync("select security_id, day, source, price, currency from security_prices where user_id = $1", r => new PriceRow(r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetDecimal(3), r.GetString(4)), ct, userId));
+        new(await db.QueryAsync(PricesSql, ReadPrice, ct, userId));
 
     /// <summary>The newest stored market day of each security of the person that has one: the job fetches the stalest first, and a security with none is the stalest of all.</summary>
     public async Task<Dictionary<Guid, DateOnly>> NewestMarketDaysAsync(Guid userId, CancellationToken ct = default) =>

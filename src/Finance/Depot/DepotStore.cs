@@ -50,23 +50,49 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     /// <summary>The snapshots of one depot, or with no account of all of them (two trips either way).</summary>
     public async Task<List<Snapshot>> SnapshotsAsync(Guid userId, Guid? accountId, CancellationToken ct = default)
     {
-        // the positions and what could not be assigned in one trip: a row without a security is of the second kind, and only it has a name
-        var rows = await db.QueryAsync(
-            """
-            select p.snapshot_id, p.security_id, p.quantity, p.price, p.price_currency, p.price_day, p.market_value, p.value_currency, p.cost_price, p.cost_currency, null::text as name
-            from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
-            union all
-            select n.snapshot_id, null, n.quantity, null, null, null, n.market_value, n.value_currency, null, null, n.name
-            from depot_snapshot_unassigned n join depot_snapshots s on s.user_id = n.user_id and s.id = n.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
-            """, r => (Snapshot: r.GetGuid(0),
-                Position: r.IsDBNull(1) ? null : new SnapPosition(r.GetGuid(1), r.GetDecimal(2), r.IsDBNull(3) ? null : r.GetDecimal(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5),
-                    r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.TextOrNull(9)),
-                Apart: r.IsDBNull(1) ? new Unassigned(r.GetString(10), r.IsDBNull(2) ? null : r.GetDecimal(2), r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7)) : null), ct, userId, accountId);
-        var positions = rows.Where(r => r.Position is not null).ToLookup(r => r.Snapshot, r => r.Position!);
-        var unassigned = rows.Where(r => r.Apart is not null).OrderBy(r => r.Apart!.Name, StringComparer.Ordinal).ToLookup(r => r.Snapshot, r => r.Apart!);
-        return await db.QueryAsync("select id, account_id, as_of from depot_snapshots where user_id = $1 and ($2::uuid is null or account_id = $2) order by as_of",
-            r => new Snapshot(r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2), [.. positions[r.GetGuid(0)]]) { Unassigned = [.. unassigned[r.GetGuid(0)]] }, ct, userId, accountId);
+        var parts = await db.QueryAsync(PartsSql, ReadPart, ct, userId, accountId);
+        var heads = await db.QueryAsync(SnapshotsSql, ReadHead, ct, userId, accountId);
+        return Join(heads, parts);
     }
+
+    /// <summary>The snapshots of every depot of the person as two statements of a page's batch; call the answer after the batch ran.</summary>
+    public static Func<List<Snapshot>> AddSnapshots(SqlBatch batch, Guid userId)
+    {
+        var parts = batch.Add(PartsSql, ReadPart, userId, null);
+        var heads = batch.Add(SnapshotsSql, ReadHead, userId, null);
+        return () => Join(heads.Items, parts.Items);
+    }
+
+    // the positions and what could not be assigned in one statement: a row without a security is of the second kind, and only it has a name
+    private const string PartsSql =
+        """
+        select p.snapshot_id, p.security_id, p.quantity, p.price, p.price_currency, p.price_day, p.market_value, p.value_currency, p.cost_price, p.cost_currency, null::text as name
+        from depot_snapshot_positions p join depot_snapshots s on s.user_id = p.user_id and s.id = p.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
+        union all
+        select n.snapshot_id, null, n.quantity, null, null, null, n.market_value, n.value_currency, null, null, n.name
+        from depot_snapshot_unassigned n join depot_snapshots s on s.user_id = n.user_id and s.id = n.snapshot_id where s.user_id = $1 and ($2::uuid is null or s.account_id = $2)
+        """;
+
+    private const string SnapshotsSql = "select id, account_id, as_of from depot_snapshots where user_id = $1 and ($2::uuid is null or account_id = $2) order by as_of";
+
+    private static (Guid Snapshot, SnapPosition? Position, Unassigned? Apart) ReadPart(NpgsqlDataReader r) => (r.GetGuid(0),
+        r.IsDBNull(1) ? null : new SnapPosition(r.GetGuid(1), r.GetDecimal(2), r.IsDBNull(3) ? null : r.GetDecimal(3), r.TextOrNull(4), r.IsDBNull(5) ? null : r.GetFieldValue<DateOnly>(5),
+            r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7), r.IsDBNull(8) ? null : r.GetDecimal(8), r.TextOrNull(9)),
+        r.IsDBNull(1) ? new Unassigned(r.GetString(10), r.IsDBNull(2) ? null : r.GetDecimal(2), r.IsDBNull(6) ? null : r.GetDecimal(6), r.TextOrNull(7)) : null);
+
+    private static (Guid Id, Guid Account, DateOnly AsOf) ReadHead(NpgsqlDataReader r) => (r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateOnly>(2));
+
+    private static List<Snapshot> Join(List<(Guid Id, Guid Account, DateOnly AsOf)> heads, List<(Guid Snapshot, SnapPosition? Position, Unassigned? Apart)> parts)
+    {
+        var positions = parts.Where(r => r.Position is not null).ToLookup(r => r.Snapshot, r => r.Position!);
+        var unassigned = parts.Where(r => r.Apart is not null).OrderBy(r => r.Apart!.Name, StringComparer.Ordinal).ToLookup(r => r.Snapshot, r => r.Apart!);
+        return [.. heads.Select(h => new Snapshot(h.Id, h.Account, h.AsOf, [.. positions[h.Id]]) { Unassigned = [.. unassigned[h.Id]] })];
+    }
+
+    /// <summary>The bookings the person said are no purchase, as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<Guid> AddDismissed(SqlBatch batch, Guid userId) => batch.Add(DismissedSql, r => r.GetGuid(0), userId);
+
+    private const string DismissedSql = "select booking_id from depot_booking_dismissals where user_id = $1";
 
     /// <summary>The depot accounts of the person that have any trade or snapshot: the ones whose value comes from positions (an entered balance is only the fallback of a depot with none).</summary>
     public Task<List<Guid>> AccountsWithPositionsAsync(Guid userId, CancellationToken ct = default) =>
@@ -159,7 +185,7 @@ public sealed class DepotStore(NpgsqlDataSource db, AppAuditStore audit, TimePro
     // ---- dismissed proposals
 
     public async Task<HashSet<Guid>> DismissedAsync(Guid userId, CancellationToken ct = default) =>
-        [.. await db.QueryAsync("select booking_id from depot_booking_dismissals where user_id = $1", r => r.GetGuid(0), ct, userId)];
+        [.. await db.QueryAsync(DismissedSql, r => r.GetGuid(0), ct, userId)];
 
     /// <summary>"Kein Wertpapierkauf": the bookings of the person (never another's) are not proposed again, in the caller's transaction.</summary>
     public ValueTask<int> DismissAsync(IWriteDb w, Guid userId, IReadOnlyList<Guid> bookingIds, CancellationToken ct = default) =>

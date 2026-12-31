@@ -24,6 +24,10 @@ public sealed record DepotSummary(Guid AccountId, string Name, string Institutio
 public sealed record ProposalView(Guid BookingId, DateOnly Day, string Text, Guid SecurityId, string SecurityName, string Gross, string Currency, string? Quantity, bool Confident);
 
 /// <summary>Everything the positions of every depot of a person are made of, read once (the net worth and its history need the same): a fixed number of trips, whatever the number of depots.</summary>
+/// <summary>The rows of one person that the page of a depot computes from (<see cref="DepotService.ReadPageAsync"/>).</summary>
+public sealed record DepotRead(DepotHoldings Held, IReadOnlyList<Security> Securities, IReadOnlyList<Account> Accounts, HashSet<Guid> Dismissed,
+    List<(Guid Id, DateOnly Day, decimal Amount, string Currency, string Text)> Candidates);
+
 public sealed record DepotHoldings(IReadOnlyDictionary<Guid, Security> Known, PriceBook Book, ILookup<Guid, Trade> Trades, ILookup<Guid, Snapshot> Snapshots)
 {
     /// <summary>The depot has a trade or a snapshot: its value comes from its positions.</summary>
@@ -221,17 +225,41 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         return TotalDto.From(sum.Total());
     }
 
-    public async Task<List<DepotSummary>> ListAsync(Guid userId, string? requested, CancellationToken ct)
+    /// <summary>
+    /// What the page of a depot computes from, read once in one trip and handed to <see cref="ListAsync"/>, <see cref="GetAsync"/>, <see cref="ProposalsAsync"/> and <see cref="PerformanceAsync"/>, which else each read it
+    /// again. It lives for one call and holds one person's rows.
+    /// </summary>
+    public static async Task<DepotRead> ReadPageAsync(SqlScope sql, Guid userId, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var securities = SecurityStore.AddList(batch, userId);
+        var prices = SecurityStore.AddPrices(batch, userId);
+        var trades = DepotStore.AddAllOfPerson(batch, userId);
+        var snapshots = DepotStore.AddSnapshots(batch, userId);
+        var accounts = AccountStore.AddAll(batch, userId);
+        var dismissed = DepotStore.AddDismissed(batch, userId);
+        var candidates = BookingStore.AddSecurityCandidates(batch, userId);
+        await batch.RunAsync(ct);
+        var held = new DepotHoldings(securities.Items.ToDictionary(x => x.Id), new PriceBook(prices.Items), trades.Items.ToLookup(t => t.AccountId), snapshots().ToLookup(x => x.AccountId));
+        return new(held, securities.Items, accounts.Items, [.. dismissed.Items], candidates.Items);
+    }
+
+    private async Task<Ctx> CtxAsync(Guid userId, Guid accountId, DepotRead? read, CancellationToken ct) => read is null ? await LoadAsync(userId, accountId, ct) : Of(read.Held, accountId);
+    private async Task<Account?> AccountAsync(Guid userId, Guid accountId, DepotRead? read, CancellationToken ct) => read is null ? await accounts.FindAsync(userId, accountId, ct) : read.Accounts.FirstOrDefault(a => a.Id == accountId);
+    private async Task<IReadOnlyList<Security>> SecuritiesAsync(Guid userId, DepotRead? read, CancellationToken ct) => read is null ? await securities.ListAsync(userId, ct) : read.Securities;
+    private async Task<PriceBook> BookAsync(Guid userId, DepotRead? read, CancellationToken ct) => read is null ? await securities.BookAsync(userId, ct) : read.Held.Book;
+
+    public async Task<List<DepotSummary>> ListAsync(Guid userId, string? requested, CancellationToken ct, DepotRead? read = null)
     {
         var currency = await report.ResolveAsync(userId, requested, ct);
-        var (today, known) = (Today, (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
-        var book = await securities.BookAsync(userId, ct);
+        var (today, known) = (Today, (await SecuritiesAsync(userId, read, ct)).ToDictionary(s => s.Id));
+        var book = await BookAsync(userId, read, ct);
         var result = new List<DepotSummary>();
-        var all = (await accounts.AllAsync(userId, ct)).Where(a => a.Kind == "depot" && a.IsActive).ToList();
-        var withPositions = (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet();
+        var all = (read?.Accounts ?? await accounts.AllAsync(userId, ct)).Where(a => a.Kind == "depot" && a.IsActive).ToList();
+        var withPositions = read is null ? (await depot.AccountsWithPositionsAsync(userId, ct)).ToHashSet() : all.Where(a => read.Held.Has(a.Id)).Select(a => a.Id).ToHashSet();
         foreach (var a in all)
         {
-            var ctx = await LoadAsync(userId, a.Id, ct);
+            var ctx = await CtxAsync(userId, a.Id, read, ct);
             var (views, raw, unknown) = Build(ctx, today, known, book, null, a.Currency);
             var rateBook = await rates.LoadAsync(raw.Where(r => r.Price is not null).Select(r => r.Price!.Currency).Append(currency), today, today, ct);
             result.Add(new(a.Id, a.Name, a.Institution, a.Currency, ctx.Snapshots.MaxBy(s => s.AsOf)?.AsOf, views.Count, Total(raw, unknown, Unassigned.On(ctx.Snapshots, today), rateBook, currency, today), !withPositions.Contains(a.Id)) { PriceOf = OldestStale(raw.Select(r => r.Price)) });
@@ -239,13 +267,13 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
         return result;
     }
 
-    public async Task<DepotView?> GetAsync(Guid userId, Guid accountId, DateOnly? on, string? requested, CancellationToken ct)
+    public async Task<DepotView?> GetAsync(Guid userId, Guid accountId, DateOnly? on, string? requested, CancellationToken ct, DepotRead? read = null)
     {
-        if (await accounts.FindAsync(userId, accountId, ct) is not { Kind: "depot" } account) return null;
+        if (await AccountAsync(userId, accountId, read, ct) is not { Kind: "depot" } account) return null;
         var (day, currency) = (on ?? Today, await report.ResolveAsync(userId, requested, ct));
-        var known = (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id);
-        var ctx = await LoadAsync(userId, accountId, ct);
-        var book = await securities.BookAsync(userId, ct);
+        var known = (await SecuritiesAsync(userId, read, ct)).ToDictionary(s => s.Id);
+        var ctx = await CtxAsync(userId, accountId, read, ct);
+        var book = await BookAsync(userId, read, ct);
         var rateBook = await RatesForAsync(ctx, book, account.Currency, currency, day, ct);
         var (views, raw, unknown) = Build(ctx, day, known, book, rateBook, account.Currency);
         var apart = Unassigned.On(ctx.Snapshots, day);
@@ -313,18 +341,20 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
 
     // ---- proposals from the giro bookings
 
-    public async Task<List<ProposalView>> ProposalsAsync(Guid userId, Guid accountId, CancellationToken ct) =>
-        [.. (await MatchesAsync(userId, accountId, ct)).Select(x => new ProposalView(x.M.BookingId, x.M.Day, x.Text, x.M.SecurityId, x.Name, MoneyJson.Text(x.M.Gross), x.M.Currency, x.M.Quantity is { } q ? MoneyJson.Text(Math.Round(q, 8)) : null, x.M.Confident))];
+    public async Task<List<ProposalView>> ProposalsAsync(Guid userId, Guid accountId, CancellationToken ct, DepotRead? read = null) =>
+        [.. (await MatchesAsync(userId, accountId, ct, read)).Select(x => new ProposalView(x.M.BookingId, x.M.Day, x.Text, x.M.SecurityId, x.Name, MoneyJson.Text(x.M.Gross), x.M.Currency, x.M.Quantity is { } q ? MoneyJson.Text(Math.Round(q, 8)) : null, x.M.Confident))];
 
-    private async Task<List<(Proposal M, string Text, string Name)>> MatchesAsync(Guid userId, Guid accountId, CancellationToken ct)
+    private async Task<List<(Proposal M, string Text, string Name)>> MatchesAsync(Guid userId, Guid accountId, CancellationToken ct, DepotRead? read = null)
     {
-        if (await accounts.FindAsync(userId, accountId, ct) is not { Kind: "depot" }) return [];
-        var (candidates, all, book) = (await bookings.SecurityCandidatesAsync(userId, ct), await securities.ListAsync(userId, ct), await securities.BookAsync(userId, ct));
+        if (await AccountAsync(userId, accountId, read, ct) is not { Kind: "depot" }) return [];
+        var (candidates, all, book) = (read?.Candidates ?? await bookings.SecurityCandidatesAsync(userId, ct), await SecuritiesAsync(userId, read, ct), await BookAsync(userId, read, ct));
         // a fund that is there only to be compared with is nothing the person holds: no booking is read as its purchase
-        var used = DepotPositions.Securities(await depot.AllOfPersonAsync(userId, ct), await depot.SnapshotsAsync(userId, null, ct)).ToHashSet();
+        List<Trade> ledger = read is null ? await depot.AllOfPersonAsync(userId, ct) : [.. read.Held.Trades.SelectMany(g => g)];
+        var used = DepotPositions.Securities(ledger, read is null ? await depot.SnapshotsAsync(userId, null, ct) : [.. read.Held.Snapshots.SelectMany(g => g)]).ToHashSet();
         var known = all.Where(s => !IndexFunds.OnlyCompared(s, used)).ToList();
-        var (done, dismissed) = (await depot.BookedTradesAsync(userId, ct), await depot.DismissedAsync(userId, ct));
-        var ctx = await LoadAsync(userId, accountId, ct);
+        var done = read is null ? await depot.BookedTradesAsync(userId, ct) : ledger.Where(t => t.BookingId is not null).Select(t => t.BookingId!.Value).ToHashSet();
+        var dismissed = read?.Dismissed ?? await depot.DismissedAsync(userId, ct);
+        var ctx = await CtxAsync(userId, accountId, read, ct);
         var holdings = new Dictionary<Guid, (decimal, decimal?)>();
         foreach (var id in DepotPositions.Securities(ctx.Trades, ctx.Snapshots))
             if (DepotPositions.QuantityAt(id, Today, ctx.Trades, ctx.Snapshots) is { } q and > 0m)
@@ -413,10 +443,10 @@ public sealed class DepotService(NpgsqlDataSource db, DepotStore depot, Security
     private static List<MissingPieces> Named(List<(Guid Id, (decimal Pieces, bool Appeared) Gap)> gaps, IReadOnlyDictionary<Guid, Security> known) =>
         [.. gaps.Select(x => new MissingPieces(known.TryGetValue(x.Id, out var s) ? SecurityName.Readable(s.Name) : "?", x.Gap.Pieces)).OrderBy(x => x.Name, StringComparer.Ordinal)];
 
-    public async Task<(PerformanceResult Result, DateOnly From)> PerformanceAsync(Guid userId, Guid accountId, Guid? securityId, DateOnly from, DateOnly to, CancellationToken ct)
+    public async Task<(PerformanceResult Result, DateOnly From)> PerformanceAsync(Guid userId, Guid accountId, Guid? securityId, DateOnly from, DateOnly to, CancellationToken ct, DepotRead? read = null)
     {
-        var account = (await accounts.FindAsync(userId, accountId, ct))!;
-        var (ctx, book, known) = (await LoadAsync(userId, accountId, ct), await securities.BookAsync(userId, ct), (await securities.ListAsync(userId, ct)).ToDictionary(s => s.Id));
+        var account = (await AccountAsync(userId, accountId, read, ct))!;
+        var (ctx, book, known) = (await CtxAsync(userId, accountId, read, ct), await BookAsync(userId, read, ct), (await SecuritiesAsync(userId, read, ct)).ToDictionary(s => s.Id));
         var ids = IdsOf(ctx).Where(id => securityId is null || id == securityId).ToList();
         var currency = account.Currency;
         var rateBook = await rates.LoadAsync(book.Currencies(ids).Concat(ctx.Trades.Select(t => t.Currency)).Append(currency), from, to, ct);

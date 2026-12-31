@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Some pages ask the database far less and are faster, the depot above all
 - Reading a large file again asks the database once for the names, not once per unchanged row, so the accounts are held much shorter
 - A contract in another currency than its budget is converted before it is taken off the budget's rest, so it no longer counts beside it
 - A guest of your account learns nothing of your tax cases when splitting, their bookings do not meet your planned payments, and their AI gets no names while yours is off

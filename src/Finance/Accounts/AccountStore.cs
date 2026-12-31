@@ -57,6 +57,9 @@ public sealed class AccountStore(NpgsqlDataSource db, AppAuditStore audit, TimeP
         return Page<Account>.From(rows, page.Limit, a => Cursor.Encode(a.Id));
     }
 
+    /// <summary><see cref="AllAsync"/> as a statement of a page's batch: the same accounts in the same order.</summary>
+    public static SqlBatch.Rows<Account> AddAll(SqlBatch batch, Guid userId) => batch.Add($"select {Columns} from accounts where user_id = $1 order by id", Read, userId);
+
     /// <summary>Every account of the person, page after page (a person has a short list; used by what adds them up).</summary>
     public async Task<List<Account>> AllAsync(Guid userId, CancellationToken ct = default)
     {
