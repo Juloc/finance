@@ -39,6 +39,9 @@ public static class SamePaymentStore
 
     private static DateOnly Since(DateOnly today) => today.AddMonths(-SamePayment.MaxMonths);
 
+    /// <summary>The rows of any number of pairs as one statement of a batch; <see cref="Found"/> takes a pair out of them.</summary>
+    public static SqlBatch.Rows<PaymentRow> AddByIds(SqlBatch batch, Guid userId, Guid[] ids) => batch.Add(ByIdSql, Read, userId, ids);
+
     /// <summary>The rows as a statement of a batch of the caller's.</summary>
     public static SqlBatch.Rows<PaymentRow> Add(SqlBatch batch, Guid userId, DateOnly today) => batch.Add(Sql, Read, userId, Since(today));
 
@@ -54,6 +57,6 @@ public static class SamePaymentStore
     public static async Task<(PaymentRow Older, PaymentRow Younger)?> PairAsync(ISqlRead db, Guid userId, Guid older, Guid younger, CancellationToken ct) =>
         Found(await db.QueryAsync(ByIdSql, Read, ct, userId, new[] { older, younger }), older, younger);
 
-    private static (PaymentRow, PaymentRow)? Found(List<PaymentRow> rows, Guid older, Guid younger) =>
+    public static (PaymentRow Older, PaymentRow Younger)? Found(List<PaymentRow> rows, Guid older, Guid younger) =>
         rows.FirstOrDefault(r => r.Id == older) is { } a && rows.FirstOrDefault(r => r.Id == younger) is { } b ? (a, b) : null;
 }

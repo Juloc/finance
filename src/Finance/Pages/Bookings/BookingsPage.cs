@@ -22,7 +22,7 @@ public sealed class BookingsPage(ReadBookings read, ReadAccountReach reach, Pers
 
 /// <summary>The page of one account is Buchungen of that account (the owner's decision, PAGES.md): the same list with the account in the address and its name as the heading.</summary>
 [Page("/accounts/{id:guid}", FinanzenHost.Perm.Read)]
-[Budget(Kb = 110, Ms = 200)]
+[Budget(Trips = 5, Kb = 130, Ms = 200)]    // the list (two trips) and whether the account lasts until payday (the two of the forecast's plan); a row of the day list is about 1.3 kB
 public sealed class AccountBookingsPage(ReadBookings read, ReadAccountReach reach, PersonDay days, Finance.Banks.BankPictures pictures) : BookingsListPage(read, reach, pictures, days)
 {
     protected override Guid? Account(PageContext c) => c.RouteGuid("id");

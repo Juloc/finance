@@ -54,11 +54,11 @@ public sealed partial class AnalysisService(AnalysisStore store, CategoryStore c
         return (AnalysisExport.Csv(rows, all.ToDictionary(c => c.Id, c => c.Name), SavingsTree(all)), range, rows.Count);
     }
 
-    public async Task<AnalysisAnswer?> AnalyzeAsync(Guid userId, AnalysisQuery q, CancellationToken ct)
+    public async Task<AnalysisAnswer?> AnalyzeAsync(Guid userId, AnalysisQuery q, CancellationToken ct, IReadOnlyList<Category>? known = null)
     {
         if (await ResolveAsync(userId, q, ct) is not { } range) return null;
         var currency = await report.ResolveAsync(userId, q.Currency, ct);
-        var all = await categories.ListAsync(userId, ct);
+        var all = known ?? await categories.ListAsync(userId, ct);
         var savings = SavingsTree(all);
         var filter = new AnalysisFilter(q.Accounts, q.CollectionId);
         var unit = range.Days <= DayBucketsUpTo ? AnalysisStore.ByBucketDay : AnalysisStore.ByBucketMonth;

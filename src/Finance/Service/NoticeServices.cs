@@ -30,8 +30,9 @@ public sealed class ReadNoticeSettings : Service<None, NoticeSettings>
         var batch = c.Sql.Batch();
         var stored = batch.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), c.UserId, NoticeChoice.Key);
         var held = batch.Add("select currency from accounts where user_id = $1 and is_active group by currency order by count(*) desc, currency limit 8", r => r.GetString(0), c.UserId);
+        var reportIn = ForecastService.AddReportCurrency(batch, c.UserId);
         await batch.RunAsync(c.Ct);
-        var currency = await ForecastService.ReportCurrencyAsync(c.Sql, c.UserId, c.Ct);
+        var currency = reportIn();
         return new NoticeSettings(NoticeChoice.Read(stored.Items.FirstOrDefault()), currency, [.. held.Items.Where(x => x != currency)]);
     }
 }
@@ -48,9 +49,10 @@ public sealed class ReadNoticePlan(ForecastService forecast, ContractStore contr
         var batch = c.Sql.Batch();
         var cards = CardStore.AddOutlook(batch, c.UserId, today);
         var later = OpenPurchases.Add(batch, c.UserId, today);
+        var listed = contracts.AddList(batch, c.UserId, null);
         await batch.RunAsync(c.Ct);
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(HintRules.ForecastDays), null, null, null, "day", null), c.Ct);
         var owed = OwedMoney.Of(cards.Cards(), cards.Rows(today, plan.To), later.Items(today), [], plan.Book, plan.Currency, today);
-        return new NoticeOutlook(today, NoticePlan.Of(await contracts.ListAsync(c.Sql, c.UserId, null, c.Ct), plan.Moves, owed, FreeMoney.SalaryContract(plan), today, c.In, plan.Book, plan.Currency), plan.Book);
+        return new NoticeOutlook(today, NoticePlan.Of(listed(), plan.Moves, owed, FreeMoney.SalaryContract(plan), today, c.In, plan.Book, plan.Currency), plan.Book);
     }
 }

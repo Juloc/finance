@@ -15,6 +15,7 @@ namespace Finance.Pages;
 /// it is told; a change saves at once and the server writes both anew. The phone itself is switched on in the settings of the base, where the link leads.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read, MaxBody = 4096)]
+[Budget(Trips = 5)]    // the choice in one, the cards with the contracts in one, then the two trips of the forecast's plan
 public sealed class NoticeSettingsPage(ReadNoticeSettings read, ReadNoticePlan plan, SaveSettings save, Base.Accounts.PasskeySite site, Base.Web.BaseAppOptions options, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env) : Page
 {
     public const string Address = "/settings/notices";

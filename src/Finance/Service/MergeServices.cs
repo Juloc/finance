@@ -140,15 +140,22 @@ internal static class MergeReads
     public static async Task<DoublePair?> SingleAsync(ISqlRead db, Guid userId, Guid older, Guid younger, DateOnly today, CancellationToken ct)
     {
         if (await SamePaymentStore.PairAsync(db, userId, older, younger, ct) is not { } rows || SamePayment.Asked(rows.Older, rows.Younger, today) is null) return null;
-        var both = await db.QueryAsync(DoubleStore.ByIdSql, DoubleStore.ReadRow, ct, userId, new[] { older, younger });
+        return Single(rows, await db.QueryAsync(DoubleStore.ByIdSql, DoubleStore.ReadRow, ct, userId, new[] { older, younger }), today);
+    }
+
+    /// <summary><see cref="SingleAsync"/> on rows that are read: <paramref name="both"/> holds the two bookings of <paramref name="rows"/> (and may hold others).</summary>
+    public static DoublePair? Single((PaymentRow Older, PaymentRow Younger) rows, IReadOnlyList<DoubleRow> all, DateOnly today)
+    {
+        if (SamePayment.Asked(rows.Older, rows.Younger, today) is null) return null;
+        var both = all.Where(r => r.Id == rows.Older.Id || r.Id == rows.Younger.Id).ToList();
         var file = both.FirstOrDefault(r => r.Origin == PaymentOrigin.File);
         var bank = both.FirstOrDefault(r => r.Origin == PaymentOrigin.Bank);
         return file is not null && bank is not null && !Doubles.Contradicts(file, bank) ? new(file, bank) : null;
     }
 
-    public static async Task<(DoubleAccountsView View, DoubleAccounts Two)?> AccountsAsync(ISqlRead db, Guid userId, AccountsAsk ask, CancellationToken ct)
+    public static async Task<(DoubleAccountsView View, DoubleAccounts Two)?> AccountsAsync(ISqlRead db, Guid userId, AccountsAsk ask, CancellationToken ct, DoubleStore.State? read = null)
     {
-        var state = await DoubleStore.ReadAsync(db, userId, ct);
+        var state = read ?? await DoubleStore.ReadAsync(db, userId, ct);
         if (state.Accounts.FirstOrDefault(a => a.File.Id == ask.File && a.Bank.Id == ask.Bank) is not { } two) return null;
         Guid[] ids = [ask.File, ask.Bank];
         var accounts = (await db.QueryAsync("select id, in_net_worth, in_spending, kind from accounts where user_id = $1 and id = any($2)", r => (Id: r.GetGuid(0), Worth: r.GetBoolean(1), Spending: r.GetBoolean(2), Kind: r.GetString(3)), ct, userId, ids)).ToDictionary(a => a.Id);

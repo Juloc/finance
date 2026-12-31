@@ -12,6 +12,7 @@ namespace Finance.Pages;
 /// "Frei bis zum Gehalt" (PAGES.md): the figure, the bar with its parts and the kinds as cards. Every line is the link to its own page. "Anpassen" opens <see cref="FreeEditPage"/>.
 /// </summary>
 [Page(FreeWords.Href, FinanzenHost.Perm.Read)]
+[Budget(Trips = 4)]    // the choice and the goals in one, then the two trips of the forecast's plan
 public sealed class FreePage(ReadFree read, Finance.Banks.BankPictures pictures) : Page
 {
     private FreeMoney? _free;

@@ -321,11 +321,18 @@ public sealed class ForecastService(ExpectedStore expected, DataSources sources,
     internal static async Task<string> ReportCurrencyAsync(SqlScope sql, Guid userId, CancellationToken ct)
     {
         var batch = sql.Batch();
+        var currency = AddReportCurrency(batch, userId);
+        await batch.RunAsync(ct);
+        return currency();
+    }
+
+    /// <summary><see cref="ReportCurrencyAsync"/> as statements of the caller's batch; call the answer after it ran.</summary>
+    internal static Func<string> AddReportCurrency(SqlBatch batch, Guid userId)
+    {
         var accounts = batch.Add($"select {AccountStore.Columns} from accounts where user_id = $1 order by id", AccountStore.Read, userId);
         var latest = batch.Add($"select {BalanceStore.Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)", BalanceStore.Read, userId);
         var setting = batch.Add("select value::text from user_settings where user_id = $1 and key = $2", r => r.GetString(0), userId, RateSettings.ReportCurrency);
-        await batch.RunAsync(ct);
-        return ReportOf(setting.Items, accounts.Items, latest.Items);
+        return () => ReportOf(setting.Items, accounts.Items, latest.Items);
     }
 
     /// <summary>The currency the person's figures are reported in: the one they chose, else the one most of their accounts are in (ties by what they hold there), else EUR.</summary>

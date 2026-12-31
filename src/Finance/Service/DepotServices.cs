@@ -313,7 +313,7 @@ public sealed record DepotCards(DateOnly Today, string Window, IReadOnlyList<Dep
 /// <summary>Everything the page of a depot shows, in one call (decision 7: a heavy page computes it for the request and shows it at once): each depot with its positions, proposals, the newest 50 trades and the performance over the window.</summary>
 // stopgap (move to base 1.0): see ReadDepots
 [NoTool("feeds the page; the tools read the depots, their trades, proposals and performance one by one")]
-public sealed class ReadDepotCards(DepotService depots, DepotStore store, ReportCurrency report, PersonDay days) : StoreRead<DepotCardsQuery, DepotCards>
+public sealed class ReadDepotCards(DepotService depots, DepotStore store, PersonDay days) : StoreRead<DepotCardsQuery, DepotCards>
 {
     public static readonly string[] Windows = ["1m", "3m", "ytd", "1y", "all"];
     public const int Newest = 50;
@@ -333,7 +333,7 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Report
         var today = days.Today;
         // everything the figures of the cards are made of, in one trip; the currency is asked once
         var read = await DepotService.ReadPageAsync(c.Sql, c.UserId, c.Ct);
-        var currency = await report.ResolveAsync(c.UserId, null, c.Ct);
+        var currency = await ReportCurrency.ReadAsync(c.Sql, c.UserId, c.Ct);
         var names = read.Securities.ToDictionary(s => s.Id, s => s.Name);
         var cards = new List<DepotCard>();
         foreach (var summary in await depots.ListAsync(c.UserId, currency, c.Ct, read))

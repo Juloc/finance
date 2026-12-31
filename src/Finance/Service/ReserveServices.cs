@@ -21,7 +21,7 @@ public sealed record ReserveCategory(string Name, string? Icon, int Colour);
 
 /// <summary>How long the savings would last: the savings accounts less what the goals hold, over what a month costs. Own rows only (DATA-03).</summary>
 [NoTool("the calculation as a page draws it; the tools read the accounts, the goals, the analysis and the contracts it is made of")]
-public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings, ContractStore contracts, CategoryStore categories, RateStore rates, ReportCurrency report, SettingRules rules, PersonDay days) : Service<None, ReserveView>
+public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings, ContractStore contracts, CategoryStore categories, RateStore rates, SettingRules rules, PersonDay days) : Service<None, ReserveView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -38,16 +38,19 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
         var accounts = batch.Add(
             "select id, name || case when iban_last4 is not null and count(*) over (partition by lower(name)) > 1 then ' …' || iban_last4 else '' end, currency, institution from accounts where user_id = $1 and kind = 'savings' and is_active order by lower(name), id",
             r => (Id: r.GetGuid(0), Name: r.GetString(1), Currency: r.GetString(2).Trim(), Bank: r.IsDBNull(3) ? "" : r.GetString(3).Trim()), c.UserId);
+        var person = batch.AddPerson(c.UserId);
+        var reportIn = ReportCurrency.Add(batch, c.UserId, person);
         await batch.RunAsync(c.Ct);
 
-        var choice = ReserveChoice.Read((await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(ReserveChoice.Key));
-        var currency = await report.ResolveAsync(c.UserId, null, c.Ct);
+        var choice = ReserveChoice.Read(SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(ReserveChoice.Key));
+        var currency = reportIn();
         List<ReserveAccount> own = [.. accounts.Items.Select(a => new ReserveAccount(a.Id, a.Name,
             [.. Standing.Of(balances.Items.Where(b => b.AccountId == a.Id), a.Currency, noted.Items.Where(n => n.AccountId == a.Id)).Select(s => (s.Currency, s.Free))]) { Bank = a.Bank })];
         List<ReserveGoal> held = [.. goals.Items.Select(g => new ReserveGoal(g.Id, g.Name, g.Target, g.Saved, g.Currency))];
         var put = SavingsAccounts.Of(saved.Items, today);
 
-        var names = (await categories.ListAsync(c.UserId, c.Ct)).ToDictionary(x => x.Id);
+        var listed = await categories.ListAsync(c.UserId, c.Ct);
+        var names = listed.ToDictionary(x => x.Id);
         ReserveCategory Look(Category x)
         {
             var parent = x.ParentId is { } p ? names.GetValueOrDefault(p) : null;
@@ -60,15 +63,15 @@ public sealed class ReadReserve(AnalysisService analysis, AnalysisStore bookings
             shares = ContractFigures.Shares(rows, names.Values.ToDictionary(x => x.Id, x => new ContractCategory(x.Name, x.ParentId, x.Color, x.Icon)));
         }
         var book = await rates.LoadAsync(own.SelectMany(a => a.Balances.Select(b => b.Currency)).Concat(held.Select(g => g.Currency)).Concat(put.Select(s => s.Currency)).Concat(shares.Select(s => s.Currency)).Append(currency), today, today, c.Ct);
-        var need = choice.Basis == ReserveChoice.Fixed ? Reserve.Contracts(currency, shares, book, today) : await SpendingAsync(c.UserId, currency, today, c.Ct);
+        var need = choice.Basis == ReserveChoice.Fixed ? Reserve.Contracts(currency, shares, book, today) : await SpendingAsync(c.UserId, currency, today, listed, c.Ct);
         return new ReserveView(Reserve.Of(choice, currency, own, held, need, put, book, today), names.ToDictionary(x => x.Key, x => Look(x.Value)));
     }
 
     /// <summary>The spending of the closed months, asked of the one place that says what spending is (Auswertung).</summary>
-    private async Task<ReserveNeed> SpendingAsync(Guid userId, string currency, DateOnly today, CancellationToken ct)
+    private async Task<ReserveNeed> SpendingAsync(Guid userId, string currency, DateOnly today, IReadOnlyList<Category> known, CancellationToken ct)
     {
         if (Reserve.Window(today, await bookings.FirstDayAsync(userId, ct)) is not { } window) return ReserveNeed.NoMonth;
-        var answer = await analysis.AnalyzeAsync(userId, new AnalysisQuery("custom", null, window.From, window.To, null, null, false, currency), ct);
+        var answer = await analysis.AnalyzeAsync(userId, new AnalysisQuery("custom", null, window.From, window.To, null, null, false, currency), ct, known);
         if (answer is null) return ReserveNeed.NoMonth;
         static decimal Read(string amount) => ImportNumber.Parse(amount, ImportNumber.ThreeDigitTail.Decimal);
         return Reserve.Spending(currency, window.Months, Read(answer.Figures.Spending.Amount),

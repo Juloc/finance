@@ -477,6 +477,7 @@ public sealed class TransferPlanNewPage(ReadTransferForm read, PreviewTransferPl
 }
 
 [Page("/transfers/{id:guid}/edit", FinanzenHost.Perm.Write)]
+[Budget(Calls = 3, Trips = 5)]    // the form, the plans with the draft, and the two trips of the forecast's plan for the preview
 public sealed class TransferPlanEditPage(ReadTransferForm read, PreviewTransferPlan preview, SaveTransferPlan save, BankPictures pictures, PersonDay days) : TransferPlanFormPage(read, preview, save, pictures, days)
 {
     private Guid _id;

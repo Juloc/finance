@@ -17,12 +17,12 @@ public sealed record TipsView(IReadOnlyList<Tip> Tips, IReadOnlyList<Tip> Hidden
 
 /// <summary>Where the person's own bookings show money going out needlessly, worked out when asked from what is stored (<see cref="TipRules"/>): no advice, no comparison with anything outside.</summary>
 [NoTool("the figures of a page")]
-public sealed class ReadTips(ReportCurrency currencies, PersonDay days) : StoreRead<TipsAsk, TipsView>
+public sealed class ReadTips(PersonDay days) : StoreRead<TipsAsk, TipsView>
 {
     protected override async ValueTask<Result<TipsView>> Run(Call<TipsAsk> c)
     {
         var today = days.Today;
-        var currency = await currencies.ResolveAsync(c.UserId, null, c.Ct);
+        var currency = await ReportCurrency.ReadAsync(c.Sql, c.UserId, c.Ct);
         var data = await TipReads.LoadAsync(c.Sql, c.UserId, today, days.Zone, c.In.Contract is null, c.Ct);
         var tips = TipRules.Dearer(data.Contracts, data.Payments, currency, today);
         tips.AddRange(TipRules.Similar(data.Contracts, data.Categories, currency));

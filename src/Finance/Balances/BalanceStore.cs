@@ -24,6 +24,11 @@ public sealed class BalanceStore(NpgsqlDataSource db)
                and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 and account_id = any($2) group by account_id, currency)
              """, Read, ct, userId, accountIds);
 
+    /// <summary><see cref="LatestDayAsync"/> for every account of the person, as a statement of a page's batch.</summary>
+    public static SqlBatch.Rows<Balance> AddLatest(SqlBatch batch, Guid userId) => batch.Add(
+        $"select {Columns} from balances b where b.user_id = $1 and (b.account_id, b.currency, b.as_of) in (select account_id, currency, max(as_of) from balances where user_id = $1 group by account_id, currency)",
+        Read, userId);
+
     /// <summary>The figures of the booked family (<c>CLBD</c>, <c>ITBD</c>, <c>OPBD</c>, <c>PRCD</c>, entered) of the accounts, one per account, currency and day (the one <see cref="CurrentBalance.Choose"/> would pick among them): what a net-worth history anchors on. Never <c>ITAV</c>, <c>CLAV</c> or <c>XPCD</c>: pending money would shift every past day by the pending amount.</summary>
     public static readonly string[] BookedTypes = ["CLBD", "ITBD", "OPBD", "PRCD", CurrentBalance.Entered];
 

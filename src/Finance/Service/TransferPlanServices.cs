@@ -47,7 +47,7 @@ public sealed record TransferFormQuery(Guid? Id = null);
 public sealed record TransferFormView(IReadOnlyList<ChoiceName> Accounts, IReadOnlyList<ChoiceName> Incomes, TransferPlan? Stored, IReadOnlyDictionary<Guid, TransferAccount> Named);
 
 [NoTool("only feeds the form of a page")]
-public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, PersonDay days) : Service<TransferFormQuery, TransferFormView>
+public sealed class ReadTransferForm(ExpectedStore expected, PersonDay days) : Service<TransferFormQuery, TransferFormView>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read);
 
@@ -59,6 +59,7 @@ public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, P
             r => new ChoiceName(r.GetGuid(0), r.GetString(1), (r.GetBoolean(2) ? "" : ":hidden"), r.GetString(3)) { Bank = r.IsDBNull(4) ? null : r.GetString(4), Kind = r.GetString(5) }, c.UserId);
         var incomes = batch.Add("select id, name from contracts where user_id = $1 and direction = 'income' and is_active order by lower(name), id limit 300", r => new ChoiceName(r.GetGuid(0), r.GetString(1)), c.UserId);
         var plans = c.In.Id is null ? null : expected.AddTransfers(batch, c.UserId, days.Today);
+        var named = AccountStore.AddAll(batch, c.UserId);
         await batch.RunAsync(c.Ct);
         TransferPlan? stored = null;
         if (c.In.Id is { } id)
@@ -66,7 +67,7 @@ public sealed class ReadTransferForm(ExpectedStore expected, AccountStore all, P
             stored = plans!().Plans.FirstOrDefault(p => p.Id == id);
             if (stored is null) return Error.NotFound();
         }
-        return new TransferFormView(accounts.Items, incomes.Items, stored, TransferAccount.Of(await all.AllAsync(c.UserId, c.Ct)));
+        return new TransferFormView(accounts.Items, incomes.Items, stored, TransferAccount.Of(named.Items));
     }
 }
 

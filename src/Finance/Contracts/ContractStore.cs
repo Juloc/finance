@@ -355,6 +355,13 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         return Filtered(standing.Rows(), state);
     }
 
+    /// <summary><see cref="ListAsync(SqlScope, Guid, string?, CancellationToken)"/> as statements of the caller's batch; call the answer after it ran.</summary>
+    public Func<List<ContractRow>> AddList(SqlBatch batch, Guid userId, string? state)
+    {
+        var standing = AddStanding(batch, userId, Today, days.Zone);
+        return () => Filtered(standing.Rows(), state);
+    }
+
     /// <summary><see cref="ListAsync(SqlScope, Guid, string?, CancellationToken)"/> for a part that has not moved yet (the start page, the hints): on a scope of its own.</summary>
     public async Task<List<ContractRow>> ListAsync(Guid userId, string? state, CancellationToken ct = default)
     {

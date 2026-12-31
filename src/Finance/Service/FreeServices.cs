@@ -11,7 +11,7 @@ namespace Finance.Services;
 /// <summary>"Frei" with its calculation, and the choice it was worked out with; <see cref="Money"/> null: no account that counts has a balance.</summary>
 public sealed record FreeView(FreeMoney? Money, FreeChoice Choice);
 
-/// <summary>"Frei bis zum Gehalt" with everything that is taken off. Three trips: the choice with the goals and the transfers for saving, then the plan of the forecast.</summary>
+/// <summary>"Frei bis zum Gehalt" with everything that is taken off. Three trips: the choice with the goals and the transfers for saving, then the two of the plan of the forecast.</summary>
 [NoTool("the calculation as a page draws it; the tools read the accounts, the contracts, the budgets and the forecast it is made of")]
 public sealed class ReadFree(ForecastService forecast, SettingRules rules, PersonDay days) : Service<None, FreeView>
 {
@@ -22,8 +22,9 @@ public sealed class ReadFree(ForecastService forecast, SettingRules rules, Perso
         var today = days.Today;
         var batch = c.Sql.Batch();
         var goals = FreeGoals.Add(batch, c.UserId, today, days.Zone);
+        var person = batch.AddPerson(c.UserId);
         await batch.RunAsync(c.Ct);
-        var choice = FreeChoice.Read((await c.Sql.PersonAsync(rules, c.UserId, c.Ct)).GetValueOrDefault(FreeChoice.Key));
+        var choice = FreeChoice.Read(SettingsRead.Declared(person, rules, SettingScope.Person).GetValueOrDefault(FreeChoice.Key));
         var plan = await forecast.PlanAsync(c.Sql, c.UserId, new(today.AddDays(FreeMoney.SalaryDays), null, null, null, "day", null, AllLiquid: true), c.Ct);
         return new FreeView(FreeMoney.Of(plan, goals.Items(today), goals.Transfers(today), choice), choice);
     }

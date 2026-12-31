@@ -71,12 +71,14 @@ public static class DoubleStore
         public int Count => Pairs.Count + Accounts.Sum(a => a.Pairs.Count(p => p.Clear));
     }
 
-    public static async Task<State> ReadAsync(ISqlRead db, Guid userId, CancellationToken ct)
+    /// <param name="with">Reads of the caller that travel in the same trip.</param>
+    public static async Task<State> ReadAsync(ISqlRead db, Guid userId, CancellationToken ct, Action<SqlBatch>? with = null)
     {
         var batch = db.Batch();
         var rows = batch.Add(RowsSql, ReadRow, userId);
         var accounts = batch.Add(AccountsSql, ReadAccount, userId);
         var answered = batch.Add(AnsweredSql, r => r.GetString(0), userId);
+        with?.Invoke(batch);
         await batch.RunAsync(ct);
         return await FindAsync(rows.Items, accounts.Items, answered.Items.ToHashSet(StringComparer.Ordinal), async (file, bank, from, to) => (await db.QueryAsync(SpanSql, ReadSpan, ct, userId, file, bank, from, to))[0]);
     }

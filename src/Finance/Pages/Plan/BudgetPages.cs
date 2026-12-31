@@ -183,6 +183,7 @@ public sealed class BudgetScopePage(ReadBudgetScope read, ReadBudget budget, Rea
 
 /// <summary>"Konten für mehrere Budgets": the active budgets to tick (none at first), each with the accounts it has now, and one choice of accounts for all the ticked ones; the message takes it back.</summary>
 [Page(Address, FinanzenHost.Perm.Write)]
+[Budget(Trips = 4)]    // the budgets (their counted rows need the budgets read first) and the choices of the form
 public sealed class BudgetAccountsPage(ReadBudgets read, ReadBudgetForm offer, SetBudgetAccounts set, UndoBudgetAccounts undo, Finance.Banks.BankPictures pictures) : Page
 {
     public const string Address = "/budgets/accounts";
