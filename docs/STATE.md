@@ -1,37 +1,48 @@
-# State
+# State and handover
 
-As of 30 Dec 2026.
+As of 31 Dec 2026. This is the only handover: whoever goes on starts here and keeps this page true and one page long.
 
 ## What runs
 
-- v1.0.5-dev.81 is live since 30 December 2026. Last release: 1.0.4.
-- Banks and file import, credit card statements with instalment purchases, bookings, categories and rules with one place to tidy up, contracts, planned payments and transfers, budgets, free until payday, what is still owed, warnings, money flow, a start page the person arranges, forecast, wealth with depot and loans, tax, sharing, AI tools (off until the person turns them on).
+- **The real app: v1.0.5-dev.81**, since 30 December 2026, from `dev` at `5b806440`. Last release: 1.0.4.
+- **On `dev`, not in the real app:** base 2.0.1-dev.190, a person whose access ends loses everything at once, putting doubles together (`/tidy/double`), smaller fixes for shared accounts, budgets in another currency and importing again, a nightly run, short docs. Migrations 086 and 087.
+- **The test server** follows the branch `claude/nice-franklin-mvvbau` and shows `feat/looks`: `dev` as of 30 December plus the page `/looks`.
 
-## On `dev`, not yet live
+## Go on here, in this order
 
-- Base 2.0.1-dev.190, access ending (AUTH-14), putting doubles together, the nightly run.
+1. **`perf/pages`** (pushed, unfinished, no pull request). The nightly's walk is red only because about 30 pages load more or ask the database more often than declared. Three commits: the depot page, goals, reserve, free, doubles, tips, notices, transfer form, categories. Not reviewed, the full suite has not run on it. Left: bookings, one booking with split and category, contracts, budgets, long forms. Compare every page before and after: no figure may change. Raise a `[Budget]` only with a reason.
+2. **Accounts hidden from the AI** hold only for the sorting. The read tools see all accounts. It needs a hook in base (a setting per call on the database connection); the text in the settings is honest until then.
+3. **Large files to split:** `Contracts/ContractStore.cs`, `Start/StartService.cs` (`AnswerAsync`), `Imports/ImportStore.cs` (`ApplyAsync`).
+4. **Trays, rows and folds in the form of base** instead of the app's own: about 390 declarations of CSS could go, with small visible changes, so the owner sees it first. Moving the start board into base (about 280) only when a second app wants one.
+5. Later: receipts at bookings, search and widgets in the hub, a page that checks every account against the bank, a household view with shared costs, valuables with a market price, savings goals reworked, two pay-later cases (below).
 
-## Open
+## Waits for the owner
 
-- Questions in words (`feat/ask`): to be finished as a chat with the part base has since 2.0.1-dev.184; waits for the owner's word on its look.
-- Valuables with a market price; how savings goals are used (three looks): wait for the owner.
-- Receipts at bookings.
-- The app's own CSS only shrinks (`scripts/own-css.txt`); trays drawn by the app's own style sheets can move to the base's `ListVariant.Tray`.
-- Stopgaps that wait for base parts ([BASE-SWITCH.md](BASE-SWITCH.md)); no release while one is left.
-- Commit author and bank names in this public repository: the owner decides.
-- Earlier choices made without the owner stand; he changes them when he sees them.
-- Large files to split (contracts store, start service, import apply).
+- His own "Ja, aufspielen" for everything that goes to the real app, each time anew. Putting doubles together is ready; he wants to see on the test server first whether he has any.
+- On `/looks`: loan page, wealth, accounts as a list. **The three heads of the bookings there are dropped:** they were not what he meant. Do not ask about them again; the page of bookings stays as it is until he shows what he dislikes.
+- Questions in words (`feat/ask`): sources only, to be finished as a chat with base's chat part; waits for his word on its look.
+- Commit author and bank names in this public repository.
+
+## How to work here
+
+- Branch from `dev`, pull request, `test` and `build` green, then `dev`. Never force, never by hand in `base/` (`scripts/sync-base.sh` of the base repository, always from a tag).
+- Into the real app: the commit's message holds a line `Live: ...`, push `dev` as the branch `go-live`; the server runs the tests, makes a dump, starts the version and marks the commit. Then delete the branch. No page with several looks may go there.
+- The test server holds a copy of real data: only check that pages answer. Everything else is tried with `scripts/walkthrough-seed.sql` on `localhost`.
+- What touches bookings gets a second reader before `dev`: it found seven serious faults in putting doubles together that all tests had passed.
+- When the owner calls something ugly and it is not certain what he means, ask one question first.
 
 ## Known faults and gaps
 
 - A backup needs both the database and the data folder with `secret.key`; with the database alone the bank application and the bank sessions do not open.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a pending debit counts beside the purchase until it is booked; more than 45 days apart they are not matched.
-- "Accounts for the AI" only narrows the sorting by AI, not what the AI's read tools see.
-- Some tests take the real clock and can be red on a turn of a month or year; the nightly has no step with a set date.
-- The import of 100 000 rows peaked at 285 MB on 29 Dec, above its target of 256 MB (see [DECISIONS.md](DECISIONS.md)); not measured since.
-- `dev/measure.sh`: the parts for the second page of a dry run, the restore's dry run and the tax run read pages as they were and say FAIL without a fault (as of 29 Dec, not run since).
+- Payments that are stored twice, older than 13 months and more than 2 days apart are not asked about.
+- When a person's access ends, the consent at the bank itself is not closed.
+- Some tests take the real clock and can be red on a turn of a month or year.
+- The import of 100 000 rows peaked at 285 MB on 29 Dec, above its target of 256 MB.
+- `dev/measure.sh` says FAIL for three parts without a fault (as of 29 Dec).
+- Stopgaps that wait for base: [BASE-SWITCH.md](BASE-SWITCH.md); no release while one is left.
 
 ## Not checked
 
-- Real data, the real banking provider, a real phone, a screen reader.
+- Real data, the real banking provider, a real phone, a screen reader, the hub's switch between several accounts with this app.
 - By hand: reading an import again and taking it back to the end, checking and removing the bank application.
