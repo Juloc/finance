@@ -14,7 +14,7 @@ As of 31 Dec 2026. This is the only handover: whoever goes on starts here and ke
 2. **Accounts hidden from the AI** hold only for the sorting. The read tools see all accounts. It needs a hook in base (a setting per call on the database connection); the text in the settings is honest until then.
 3. **Large files to split:** `Contracts/ContractStore.cs`, `Start/StartService.cs` (`AnswerAsync`), `Imports/ImportStore.cs` (`ApplyAsync`).
 4. **Trays, rows and folds in the form of base** instead of the app's own: about 390 declarations of CSS could go, with small visible changes, so the owner sees it first. Moving the start board into base (about 280) only when a second app wants one.
-5. Later: receipts at bookings, search and widgets in the hub, a page that checks every account against the bank, a household view with shared costs, valuables with a market price, savings goals reworked, two pay-later cases (below).
+5. Later: `transactions_extended_history` when a bank is connected (leave it out: the bank asks for one more confirmation and gives more than 90 days; `false`: no extra step), receipts at bookings, search and widgets in the hub, a page that checks every account against the bank, a household view with shared costs, valuables with a market price, savings goals reworked, two pay-later cases (below).
 
 ## Waits for the owner
 
@@ -33,6 +33,7 @@ As of 31 Dec 2026. This is the only handover: whoever goes on starts here and ke
 
 ## Known faults and gaps
 
+- **A bank that corrects a booking can bring it twice** (changelog of Enable Banking for November 2026). Where a bank gives no reference, Enable Banking makes one from the booking day and the place within the day, and it changes when the bank corrects the day or the order. `BankIngest` then knows neither key: the stored row has only its old `er:` key, so the row is inserted again. To do: before inserting a row with an unknown `er:` key, look for a stored row of the same account with the same amount, direction and counterparty within a few days that this read did not bring under its old reference, and re-key it; a test for a corrected day and one for two equal payments of a day. It touches bookings: second reader.
 - A backup needs both the database and the data folder with `secret.key`; with the database alone the bank application and the bank sessions do not open.
 - Pay later through PayPal counts once only when the PayPal account is kept in the app; a pending debit counts beside the purchase until it is booked; more than 45 days apart they are not matched.
 - Payments that are stored twice, older than 13 months and more than 2 days apart are not asked about.
