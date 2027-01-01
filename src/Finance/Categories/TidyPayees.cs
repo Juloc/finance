@@ -11,13 +11,13 @@ public static class TidyWaits
     /// <summary>What can have a category of its own: booked, counted, no transfer, no refund, not split.</summary>
     private const string Candidate = "b.user_id = $1 and b.status = 'booked' and not b.is_ignored and not b.is_transfer and b.refund_of_id is null and not exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id)";
 
-    public static string Sql(TidyWhat what) => Candidate + (what == TidyWhat.Guessed ? " and b.category_source = 'catalog'" : " and b.category_id is null");
+    public static string Sql(TidyWhat what) => Candidate + (what == TidyWhat.Guessed ? " and b.category_source in ('catalog', 'chain', 'word', 'mcc')" : " and b.category_id is null");
 
     /// <summary>What the person's ordered bookings say about the payees <c>$2</c> and the first words <c>$3</c>.</summary>
     public static readonly string SeenSql =
         $"""
          select {PayeeKey.Sql}, split_part(b.counterparty_norm, ' ', 1), b.amount > 0, b.category_id, count(*)
-         from bookings b where b.user_id = $1 and b.category_id is not null and b.category_source <> 'catalog' and {LearnedHistory.Owners("b")} and ({PayeeKey.Sql} = any($2) or split_part(b.counterparty_norm, ' ', 1) = any($3)) group by 1, 2, 3, 4
+         from bookings b where b.user_id = $1 and b.category_id is not null and b.category_source not in ('catalog', 'chain', 'word', 'mcc') and {LearnedHistory.Owners("b")} and ({PayeeKey.Sql} = any($2) or split_part(b.counterparty_norm, ' ', 1) = any($3)) group by 1, 2, 3, 4
          """;
 
     public static SeenCategory Seen(Npgsql.NpgsqlDataReader r) => new(r.GetString(0), r.GetString(1), r.GetBoolean(2), r.GetGuid(3), r.GetInt64(4));

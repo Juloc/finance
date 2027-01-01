@@ -120,7 +120,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
             update bookings k set {Bank("status")}, {Bank("booking_day")}, {Bank("value_day")}, {Bank("amount")}, {Bank("currency")}, {Bank("key")}, {Bank("counterparty")}, {Bank("counterparty_norm")}, {Bank("purpose")},
               {Bank("mcc")}, {Bank("counter_iban_token")}, {Bank("counter_iban_last4")},
               note = case when k.note = '' then g.note else k.note end,
-              {Stronger("category_source", "category_id", "category_source", "category_by_guest")}, {Stronger("contract_source", "contract_id", "contract_source")}, {Stronger("merchant_source", "merchant_id", "merchant_source")},
+              {Stronger("category_source", "category_id", "category_source", "category_by_guest", "category_decided_on")}, {Stronger("contract_source", "contract_id", "contract_source")}, {Stronger("merchant_source", "merchant_id", "merchant_source")},
               refund_of_id = coalesce(k.refund_of_id, g.refund_of_id), shown_day = coalesce(k.shown_day, g.shown_day), shown_purpose = coalesce(k.shown_purpose, g.shown_purpose), made_by = coalesce(k.made_by, g.made_by),
               is_ignored = k.is_ignored and g.is_ignored, first_seen_at = least(k.first_seen_at, g.first_seen_at), updated_at = $2
             from merge_gone g where k.user_id = $1 and k.id = g.keep
@@ -387,7 +387,7 @@ public sealed class MergeStore(SecretBox box, TimeProvider time)
         var id = Ids.New();
         var copy = (JsonObject)JsonNode.Parse(row)!;
         var now = time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
-        foreach (var own in new[] { "transfer_id", "refund_of_id", "category_id", "category_source", "merchant_id", "merchant_source", "transfer_source", "contract_id", "contract_source", "shown_day", "shown_purpose", "made_by", "ended_at", "ended_by_id" })
+        foreach (var own in new[] { "transfer_id", "refund_of_id", "category_id", "category_source", "category_decided_on", "merchant_id", "merchant_source", "transfer_source", "contract_id", "contract_source", "shown_day", "shown_purpose", "made_by", "ended_at", "ended_by_id" })
             copy[own] = null;
         (copy["id"], copy["account_id"], copy["note"], copy["is_ignored"], copy["is_transfer"], copy["first_seen_at"], copy["updated_at"]) = (id, accountId, "", false, false, now, now);
         if (!await Finance.Bookings.BookingWriter.PutBackAsync(new Finance.Logic.TxDb(tx), userId, copy.ToJsonString(), ct)) throw new InvalidOperationException("the bank's booking could not be made again");

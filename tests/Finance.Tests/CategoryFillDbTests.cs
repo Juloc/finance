@@ -34,7 +34,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("update contracts set category_id = $2 where user_id = $1", None, p.Id, utilities);
 
         var paid = await p.BookingAsync(account, "2026-11-03", -9.99m, "Streaming Beispiel");
-        var other = await p.BookingAsync(account, "2026-11-03", -9.99m, "Kiosk Beispiel");
+        var other = await p.BookingAsync(account, "2026-11-03", -9.99m, "Bude Beispiel");
 
         Assert.Equal(((Guid?)utilities, "contract", false), await StateAsync(paid));
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(other));
@@ -94,7 +94,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var gambling = await IdOfAsync(p, "leisure.gambling");
         var booking = await p.BookingAsync(await p.AccountAsync(), "2026-11-03", -12m, "Lotto24 GmbH");
-        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(booking));
+        Assert.Equal(((Guid?)gambling, "chain", false), await StateAsync(booking));
 
         // an earlier person: the key is gone, the migration's statement puts it back under their Freizeit, once
         await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = $1", None, booking);
@@ -143,7 +143,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(3L, changed);                                                           // the kiosk, the lottery and the transfer
         Assert.Equal(((Guid?)leisure, "learned", false), await StateAsync(kioskOpen));
-        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(lotto));
+        Assert.Equal(((Guid?)gambling, "chain", false), await StateAsync(lotto));
         Assert.Equal(((Guid?)null, (string?)null, true), await StateAsync(toSavings));
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(buntOpen));       // two categories: not sure
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(unknown));
@@ -209,5 +209,40 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal("Sparkonto", await app.Db.ScalarAsync<string>("select name from accounts where id = $1", None, savings));
         Assert.True((await StateAsync(gone)).Transfer);
         Assert.True((await StateAsync(came)).Transfer);
+    }
+
+    // ---- the shops: the run over old bookings, its way back and the sentence
+
+    [Fact]
+    public async Task The_run_over_old_bookings_knows_shops_leaves_linked_transfers_alone_and_can_be_taken_back()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var (giro, savings) = (await p.AccountAsync("Giro"), await p.AccountAsync("Sparen"));
+        var bakery = await p.BookingAsync(giro, "2026-11-03", -4m, "Landbäckerei Beispiel");
+        var chain = await p.BookingAsync(giro, "2026-11-04", -30m, "HUNDM 0815");
+        var person = await p.BookingAsync(giro, "2026-11-05", -20m, "Hans Bäcker");
+        var leg = await p.BookingAsync(giro, "2026-11-06", -50m, "Bäckerei Beispiel");
+        var other = await p.BookingAsync(savings, "2026-11-06", 50m, "Bäckerei Beispiel");
+        await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where user_id = $1", None, p.Id);
+        await app.Db.ExecAsync("update bookings set transfer_id = $2, is_transfer = true, transfer_source = 'auto' where id in ($1, $3)", None, leg, Guid.NewGuid(), other);
+        var fills = app.Services.GetRequiredService<CategoryFillStore>();
+
+        Assert.Equal(2, await fills.RunAsync(p.Id, None));
+
+        var (food, clothing) = (await IdOfAsync(p, "food.bakery"), await IdOfAsync(p, "shopping.clothing"));
+        Assert.Equal(((Guid?)food, "word", false), await StateAsync(bakery));
+        Assert.Equal(((Guid?)clothing, "chain", false), await StateAsync(chain));
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(person));
+        Assert.Equal(((Guid?)null, (string?)null, true), await StateAsync(leg));
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), await app.Db.ScalarAsync<DateOnly>("select category_decided_on from bookings where id = $1", None, bakery));
+        var window = await (await p.RawGetAsync($"/bookings/{bakery}/edit", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("steht im Namen", window);
+
+        var run = (await fills.NoticeAsync(p.Id, None))!;
+        Assert.Equal(2, (await fills.UndoAsync(p.Id, run.RunId, None)).Value);
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(bakery));
+        Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(chain));
+        Assert.Equal(0, await fills.RunAsync(p.Id, None));
     }
 }

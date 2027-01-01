@@ -159,6 +159,8 @@ public sealed class Assigner(CategoryStore categories)
                 var movable = !row.Linked && row.TransferSource is null or "rule";
                 var (transfer, transferSource) = movable ? (a.Transfer, a.Transfer ? "rule" : null) : (row.IsTransfer, row.TransferSource);
                 var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
+                // the catalogue telling its way better than before (catalog, now chain or word) is written but is no change anybody sees
+                var seen = category != row.CategoryId || transfer != row.IsTransfer || source != row.CategorySource && !(Categorizer.IsCatalogue(source) && Categorizer.IsCatalogue(row.CategorySource));
                 // a contract a person chose (or refused) stays, and so does an automatic link to a contract that is not active any more (its history, as RelinkAsync leaves it);
                 // any other automatic link follows the contracts as they are now
                 var (contract, contractSource) = row.ContractSource is "manual" or "none" || (transfer && row.ContractId is not null) || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
@@ -166,7 +168,7 @@ public sealed class Assigner(CategoryStore categories)
                 // the source of the merchant: a brand's is "rule"; one that stays is what it was (a "rule" no brand gives any more is dropped)
                 a = a with { MerchantSource = a.MerchantId is null ? null : a.MerchantSource ?? (a.MerchantId == row.MerchantId && row.MerchantSource != "rule" ? row.MerchantSource : null) };
                 if (!assigned && a.MerchantId == row.MerchantId && a.MerchantSource == row.MerchantSource && contract == row.ContractId) continue;
-                if (assigned)
+                if (seen)
                 {
                     changes++;
                     if (shown.Count < examples) shown.Add(new(row.Id, row.Day, row.Counterparty, MoneyJson.Text(row.Amount), row.Currency, row.CategoryId, category));

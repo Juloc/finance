@@ -212,7 +212,9 @@ public sealed class BookingEditPage(ReadBooking read, ReadBookingChoices choices
             : null;
         // a line for each thing that has a page of its own, below the fields
         List<IComponent> after = [new LinkRow("booking.category", cat, editor ? $"/bookings/{b.Id}/category" : null)];
-        if (b.CategorySource is "rule" or "learned" or "catalog" or "contract" && editor && !guest)
+        if (editor && !guest && b.CategoryId is not null && Finance.Categories.Categorizer.IsAutomatic(b.CategorySource) && cat is not null)
+            after.Add(new Notice("", CategoryWhy.Say(b.CategorySource!, cat, b.CategoryDecidedOn)));
+        if (editor && !guest && Finance.Categories.Categorizer.IsAutomatic(b.CategorySource))
             after.Add(new Button("booking.confirm_category", ButtonKind.Tonal) { IconName = Ic.Check, Name = "do", Value = "confirm", NoValidate = true });
         if (editor) after.Add(new LinkRow("booking.split_label", null, $"/bookings/{b.Id}/split", b.HasLines ? "booking.split" : "booking.split_start"));
         if (!guest)

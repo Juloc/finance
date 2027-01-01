@@ -2,9 +2,12 @@ using Finance.Bookings;
 
 namespace Finance.Categories;
 
+/// <summary>A category key and the source that says so (<see cref="Categorizer"/>).</summary>
+public readonly record struct Finding(string Key, string Source);
+
 /// <summary>
 /// The built-in classifier for Germany (ARCHITECTURE 13.2), ported from FullWorth's catalogue with its tests: brand phrases matched as token phrases against
-/// the normalised counterparty, the most specific first; intermediaries such as PayPal and Klarna are never treated as merchants; text patterns for the
+/// the normalised counterparty, the most specific first; then the trade words of the name (<see cref="ShopWords"/>); intermediaries such as PayPal and Klarna are never treated as merchants; text patterns for the
 /// purpose, one direction per entry; the merchant category code as the last resort. It yields a category <b>key</b>, which <see cref="Categorizer"/>
 /// resolves to the person's category. The brands and words are public facts about companies (SEC-06 is not touched); the list is code, so a change is a
 /// release, not a setting.
@@ -12,6 +15,9 @@ namespace Finance.Categories;
 public static class Catalog
 {
     private sealed record Entry(string CategoryKey, string Direction, string[] Aliases);
+
+    /// <summary>The hand-written chains in their order, for <see cref="Chains"/> (all of them are about spending).</summary>
+    internal static IReadOnlyList<(string Key, string[] Aliases)> HandList => [.. MerchantEntries.Select(e => (e.CategoryKey, e.Aliases))];
 
     // More specific brands must come before broader ones (ARAL PULSE before ARAL, AMAZON PRIME before AMAZON).
     private static readonly Entry[] MerchantEntries =
@@ -30,8 +36,8 @@ public static class Catalog
         new("vehicle.charging", "expense", ["ENBW MOBILITY", "IONITY", "TESLA SUPERCHARGER", "EWE GO", "ARAL PULSE", "SHELL RECHARGE", "FASTNED", "ALLEGO", "MER GERMANY", "MAINGAU AUTOSTROM", "CHARGEPOINT", "ELECTRA", "CITYWATT", "PARKSTROM", "SMATRICS", "ENEL X WAY"]),
 
         // Grocery / supermarkets.
-        new("food.groceries", "expense", ["ALDI", "LIDL", "REWE", "EDEKA", "NETTO MARKEN DISCOUNT", "NETTO", "PENNY", "KAUFLAND", "NORMA", "GLOBUS MARKTHALLE", "MARKTKAUF", "TEGUT", "FAMILA", "COMBI", "DENNS BIOMARKT", "ALNATURA", "BIO COMPANY", "V MARKT", "FENEBERG", "HIT HANDELSGRUPPE", "METRO CASH CARRY", "SELgROS", "PICNIC", "FLINK", "GORILLAS", "GETIR"]),
-        new("food.bakery", "expense", ["BACKWERK", "KAMPS", "DITSCH", "YORMAS", "JUNGE DIE BAECKEREI", "JUNGE DIE BÄCKEREI", "SCHAEFERS", "SCHÄFERS", "DER BECK", "BROT HAUS", "SEHNE", "ZEIT FUER BROT", "ZEIT FÜR BROT"]),
+        new("food.groceries", "expense", ["ALDI", "LIDL", "REWE", "EDEKA", "NETTO MARKEN DISCOUNT", "NETTO", "PENNY", "KAUFLAND", "NORMA", "GLOBUS MARKTHALLE", "GLOBUS", "TRINKGUT", "MARKTKAUF", "TEGUT", "FAMILA", "COMBI", "DENNS BIOMARKT", "ALNATURA", "BIO COMPANY", "V MARKT", "FENEBERG", "NAHKAUF", "DENN S BIOMARKT", "HIT HANDELSGRUPPE", "METRO CASH CARRY", "SELgROS", "PICNIC", "FLINK", "GORILLAS", "GETIR"]),
+        new("food.bakery", "expense", ["BACKWERK", "BACK FACTORY", "BACKFACTORY", "KAMPS", "DITSCH", "YORMAS", "JUNGE DIE BAECKEREI", "JUNGE DIE BÄCKEREI", "SCHAEFERS", "SCHÄFERS", "DER BECK", "BROT HAUS", "SEHNE", "ZEIT FUER BROT", "ZEIT FÜR BROT"]),
         new("food.delivery", "expense", ["LIEFERANDO", "WOLT", "UBER EATS", "DOMINOS", "DOMINO S", "PIZZA HUT"]),
         new("food.restaurants", "expense", ["MCDONALDS", "MC DONALDS", "BURGER KING", "KFC", "KENTUCKY FRIED CHICKEN", "SUBWAY", "NORDSEE", "VAPIANO", "DEAN DAVID", "L OSTERIA", "STARBUCKS", "COFFEE FELLOWS", "HANS IM GLUECK", "HANS IM GLÜCK", "FIVE GUYS", "BLOCK HOUSE", "MARCHÉ", "MARCHE", "BACK FACTORY"]),
 
@@ -67,7 +73,7 @@ public static class Catalog
 
         // Electronics / online / department stores.
         new("shopping.electronics", "expense", ["MEDIAMARKT", "MEDIA MARKT", "SATURN", "CYBERPORT", "ALTERNATE", "NOTEBOOKSBILLIGER", "CONRAD ELECTRONIC", "EXPERT", "EURONICS", "ELECTRONICPARTNER", "EP ELECTRONICPARTNER", "APPLE STORE", "GOOGLE STORE"]),
-        new("shopping.clothing", "expense", ["ZALANDO", "ABOUT YOU", "H M", "H&M", "C A", "C&A", "ZARA", "UNIQLO", "PEEK CLOPPENBURG", "BREUNINGER", "S OLIVER", "TOM TAILOR", "NEW YORKER", "PRIMARK", "SHEIN", "BONPRIX", "ESPRIT", "MANGO", "JACK WOLFSKIN"]),
+        new("shopping.clothing", "expense", ["ZALANDO", "ABOUT YOU", "TK MAXX", "H M", "H&M", "HM", "HUNDM", "HENNES MAURITZ", "HENNES UND MAURITZ", "C A", "C&A", "ERNSTINGS FAMILY", "ONLY STORES", "ZARA", "UNIQLO", "PEEK CLOPPENBURG", "BREUNINGER", "S OLIVER", "TOM TAILOR", "NEW YORKER", "PRIMARK", "SHEIN", "BONPRIX", "ESPRIT", "MANGO", "JACK WOLFSKIN"]),
         new("shopping.furniture", "expense", ["IKEA", "JYSK", "POCO", "XXXLUTZ", "HOEFFNER", "HÖFFNER", "ROLLER", "MOEMAX", "MÖMAX", "SEGMUELLER", "SEGMÜLLER", "DEPOT", "BUTLERS"]),
         new("shopping.hardware", "expense", ["OBI", "BAUHAUS", "HORNBACH", "TOOM BAUMARKT", "HAGEBAU", "GLOBUS BAUMARKT", "BAYWA BAUMARKT", "HELLWEG", "BAUEN LEBEN"]),
         new("shopping.books", "expense", ["THALIA", "HUGENDUBEL", "WELTBILD", "OSIANDER", "MAYERSCHE", "LEHMANNs", "LEHMANN MEDIEN"]),
@@ -122,7 +128,6 @@ public static class Catalog
     // runs of its own tokens, so 100 000 bookings do not search 600 aliases each.
     private sealed record Index(Dictionary<string, List<(int Entry, string Direction, string Key)>> Phrases, int MaxTokens);
 
-    private static readonly Lazy<Index> Merchants = new(() => Build(MerchantEntries));
     private static readonly Lazy<Index> Texts = new(() => Build(TextEntries));
 
     private static Index Build(Entry[] entries)
@@ -132,7 +137,7 @@ public static class Catalog
         for (var e = 0; e < entries.Length; e++)
             foreach (var alias in entries[e].Aliases)
             {
-                var phrase = Counterparty.Normalise(alias);
+                var phrase = ShopText.Fold(Counterparty.Normalise(alias));
                 if (phrase.Length == 0) continue;
                 longest = Math.Max(longest, phrase.Count(c => c == ' ') + 1);
                 if (!phrases.TryGetValue(phrase, out var list)) phrases[phrase] = list = [];
@@ -141,12 +146,21 @@ public static class Catalog
         return new(phrases, longest);
     }
 
-    /// <summary>The key of a category for a booking, or null when it is ambiguous (never guessed). <paramref name="counterpartyNorm"/> and <paramref name="purpose"/> are normalised here; <paramref name="mcc"/> is the merchant category code.</summary>
-    public static string? Classify(decimal amount, string counterpartyNorm, string purpose, string? mcc)
+    /// <summary>The key of a category for a booking, or null when it is ambiguous (never guessed). <paramref name="counterparty"/> is the bank's text (or its normal form), <paramref name="mcc"/> the merchant category code.</summary>
+    public static string? Classify(decimal amount, string counterparty, string purpose, string? mcc) => Explain(amount, counterparty, purpose, mcc, hasIban: false)?.Key;
+
+    /// <summary>The same with who says so: the chain, the trade word in the name, the purpose, the merchant code, in this order.</summary>
+    public static Finding? Explain(decimal amount, string counterparty, string purpose, string? mcc, bool hasIban)
     {
-        if (Find(Merchants.Value, counterpartyNorm, amount) is { } brand) return brand;
-        if (Find(Texts.Value, Counterparty.Normalise(purpose), amount) is { } text) return text;
-        return KeyForMcc(mcc);
+        if (amount < 0)
+        {
+            var tokens = ShopText.Shop(counterparty);
+            var account = ShopText.FromAnAccount(hasIban, counterparty, purpose, mcc);
+            if (Chains.Find(tokens, account) is { } chain) return new(chain, Categorizer.Chain);
+            if (ShopWords.Find(tokens, account) is { } word) return new(word, Categorizer.Word);
+        }
+        if (Find(Texts.Value, ShopText.Fold(Counterparty.Normalise(purpose)), amount) is { } text) return new(text, Categorizer.CatalogSource);
+        return KeyForMcc(mcc) is { } code ? new Finding(code, Categorizer.Mcc) : null;
     }
 
     private static string? Find(Index index, string normalised, decimal amount)

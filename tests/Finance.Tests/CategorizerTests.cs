@@ -110,7 +110,7 @@ public class CategorizerTests
         var decision = With([rule], ("food.groceries", groceries)).Decide(Tx(counterparty: "REWE MARKT 1234"));
 
         Assert.True(decision.MarkTransfer);
-        Assert.Equal((groceries, "catalog"), (decision.CategoryId!.Value, decision.Source));
+        Assert.Equal((groceries, "chain"), (decision.CategoryId!.Value, decision.Source));
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class CategorizerTests
         var withLearned = With([learnedRule], ("food.groceries", groceries)).Decide(facts);
         var withOwn = With([learnedRule, Rule(pattern: "REWE", category: own)], ("food.groceries", groceries)).Decide(facts);
 
-        Assert.Equal((groceries, "catalog"), (catalogOnly.CategoryId!.Value, catalogOnly.Source));
+        Assert.Equal((groceries, "chain"), (catalogOnly.CategoryId!.Value, catalogOnly.Source));
         Assert.Equal((learned, "learned"), (withLearned.CategoryId!.Value, withLearned.Source));
         Assert.Equal((own, "rule"), (withOwn.CategoryId!.Value, withOwn.Source));
     }
@@ -153,7 +153,7 @@ public class CategorizerTests
         var parent = With([], ("food", food)).Decide(Tx(counterparty: "REWE MARKT 1234"));
         var none = With([]).Decide(Tx(counterparty: "REWE MARKT 1234"));
 
-        Assert.Equal((food, "catalog"), (parent.CategoryId!.Value, parent.Source));
+        Assert.Equal((food, "chain"), (parent.CategoryId!.Value, parent.Source));
         Assert.Equal(Decision.None, none);
     }
 
