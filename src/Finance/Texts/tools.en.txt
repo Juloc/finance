@@ -109,7 +109,8 @@ read_collections.id = The id of one collection to read. Leave it out for all.
 
 read_rules = Lists the person's rules that put bookings into categories, in the order they apply.
 
-read_transfer_offers = Lists pairs of bookings that look like one transfer between the person's own accounts and have not been linked yet.
+read_transfer_matches = The bookings of the other accounts that could be the other side of one booking (same amount, other sign, up to 14 days), the best first; use before link_transfer. Empty with the reason as a text key.
+read_transfer_offers = The open questions about transfers (pairs the app is not sure of, and single bookings to ask about) and what the app linked by itself, newest first, 50 at a time (q searches, after goes on from next).
 
 read_refund_candidates = Lists the outgoing bookings that an incoming booking might be a refund of, best guess first.
 read_refund_candidates.id = The id of the incoming booking.

@@ -24,9 +24,11 @@ public class TransferProviderChainTests(FinanceApp app) : IClassFixture<FinanceA
         var bank = await p.AccountAsync("Girokonto");
         var paypal = await p.AccountAsync("PayPal");
         var debit = await p.BookingAsync(bank, "2026-11-10", -23m, "PayPal Europe S.a.r.l. et Cie S.C.A.");
-        await p.BookingAsync(paypal, "2026-11-11", 23m, "Skinport");
+        var funding = await p.BookingAsync(paypal, "2026-11-11", 23m, "Skinport");
 
+        // a shop's name without its purchase is asked, not linked by itself
         await p.OkAsync(p.Post("/api/transfers/detect", new { apply = true }));
+        await p.DoneAsync(p.Post("/api/transfers/link", new { firstId = debit, secondId = funding }));
 
         var list = await (await p.RawGetAsync($"/bookings?accountId={bank}", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("Skinport", list);

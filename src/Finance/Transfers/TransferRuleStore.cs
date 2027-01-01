@@ -14,7 +14,10 @@ public sealed record TransferRule(Guid Id, Guid AccountId, string CounterpartyNo
 public static class TransferRuleStore
 {
     /// <summary>The rules as the assignment and the detection read them, loaded once.</summary>
-    internal const string MemorySql = "select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1";
+    internal const string MemorySql = "select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1 and answer is distinct from 'no'";
+
+    /// <summary>The same for the assignment, which marks a booking by a rule without a target: an answer "it is" marks too, whatever its target.</summary>
+    private const string MarksSql = "select account_id, counterparty_norm, direction, case when answer = 'marks' then null else target_account_id end from transfer_rules where user_id = $1 and answer is distinct from 'no'";
 
     internal static (Guid Account, string Counterparty, bool Income, Guid? Target) ReadMemory(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2) == "in", r.IsDBNull(3) ? null : r.GetGuid(3));
 
@@ -26,7 +29,16 @@ public static class TransferRuleStore
         return memory;
     }
 
-    /// <summary>The same on a connection and transaction a store opened itself (the assigner of an import or a sync).</summary>
+    /// <summary>What the assignment marks by (the assigner of an import or a sync): a rule without a target, and every answer "it is a transfer".</summary>
+    public static async Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMarksAsync(Finance.Logic.IWriteDb db, Guid userId, CancellationToken ct)
+    {
+        var memory = new Dictionary<(Guid, string, bool), Guid?>();
+        foreach (var (account, counterparty, income, target) in await db.QueryAsync(MarksSql, ReadMemory, ct, userId))
+            memory[(account, counterparty, income)] = target;
+        return memory;
+    }
+
+    /// <summary>The same on a connection and transaction a store opened itself.</summary>
     public static Task<Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>> LoadMemoryAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, CancellationToken ct) =>
         LoadMemoryAsync(new Finance.Logic.ConnDb(conn, tx), userId, ct);
 }

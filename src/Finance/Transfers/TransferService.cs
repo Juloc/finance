@@ -14,36 +14,69 @@ public sealed record DetectSummary(int Evaluated, int Linked, bool Applied);
 /// The flow of transfers that runs outside a request of a page (ARCHITECTURE 13.2, 13.3): after an import, a sync or a booking by hand it looks for the pairs that link by themselves and links them, and it counts what is only offered
 /// (the hint of the start page). The pages read and change transfers through <see cref="TransfersLogic"/>; linking takes <b>two</b> accounts' locks, always <b>in the order of their ids</b> and never inside another account's lock.
 /// </summary>
-public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILogger<TransferService> log, PersonDay days)
+public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILogger<TransferService> log)
 {
-    private static async Task<List<TransferCandidate>> LoadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, Guid userId, Guid[]? accounts, DateOnly? since, CancellationToken ct)
-    {
-        var list = new List<TransferCandidate>();
-        await using var cmd = conn.Cmd(tx, TransferCandidates.Sql, userId, accounts, since);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(TransferCandidates.Read(r));
-        return list;
-    }
+    /// <summary>The refused pairs of a person (<c>$1</c>).</summary>
+    public const string RefusedSql = "select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1";
 
-    /// <summary>The pairs among the unpaired bookings of the person (those touching <paramref name="accounts"/>, or all; from <paramref name="since"/> on when given: the hint of the start page looks at the recent months only, the review page at the same), and, with <paramref name="apply"/>, the ones that link by themselves linked.</summary>
-    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default, DateOnly? since = null)
+    /// <summary>The pairs among the unpaired bookings of the person (those touching <paramref name="accounts"/>, or all), and, with <paramref name="apply"/>, the ones that link by themselves linked.</summary>
+    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default, bool run = false)
     {
-        var (candidates, rules) = await db.InTransactionAsync<(List<TransferCandidate>, Dictionary<(Guid Account, string Counterparty, bool Income), Guid?>)>(async (conn, tx) =>
+        var (evaluated, pairs) = await db.InTransactionAsync<(int, IReadOnlyList<TransferPair>)>(async (conn, tx) =>
         {
-            var rules = await TransferRuleStore.LoadMemoryAsync(conn, tx, userId, ct);
-            // a booking whose rule says "to an account that is not kept here" has no partner to find
-            return ([.. (await LoadAsync(conn, tx, userId, accounts, since, ct)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null))], rules);
+            var q = new Finance.Logic.ConnDb(conn, tx);
+            var rules = await TransferRuleStore.LoadMemoryAsync(q, userId, ct);
+            var facts = await TransferFacts.LoadAsync(q, userId, ct);
+            var refused = await q.QueryAsync(RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
+            var free = await q.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, null);
+            return (free.Count, facts.Pairs(free, rules, refused, accounts));
         }, ct);
-        var pairs = TransferDetection.Find(candidates, rules);
         var linked = 0;
         if (apply)
         {
             foreach (var pair in pairs.Where(p => p.Confidence == TransferPair.Auto))
-                if (await LinkAsync(userId, pair.First, pair.Second, "auto", ct) is { Ok: true }) linked++;
+                if (await LinkAsync(userId, pair.First, pair.Second, "auto", ct, run) is { Ok: true }) linked++;
             // after the near pairs, which come first: the debits to PayPal that are paid later
             await PayLaterAsync(userId, ct);
         }
-        return (new(candidates.Count, linked, apply), pairs);
+        return (new(evaluated, linked, apply), pairs);
+    }
+
+    /// <summary>
+    /// The one look through the whole history after the update (ARCHITECTURE 13.2), for everyone who has not had it: links what is certain and remembers the pairs as one run, so they can be shown and taken back. What a person unmarked
+    /// or refused stays as it is. A run that stopped halfway is taken up again; the pairs it linked are kept.
+    /// </summary>
+    public async Task HistoryForAllAsync(CancellationToken ct)
+    {
+        var people = await db.QueryAsync("select u.id from users u where not access_halted(u.id) and exists (select 1 from bookings b where b.user_id = u.id) and not exists (select 1 from transfer_runs r where r.user_id = u.id and r.ran_at is not null)", r => r.GetGuid(0), ct);
+        var failed = 0;
+        foreach (var person in people)
+        {
+            try { await HistoryAsync(person, ct); }
+            catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { failed++; log.LogWarning("Looking through the history for transfers failed for a person: {Kind}", e.GetType().Name); }
+        }
+        if (failed > 0) throw new InvalidOperationException("transfer_history.failed");
+    }
+
+    // every pair the app linked by itself since the update that brought the run (its transfer id carries the moment), into the person's run: older links are only taken apart one by one
+    private const string RecordSql =
+        """
+        insert into transfer_run_pairs (user_id, transfer_id, out_booking_id, in_booking_id)
+        select a.user_id, a.transfer_id, a.id, b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id and b.amount > 0
+        where a.user_id = $1 and a.amount < 0 and (a.transfer_source = 'auto' or b.transfer_source = 'auto') and exists (select 1 from transfer_runs r where r.user_id = $1)
+          and a.transfer_id >= (select (substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-0000-0000-000000000000')::uuid from (select lpad(to_hex(floor(extract(epoch from at) * 1000)::bigint), 12, '0') as h from transfer_since) x)
+        on conflict do nothing
+        """;
+
+    public async Task HistoryAsync(Guid userId, CancellationToken ct = default)
+    {
+        await db.ExecAsync("insert into transfer_runs (user_id) values ($1) on conflict do nothing", ct, userId);
+        // what the app linked by itself before the run (a bank's sync since the update) is taken back with it
+        await db.ExecAsync(RecordSql, ct, userId);
+        await DetectAsync(userId, null, true, ct, run: true);
+        // and what pay later linked after the near pairs
+        await db.ExecAsync(RecordSql, ct, userId);
+        await db.ExecAsync("update transfer_runs set ran_at = $2 where user_id = $1", ct, userId, time.GetUtcNow());
     }
 
     /// <summary>The debits of PayPal "pay later" of one person, judged again in a transaction of its own under the locks of the accounts (<see cref="PayLaterStore"/>).</summary>
@@ -80,36 +113,55 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Looking for planned payments failed: {Kind}", e.GetType().Name); }
     }
 
-    /// <summary>How many pairs are offered (the hint of the start page): the pairs the app is not sure of, that the person did not dismiss, among the bookings of the last <see cref="TransfersLogic.OfferMonths"/> months.</summary>
+    /// <summary>How many questions are open (the hint of the start page): equal ones count once.</summary>
     public async Task<int> OfferCountAsync(Guid userId, CancellationToken ct = default)
     {
-        var (_, pairs) = await DetectAsync(userId, null, false, ct, days.Today.AddMonths(-TransfersLogic.OfferMonths));
-        var offered = pairs.Where(p => p.Confidence != TransferPair.Auto).ToList();
-        if (offered.Count == 0) return 0;
-        var dismissed = await db.QueryAsync("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
-        return offered.Count(p => !TransfersLogic.IsDismissed(dismissed, p));
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var q = new Finance.Logic.ConnDb(conn, null);
+        var rules = await TransferRuleStore.LoadMemoryAsync(q, userId, ct);
+        var facts = await TransferFacts.LoadAsync(q, userId, ct);
+        var refused = await q.QueryAsync(RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
+        var answered = await q.QueryAsync(AnsweredSql, ReadAnswered, ct, userId);
+        return Questions(facts, await q.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, null), rules, refused, [.. answered]);
     }
 
     /// <summary>The same count as <see cref="OfferCountAsync"/> from statements of a batch of the caller's (call the answer after the batch ran); <paramref name="userId"/> owns every row read.</summary>
     public Func<int> AddOffers(SqlBatch batch, Guid userId)
     {
-        var since = days.Today.AddMonths(-TransfersLogic.OfferMonths);
         var memory = batch.Add(TransferRuleStore.MemorySql, TransferRuleStore.ReadMemory, userId);
-        var candidates = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null, since);
-        var dismissed = batch.Add("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), userId);
-        return () =>
-        {
-            var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
-            var pairs = TransferDetection.Find([.. candidates.Items.Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null))], rules);
-            return pairs.Count(p => p.Confidence != TransferPair.Auto && !TransfersLogic.IsDismissed(dismissed.Items, p));
-        };
+        var facts = TransferFacts.Add(batch, userId);
+        var free = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null);
+        var refused = batch.Add(RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), userId);
+        var answered = batch.Add(AnsweredSql, ReadAnswered, userId);
+        return () => Questions(facts(), free.Items, memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target), refused.Items, [.. answered.Items]);
+    }
+
+    /// <summary>The open questions as a write reads them, in its own transaction.</summary>
+    public static async Task<IReadOnlyList<IReadOnlyList<(TransferCandidate First, TransferCandidate? Second)>>> GroupsAsync(Finance.Logic.IWriteDb q, Guid userId, CancellationToken ct)
+    {
+        var rules = await TransferRuleStore.LoadMemoryAsync(q, userId, ct);
+        var facts = await TransferFacts.LoadAsync(q, userId, ct);
+        var refused = await q.QueryAsync(RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
+        var answered = await q.QueryAsync(AnsweredSql, ReadAnswered, ct, userId);
+        return facts.Groups(await q.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, null), rules, refused, answered.ToHashSet());
+    }
+
+    /// <summary>What was asked and answered already (<c>$1</c>).</summary>
+    public const string AnsweredSql = "select account_id, counterparty_norm, direction from transfer_rules where user_id = $1";
+    public static (Guid, string, bool) ReadAnswered(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2) == "in");
+
+    private static int Questions(TransferFacts facts, IReadOnlyList<TransferCandidate> free, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules, IReadOnlyCollection<(Guid, Guid)> refused, HashSet<(Guid, string, bool)> answered)
+    {
+        return facts.Groups(free, rules, refused, answered).Count;
     }
 
     /// <summary>Links two bookings as the two legs of one transfer, in a transaction of its own (<see cref="TransfersLogic.LinkAsync"/>): the app's own finding (<c>auto</c>) or the person's (<c>manual</c>).</summary>
-    public async Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default)
+    public async Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default, bool run = false)
     {
         await using var tx = await SqlTx.BeginAsync(db, ct);
         var done = await TransfersLogic.LinkAsync(tx, time, userId, firstId, secondId, source, ct);
+        // the pair and its line in the run are written together, or neither
+        if (done.Ok && run) await tx.ExecAsync(RecordSql, ct, userId);
         if (done.Ok) await tx.CommitAsync(ct);
         return done;
     }

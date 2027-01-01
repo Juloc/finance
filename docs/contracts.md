@@ -1,5 +1,7 @@
 # Contracts and what is paid
 
+Money that leaves as a transfer can pay a contract (a savings plan): the contract is paid and its next day moves on, the booking counts in no sum.
+
 Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 14). Code: `src/Finance/Contracts`, `Planned`, `Cards`, `Owed`, `Expected`.
 
 ## Contracts

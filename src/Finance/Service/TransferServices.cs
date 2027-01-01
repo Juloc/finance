@@ -24,12 +24,21 @@ public sealed record DetectInput(bool? Apply);
 
 /// <summary>The pairs of bookings the app thinks are transfers between the person's own accounts but is not sure of, sure ones first, each with both legs. Two trips.</summary>
 [Tool]
-public sealed class ReadTransferOffers(PersonDay days) : Service<None, TransferOffers>
+public sealed class ReadTransferOffers : Service<TransferQuery, TransferOffers>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
-        await TransfersLogic.OffersAsync(c.Sql, c.UserId, days.Today, c.Ct);
+    protected override async ValueTask<Result<TransferOffers>> Run(Call<TransferQuery> c) =>
+        await TransfersLogic.OffersAsync(c.Sql, c.UserId, c.Ct, c.In);
+}
+
+/// <summary>The bookings of the other accounts that could be the other leg of this one, the best first, and why there is none.</summary>
+[Tool]
+public sealed class ReadTransferMatches : Service<ById, TransferMatches>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
+    protected override async ValueTask<Result<TransferMatches>> Run(Call<ById> c) => await TransfersLogic.MatchesAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 /// <summary>"Verknüpfen": the person says these two bookings are the two legs of one transfer.</summary>
@@ -50,7 +59,7 @@ public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
     }
 }
 
-/// <summary>Takes a transfer apart (either leg names it).</summary>
+/// <summary>Takes a transfer apart (either leg names it); the two are not linked by themselves again.</summary>
 [Tool]
 public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 {
@@ -59,8 +68,12 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var legs = await c.Tx.QueryAsync("select b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id where a.user_id = $1 and a.id = $2 order by 1", r => r.GetGuid(0), c.Ct, c.UserId, c.In.Id);
         var done = await TransfersLogic.UnlinkAsync(c.Tx, time, c.UserId, c.In.Id, c.Ct);
         if (!done.Ok) return done.Error!;
+        await TransfersLogic.ForgetAnswersAsync(c.Tx, c.UserId, [.. legs, c.In.Id], c.Ct);
+        // the person's "no" holds: without it the next look would link the two again
+        if (legs.Count == 2) await TransfersLogic.DismissAsync(c.Tx, time, c.UserId, legs[0], legs[1], c.Ct);
         await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
         return new None();
     }
@@ -190,5 +203,70 @@ public sealed class DismissRefundCandidate : Service<RefundChange, None>
     {
         var done = await RefundsLogic.DismissAsync(c.Tx, c.UserId, c.In.Id, c.In.OriginalId!.Value, c.Ct);
         return done.Ok ? new None() : done.Error!;
+    }
+}
+
+/// <summary>"Alle zurücknehmen": takes back exactly the number the person was shown, in portions; a conflict when the number has changed.</summary>
+[NoTool("the key of the page after its question; the tool takes one transfer apart: UnlinkTransfer")]
+public sealed class TakeBackTransferRun(NpgsqlDataSource db, TimeProvider time, TransferService transfers) : Service<RunCount, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<RunCount> c)
+    {
+        var there = (await db.QueryAsync(TransfersLogic.RunCountSql, r => r.GetInt64(0), c.Ct, c.UserId))[0];
+        if (there != c.In.Count) return Error.Conflict("transfer.run_changed", "The number of linked transfers has changed.");
+        while (true)
+        {
+            await using var tx = await SqlTx.BeginAsync(db, c.Ct);
+            if (await TransfersLogic.TakeBackRunAsync(tx, time, c.UserId, c.Ct) == 0) break;
+            await tx.CommitAsync(c.Ct);
+            c.Wrote();
+        }
+        await transfers.PayLaterAsync(c.UserId, c.Ct);
+        return new None();
+    }
+}
+
+public sealed record RunCount(long Count);
+
+public sealed record GroupAnswer(Guid Id, bool Yes, long Count, string? Card, Guid? AccountId, Guid? Only);
+
+public sealed record Answered(Guid Answer);
+
+/// <summary>One answer to equal questions: exactly the number the person was shown, or one of them.</summary>
+[NoTool("the keys of the page; the tools answer one pair or booking at a time: LinkTransfer, DismissTransferPair, MarkTransfer")]
+public sealed class AnswerTransferQuestion(TimeProvider time) : Service<GroupAnswer, Answered>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<Answered>> Run(Call<GroupAnswer> c)
+    {
+        // the database keeps microseconds: the moment must read back as it was written
+        var ticks = time.GetUtcNow().UtcTicks;
+        var now = new DateTimeOffset(ticks - ticks % 10, TimeSpan.Zero);
+        var answer = Ids.New();
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var open = await TransferService.GroupsAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var done = await TransfersLogic.AnswerAsync(c.Tx, open, answer, now, c.UserId, c.In.Id, c.In.Yes, c.In.Count, c.In.Card, c.In.AccountId, c.In.Only, c.Ct);
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new Answered(answer);
+    }
+}
+
+/// <summary>"Rückgängig" of an answer, the whole of it.</summary>
+[NoTool("the undo of the message after an answer on the page")]
+public sealed class UndoTransferAnswer(TimeProvider time) : Service<Answered, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<Answered> c)
+    {
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var done = await TransfersLogic.UndoAnswerAsync(c.Tx, time, c.UserId, c.In.Answer, c.Ct);
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
     }
 }

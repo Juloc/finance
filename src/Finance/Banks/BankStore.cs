@@ -26,7 +26,7 @@ public sealed record BankConnection(Guid Id, string Provider, string Institution
 }
 
 /// <summary>One bank account of a session as it is stored: <see cref="EbAccount"/> with its IBAN already turned into a token and its last four characters.</summary>
-public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4);
+public sealed record NewBankAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, byte[]? IbanToken, string? IbanLast4, string Holder = "");
 
 /// <summary>What the person chose for one bank account of a connection: <c>new</c> (make an account), <c>existing</c> (this account of theirs) or <c>skip</c>.</summary>
 /// <param name="NewId">With <c>new</c>: the id the account is made with (an import planned for it); else a new one.</param>
@@ -164,9 +164,9 @@ public sealed class BankStore(NpgsqlDataSource db, SecretBox box, AppAuditStore 
             foreach (var a in bankAccounts)
                 await conn.ExecAsync(tx,
                     """
-                    insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, cash_account_type, iban_token, iban_last4)
-                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (connection_id, identity) do nothing
-                    """, ct, Ids.New(), userId, id, a.Identity, a.Uid, a.DisplayName, a.Currency, a.CashAccountType, a.IbanToken, a.IbanLast4);
+                    insert into bank_accounts (id, user_id, connection_id, identity, provider_uid, display_name, currency, cash_account_type, iban_token, iban_last4, holder_name)
+                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (connection_id, identity) do nothing
+                    """, ct, Ids.New(), userId, id, a.Identity, a.Uid, a.DisplayName, a.Currency, a.CashAccountType, a.IbanToken, a.IbanLast4, a.Holder);
             var replaced = renewsId is { } old ? await RenewalMoveAsync(conn, tx, userId, id, old, now, ct) : null;
             await audit.AddAsync(conn, tx, userId, "bank.connected", id,
                 new Dictionary<string, string> { ["provider"] = "enable_banking", ["accounts"] = bankAccounts.Count.ToString(), ["renewed"] = (replaced is not null).ToString() }, ct);

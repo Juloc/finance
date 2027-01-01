@@ -26,7 +26,7 @@ public static class RulesLogic
     {
         var batch = sql.Batch();
         var rules = batch.Add($"select {Columns} from category_rules where user_id = $1 order by origin, priority, created_at, id limit 2000", Read, userId);
-        var memory = batch.Add("select id, account_id, counterparty_norm, direction, target_account_id, updated_at from transfer_rules where user_id = $1 order by updated_at desc, id limit 2000",
+        var memory = batch.Add("select id, account_id, trim(replace(counterparty_norm, '|', ' ')), direction, target_account_id, updated_at from transfer_rules where user_id = $1 order by updated_at desc, id limit 2000",
             r => new TransferRule(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.Time(5)), userId);
         var merchants = batch.Add("select id, name from merchants where user_id = $1 and id in (select merchant_id from category_rules where user_id = $1 and merchant_id is not null)", r => (r.GetGuid(0), r.GetString(1)), userId);
         await batch.RunAsync(ct);

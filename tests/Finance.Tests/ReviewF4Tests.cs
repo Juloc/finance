@@ -95,19 +95,20 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
     }
 
     [Fact]
-    public async Task The_transfer_hint_and_the_offers_of_the_page_look_at_the_same_window()
+    public async Task The_transfer_hint_counts_the_questions_of_the_page_also_old_ones()
     {
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync();
         var (giro, sparen) = (await p.AccountAsync("Giro"), await p.AccountAsync("Sparen"));
-        await p.BookingAsync(giro, Day(-200), -150m, "Dauerauftrag Sparen");
+        await p.BookingAsync(giro, Day(-200), -150m, "Dauerauftrag Beispiel");
         await p.BookingAsync(sparen, Day(-199), 150m, "Von Giro");
-        await p.BookingAsync(giro, Day(-10), -80m, "Dauerauftrag Sparen");
+        await p.BookingAsync(giro, Day(-10), -80m, "Dauerauftrag Beispiel");
         await p.BookingAsync(sparen, Day(-9), 80m, "Von Giro");
         var offers = (await p.OkAsync(p.Get("/api/transfers/candidates"))).GetProperty("items").GetArrayLength();
         var hint = (await HintsAsync(p)).EnumerateArray().Single(h => h.GetProperty("code").GetString() == "hint.transfers");
-        Assert.Equal(1, offers);      // the pair of 200 days ago is older than the six months
-        Assert.Equal(offers.ToString(), hint.GetProperty("args").GetProperty("n").GetString());
+        Assert.Equal(2, offers);      // a question has no time limit
+        // equal questions are one: the hint counts cards
+        Assert.Equal("1", hint.GetProperty("args").GetProperty("n").GetString());
     }
 
     // ---- what a figure opens

@@ -28,9 +28,9 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     private bool _none;
 
     /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
-    /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
+    /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null. Money that leaves as a transfer can pay a contract (a savings plan): it stays paid and counts as a transfer, not as spending. The arriving leg pays none.</summary>
     public Guid? MatchContract(Guid accountId, string counterparty, decimal amount, string currency, DateOnly? day, bool transfer, Guid? current = null, bool counts = true) =>
-        transfer ? null : contracts.Match(counterparty, amount, currency, day, accountId, current, counts);
+        transfer && amount > 0 ? null : contracts.Match(counterparty, amount, currency, day, accountId, current, counts);
 
     /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
     public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
@@ -48,6 +48,8 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
         // the counterparty is another account of the person (its IBAN token): money moved between their own accounts is an Umbuchung, not spending
         byMemory |= f.Amount != 0 && own.IsOther(accountId, f.IbanToken);
+        // an earlier "Ja": the same other side with the same kind of purpose
+        byMemory |= f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, TransferFacts.RuleKey(f.CounterpartyNorm, f.Purpose), f.Amount > 0), out var said) && said is null;
         // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
         Guid? contractCategory = null;
         if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day, accountId, counts: false)) is { } paid) contractCategory = contracts.CategoryOf(paid);
@@ -104,7 +106,7 @@ public sealed class Assigner(CategoryStore categories)
         var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
         var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
             .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
-        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
+        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMarksAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>
@@ -159,7 +161,7 @@ public sealed class Assigner(CategoryStore categories)
                 var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
                 // a contract a person chose (or refused) stays, and so does an automatic link to a contract that is not active any more (its history, as RelinkAsync leaves it);
                 // any other automatic link follows the contracts as they are now
-                var (contract, contractSource) = row.ContractSource is "manual" or "none" || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
+                var (contract, contractSource) = row.ContractSource is "manual" or "none" || (transfer && row.ContractId is not null) || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
                     : ctx.MatchContract(row.AccountId, row.Counterparty, row.Amount, row.Currency, row.Day, transfer, row.ContractId, row.IsPayment) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
                 // the source of the merchant: a brand's is "rule"; one that stays is what it was (a "rule" no brand gives any more is dropped)
                 a = a with { MerchantSource = a.MerchantId is null ? null : a.MerchantSource ?? (a.MerchantId == row.MerchantId && row.MerchantSource != "rule" ? row.MerchantSource : null) };

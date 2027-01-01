@@ -11,6 +11,9 @@ public sealed record BRow(BookingDto B, Finance.Bookings.DayBalance? End, string
     /// <summary>Whether the head of this row's day carries the warning that not every account has a balance: one day of the whole list does.</summary>
     public bool Warn { get; init; }
 
+    /// <summary>The other booking of the pair this line stands for alone (it is folded away): selecting the line means both.</summary>
+    public Guid? Pair { get; init; }
+
     /// <summary>The account's small sign and name, when it is one of the person's own.</summary>
     public AccountMark? Mark { get; init; }
 
@@ -50,6 +53,7 @@ public static class BookingRows
             Amount = static (ref Html h, BRow r) => Amount(ref h, r),
             Lead = cards ? static (ref Html h, BRow r) => Lead(ref h, r.B, square: true) : static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source switch { ExpectedGenerator.BudgetSource => "/budgets/", ExpectedGenerator.PlannedSource => "/planned/", ExpectedGenerator.CardSource => "/accounts/", ExpectedGenerator.TransferSource => "/transfers/", _ => "/contracts/" }, plan.RefId, plan.Source == ExpectedGenerator.CardSource ? CardWords.Part : plan.Source == ExpectedGenerator.TransferSource ? "/edit" : ""); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
+            // a linked transfer is one quiet line: it counts nowhere
             Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,
             // inside a row that folds open there is less room: an expected balance stands as its figure (in the look of an expected one), the row already says "later"
@@ -62,6 +66,18 @@ public static class BookingRows
     {
         var b = r.B;
         if (r.Plan is { Source: ExpectedGenerator.BudgetSource } budget) { h.T("booking.budget_of", ("name", budget.Label), ("left", PlanText.Money(h, -budget.Amount, budget.Currency))); return; }
+        if (Linked(b))
+        {
+            var (own, partner) = (b.Names!.Account, b.Names.Partner!);
+            var leaves = b.Value < 0;
+            // over several accounts both stand, from where to where; on one account's list only the other side
+            // grey, not slanted: a slanted line reads as an ignored booking
+            h.Open(Tag.Span); h.Class("muted"u8);
+            if (r.ShowAccount && own is not null) h.T("booking.transfer.between", ("from", leaves ? own : partner), ("to", leaves ? partner : own));
+            else h.T(leaves ? "booking.transfer.out_to" : "booking.transfer.in_from", "name", partner);
+            h.Close(Tag.Span);
+            return;
+        }
         if (b.Counterparty.Length > 0) h.Text(Name(b));
         else if (b.PurposeShown.Length > 0) h.Text(b.PurposeShown);
         else h.T("booking.no_name");
@@ -74,6 +90,7 @@ public static class BookingRows
     {
         var b = r.B;
         var first = true;
+        if (Linked(b)) { h.T("booking.transfer"); return; }
         if (r.Plan is { } plan)
         {
             // what comes by itself: its source in one word, and "überfällig" when its day has passed
@@ -137,14 +154,14 @@ public static class BookingRows
     /// <summary>The category in the line under the title; a wide screen has a column of its own and hides this copy.</summary>
     private static void SubCategory(ref Html h, BRow r)
     {
-        if (r.B.Names?.Category is not { } category) return;
+        if (Linked(r.B) || r.B.Names?.Category is not { } category) return;
         if (SubHasText(r)) h.Text(" · ");
         h.Text(category);
     }
 
     private static void CategoryCell(ref Html h, BRow r)
     {
-        if (r.B.Names?.Category is not { } category) return;
+        if (Linked(r.B) || r.B.Names?.Category is not { } category) return;
         var b = r.B;
         if (b.Names.CategoryColor is { } color) Badge.CategoryText(ref h, category, color, b.CategorySource is "rule" or "learned" or "catalog" or "contract");
         else Badge.Text(ref h, category, "");
@@ -153,9 +170,27 @@ public static class BookingRows
 
     private static void AccountCell(ref Html h, BRow r)
     {
-        if (AccountOf(r) is not { } account) return;
+        if (Linked(r.B) || AccountOf(r) is not { } account) return;
         if (r.Mark is { } mark) mark.Write(ref h); else new QuietMark(account).Write(ref h);
     }
+
+    /// <summary>A booking that is one leg of a linked transfer, with the other leg's account known. A debit named by what a provider's payment paid for keeps that name.</summary>
+    public static bool Linked(BookingDto b) => b.IsTransfer && b.Names is { Partner: not null, ViaProvider: false };
+
+    /// <summary>
+    /// In a list over all accounts a linked transfer is one line: the leg where the money arrives is folded away, but only when both are in the result: the list is not narrowed at all, or it holds the other leg too.
+    /// A filter that fits one leg only (a category, a merchant, an account, days) shows that leg.
+    /// </summary>
+    public static bool Doubled(BookingDto b, BookingsQuery q, IReadOnlySet<Guid> shown) => b.IsTransfer && b.Names?.PartnerId is { } other && b.Value > 0 && Both(q, shown, other);
+
+    private static bool Both(BookingsQuery q, IReadOnlySet<Guid> shown, Guid other) => shown.Contains(other) || q is
+    {
+        AccountId: null, AccountIds: null, Q: null or "", Direction: null, Min: null, Max: null, From: null, To: null, CategoryIds: null, MerchantId: null, CollectionId: null, ContractId: null,
+        Unconfirmed: false, Uncategorised: false, Counted: false, NotSavings: false, WithContract: false,
+    };
+
+    /// <summary>The other booking a line stands for alone: the leaving leg of a grey line whose arriving leg is folded away.</summary>
+    public static Guid? PairOf(BRow r, BookingsQuery q, IReadOnlySet<Guid> shown) => r.ShowAccount && Linked(r.B) && r.B.Value < 0 && r.B.Names!.PartnerId is { } other && Both(q, shown, other) ? other : null;
 
     /// <summary>The rows with their accounts' signs; the column of the account stands only where more than one account can be in the list.</summary>
     public static BRow WithAccount(BRow row, BookingsView view, Finance.Banks.BankPictures pictures) =>
@@ -170,7 +205,9 @@ public static class BookingRows
 
     private static void Amount(ref Html h, BRow r)
     {
-        MoneyText.Write(ref h, r.B.Value, r.B.Currency, plusSign: true);
+        // between own accounts nothing comes in and nothing goes out: neutral, and over several accounts without a sign
+        if (Linked(r.B)) Base.Ui.Money.Write(ref h, MoneyText.Shown(ref h, r.ShowAccount ? Math.Abs(r.B.Value) : r.B.Value, r.B.Currency), Base.Ui.MoneyTone.Zero);
+        else MoneyText.Write(ref h, r.B.Value, r.B.Currency, plusSign: true);
     }
 
     /// <summary>The mark of a booking, for a list or the page of one booking; <paramref name="square"/> as the drafts draw it: a squared plate, and a tag on blue where no category is known.</summary>
@@ -180,6 +217,7 @@ public static class BookingRows
         if (b.Status == "expected" && b.Names?.Category is null) { PlanText.Mark(ref h, b.Counterparty, b.Id, "clock", size); return; }
         var n = b.Names;
         var name = b.Counterparty.Length > 0 ? Name(b) : b.PurposeShown;
+        if (Linked(b)) { new Avatar(name) { IconName = Sym.Arrows, Cat = 0, Square = square, Size = size }.Write(ref h); return; }
         var avatar = new Avatar(name)
         {
             Image = n?.Picture is { } v && b.MerchantId is { } m ? "/api/merchants/" + m + "/picture?v=" + v : null,
@@ -194,7 +232,7 @@ public static class BookingRows
 
     /// <summary>The choosing of rows: the check box of every row posts its id in the body of the one form of the list (<c>form=</c> names it, so rows that script adds later belong to it too) and the buttons are the actions of Buchungen.</summary>
     public static TableSelection<BRow> Selection(string back) =>
-        new("/bookings/bulk?back=" + Uri.EscapeDataString(back), "ids", static (ref Html h, BRow r) => h.SetValue(Attr.Value, r.B.Id),
+        new("/bookings/bulk?back=" + Uri.EscapeDataString(back), "ids", static (ref Html h, BRow r) => h.Set(Attr.Value, r.Pair is { } other ? r.B.Id.ToString("D") + "," + other.ToString("D") : r.B.Id.ToString("D")),
             new BulkAction("bulk.category", "category", Ic.Bookmark), new BulkAction("bulk.confirm", "confirm_category", Ic.Check), new BulkAction("bulk.collection", "collection", Ic.Bookmark),
             new BulkAction("bulk.note", "note", Ic.Edit), new BulkAction("bulk.ignore", "ignore", Sym.EyeOff), new BulkAction("bulk.unignore", "unignore", Ic.Eye), new BulkAction("bulk.delete", "delete", Ic.Trash, ButtonKind.QuietDanger));
 

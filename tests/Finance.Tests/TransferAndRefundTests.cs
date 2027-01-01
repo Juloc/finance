@@ -52,8 +52,8 @@ public class TransferAndRefundTests
     {
         var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
-        // one +50 with two possible -50: ambiguous
-        Assert.Empty(Find(Leg(a, 50m), Leg(b, -50m), Leg(c, -50m)));
+        // one +50 with two possible -50: ambiguous, so a question and never a link
+        Assert.Equal(TransferPair.Suggested, Assert.Single(Find(Leg(a, 50m), Leg(b, -50m), Leg(c, -50m))).Confidence);
         // the same account, out of the window, another currency: each fails to pair
         Assert.Empty(Find(Leg(a, 50m), Leg(a, -50m), Leg(b, -50m, Day.AddDays(10)), Leg(b, -50m, currency: "USD")));
         Assert.Empty(Find(Leg(a, 50m), Leg(b, -50.01m)));
@@ -103,7 +103,7 @@ public class TransferAndRefundTests
         Assert.Equal(TransferPair.Auto, Assert.Single(four).Confidence);
         Assert.Equal(TransferPair.Auto, Assert.Single(seven).Confidence);
         Assert.Empty(eight);
-        Assert.Empty(halfConfirmed);                                                    // four days apart is out of the window of three
+        Assert.Equal(TransferPair.High, Assert.Single(halfConfirmed).Confidence);       // one side's rule, and a stranger's text on the other: a question
         Assert.Empty(unconfirmedFour);
         Assert.Equal(3, days.Length);
     }

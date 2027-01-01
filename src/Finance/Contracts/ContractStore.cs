@@ -645,7 +645,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
     /// <summary>
     /// Judges the <c>auto</c> and missing links of the person again against their active contracts (ARCHITECTURE 14.2): a booking whose counterparty is a provider of a
     /// contract may be linked, a link that stopped matching goes. A person's <c>manual</c> and <c>none</c> are never touched, a link to a contract that is not active
-    /// is left as the history it is, and a transfer is no payment. Only the link is written, and <c>updated_at</c> is not.
+    /// is left as the history it is, and money arriving as a transfer is no payment. Only the link is written, and <c>updated_at</c> is not.
     /// </summary>
     public static async Task<int> RelinkAsync(IWriteDb db, Guid userId, CancellationToken ct)
     {
@@ -654,7 +654,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         // the counterparties that could be a provider of a contract are told apart first (a few thousand texts), so the bookings read are only those
         var norms = new List<string>();
         if (keys.Count > 0)
-            foreach (var norm in await db.QueryAsync("select counterparty_norm from bookings where user_id = $1 and counterparty_norm <> '' and not is_transfer and contract_source is null group by counterparty_norm", r => r.GetString(0), ct, userId))
+            foreach (var norm in await db.QueryAsync("select counterparty_norm from bookings where user_id = $1 and counterparty_norm <> '' and (not is_transfer or amount < 0) and contract_source is null group by counterparty_norm", r => r.GetString(0), ct, userId))
             {
                 var key = Counterparty.ProviderKey(norm);
                 if (keys.Any(k => Counterparty.SameKey(k, key))) norms.Add(norm);
@@ -663,11 +663,11 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var rows = await db.QueryAsync(
             $"""
             select id, counterparty, amount, currency, day, is_transfer, contract_id, account_id, not is_ignored and {Paid("bookings")} from bookings
-            where user_id = $1 and ((contract_source is null and counterparty_norm = any($2) and not is_transfer)
+            where user_id = $1 and ((contract_source is null and counterparty_norm = any($2) and (not is_transfer or amount < 0))
               or (contract_source = 'auto' and contract_id in (select id from contracts where user_id = $1 and is_active)))
             order by day nulls last, id
             """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2), Currency: r.GetString(3), Day: Day(r, 4), Transfer: r.GetBoolean(5), Current: Id(r, 6), Account: r.GetGuid(7), Counts: r.GetBoolean(8)), ct, userId, norms.ToArray());
-        var changes = rows.Select(b => (b.Id, Target: b.Transfer ? null : index.Match(b.Counterparty, b.Amount, b.Currency, b.Day, b.Account, b.Current, b.Counts), b.Current)).Where(b => b.Target != b.Current).ToArray();
+        var changes = rows.Select(b => (b.Id, Target: b.Transfer && b.Amount > 0 ? null : index.Match(b.Counterparty, b.Amount, b.Currency, b.Day, b.Account, b.Current, b.Counts), b.Current)).Where(b => b.Target != b.Current).ToArray();
         foreach (var batch in changes.Chunk(2000))
             await db.ExecAsync(
                 """
@@ -697,7 +697,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
             if (contract[0].Currency != currency || (contract[0].Direction == "income") != (amount > 0)) return Error.Conflict("contract.mismatch", "A payment of another currency or direction cannot belong to this contract.");
             (target, source) = (chosen, "manual");
         }
-        else if (!none && !transfer)
+        else if (!none && (!transfer || amount < 0))
         {
             target = (await LoadIndexAsync(db, userId, ct)).Match(counterparty, amount, currency, day, account, current);
             source = target is null ? null : "auto";
@@ -869,7 +869,7 @@ public sealed partial class ContractStore(DataSources sources, AppAuditStore aud
         var rows = await db.QueryAsync(
             """
             select id, counterparty, amount, contract_id from bookings b
-            where user_id = $1 and not is_ignored and ended_at is null and not is_transfer and currency = $2 and day >= $3 and day <= $4 and counterparty_norm <> '' and (contract_source is null or contract_source = 'auto')
+            where user_id = $1 and not is_ignored and ended_at is null and (not is_transfer or amount < 0) and currency = $2 and day >= $3 and day <= $4 and counterparty_norm <> '' and (contract_source is null or contract_source = 'auto')
               and not exists (select 1 from contracts k where k.user_id = $1 and k.id = b.contract_id and k.ends_on < $4 and b.day <= k.ends_on)
             """, r => (Id: r.GetGuid(0), Counterparty: r.GetString(1), Amount: r.GetDecimal(2), Contract: Id(r, 3)), ct, userId, p.Currency, Today.AddDays(-Lookback(p.Cycle)), Today);
         return [.. rows.Where(b => Counterparty.ProviderKey(b.Counterparty) == p.ProviderKey && (b.Amount > 0) == (p.Direction == "income") && Math.Abs(Math.Abs(b.Amount) - p.Amount) <= p.Amount * ContractDetection.MaxVariation).Select(b => (b.Id, b.Contract))];

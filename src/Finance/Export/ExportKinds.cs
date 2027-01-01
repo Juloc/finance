@@ -80,7 +80,7 @@ public static class ExportKinds
         Pictures,
         new("category_rules", "category_rules", [U("id"), S("origin"), I("priority"), B("is_enabled"), S("match_field"), S("match_mode"), S("pattern"), U("merchant_id", "merchants"), S("iban_last4"), S("direction"),
             N("min_amount"), N("max_amount"), S("mcc"), U("category_id", "categories"), B("mark_transfer"), B("stop"), T("created_at"), T("updated_at")], Id),
-        new("transfer_rules", "transfer_rules", [U("id"), U("account_id", "accounts"), S("counterparty_norm"), S("direction"), U("target_account_id", "accounts"), T("updated_at")], Id),
+        new("transfer_rules", "transfer_rules", [U("id"), U("account_id", "accounts"), S("counterparty_norm"), S("direction"), U("target_account_id", "accounts"), T("updated_at"), O(new("answer", ColType.Text))], Id),
         new("collections", "collections", [U("id"), S("name"), S("name_norm"), S("note"), I("color"), S("icon"), D("starts_on"), D("ends_on"), S("status"), T("created_at"), T("updated_at")], Id,
             Natural: new("name_norm", o => Text(o, "name_norm"))),
         new("contracts", "contracts", [U("id"), S("direction"), S("name"), S("provider_key"), M("amount"), S("currency"), S("cycle"), I("interval"), D("anchor_on"), D("ends_on"), U("account_id", "accounts"),
@@ -177,7 +177,7 @@ public static class ExportKinds
     /// <summary>Whole tables that are not exported, with the reason (the bank's side, the installation's, other people's).</summary>
     public static readonly IReadOnlyList<Left> ExcludedTables =
     [
-        new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
+        new("bank_profiles", "*", Secret), new("bank_connections", "*", Bank), new("bank_accounts", "*", Bank), new("transfer_runs", "*", Runs), new("transfer_marks", "*", Runs), new("transfer_answer_rows", "*", Runs), new("transfer_since", "*", Runs), new("transfer_run_pairs", "*", Runs), new("bank_callbacks", "*", Bank), new("bank_sync_runs", "*", Bank), new("bank_raw_reports", "*", Raw), new("source_dumps", "*", Raw), new("booking_origins", "*", Runs),
         new("import_effects", "*", Runs), new("import_dropped", "*", Runs), new("category_fills", "*", Runs), new("category_fill_effects", "*", Runs), new("tidy_steps", "*", Undo), new("tidy_step_bookings", "*", Undo), new("tidy_offers", "*", "what the AI proposed; it can be asked again"), new("tidy_name_offers", "*", "what the AI proposed; it can be asked again"), new("tidy_name_steps", "*", Undo), new("import_sources", "*", IbanToken), new("account_ids", "*", IbanToken), new("hint_dismissals", "*", ViewSetting), new("account_shares", "*", Shares),
         new("users", "*", Account), new("sessions", "*", Account), new("recovery_codes", "*", Account), new("invites", "*", Account), new("account_audit", "*", Account), new("hub_flows", "*", Account), new("access_ended", "*", Account),
         new("contract_merges", "*", Undo), new("merges", "*", Undo), new("merge_journal", "*", Undo), new("hub_logout_tokens", "*", Account), new("fx_rates", "*", Derived), new("bank_pictures", "*", Derived), new("card_plans", "*", Derived), new("job_state", "*", Derived), new("notices_told", "*", Derived), new("legal_texts", "*", Legal),
