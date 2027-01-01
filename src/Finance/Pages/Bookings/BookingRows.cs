@@ -191,9 +191,9 @@ public static class BookingRows
 
     private static void Amount(ref Html h, BRow r)
     {
-        // between own accounts nothing comes in and nothing goes out: the line of both says the amount without a sign
-        var both = Linked(r.B) && r.ShowAccount;
-        MoneyText.Write(ref h, both ? Math.Abs(r.B.Value) : r.B.Value, r.B.Currency, plusSign: !Linked(r.B));
+        // between own accounts nothing comes in and nothing goes out: neutral, and over several accounts without a sign
+        if (Linked(r.B)) Base.Ui.Money.Write(ref h, MoneyText.Shown(ref h, r.ShowAccount ? Math.Abs(r.B.Value) : r.B.Value, r.B.Currency), Base.Ui.MoneyTone.Zero);
+        else MoneyText.Write(ref h, r.B.Value, r.B.Currency, plusSign: true);
     }
 
     /// <summary>The mark of a booking, for a list or the page of one booking; <paramref name="square"/> as the drafts draw it: a squared plate, and a tag on blue where no category is known.</summary>
