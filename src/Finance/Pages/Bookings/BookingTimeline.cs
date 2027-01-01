@@ -29,7 +29,7 @@ public static class BookingTimeline
             .OrderByDescending(x => x.Day).ThenBy(x => x.Rank).ThenBy(x => x.Id).Select(x => x.Row).ToList();
         // the list opens at today: on the first page the head of the first day that is not in the future holds the anchor, with the future days above it
         var anchored = query.After is not null || query.Before is not null;
-        foreach (var r in future.Concat(view.Rows.Select(b => new BRow(b, null, view.Currency, !one))))
+        foreach (var r in future.Concat(view.Rows.Where(b => !BookingRows.Doubled(b, query)).Select(b => new BRow(b, null, view.Currency, !one))))
         {
             var isToday = !anchored && r.B.Day is { } day && day <= today;
             anchored |= isToday;

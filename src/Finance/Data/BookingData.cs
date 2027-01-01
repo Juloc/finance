@@ -85,7 +85,12 @@ public sealed record BookingDto(
 }
 
 /// <summary>The words and marks of a row: the account's name, the category with its colour and symbol, the merchant with its mark and picture, the contract's name; <c>ViaProvider</c>: a bank debit whose merchant is the one of the PayPal payment it funded ("über PayPal"); <c>ProviderPayment</c>: the counterparty of the PayPal payment it covered when the booking has no merchant, shown as its name.</summary>
-public sealed record BookingNames(string? Account, string? Category, int? CategoryColor, string? CategoryIcon, string? Merchant, int? MerchantColor, string? MerchantIcon, string? Picture, string? Contract, bool Income, bool ViaProvider = false, string? ProviderPayment = null);
+public sealed record BookingNames(string? Account, string? Category, int? CategoryColor, string? CategoryIcon, string? Merchant, int? MerchantColor, string? MerchantIcon, string? Picture, string? Contract, bool Income, bool ViaProvider = false, string? ProviderPayment = null)
+{
+    /// <summary>The account of the other leg of a linked transfer, and its day.</summary>
+    public string? Partner { get; init; }
+    public DateOnly? PartnerDay { get; init; }
+}
 
 /// <summary>What narrows Buchungen, as the address says it (the page reads it from its query, a link of the analysis builds it), and the place in the list.</summary>
 public sealed record BookingsQuery(

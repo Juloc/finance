@@ -24,7 +24,7 @@ public sealed class BookingsReviewPage : Page
 /// "Umbuchung" makes them one transfer; "Keine Umbuchung" says they are not one, for good (the pair is never offered again, and the hint of the start page does not count it). The message takes either back. Two trips.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss, UndoLinkTransfer unlink, OfferTransferPairAgain again) : Page
+public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss, UndoLinkTransfer unlink, OfferTransferPairAgain again, MarkTransfer mark, UnlinkTransfer apart) : Page
 {
     public const string Address = "/bookings/transfers";
 
@@ -48,6 +48,23 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
             var back = undo == "link" ? await c.Run(unlink, pairBack) : await c.Run(again, pairBack);
             return back.Ok ? PageResult.Redirect(Address, "tidyup.undone") : back.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.undone_gone") : PageResult.Fail(back.Error);
         }
+        if (form.Get("do") == "no" && Id(form.Get("first")) is { } alone)
+        {
+            var said = await c.Run(mark, new TransferChange(alone, false, null));
+            return said.Ok ? PageResult.Redirect(Address, "offers.answered") : PageResult.Fail(said.Error!);
+        }
+        if (form.Get("do") is "apart" or "apart_all")
+        {
+            var read1 = await c.Run(read, default);
+            if (!read1.Ok) return PageResult.Fail(read1.Error!);
+            var which = read1.Value.Linked.Where(l => form.Get("do") == "apart_all" || l.First.Id == Id(form.Get("first")));
+            foreach (var l in which)
+            {
+                var back = await c.Run(apart, new ById(l.First.Id));
+                if (!back.Ok) return PageResult.Fail(back.Error!);
+            }
+            return PageResult.Redirect(Address, "offers.taken_back");
+        }
         var pair = new PairInput(Id(form.Get("first")), Id(form.Get("second")));
         HintAction Undo(string what) => new($"{Address}?undo={what}&first={pair.FirstId:D}&second={pair.SecondId:D}", "common.undo", Post: true);
         if (form.Get("do") == "dismiss")
@@ -63,9 +80,46 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
     public override void Define(PageBody page)
     {
         page.Title("offers.title").Back("/bookings").Layout("stack");
-        if (_offers.Offers.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
+        var open = _offers.Offers.Count + _offers.Questions.Count;
+        if (open == 0 && _offers.Linked.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
         page.Add(new Piece((ref Html h) => h.Use(TidyShell.Css)));
-        page.Add(new TidyList("transfer-offers", TidyShell.Waiting(_offers.Offers.Count, TidyPage.Said("offers.head", _offers.Offers.Count)), [.. _offers.Offers.Select(Item)], _write));
+        if (_offers.Linked.Count > 0) page.Add(new Card(null, new Piece((ref Html h) => { h.Open(Tag.P); h.Open(Tag.B); h.T("offers.run", ("n", TidyShell.Number(_offers.Linked.Count)), ("m", TidyShell.Number(open))); h.Close(Tag.B); h.Close(Tag.P); }),
+            new RowList([.. _offers.Months.Select(Month)])));
+        if (_offers.Offers.Count > 0) page.Add(new TidyList("transfer-offers", TidyShell.Waiting(_offers.Offers.Count, TidyPage.Said("offers.head", _offers.Offers.Count)), [.. _offers.Offers.Select(Item)], _write));
+        if (_offers.Questions.Count > 0) page.Add(new TidyList("transfer-questions", TidyShell.Waiting(_offers.Questions.Count, TidyPage.Said("offers.alone", _offers.Questions.Count)), [.. _offers.Questions.Select(Question)], _write));
+        if (_offers.Linked.Count > 0)
+        {
+            page.Add(new TidyList("transfer-linked", TidyShell.Waiting(_offers.Linked.Count, TidyPage.Said("offers.linked", _offers.Linked.Count)), [.. _offers.Linked.Select(Done)], _write));
+            if (_write) page.Add(TidyShell.Key(Address, "offers.apart_all", Ic.Undo, ButtonKind.Quiet, ("do", "apart_all")));
+        }
+    }
+
+    private static ListRow Month(TransferMonth month) => new(null, new Piece((ref Html h) => { h.T("analysis.month" + month.Month.Month); h.Text(" " + month.Month.Year); }), new Piece((ref Html h) =>
+    {
+        var (income, spending) = (PlanText.Num(month.Income), PlanText.Num(month.Spending));
+        if (income == spending) h.T("offers.month_both", "amount", PlanText.Money(h, spending, month.Currency));
+        else h.T("offers.month", ("income", PlanText.Money(h, income, month.Currency)), ("spending", PlanText.Money(h, spending, month.Currency)));
+    }));
+
+    private TidyItem Question(TransferQuestion question)
+    {
+        var b = question.Booking;
+        var id = b.Id.ToString("D");
+        var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, b); h.Close(Tag.Div); });
+        return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, Account(b) + " · " + b.Counterparty, new Piece((ref Html h) => h.T("offers.ask")), both,
+        [
+            new LinkButton($"/bookings/{id}/transfer", "offers.yes", ButtonKind.Tonal) { IconName = Ic.Check },
+            TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "no"), ("first", id)),
+        ]);
+    }
+
+    private TidyItem Done(TransferOffer offer)
+    {
+        var (from, to) = (offer.First, offer.Second);
+        var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, from); Leg(ref h, to); h.Close(Tag.Div); });
+        return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, Account(from) + " → " + Account(to),
+            new Piece((ref Html h) => h.Text(PlanText.Money(h, Math.Abs(PlanText.Num(from.Amount)), from.Currency))), both,
+            [TidyShell.Key(Address, "offers.apart", Ic.Undo, ButtonKind.Quiet, ("do", "apart"), ("first", from.Id.ToString("D")))]);
     }
 
     private TidyItem Item(TransferOffer offer)

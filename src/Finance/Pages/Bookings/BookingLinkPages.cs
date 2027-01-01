@@ -4,6 +4,7 @@ using Base.Service;
 using Base.Ui;
 using Finance.Bookings;
 using Finance.Services;
+using Finance.Transfers;
 
 namespace Finance.Pages;
 
@@ -89,10 +90,11 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
 /// not kept here, or that it is none. A booking already linked to its other leg is unlinked first.
 /// </summary>
 [Page("/bookings/{id:guid}/transfer", FinanzenHost.Perm.Write)]
-public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices choices, MarkTransfer mark) : Page
+public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices choices, MarkTransfer mark, ReadTransferMatches matches, LinkTransfer link) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _choices = new([], [], [], []);
+    private TransferMatches _matches = new([], null);
 
     public override async ValueTask Load(PageContext c)
     {
@@ -101,11 +103,19 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         _view = r.Value;
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
+        if (_view.TransferPartner is not null) return;
+        var found = await c.Run(matches, new ById(_view.Booking.Id));
+        if (found.Ok) _matches = found.Value;
     }
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var id = c.RouteGuid("id") ?? Guid.Empty;
+        if (Guid.TryParse(form.Get("with"), out var other))
+        {
+            var pair = await c.Run(link, new PairInput(id, other));
+            return pair.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", "booking.linked") : PageResult.Fail(pair.Error!);
+        }
         var choice = form.Get("to");
         var done = choice == "none" ? await c.Run(mark, new TransferChange(id, false, null)) : await c.Run(mark, new TransferChange(id, true, Guid.TryParse(choice, out var target) ? target : null));
         return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", choice == "none" ? "booking.unlinked" : "booking.linked") : PageResult.Redirect("/bookings/" + id + "/edit", "booking.transfer_refused");
@@ -118,8 +128,13 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var back = "/bookings/" + b.Id + "/edit";
         var accounts = _choices.Accounts.Where(a => a.Id != b.AccountId).ToList();
         var start = _view.TransferPartner is { } partner ? partner.AccountId.ToString() : b.IsTransfer ? "" : "none";
+        IComponent offered = _view.TransferPartner is not null ? new Piece((ref Html h) => { })
+            : _matches.Matches.Count == 0 ? new Piece((ref Html h) => { h.Open(Tag.P); h.Class("hint"u8); h.T(_matches.Why ?? "booking.transfer.none_amount"); h.Close(Tag.P); })
+            : new RowList([.. _matches.Matches.Select(m => new ListRow(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, new Text(m.Account + (m.Booking.Counterparty.Length > 0 ? " · " + m.Booking.Counterparty : "")),
+                new Piece((ref Html h) => { h.Text(PlanText.Money(h, PlanText.Num(m.Booking.Amount), m.Booking.Currency) + " · " + (m.Booking.Day is { } d ? PlanText.Day(d) : "") + " · "); h.T(m.Days == 0 ? "booking.transfer.same_day" : m.Days == 1 ? "booking.transfer.days_one" : "booking.transfer.days", "n", m.Days.ToString()); }))
+                { Extra = [TidyShell.Key($"/bookings/{b.Id}/transfer", "offers.link", Ic.Check, ButtonKind.Tonal, ("with", m.Booking.Id.ToString("D")))] })]);
         page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
-            [new Form($"/bookings/{b.Id}/transfer", new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(in h, accounts, Guid.TryParse(start, out var on) ? new HashSet<Guid> { on } : null)]) { Start = start, NoneKey = "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h))) { Id = id }], [],
+            [offered, new Form($"/bookings/{b.Id}/transfer", new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(in h, accounts, Guid.TryParse(start, out var on) ? new HashSet<Guid> { on } : null)]) { Start = start, NoneKey = "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 's'));
     }
 }

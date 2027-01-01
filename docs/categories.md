@@ -21,6 +21,7 @@ Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 13). Code: `src/Finance/
 ## Transfers
 
 - A transfer is never income or spending. Two legs share an id; a transfer to an account that is not kept here has none.
+- Which legs link by themselves is in [DECISIONS.md](DECISIONS.md) and `Transfers/TransferDetection.cs`; questions and the run through the history are on the page "Umbuchungen" (`/bookings/transfers`).
 - Linked by itself only when there is evidence (the other account's IBAN token, or a pair the person confirmed before) and each side has exactly one best partner; days apart at most 3 (7 for a confirmed pair). Without evidence it is only offered for review. Pending rows are never paired.
 - PayPal: the bank debit and the PayPal row are evidence for each other; "pay in 30 days" purchases are matched with a debit 4 to 45 days later (`PayLater`).
 - Unlinking keeps the learned rules; a rule without a target marks later rows again until it is deleted.
