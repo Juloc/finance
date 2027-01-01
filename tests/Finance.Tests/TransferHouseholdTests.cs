@@ -113,6 +113,15 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
         await transfers.DetectAsync(p.Id, null, true, None);
         Assert.Equal(apart, await Sums());
 
+        // the page: fifty at a time, newest first, searchable; "take all back" names the number and takes back just that
+        var first = await p.OkAsync(p.Get("/api/transfers/candidates"));
+        Assert.Equal((119, 50), (first.GetProperty("linkedCount").GetInt32(), first.GetProperty("linked").GetArrayLength()));
+        var second = await p.OkAsync(p.Get("/api/transfers/candidates?after=" + Uri.EscapeDataString(first.GetProperty("next").GetString()!)));
+        Assert.Equal(50, second.GetProperty("linked").GetArrayLength());
+        Assert.Equal(24, (await p.OkAsync(p.Get("/api/transfers/candidates?q=paypal"))).GetProperty("linked").GetArrayLength());
+        var ask = await (await p.RawGetAsync("/bookings/transfers/apart", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("119", ask);
+
         // the list over all accounts shows a linked move once, as one line with both accounts; one account's list shows its side
         var list = await (await p.RawGetAsync("/bookings", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("Giro → Haushalt", list);

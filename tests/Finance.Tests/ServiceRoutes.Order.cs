@@ -100,7 +100,7 @@ public sealed partial class ServiceRoutes
             "DELETE merchants/{id}/picture" => Call<RemoveMerchantPicture, ById, None>(cookie, new(id!.Value), null),
             "POST merchants/{id}/picture/fetch" => Call<FetchMerchantPicture, PictureFetch, PictureFetched>(cookie, new(id!.Value, In<DomainBody>().Domain), x => new { version = x.Version, host = x.Host }),
 
-            "GET transfers/candidates" => Call<ReadTransferOffers, None, TransferOffers>(cookie, default, x => new { items = x.Offers }),
+            "GET transfers/candidates" => Call<ReadTransferOffers, TransferQuery, TransferOffers>(cookie, new(query["q"], query["after"]), x => new { items = x.Offers, linked = x.Linked, linkedCount = x.LinkedCount, next = x.Next }),
             "POST transfers/link" => Call<LinkTransfer, PairInput, None>(cookie, In<PairInput>(), null),
             "POST transfers/unlink" => Call<UnlinkTransfer, ById, None>(cookie, new(In<UnlinkBody>().Id ?? Guid.Empty), null),
             "POST transfers/detect" => Call<DetectTransfers, DetectInput, DetectSummary>(cookie, In<DetectInput>(), x => x),

@@ -30,11 +30,13 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
 
     private TransferOffers _offers = new([], new Dictionary<Guid, string>());
     private bool _write;
+    private string? _q;
 
     public override async ValueTask Load(PageContext c)
     {
         _write = c.Allows(FinanzenHost.Perm.Write);
-        var r = await c.Run(read, default);
+        _q = c.Query("q") is { Length: > 0 } q ? q : null;
+        var r = await c.Run(read, new TransferQuery(_q, c.Query("after")));
         if (!r.Ok) { c.Fail(r.Error!); return; }
         _offers = r.Value;
     }
@@ -53,17 +55,10 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
             var said = await c.Run(mark, new TransferChange(alone, false, null) { ForAll = true });
             return said.Ok ? PageResult.Redirect(Address, "offers.answered") : PageResult.Fail(said.Error!);
         }
-        if (form.Get("do") is "apart" or "apart_all")
+        if (form.Get("do") == "apart" && Id(form.Get("first")) is { } one)
         {
-            var read1 = await c.Run(read, default);
-            if (!read1.Ok) return PageResult.Fail(read1.Error!);
-            var which = read1.Value.Linked.Where(l => form.Get("do") == "apart_all" || l.First.Id == Id(form.Get("first")));
-            foreach (var l in which)
-            {
-                var back = await c.Run(apart, new ById(l.First.Id));
-                if (!back.Ok) return PageResult.Fail(back.Error!);
-            }
-            return PageResult.Redirect(Address, "offers.taken_back");
+            var back = await c.Run(apart, new ById(one));
+            return back.Ok ? PageResult.Redirect(Address, "offers.taken_back") : PageResult.Fail(back.Error!);
         }
         var pair = new PairInput(Id(form.Get("first")), Id(form.Get("second")));
         HintAction Undo(string what) => new($"{Address}?undo={what}&first={pair.FirstId:D}&second={pair.SecondId:D}", "common.undo", Post: true);
@@ -81,17 +76,18 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
     {
         page.Title("offers.title").Back("/bookings").Layout("stack");
         var open = _offers.Offers.Count + _offers.Questions.Count;
-        if (open == 0 && _offers.Linked.Count == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
+        if (open == 0 && _offers.LinkedCount == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
         page.Add(new Piece((ref Html h) => h.Use(TidyShell.Css)));
-        if (_offers.Linked.Count > 0) page.Add(new Card(null, new Piece((ref Html h) => { h.Open(Tag.P); h.Open(Tag.B); h.T("offers.run", ("n", TidyShell.Number(_offers.Linked.Count)), ("m", TidyShell.Number(open))); h.Close(Tag.B); h.Close(Tag.P); }),
-            new RowList([.. _offers.Months.Select(Month)])));
+        // the questions first
         if (_offers.Offers.Count > 0) page.Add(new TidyList("transfer-offers", TidyShell.Waiting(_offers.Offers.Count, TidyPage.Said("offers.head", _offers.Offers.Count)), [.. _offers.Offers.Select(Item)], _write));
         if (_offers.Questions.Count > 0) page.Add(new TidyList("transfer-questions", TidyShell.Waiting(_offers.Questions.Count, TidyPage.Said("offers.alone", _offers.Questions.Count)), [.. _offers.Questions.Select(Question)], _write));
-        if (_offers.Linked.Count > 0)
-        {
-            page.Add(new TidyList("transfer-linked", TidyShell.Waiting(_offers.Linked.Count, TidyPage.Said("offers.linked", _offers.Linked.Count)), [.. _offers.Linked.Select(Done)], _write));
-            if (_write) page.Add(TidyShell.Key(Address, "offers.apart_all", Ic.Undo, ButtonKind.Quiet, ("do", "apart_all")));
-        }
+        if (_offers.LinkedCount == 0) return;
+        page.Add(new Card(null, new Piece((ref Html h) => { h.Open(Tag.P); h.Open(Tag.B); h.T("offers.run", ("n", TidyShell.Number(_offers.LinkedCount)), ("m", TidyShell.Number(open))); h.Close(Tag.B); h.Close(Tag.P); }),
+            new RowList([.. _offers.Months.Select(Month)])));
+        page.Add(new Toolbar("offers.linked", Address) { Search = true, SearchValue = _q ?? "", SearchPlaceholderKey = "offers.search" });
+        var more = _offers.Next is { } n ? Address + "?after=" + Uri.EscapeDataString(n) + (_q is null ? "" : "&q=" + Uri.EscapeDataString(_q)) : null;
+        page.Add(new Card(null, new RowList([.. _offers.Linked.Select(Done)]), new Pager(more)));
+        if (_write) page.Add(new LinkButton(Address + "/apart", "offers.apart_all", ButtonKind.Quiet) { IconName = Ic.Undo });
     }
 
     private static ListRow Month(TransferMonth month) => new(null, new Piece((ref Html h) => { h.T("analysis.month" + month.Month.Month); h.Text(" " + month.Month.Year); }), new Piece((ref Html h) =>
@@ -113,13 +109,12 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         ]);
     }
 
-    private TidyItem Done(TransferOffer offer)
+    private ListRow Done(TransferOffer offer)
     {
         var (from, to) = (offer.First, offer.Second);
-        var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, from); Leg(ref h, to); h.Close(Tag.Div); });
-        return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, Account(from) + " → " + Account(to),
-            new Piece((ref Html h) => h.Text(PlanText.Money(h, Math.Abs(PlanText.Num(from.Amount)), from.Currency))), both,
-            [TidyShell.Key(Address, "offers.apart", Ic.Undo, ButtonKind.Quiet, ("do", "apart"), ("first", from.Id.ToString("D")))]);
+        return new ListRow(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, new Text(Account(from) + " → " + Account(to)),
+            new Piece((ref Html h) => h.Text(TidyShell.Line(PlanText.Money(h, Math.Abs(PlanText.Num(from.Amount)), from.Currency), from.Day is { } day ? PlanText.Day(day) : "", from.Counterparty))))
+        { Extra = _write ? [TidyShell.Key(Address, "offers.apart", Ic.Undo, ButtonKind.Quiet, ("do", "apart"), ("first", from.Id.ToString("D")))] : [] };
     }
 
     private TidyItem Item(TransferOffer offer)
@@ -145,4 +140,42 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         h.Open(Tag.Span); h.Text(TidyShell.Line(leg.Day is { } day ? PlanText.Day(day) : "", leg.Counterparty)); h.Close(Tag.Span);
         h.Close(Tag.A);
     }
+}
+
+/// <summary>"Alle zurücknehmen": asks once, with the number, and takes back exactly that many; when the number has changed in between, it asks again.</summary>
+[Page(BookingsTransfersPage.Address + "/apart", FinanzenHost.Perm.Write)]
+public sealed class BookingsTransfersApartPage(ReadTransferOffers read, UnlinkTransfer apart) : Page
+{
+    private int _count;
+
+    public override async ValueTask Load(PageContext c)
+    {
+        var r = await c.Run(read, new TransferQuery());
+        if (!r.Ok) { c.Fail(r.Error!); return; }
+        _count = r.Value.LinkedCount;
+    }
+
+    public override async ValueTask<PageResult> Post(PageContext c, FormData form)
+    {
+        var said = int.TryParse(form.Get("n"), out var n) ? n : -1;
+        var taken = 0;
+        while (true)
+        {
+            var r = await c.Run(read, new TransferQuery());
+            if (!r.Ok) return PageResult.Fail(r.Error!);
+            if (taken == 0 && r.Value.LinkedCount != said) return PageResult.Redirect(BookingsTransfersPage.Address + "/apart", null);
+            if (r.Value.Linked.Count == 0) break;
+            foreach (var l in r.Value.Linked)
+            {
+                var back = await c.Run(apart, new ById(l.First.Id));
+                if (!back.Ok) return PageResult.Fail(back.Error!);
+                taken++;
+            }
+        }
+        return PageResult.Redirect(BookingsTransfersPage.Address, "offers.taken_back");
+    }
+
+    public override void Define(PageBody page) =>
+        page.Title("offers.apart_all").AddDialog(new Confirm("offers.apart_all", "offers.apart_ask", "n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture), "offers.apart_all", BookingsTransfersPage.Address + "/apart", BookingsTransfersPage.Address)
+        { Fields = [("n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture))] });
 }

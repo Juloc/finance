@@ -24,12 +24,12 @@ public sealed record DetectInput(bool? Apply);
 
 /// <summary>The pairs of bookings the app thinks are transfers between the person's own accounts but is not sure of, sure ones first, each with both legs. Two trips.</summary>
 [Tool]
-public sealed class ReadTransferOffers : Service<None, TransferOffers>
+public sealed class ReadTransferOffers : Service<TransferQuery, TransferOffers>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
-    protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
-        await TransfersLogic.OffersAsync(c.Sql, c.UserId, c.Ct);
+    protected override async ValueTask<Result<TransferOffers>> Run(Call<TransferQuery> c) =>
+        await TransfersLogic.OffersAsync(c.Sql, c.UserId, c.Ct, c.In);
 }
 
 /// <summary>The bookings of the other accounts that could be the other leg of this one, the best first, and why there is none.</summary>

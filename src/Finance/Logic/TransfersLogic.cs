@@ -20,12 +20,18 @@ public sealed record TransferQuestion(TransferLeg Booking);
 /// <summary>What the run through the history took off one month's income and spending.</summary>
 public sealed record TransferMonth(DateOnly Month, string Currency, string Income, string Spending);
 
+/// <summary>Which part of the linked moves the page shows: those that hold <see cref="Q"/> (a name, a text, an amount, a day), from <see cref="After"/> on.</summary>
+public sealed record TransferQuery(string? Q = null, string? After = null);
+
 /// <summary>What the review of transfers reads: the pairs that are offered (sure ones first), each with both legs, the one-sided questions, what the run through the history linked and is still linked, and the names of the accounts.</summary>
 public sealed record TransferOffers(IReadOnlyList<TransferOffer> Offers, IReadOnlyDictionary<Guid, string> Accounts)
 {
     public IReadOnlyList<TransferQuestion> Questions { get; init; } = [];
     public IReadOnlyList<TransferOffer> Linked { get; init; } = [];
     public IReadOnlyList<TransferMonth> Months { get; init; } = [];
+    /// <summary>How many moves the run linked that still are; <see cref="Linked"/> is one page of them, and <see cref="Next"/> says where the next one starts.</summary>
+    public int LinkedCount { get; init; }
+    public string? Next { get; init; }
 }
 
 /// <summary>A booking that could be the other leg: the booking, its account's name, the days apart and whether something beside amount and day speaks for it.</summary>
@@ -47,11 +53,16 @@ public static class TransfersLogic
 
     private const string LegSql = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and id = any($2)";
 
-    private static TransferLeg ReadLeg(NpgsqlDataReader r) =>
-        new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
+    private static TransferLeg ReadLeg(NpgsqlDataReader r) => ReadLeg(r, 0);
+
+    private static TransferLeg ReadLeg(NpgsqlDataReader r, int at) =>
+        new(r.GetGuid(at), r.GetGuid(at + 1), r.IsDBNull(at + 2) ? null : r.GetFieldValue<DateOnly>(at + 2), MoneyJson.Text(r.GetDecimal(at + 3)), r.GetString(at + 4), r.GetString(at + 5));
+
+    /// <summary>Linked moves on one page.</summary>
+    public const int LinkedRows = 50;
 
     /// <summary>The open questions and the run through the history, for the review; sure ones first. Two trips (what the questions are made of, then the bookings they name).</summary>
-    public static async Task<TransferOffers> OffersAsync(SqlScope sql, Guid userId, CancellationToken ct)
+    public static async Task<TransferOffers> OffersAsync(SqlScope sql, Guid userId, CancellationToken ct, TransferQuery? query = null)
     {
         var batch = sql.Batch();
         var free = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null);
@@ -60,29 +71,40 @@ public static class TransfersLogic
         var refused = batch.Add(TransferService.RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), userId);
         var answered = batch.Add(TransferService.AnsweredSql, TransferService.ReadAnswered, userId);
         var accounts = batch.Add("select id, name from accounts where user_id = $1", r => (r.GetGuid(0), r.GetString(1)), userId);
+        // every linked move of the run: the months are of all of them, the page shows one part
         var run = batch.Add(
             """
-            select p.out_booking_id, p.in_booking_id from transfer_run_pairs p
+            select a.id, a.account_id, a.day, a.amount, a.currency, a.counterparty, b.id, b.account_id, b.day, b.amount, b.currency, b.counterparty from transfer_run_pairs p
             join bookings a on a.user_id = p.user_id and a.id = p.out_booking_id and a.transfer_id = p.transfer_id
             join bookings b on b.user_id = p.user_id and b.id = p.in_booking_id and b.transfer_id = p.transfer_id
-            where p.user_id = $1 order by a.day desc, a.id
-            """, r => (Out: r.GetGuid(0), In: r.GetGuid(1)), userId);
+            where p.user_id = $1 order by a.day desc, a.id desc
+            """, r => new TransferOffer(ReadLeg(r), ReadLeg(r, 6), TransferPair.Auto), userId);
         await batch.RunAsync(ct);
         var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
         var known = facts();
         var offered = known.Pairs(free.Items, rules, refused.Items).Where(p => p.Confidence != TransferPair.Auto).ToList();
         var alone = known.OneSided(free.Items, answered.Items.ToHashSet(), offered.SelectMany(p => new[] { p.First, p.Second }).ToHashSet());
         var names = accounts.Items.ToDictionary(a => a.Item1, a => a.Item2);
-        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).Concat(alone.Select(c => c.Id)).Concat(run.Items.SelectMany(p => new[] { p.Out, p.In })).Distinct().ToArray();
-        if (ids.Length == 0) return new([], names);
+        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).Concat(alone.Select(c => c.Id)).Distinct().ToArray();
+        if (ids.Length == 0 && run.Items.Count == 0) return new([], names);
         var found = (await sql.QueryAsync(LegSql, ReadLeg, ct, userId, ids)).ToDictionary(l => l.Id);
         static int Rank(string c) => c switch { TransferPair.High => 0, TransferPair.Medium => 1, _ => 2 };
-        var linked = run.Items.Where(p => found.ContainsKey(p.Out) && found.ContainsKey(p.In)).Select(p => new TransferOffer(found[p.Out], found[p.In], TransferPair.Auto)).ToList();
+        // newest first; the search looks at both sides, their accounts, amounts and days
+        var shown = run.Items.AsEnumerable();
+        if (query?.Q?.Trim() is { Length: > 0 } q)
+            shown = shown.Where(p => new[] { p.First, p.Second }.Any(l => string.Join(' ', names.GetValueOrDefault(l.AccountId), l.Counterparty, l.Amount, l.Amount.Replace('.', ','), l.Day?.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture))
+                .Contains(q, StringComparison.CurrentCultureIgnoreCase)));
+        var (afterDay, afterId) = Finance.Bookings.BookingCursor.Parse(query?.After);
+        if (afterId is { } last) shown = shown.SkipWhile(p => p.First.Id != last).Skip(1);
+        var page = shown.Take(LinkedRows + 1).ToList();
+        var next = page.Count > LinkedRows ? Finance.Bookings.BookingCursor.Of(page[LinkedRows - 1].First.Day, page[LinkedRows - 1].First.Id) : null;
         return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenByDescending(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names)
         {
             Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id]))],
-            Linked = linked,
-            Months = Months(linked),
+            Linked = [.. page.Take(LinkedRows)],
+            LinkedCount = run.Items.Count,
+            Next = next,
+            Months = Months(run.Items),
         };
     }
 
