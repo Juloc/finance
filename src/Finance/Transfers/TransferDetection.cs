@@ -19,6 +19,9 @@ public sealed record TransferCandidate(
     /// <summary>The text is only a booking's kind ("Gutschrift", "Dauerauftrag"): it names nobody, and proves nothing.</summary>
     public bool Generic { get; init; }
 
+    /// <summary>The purpose names nobody else either.</summary>
+    public bool PlainPurpose { get; init; } = true;
+
     /// <summary>The own accounts the other side names by the account's own name. A bank's name alone (<see cref="BankOnly"/>) says nothing about which account.</summary>
     public IReadOnlyCollection<Guid>? AccountNamed { get; init; }
     public bool BankOnly { get; init; }
@@ -159,7 +162,7 @@ public static class TransferDetection
         if (x.Stranger || (x.CounterToken is { Length: > 0 } && y.AccountToken is { Length: > 0 })) return false;
         // cash is no move between accounts of banks
         if (x.Cash && !y.OnCash) return false;
-        var nobody = x.Marked || x.Generic || x.CounterpartyNorm.Length == 0 || x.OwnName;
+        var nobody = x.Marked || x.OwnName || ((x.Generic || x.CounterpartyNorm.Length == 0) && x.PlainPurpose);
         // the row in a provider's account that a debit to the provider funded: certain when the provider writes nobody else's name on it, or beside the purchase it paid
         if (x.ProviderAccount && PaymentProviders.NamesProvider(y.CounterpartyNorm)) return nobody || x.Bought || x.Named is not null || PaymentProviders.NamesProvider(x.CounterpartyNorm);
         if (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm)) return true;

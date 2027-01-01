@@ -199,6 +199,7 @@ public sealed class TidyWork(Assigner assigner, RuleStore rules, TimeProvider ti
             select $1, $2, b.id, b.category_id, b.category_source, b.category_id, b.category_source from bookings b where b.user_id = $2 and b.id = any($3)
             """, ct, step, userId, ids);
         await tx.ExecAsync("update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $3 where user_id = $1 and id = any($2)", ct, userId, ids, now);
+        await Finance.Transfers.TransfersLogic.ForgetAnswersAsync(tx, userId, [.. ids], ct);
         if (always)
             await tx.ExecAsync(
                 """

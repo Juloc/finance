@@ -57,7 +57,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         }
         if (form.Get("do") == "answer" && Id(form.Get("first")) is { } asked)
         {
-            var said = await c.Run(answer, new GroupAnswer(asked, form.Get("yes") == "1", long.TryParse(form.Get("n"), out var n) ? n : -1, Id(form.Get("to")), Id(form.Get("only"))));
+            var said = await c.Run(answer, new GroupAnswer(asked, form.Get("yes") == "1", long.TryParse(form.Get("n"), out var n) ? n : -1, form.Get("card"), Id(form.Get("to")), Id(form.Get("only"))));
             return said.Ok ? PageResult.Redirect(Address, "offers.answered", action: new HintAction($"{Address}?undo=answer&of={said.Value.Answer:D}", "common.undo", Post: true))
                 : said.Error!.Code == "transfer.question_changed" ? PageResult.Redirect(Address, "err.transfer.question_changed") : PageResult.Fail(said.Error);
         }
@@ -126,7 +126,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         else if (_write)
         {
             var yes = items.Count == 1 ? "offers.yes" : "offers.yes_all";
-            (string, string)[] Say(string answerTo) => [("do", "answer"), ("first", id), ("n", n), ("yes", answerTo)];
+            (string, string)[] Say(string answerTo) => [("do", "answer"), ("first", id), ("n", n), ("card", group.Card), ("yes", answerTo)];
             var say = second is null && group.Account is null
                 ? new LinkButton($"/bookings/{id}/transfer?all=1", yes, ButtonKind.Tonal) { IconName = Ic.Check, Words = [("n", n)] }
                 : Key([.. Say("1"), .. group.Account is { } account ? new[] { ("to", account.ToString("D")) } : []], yes, Ic.Check, ButtonKind.Tonal, n);

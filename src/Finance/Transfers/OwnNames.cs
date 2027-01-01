@@ -26,6 +26,9 @@ public sealed class OwnNames
         return [.. Counterparty.ProviderKey(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => !Titles.Contains(t))];
     }
 
+    /// <summary>Every word of the person's names: a purpose may hold them and still name nobody else.</summary>
+    public IEnumerable<string> Words => _names.SelectMany(n => n);
+
     public bool Is(string? counterparty)
     {
         var other = Tokens(counterparty);

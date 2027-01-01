@@ -71,6 +71,7 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
         var legs = await c.Tx.QueryAsync("select b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id where a.user_id = $1 and a.id = $2 order by 1", r => r.GetGuid(0), c.Ct, c.UserId, c.In.Id);
         var done = await TransfersLogic.UnlinkAsync(c.Tx, time, c.UserId, c.In.Id, c.Ct);
         if (!done.Ok) return done.Error!;
+        await TransfersLogic.ForgetAnswersAsync(c.Tx, c.UserId, [.. legs, c.In.Id], c.Ct);
         // the person's "no" holds: without it the next look would link the two again
         if (legs.Count == 2) await TransfersLogic.DismissAsync(c.Tx, time, c.UserId, legs[0], legs[1], c.Ct);
         await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
@@ -229,7 +230,7 @@ public sealed class TakeBackTransferRun(NpgsqlDataSource db, TimeProvider time, 
 
 public sealed record RunCount(long Count);
 
-public sealed record GroupAnswer(Guid Id, bool Yes, long Count, Guid? AccountId, Guid? Only);
+public sealed record GroupAnswer(Guid Id, bool Yes, long Count, string? Card, Guid? AccountId, Guid? Only);
 
 public sealed record Answered(Guid Answer);
 
@@ -247,7 +248,7 @@ public sealed class AnswerTransferQuestion(TimeProvider time) : Service<GroupAns
         var answer = Ids.New();
         await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
         var open = await TransferService.GroupsAsync(new TxDb(c.Tx), c.UserId, c.Ct);
-        var done = await TransfersLogic.AnswerAsync(c.Tx, open, answer, now, c.UserId, c.In.Id, c.In.Yes, c.In.Count, c.In.AccountId, c.In.Only, c.Ct);
+        var done = await TransfersLogic.AnswerAsync(c.Tx, open, answer, now, c.UserId, c.In.Id, c.In.Yes, c.In.Count, c.In.Card, c.In.AccountId, c.In.Only, c.Ct);
         if (!done.Ok) return done.Error!;
         await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
         return new Answered(answer);

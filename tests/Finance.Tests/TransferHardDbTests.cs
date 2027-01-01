@@ -114,7 +114,7 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         var unknown = await p.BookingAsync(giro, "2026-11-03", -80m, "Welt Sparplan");
         var page = await PageAsync(p, "/bookings/transfers");
         Assert.Contains("name=\"to\" value=\"" + save.ToString("D"), page);
-        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", known.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", await YesAsync(p));
         Assert.Equal("true manual false", await StateAsync(known));
         await UndoAsync(p);
         Assert.Equal("false - false", await StateAsync(known));
@@ -168,7 +168,7 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
             (await p.OkAsync(p.Post("/api/bookings", new { accountId = giro, day, amount, currency = "EUR", counterparty = "Sparkasse", purpose }))).GetProperty("id").GetGuid();
         var fee = await Book("2026-11-02", -4.90m, "Entgelt 10/2026");
         var loan = await Book("2026-11-03", -800m, "Darlehensrate 11/2026");
-        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", fee.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", fee.ToString()), ("yes", "1"), ("n", "1"), ("card", Finance.Transfers.TransfersLogic.CardOf([(fee, null)])), ("to", save.ToString()));
         Assert.Equal("true manual false", await StateAsync(fee));
         Assert.Equal("false - false", await StateAsync(loan));
         Assert.Equal("false - false", await StateAsync(await Book("2026-12-03", -800m, "Darlehensrate 12/2026")));
@@ -185,7 +185,7 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         var other = await p.BookingAsync(giro, "2026-11-09", -71m, "Urlaub");
         await p.DoneAsync(p.Put($"/api/bookings/{own}/transfer", new { mark = true }));
         await app.Db.ExecAsync("delete from transfer_rules where user_id = $1", None, p.Id);
-        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", other.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", other.ToString()), ("yes", "1"), ("n", "1"), ("card", await CardAsync(p)), ("to", save.ToString()));
         Assert.Equal("true manual false", await StateAsync(other));
         await UndoAsync(p);
         Assert.Equal(("true manual false", "false - false"), (await StateAsync(own), await StateAsync(other)));
@@ -209,12 +209,75 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Contains("3 Buchungen, zusammen", await PageAsync(p, "/bookings/transfers"));
         Assert.Equal(1, await app.Services.GetRequiredService<TransferService>().OfferCountAsync(p.Id));
-        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "2"), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "2"), ("card", await CardAsync(p)), ("to", save.ToString()));
         Assert.Equal(0L, await Marked());
-        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "3"), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "3"), ("card", await CardAsync(p)), ("to", save.ToString()));
         Assert.Equal(3L, await Marked());
         await UndoAsync(p);
         Assert.Equal(0L, await Marked());
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from transfer_rules where user_id = $1", None, p.Id));
     }
+
+    // what the "Ja" of the card sends, as the page wrote it
+    private static async Task<(string, string)[]> YesAsync(Person p)
+    {
+        var page = await PageAsync(p, "/bookings/transfers");
+        var form = System.Text.RegularExpressions.Regex.Matches(page, "<form[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(m => m.Value).First(f => f.Contains("name=\"yes\" value=\"1\"", StringComparison.Ordinal));
+        return [.. System.Text.RegularExpressions.Regex.Matches(form, "name=\"([a-z]+)\" value=\"([^\"]*)\"").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).Where(f => f.Item1 != "_")];
+    }
+
+    private Task<long> MarkedAsync(Person p) => app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and is_transfer", None, p.Id);
+
+    [Fact]
+    public async Task A_card_answered_after_a_closer_partner_came_in_changes_nothing()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("closer");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        for (var i = 1; i <= 2; i++)
+        {
+            await p.BookingAsync(giro, $"2026-0{i}-02", -500m, "Max Beispiel");
+            await p.BookingAsync(save, $"2026-0{i}-04", 500m, "Eingang");
+        }
+        var fields = await YesAsync(p);
+        await p.BookingAsync(save, "2026-01-02", 500m, "Eingang");
+        await PostAsync(p, "/bookings/transfers", fields);
+        Assert.Equal(0L, await MarkedAsync(p));
+    }
+
+    [Fact]
+    public async Task Ja_all_three_from_an_old_window_changes_nothing_when_they_are_three_others()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("old");
+        var (giro, _) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        for (var i = 1; i <= 3; i++) await p.BookingAsync(giro, $"2026-0{i}-02", -70m, "Urlaub");
+        var fields = await YesAsync(p);
+        var one = await app.Db.ScalarAsync<Guid>("select id from bookings where user_id = $1 order by day limit 1", None, p.Id);
+        await p.DoneAsync(p.Put($"/api/bookings/{one}/transfer", new { mark = false }));
+        await app.Db.ExecAsync("delete from transfer_rules where user_id = $1", None, p.Id);
+        await p.BookingAsync(giro, "2026-04-02", -950m, "Urlaub");
+        await PostAsync(p, "/bookings/transfers", fields);
+        Assert.Equal(0L, await MarkedAsync(p));
+    }
+
+    [Fact]
+    public async Task Undo_takes_the_mark_back_from_a_booking_noted_since_but_not_from_one_decided_anew()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("noted");
+        var (giro, _) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        var noted = await p.BookingAsync(giro, "2026-01-02", -70m, "Urlaub");
+        var decided = await p.BookingAsync(giro, "2026-02-02", -70m, "Urlaub");
+        app.Stand(2026, 12, 1);
+        await PostAsync(p, "/bookings/transfers", await YesAsync(p));
+        app.Stand(2026, 12, 2);
+        await p.OkAsync(p.Put($"/api/bookings/{noted}", new { note = "gesehen", isIgnored = false }));
+        await p.DoneAsync(p.Put($"/api/bookings/{decided}/transfer", new { mark = true }));
+        await UndoAsync(p);
+        Assert.Equal(("false - false", "true manual false"), (await StateAsync(noted), await StateAsync(decided)));
+    }
+
+    private static async Task<string> CardAsync(Person p) => System.Text.RegularExpressions.Regex.Match(await PageAsync(p, "/bookings/transfers"), "name=\"card\" value=\"([0-9a-f]+)\"").Groups[1].Value;
 }

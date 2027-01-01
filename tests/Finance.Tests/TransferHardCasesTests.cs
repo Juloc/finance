@@ -44,6 +44,8 @@ public class TransferHardCasesTests
         { "the same amount twice on a day, one partner", Asked },
         { "a pair declined earlier", Alone },
         { "a split booking", Asked },
+        { "own name out to a depot not kept here, a tax refund called Gutschrift", Asked },
+        { "a booking's kind whose purpose names only the own account and a date", Linked },
         { "own name out, only a booking's kind on the other leg", Linked },
         { "a booking's kind out, own account name on the other leg", Linked },
         { "a booking's kind on both legs", Asked },
@@ -100,6 +102,8 @@ public class TransferHardCasesTests
                 rules = new() { [(PayPal, "ZALANDO", true)] = Giro };
                 break;
             case "a bank's name alone, an own account at that bank": legs = [Out("SÜDBANK"), In(SaveA, "")]; break;
+            case "own name out to a depot not kept here, a tax refund called Gutschrift": legs = [Out("ERIKA MUSTER", 500m), In(SaveA, "GUTSCHRIFT", 500m) with { Purpose = "Erstattung Finanzamt" }]; break;
+            case "a booking's kind whose purpose names only the own account and a date": legs = [Out("URLAUB"), In(SaveA, "GUTSCHRIFT") with { Purpose = "Dauerauftrag Urlaub Erika Muster 01.09.2026" }]; break;
             case "a split booking": legs = [Out("ERIKA MUSTER") with { Split = true }, In(SaveA, "")]; break;
             case "a pair declined earlier":
                 legs = [Out("ERIKA MUSTER"), In(SaveA, "")];

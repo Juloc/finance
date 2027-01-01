@@ -34,6 +34,18 @@ public sealed class TransferFacts
         return words.Any(Kinds.Contains) && words.All(w => Kinds.Contains(w) || w.All(char.IsAsciiDigit));
     }
 
+    // the small words between them
+    private static readonly string[] Between = ["AUF", "VON", "AN", "NACH", "ZU", "VOM", "TO", "FROM", "ON"];
+
+    /// <summary>Whether a purpose holds nothing but words for the kind of booking, the person's own names and accounts, dates and numbers: "Erstattung Finanzamt" names somebody else.</summary>
+    private bool PurposeNamesNobody(string purpose)
+    {
+        var text = " " + Counterparty.ProviderKey(purpose) + " ";
+        foreach (var account in _accounts.Where(a => a.Name.Length >= 3).OrderByDescending(a => a.Name.Length)) text = text.Replace(" " + account.Name + " ", " ", StringComparison.Ordinal);
+        var own = _names.Words.ToHashSet(StringComparer.Ordinal);
+        return text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => Kinds.Contains(w) || own.Contains(w) || Between.Contains(w) || Months.Contains(w) || w.Any(char.IsAsciiDigit));
+    }
+
     /// <summary>What kind of booking a purpose says it is: its words without numbers, references and month names.</summary>
     public static string PurposeKind(string purpose) =>
         string.Join(' ', Counterparty.ProviderKey(purpose).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !w.Any(char.IsAsciiDigit) && !Months.Contains(w)));
@@ -85,6 +97,7 @@ public sealed class TransferFacts
             AccountNamed = byName is { Length: > 0 } ? byName : null,
             BankOnly = !own && byName is not { Length: > 0 } && _accounts.Any(a => a.Institution.Length >= 3 && text.Contains(" " + a.Institution + " ", StringComparison.Ordinal)),
             Generic = NamesNobody(counterparty),
+            PlainPurpose = PurposeNamesNobody(c.Purpose),
             Cash = Says(counterparty, CashWords) || Says(Counterparty.ProviderKey(c.Purpose), CashWords),
             OnCash = account.Kind == "cash",
             Card = account.Kind == "credit_card",
