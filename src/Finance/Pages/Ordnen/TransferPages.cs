@@ -85,7 +85,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         if (open == 0 && _offers.LinkedCount == 0) { page.Add(new Card(null, new EmptyState(Ic.Check, "offers.none.title", "offers.none"))); return; }
         page.Add(new Piece((ref Html h) => h.Use(TidyShell.Css)));
         // the questions first, equal ones as one card
-        if (open > 0) page.Add(new Piece((ref Html h) => { h.Open(Tag.H2); h.T(open == 1 ? "offers.questions_one" : "offers.questions", "n", TidyShell.Number(open)); h.Close(Tag.H2); }));
+        if (open > 0) page.Add(new Piece((ref Html h) => { h.Open(Tag.H2); h.T(open == 1 ? "offers.questions_one" : "offers.questions", "n", TidyShell.Number(open)); h.Close(Tag.H2); h.Open(Tag.P); h.Class("muted"u8); h.T("offers.questions_about"); h.Close(Tag.P); }));
         foreach (var group in _offers.Groups) page.Add(Question(group));
         if (_offers.LinkedCount == 0) return;
         page.Add(new Card(null, new Piece((ref Html h) => { h.Open(Tag.P); h.Open(Tag.B); h.T("offers.run", ("n", TidyShell.Number(_offers.LinkedCount)), ("m", TidyShell.Number(open))); h.Close(Tag.B); h.Close(Tag.P); if (_offers.Since is { } d) { h.Open(Tag.P); h.Class("muted"u8); h.T("offers.since", "day", PlanText.Day(d)); h.Close(Tag.P); } }),
@@ -94,7 +94,8 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         page.Add(new Toolbar("offers.linked", Address) { Search = true, SearchValue = _q ?? "", SearchPlaceholderKey = "offers.search" });
         var more = _offers.Next is { } n ? Address + "?after=" + Uri.EscapeDataString(n) + (_q is null ? "" : "&q=" + Uri.EscapeDataString(_q)) : null;
         page.Add(new Card(null, new RowList([.. _offers.Linked.Select(Done)]), new Pager(more)));
-        if (_write) page.Add(new LinkButton(Address + "/apart", "offers.apart_all", ButtonKind.Quiet) { IconName = Ic.Undo });
+        // behind the "⋯", so a long list needs no scrolling to its end
+        if (_write) page.Add(new ActionBar(null, null, [new LinkButton(Address + "/apart", "offers.apart_all", ButtonKind.Quiet) { IconName = Ic.Undo, InMenu = true }]));
     }
 
     private static ListRow Month(TransferMonth month) => new(null, new Piece((ref Html h) => { h.T("analysis.month" + month.Month.Month); h.Text(" " + month.Month.Year); }), new Piece((ref Html h) =>
@@ -145,7 +146,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
                             TidyShell.Key(Address, "offers.yes", Ic.Check, ButtonKind.Tonal, [("do", "answer"), ("first", id), ("only", b.Id.ToString("D")), ("yes", "1"), .. group.Account is { } account ? new[] { ("to", account.ToString("D")) } : []]),
                             TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "answer"), ("first", id), ("only", b.Id.ToString("D")), ("yes", "0")))],
                 };
-            })])));
+            })])) { Quiet = true });
         return new Card(null, [.. body]);
     }
 

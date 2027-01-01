@@ -946,6 +946,7 @@ offers.show = Einzeln ansehen
 offers.for_all = Gilt für {n} Buchungen.
 offers.since = Seit dem {day} verbunden.
 err.transfer.question_changed = Inzwischen sind es andere Buchungen. Sieh sie dir noch einmal an.
+offers.questions_about = Sind das Umbuchungen zwischen deinen eigenen Konten? Dann zählen sie nicht als Einnahme oder Ausgabe.
 offers.search = Suche nach Konto, Text oder Betrag
 offers.apart_all = Alle zurücknehmen
 offers.taken_back = Zurückgenommen. Das wird nicht mehr von selbst verbunden.

@@ -946,6 +946,7 @@ offers.show = Show each
 offers.for_all = Applies to {n} bookings.
 offers.since = Linked since {day}.
 err.transfer.question_changed = These are other bookings now. Look at them again.
+offers.questions_about = Are these transfers between your own accounts? Then they count as neither income nor spending.
 offers.search = Search account, text or amount
 offers.apart_all = Take all back
 offers.taken_back = Taken back. It is not linked by itself again.
