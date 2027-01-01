@@ -15,7 +15,7 @@ public static class Chains
     // names of the hand list that anybody or anything could be
     private static readonly HashSet<string> WeakHand = new(StringComparer.Ordinal)
     {
-        "ACTION", "ALTERNATE", "BAUHAUS", "BOLT", "C A", "CITYWATT", "COMBI", "CONDOR", "ACCOR", "DEPOT", "DOUGLAS", "ELECTRA", "ESPRIT", "EXPERT", "FLINK", "H M", "IBIS", "MANGO", "NETTO", "NORMA", "OBI",
+        "ACTION", "ALTERNATE", "BAUHAUS", "BOLT", "C A", "CITYWATT", "COMBI", "CONDOR", "ACCOR", "DEPOT", "DOUGLAS", "ELECTRA", "ESPRIT", "EXPERT", "FLINK", "GLOBUS", "H M", "IBIS", "MANGO", "NETTO", "NORMA", "OBI",
         "OTTO", "PENNY", "PICNIC", "POCO", "ROLLER", "SATURN", "SEHNE", "STEAM", "THALIA", "VALVE", "WISH", "ZARA", "BUTLERS", "JYSK",
     };
 
@@ -28,6 +28,16 @@ public static class Chains
         München Münster Neuss Nürnberg Oberhausen Offenbach Oldenburg Osnabrück Paderborn Passau Pforzheim Potsdam Ratingen Ravensburg Recklinghausen Regensburg Remscheid Reutlingen Rheine Rheinland Rosenheim Rostock
         Saarbrücken Sachsen Salzgitter Schwerin Siegen Solingen Stuttgart Trier Tübingen Ulm Velbert Viersen Villingen Wiesbaden Wilhelmshaven Witten Wolfsburg Worms Wuppertal Würzburg Zwickau
         """.Replace('\n', ' ').Replace('\r', ' '))];
+
+    // what a chain of a trade writes beside its name ("KiK Textilien", "OBI Bau- und Heimwerkermarkt"): only together with the chain, never a category by itself
+    private static readonly Dictionary<string, HashSet<string>> Beside = new(StringComparer.Ordinal)
+    {
+        ["shopping.clothing"] = [.. ShopText.Tokens("Mode Moden Modemarkt Fashion Textil Textilien Textildiscount Bekleidung Family Schuhe")],
+        ["shopping.hardware"] = [.. ShopText.Tokens("Bau Baumarkt Heimwerker Heimwerkermarkt Garten Gartencenter Fachcentren")],
+        ["shopping.furniture"] = [.. ShopText.Tokens("Einrichtungsmarkt Einrichtungsmärkte Einrichtungshaus Möbel Wohnen Küchen")],
+        ["shopping.electronics"] = [.. ShopText.Tokens("Elektro Technikmarkt Elektromarkt")],
+        ["food.groceries"] = [.. ShopText.Tokens("Warenhaus Frischemarkt Verbrauchermarkt Getränke Getränkemarkt Lebensmittel Dienstleistung")],
+    };
 
     private static readonly Lazy<Index> All = new(Build);
 
@@ -89,6 +99,7 @@ public static class Chains
             if (i >= start && i < start + length) continue;
             var t = tokens[i];
             if (t.Length < 2 || t.Any(char.IsDigit) || ShopText.IsLegalForm(t) || Noise.Contains(t)) continue;
+            if (Beside.TryGetValue(key, out var words) && words.Contains(t)) continue;
             if (ShopWords.KeyOf(t) is { } trade && (trade == key || key.StartsWith(trade + ".", StringComparison.Ordinal))) continue;
             return false;
         }

@@ -162,6 +162,19 @@ public class ShopRecognitionTests(ITestOutputHelper output)
         pets.food|Das Futterhaus 3
         # clothing and shoes, the owner's H&M
         shopping.clothing|HUNDM
+        shopping.clothing|C&A Mode GmbH & Co. KG
+        shopping.clothing|C+A MODE
+        shopping.clothing|KIK TEXTILIEN
+        shopping.clothing|TAKKO MODE MARKT
+        shopping.clothing|Ernstings Family
+        shopping.clothing|Only Stores Germany
+        shopping.hardware|OBI BAU- UND HEIMWERKERMARKT
+        shopping.furniture|Poco Einrichtungsmaerkte
+        food.groceries|GLOBUS SB WARENHAUS
+        food.groceries|trinkgut Getränkemarkt
+        food.bakery|Backfactory 211
+        food.restaurants|Gelateria Dolce
+        food.restaurants|SUMUP *KAFFEEROESTEREI ROT
         shopping.clothing|H+M 123 KOELN
         shopping.clothing|H & M Hennes & Mauritz
         shopping.clothing|HM DE0123
