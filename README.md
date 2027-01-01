@@ -63,3 +63,7 @@ Open `http://localhost:8080` and type in the setup code from the last command.
 To update, run `docker compose pull` and then `docker compose up -d` again.
 
 A reverse proxy and backups: [docs/INSTALL.md](docs/INSTALL.md).
+
+## Parts from elsewhere
+
+- The names of German shop chains come from the [Name Suggestion Index](https://github.com/osmlab/name-suggestion-index) of OpenStreetMap, BSD-3-Clause ([licence](src/Finance/Categories/Data/chains.LICENSE.txt)).

@@ -26,7 +26,7 @@ public static class ShopWords
         W("Imbiss", "food.restaurants"), W("Café", "food.restaurants"), W("Eisdiele", "food.restaurants"), W("Bistro", "food.restaurants"), W("Steakhouse", "food.restaurants"), W("Sushi", "food.restaurants", inside: false), W("Biergarten", "food.restaurants"),
         W("Tankstelle", "vehicle.fuel"), W("Tankstation", "vehicle.fuel"), W("Parkhaus", "vehicle.parking"), W("Tiefgarage", "vehicle.parking"), W("Waschstraße", "vehicle.carwash"), W("Waschanlage", "vehicle.carwash"), W("Autowerkstatt", "vehicle.maintenance"),
         W("Blumen", "shopping", inside: false), W("Blumenhaus", "shopping"), W("Blumenladen", "shopping"), W("Florist", "shopping"), W("Gärtnerei", "shopping"), W("Kiosk", "shopping"),
-        W("Drogerie", "shopping.drugstore"), W("Baumarkt", "shopping.hardware"), W("Möbelhaus", "shopping.furniture"), W("Modehaus", "shopping.clothing"), W("Schuhhaus", "shopping.clothing"),
+        W("Drogerie", "shopping.drugstore"), W("Drogeriemarkt", "shopping.drugstore"), W("Baumarkt", "shopping.hardware"), W("Möbelhaus", "shopping.furniture"), W("Modehaus", "shopping.clothing"), W("Schuhhaus", "shopping.clothing"),
         W("Buchhandlung", "shopping.books"), W("Bücherstube", "shopping.books"), W("Kino", "leisure.events"), W("Filmtheater", "leisure.events"), W("Lichtspiele", "leisure.events"),
         W("Schwimmbad", "leisure.sports"), W("Freibad", "leisure.sports"), W("Hallenbad", "leisure.sports"), W("Fitness", "leisure.sports", inside: false), W("Fitnessstudio", "leisure.sports"), W("Therme", "leisure"),
         W("Hotel", "travel.accommodation"), W("Hostel", "travel.accommodation"),

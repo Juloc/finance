@@ -13,6 +13,9 @@ public static class Catalog
 {
     private sealed record Entry(string CategoryKey, string Direction, string[] Aliases);
 
+    /// <summary>The hand-written chains in their order, for <see cref="Chains"/> (all of them are about spending).</summary>
+    internal static IReadOnlyList<(string Key, string[] Aliases)> HandList => [.. MerchantEntries.Select(e => (e.CategoryKey, e.Aliases))];
+
     // More specific brands must come before broader ones (ARAL PULSE before ARAL, AMAZON PRIME before AMAZON).
     private static readonly Entry[] MerchantEntries =
     [
@@ -122,7 +125,6 @@ public static class Catalog
     // runs of its own tokens, so 100 000 bookings do not search 600 aliases each.
     private sealed record Index(Dictionary<string, List<(int Entry, string Direction, string Key)>> Phrases, int MaxTokens);
 
-    private static readonly Lazy<Index> Merchants = new(() => Build(MerchantEntries));
     private static readonly Lazy<Index> Texts = new(() => Build(TextEntries));
 
     private static Index Build(Entry[] entries)
@@ -144,8 +146,12 @@ public static class Catalog
     /// <summary>The key of a category for a booking, or null when it is ambiguous (never guessed). <paramref name="counterpartyNorm"/> and <paramref name="purpose"/> are normalised here; <paramref name="mcc"/> is the merchant category code.</summary>
     public static string? Classify(decimal amount, string counterpartyNorm, string purpose, string? mcc)
     {
-        if (Find(Merchants.Value, counterpartyNorm, amount) is { } brand) return brand;
-        if (amount < 0 && ShopWords.Find(ShopText.Tokens(counterpartyNorm), fromAccount: false) is { } word) return word;
+        if (amount < 0)
+        {
+            var tokens = ShopText.Tokens(counterpartyNorm);
+            if (Chains.Find(tokens, fromAccount: false) is { } chain) return chain;
+            if (ShopWords.Find(tokens, fromAccount: false) is { } word) return word;
+        }
         if (Find(Texts.Value, Counterparty.Normalise(purpose), amount) is { } text) return text;
         return KeyForMcc(mcc);
     }

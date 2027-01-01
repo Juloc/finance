@@ -16,6 +16,8 @@ Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 13). Code: `src/Finance/
 
 - The trade words of a name are one table (`Categories/ShopWords`): a word may end a longer one (`Stadtapotheke`, not `Bäckereitechnik`), umlauts read either way, and a company that sells to a trade, two trades that disagree or a person (first name beside a surname word, or a booking from an account with no card) stay open.
 
+- Chains are a hand list in `Categories/Catalog` and `Categories/Data/chains.tsv`, made by `scripts/chains.py` from the Name Suggestion Index (version in the file's head). Everyday words, surnames and names of at most three letters count only when they are the whole name.
+
 ## Merchants
 
 - Recognition is by whole words of the normalised counterparty, the longest match first. A list of brands (`MerchantBrands`) makes a merchant once; everything else is made by the person.
