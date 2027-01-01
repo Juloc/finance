@@ -9,7 +9,8 @@ public static class Chains
 {
     private sealed record Chain(int Order, string Key, bool Weak);
 
-    private sealed record Index(Dictionary<string, Chain> Phrases, int MaxTokens);
+    /// <summary>The phrases, and per first word how many words the longest phrase that starts with it has: a name is asked only where a chain can begin.</summary>
+    private sealed record Index(Dictionary<string, Chain> Phrases, Dictionary<string, int> Starts);
 
     // names of the hand list that anybody or anything could be
     private static readonly HashSet<string> WeakHand = new(StringComparer.Ordinal)
@@ -33,12 +34,12 @@ public static class Chains
     private static Index Build()
     {
         var phrases = new Dictionary<string, Chain>(StringComparer.Ordinal);
-        var longest = 1;
+        var starts = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string alias, int order, string key, bool weak)
         {
             var tokens = ShopText.Tokens(alias);
             if (tokens.Length == 0) return;
-            longest = Math.Max(longest, tokens.Length);
+            starts[tokens[0]] = Math.Max(starts.GetValueOrDefault(tokens[0]), tokens.Length);
             phrases.TryAdd(string.Join(' ', tokens), new(order, key, weak));
         }
 
@@ -58,7 +59,7 @@ public static class Chains
             foreach (var alias in parts[0].Split('|'))
                 Add(alias, hand.Count, parts[1], parts.Length > 2 || alias.Length <= 3);
         }
-        return new(phrases, longest);
+        return new(phrases, starts);
     }
 
     /// <summary>The key of the chain in a name, or null. The hand list's order first, then the longest name of the data file.</summary>
@@ -67,7 +68,9 @@ public static class Chains
         var index = All.Value;
         (int Order, int Length, string Key)? best = null;
         for (var start = 0; start < tokens.Length; start++)
-            for (var length = 1; length <= index.MaxTokens && start + length <= tokens.Length; length++)
+        {
+            if (!index.Starts.TryGetValue(tokens[start], out var longest)) continue;
+            for (var length = 1; length <= longest && start + length <= tokens.Length; length++)
             {
                 if (!index.Phrases.TryGetValue(string.Join(' ', tokens, start, length), out var chain)) continue;
                 if (best is { } b && (chain.Order > b.Order || chain.Order == b.Order && length <= b.Length)) continue;
@@ -75,6 +78,7 @@ public static class Chains
                 if (length == 1 && ShopText.ReadsAsPerson(tokens, start, length)) continue;
                 best = (chain.Order, length, chain.Key);
             }
+        }
         return best?.Key;
     }
 

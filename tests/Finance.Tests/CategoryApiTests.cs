@@ -174,11 +174,11 @@ public class CategoryApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         var fromBank = (await BankKit.BookingsAsync(app, link.AccountId)).ToDictionary(b => b.Key, b => b.Id);
         var file = await FileAccountAsync(p, "Datei", Rows.Row("2026-10-20", -7m, "ALDI SUED 123"));
 
-        Assert.Equal(new Assigned(groceries, "catalog", null, false), await AssignedAsync(manual));
-        Assert.Equal(new Assigned(groceries, "catalog", null, false), await AssignedAsync(fromBank["er:ER-1"]));
+        Assert.Equal(new Assigned(groceries, "chain", null, false), await AssignedAsync(manual));
+        Assert.Equal(new Assigned(groceries, "chain", null, false), await AssignedAsync(fromBank["er:ER-1"]));
         Assert.Equal(new Assigned(null, null, merchant, false), await AssignedAsync(fromBank["er:ER-2"]));
         Assert.Equal(new Assigned(null, null, null, false), await AssignedAsync(fromBank["er:ER-3"]));
-        Assert.Equal(new Assigned(groceries, "catalog", null, false), await AssignedAsync(file));
+        Assert.Equal(new Assigned(groceries, "chain", null, false), await AssignedAsync(file));
     }
 
     /// <summary>A file account with one applied row, as an import of a file makes it. The booking's id.</summary>

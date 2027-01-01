@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A booking's window says in one sentence why it has its category and since when
 - Banks' spellings are read: "HUNDM", "H+M", a shop behind "SumUp *", "Zettle *" or "PayPal *", and the town after "//"
 - The app knows some 1 500 German shop chains by name, from the Name Suggestion Index of OpenStreetMap
 - A card payment at a bakery, butcher, pharmacy, restaurant, filling station, hairdresser and many more gets its category by the word in the name

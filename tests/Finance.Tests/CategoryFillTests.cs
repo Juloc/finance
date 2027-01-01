@@ -56,7 +56,7 @@ public class CategoryFillTests
         var facts = Tx(-5m, "REWE MARKT 1", merchant);
         var h = LearnedHistory.From([Group("", 4, 1, history, merchant: merchant)]);
 
-        Assert.Equal((groceries, "catalog"), Pair(With(null, null, ("food.groceries", groceries)).Decide(facts)));
+        Assert.Equal((groceries, "chain"), Pair(With(null, null, ("food.groceries", groceries)).Decide(facts)));
         Assert.Equal((history, "learned"), Pair(With(h, null, ("food.groceries", groceries), ("x", history)).Decide(facts)));
         Assert.Equal((learnedRule, "learned"), Pair(With(h, [learned], ("food.groceries", groceries), ("x", history)).Decide(facts)));
         Assert.Equal((own, "rule"), Pair(With(h, [learned, OwnRule("REWE", own)], ("food.groceries", groceries), ("x", history)).Decide(facts)));
@@ -100,11 +100,11 @@ public class CategoryFillTests
     {
         var (paid, groceries) = (Guid.NewGuid(), Guid.NewGuid());
         var facts = Tx(-5m, "REWE MARKT 1", contract: paid);
-        Assert.Equal((groceries, "catalog"), Pair(With(null, null, ("food.groceries", groceries)).Decide(facts)));           // the category is not among the active ones
+        Assert.Equal((groceries, "chain"), Pair(With(null, null, ("food.groceries", groceries)).Decide(facts)));           // the category is not among the active ones
         var mark = new CategoryRule(Guid.NewGuid(), "own", 100, "counterparty", "contains", "REWE", null, null, "any", null, null, null, null, true, false);
         var marked = With(null, [mark], ("food.groceries", groceries), ("paid", paid)).Decide(facts);
         Assert.True(marked.MarkTransfer);
-        Assert.Equal((groceries, "catalog"), Pair(marked));
+        Assert.Equal((groceries, "chain"), Pair(marked));
     }
 
     // ---- the catalogue's new keys

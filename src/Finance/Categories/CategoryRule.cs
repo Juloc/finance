@@ -98,6 +98,12 @@ public sealed class Categorizer
         }
     }
 
+    /// <summary>A source the app itself decided: the person may confirm it, and a run may decide it again.</summary>
+    public static bool IsAutomatic(string? source) => source is not null && !IsProtected(source);
+
+    /// <summary>One of the catalogue's ways (a guess from public facts, not the person's own word).</summary>
+    public static bool IsCatalogue(string? source) => source is CatalogSource or Chain or Word or Mcc;
+
     /// <summary>A category that a person set or a file brought: nothing automatic changes it.</summary>
     public static bool IsProtected(string? source) => source is Manual or Import;
 
@@ -129,7 +135,7 @@ public sealed class Categorizer
         // the catalogue answers the same for the same words, and a person's bookings repeat their counterparties: ask it once per text
         var key = (f.Counterparty, f.Purpose, f.Amount > 0, f.Amount < 0, f.IbanToken is not null);
         if (f.Mcc is null && _remembered.TryGetValue(key, out var seen)) return seen with { MarkTransfer = mark };
-        var found = Catalog.Explain(f.Amount, f.Counterparty, f.Purpose, f.Mcc, f.IbanToken is not null) is { } shop && Resolve(shop.Key) is { } id ? new Decision(id, CatalogSource, false) : Decision.None;
+        var found = Catalog.Explain(f.Amount, f.Counterparty, f.Purpose, f.Mcc, f.IbanToken is not null) is { } shop && Resolve(shop.Key) is { } id ? new Decision(id, shop.Source, false) : Decision.None;
         if (f.Mcc is null) _remembered[key] = found;
         return found with { MarkTransfer = mark };
     }

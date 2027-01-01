@@ -78,6 +78,9 @@ public sealed record BookingDto(
     /// <summary>The purpose a page shows: the person's own when set, else the bank's.</summary>
     public string PurposeShown => ShownPurpose ?? Finance.Banks.EnableBanking.TransactionPurpose.Readable(Purpose);
 
+    /// <summary>The day the category's source was decided.</summary>
+    public DateOnly? CategoryDecidedOn { get; init; }
+
     public static BookingDto Of(Booking b) => new(
         b.Id, b.AccountId, b.Status, b.Day, b.BookingDay, b.ValueDay, MoneyJson.Text(b.Amount), b.Currency,
         b.Counterparty, b.Purpose, b.Note, b.IsIgnored, b.TransferId, b.RefundOfId, b.IsManual, b.EndedAt,

@@ -94,7 +94,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await PersonAsync();
         var gambling = await IdOfAsync(p, "leisure.gambling");
         var booking = await p.BookingAsync(await p.AccountAsync(), "2026-11-03", -12m, "Lotto24 GmbH");
-        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(booking));
+        Assert.Equal(((Guid?)gambling, "chain", false), await StateAsync(booking));
 
         // an earlier person: the key is gone, the migration's statement puts it back under their Freizeit, once
         await app.Db.ExecAsync("update bookings set category_id = null, category_source = null where id = $1", None, booking);
@@ -143,7 +143,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(3L, changed);                                                           // the kiosk, the lottery and the transfer
         Assert.Equal(((Guid?)leisure, "learned", false), await StateAsync(kioskOpen));
-        Assert.Equal(((Guid?)gambling, "catalog", false), await StateAsync(lotto));
+        Assert.Equal(((Guid?)gambling, "chain", false), await StateAsync(lotto));
         Assert.Equal(((Guid?)null, (string?)null, true), await StateAsync(toSavings));
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(buntOpen));       // two categories: not sure
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(unknown));

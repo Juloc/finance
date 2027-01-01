@@ -163,7 +163,7 @@ public static class BookingRows
     {
         if (Linked(r.B) || r.B.Names?.Category is not { } category) return;
         var b = r.B;
-        if (b.Names.CategoryColor is { } color) Badge.CategoryText(ref h, category, color, b.CategorySource is "rule" or "learned" or "catalog" or "contract");
+        if (b.Names.CategoryColor is { } color) Badge.CategoryText(ref h, category, color, Finance.Categories.Categorizer.IsAutomatic(b.CategorySource));
         else Badge.Text(ref h, category, "");
     }
 

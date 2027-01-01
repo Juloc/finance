@@ -5,7 +5,7 @@ Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 13). Code: `src/Finance/
 ## Who decides a category
 
 - A category the person set or a file brought is never changed by anything automatic.
-- Order for every other booking (`Categorizer.Decide`, one function for ingest, re-apply and preview): the person's own rules, the contract the booking pays, learned corrections, the person's history, the built-in catalogue (public facts about companies). Nothing matching means no category.
+- Order for every other booking (`Categorizer.Decide`, one function for ingest, re-apply and preview): the person's own rules, the contract the booking pays, learned corrections, the person's history, the built-in catalogue (public facts about companies): the chain, else the trade word in the name, else the purpose, else the card's merchant code. Nothing matching means no category. `category_source` keeps who said it (`chain`, `word`, `mcc`, `catalog` for the purpose) with `category_decided_on` (a trigger sets the day), and the booking's window says it in one sentence.
 - Learning uses only what the owner set or a file brought, never what a guest set.
 - A rule's empty text matches every booking; a typed IBAN is turned into a token at once.
 - A default category a person deletes never comes back. A category's identity is its key, never its name; the tree is at most four levels and has no cycle. Delete only while nothing uses it; otherwise archive or merge.

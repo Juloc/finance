@@ -172,7 +172,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var hidden = await reach.HiddenOwnersAsync(c.Caller, c.Ct);
         var batch = c.Sql.Batch();
         var own = batch.Add($"select {BookingStore.Columns} from bookings where user_id = $1 and id = $2", BookingStore.Read, c.UserId, c.In.Id);
-        var shown = batch.Add("select shown_day, shown_purpose from bookings where user_id = $1 and id = $2", r => (Day: r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), Purpose: r.IsDBNull(1) ? null : r.GetString(1)), c.UserId, c.In.Id);
+        var shown = batch.Add("select shown_day, shown_purpose, category_decided_on from bookings where user_id = $1 and id = $2", r => (Day: r.IsDBNull(0) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(0), Purpose: r.IsDBNull(1) ? null : r.GetString(1), Decided: r.IsDBNull(2) ? (DateOnly?)null : r.GetFieldValue<DateOnly>(2)), c.UserId, c.In.Id);
         var lines = batch.Add("select id, amount, category_id, note from booking_lines where user_id = $1 and booking_id = $2 order by sort, id",
             r => new StoredLine(r.GetGuid(0), MoneyJson.Text(r.GetDecimal(1)), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3)), c.UserId, c.In.Id);
         var partner = batch.Add(Linked + "transfer_id = (select transfer_id from bookings where user_id = $1 and id = $2) and id <> $2", Link, c.UserId, c.In.Id);
@@ -212,7 +212,7 @@ public sealed class ReadBooking(ToolReach reach) : Service<ById, BookingView>
         var stored = own.Items[0];
         var later = booking.Value < 0 && (stored.TransferSource == "auto" || provider.Items.Count > 0)
             ? await Finance.Transfers.PayLaterStore.OtherAsync(new Finance.Logic.ScopeDb(c.Sql), c.UserId, c.In.Id, booking.Value, c.Ct) : null;
-        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split, later) { Planned = planned.Items.FirstOrDefault(), Worth = worth.Items.FirstOrDefault(), Rates = rates.Items.Count > 0 ? rates.Items[0] : null };
+        return new BookingView(booking with { ShownDay = shown.Items.FirstOrDefault().Day, ShownPurpose = shown.Items.FirstOrDefault().Purpose, CategoryDecidedOn = shown.Items.FirstOrDefault().Decided }, lines.Items, partner.Items.FirstOrDefault(), original.Items.FirstOrDefault(), refunds.Items, contract.Items.FirstOrDefault(), null, origins.Items, split, later) { Planned = planned.Items.FirstOrDefault(), Worth = worth.Items.FirstOrDefault(), Rates = rates.Items.Count > 0 ? rates.Items[0] : null };
     }
 }
 
