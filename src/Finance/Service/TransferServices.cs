@@ -228,3 +228,16 @@ public sealed class TakeBackTransferRun(NpgsqlDataSource db, TimeProvider time, 
 }
 
 public sealed record RunCount(long Count);
+
+/// <summary>"Rückgängig" of the "Ja" to a question.</summary>
+[NoTool("the undo of the message after \"Ja\"; the tool takes a mark off: MarkTransfer")]
+public sealed class UndoTransferAnswer : Service<ById, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    {
+        var done = await TransfersLogic.UndoAnswerAsync(c.Tx, c.UserId, c.In.Id, c.Ct);
+        return done.Ok ? new None() : done.Error!;
+    }
+}

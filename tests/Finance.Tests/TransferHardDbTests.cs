@@ -89,4 +89,51 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         await p.DoneAsync(p.Delete($"/api/bookings/{arrives}"));
         Assert.Equal("false - false", await StateAsync(leaves));
     }
+
+    private static async Task<string> PageAsync(Person p, string url) => await (await p.RawGetAsync(url, withCookie: true)).Content.ReadAsStringAsync(None);
+
+    private static async Task<string> PostAsync(Person p, string url, params (string Name, string Value)[] fields)
+    {
+        var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
+        request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Name, f.Value)), new("_", "1")]);
+        return await (await p.SendRawAsync(request)).Content.ReadAsStringAsync(None);
+    }
+
+    [Fact]
+    public async Task Ja_means_yes_it_saves_the_recognised_account_at_once_and_else_saves_nothing_without_a_choice()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("ja");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        var known = await p.BookingAsync(giro, "2026-11-02", -70m, "Urlaub");
+        var unknown = await p.BookingAsync(giro, "2026-11-03", -80m, "Welt Sparplan");
+        var page = await PageAsync(p, "/bookings/transfers");
+        Assert.Contains("name=\"to\" value=\"" + save.ToString("D"), page);
+        await PostAsync(p, "/bookings/transfers", ("do", "yes"), ("first", known.ToString()), ("to", save.ToString()));
+        Assert.Equal("true manual false", await StateAsync(known));
+        await PostAsync(p, $"/bookings/transfers?undo=yes&first={known}");
+        Assert.Equal("false - false", await StateAsync(known));
+        await PostAsync(p, $"/bookings/{unknown}/transfer?all=1", ("to", ""));
+        Assert.Equal("false - false", await StateAsync(unknown));
+        await PostAsync(p, $"/bookings/{unknown}/transfer?all=1", ("to", "elsewhere"));
+        Assert.Equal("true manual false", await StateAsync(unknown));
+    }
+
+    [Fact]
+    public async Task A_filter_that_fits_one_leg_shows_it_and_only_a_line_that_shows_the_pair_selects_both()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("filter");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        await p.BookingAsync(giro, "2026-11-02", -70m, "Urlaub");
+        var arrives = await p.BookingAsync(save, "2026-11-02", 70m, "");
+        var all = await PageAsync(p, "/bookings");
+        Assert.Contains("Giro → Urlaub", all);
+        Assert.DoesNotContain($"value=\"{arrives}", all);
+        // a filter both legs fit folds them; one only the arriving leg fits shows it, alone
+        var one = await PageAsync(p, $"/bookings?accountIds={save}");
+        Assert.Contains("← Giro", one);
+        var income = await PageAsync(p, "/bookings?direction=in");
+        Assert.Contains($"value=\"{arrives}\"", income);
+    }
 }

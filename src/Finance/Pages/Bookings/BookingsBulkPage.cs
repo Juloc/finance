@@ -40,7 +40,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
         _back = Back(c.Query("back"));
         // what is not an id is dropped, and a repeated one counts once
         var sent = form.GetAll("ids").ToList();
-        _moves = int.TryParse(form.Get("moves"), out var said) && said > 0 ? said : sent.Count(x => x.Contains(','));
+        _moves = int.TryParse(form.Get("moves"), out var said) && said > 0 ? said : sent.Where(x => x.Contains(',')).Select(x => string.Join(',', x.Split(',').Order(StringComparer.Ordinal))).Distinct().Count();
         var ids = sent.SelectMany(x => x.Split(',')).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
         _ids = [.. ids.Select(x => x.ToString())];
         _action = form.Get("do");

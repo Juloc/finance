@@ -24,7 +24,7 @@ public sealed class BookingsReviewPage : Page
 /// "Umbuchung" makes them one transfer; "Keine Umbuchung" says they are not one, for good (the pair is never offered again, and the hint of the start page does not count it). The message takes either back. Two trips.
 /// </summary>
 [Page(Address, FinanzenHost.Perm.Read)]
-public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss, UndoLinkTransfer unlink, OfferTransferPairAgain again, MarkTransfer mark, UnlinkTransfer apart) : Page
+public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer link, DismissTransferPair dismiss, UndoLinkTransfer unlink, OfferTransferPairAgain again, MarkTransfer mark, UnlinkTransfer apart, UndoTransferAnswer unanswer) : Page
 {
     public const string Address = "/bookings/transfers";
 
@@ -44,6 +44,11 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         static Guid? Id(string? s) => Guid.TryParse(s, out var id) ? id : null;
+        if (c.Query("undo") == "yes")
+        {
+            var open = await c.Run(unanswer, new ById(Id(c.Query("first")) ?? Guid.Empty));
+            return open.Ok ? PageResult.Redirect(Address, "tidyup.undone") : open.Error!.Kind == ErrorKind.NotFound ? PageResult.Redirect(Address, "tidyup.undone_gone") : PageResult.Fail(open.Error);
+        }
         if (c.Query("undo") is { Length: > 0 } undo)
         {
             var pairBack = new PairInput(Id(c.Query("first")), Id(c.Query("second")));
@@ -54,6 +59,11 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         {
             var said = await c.Run(mark, new TransferChange(alone, false, null) { ForAll = true });
             return said.Ok ? PageResult.Redirect(Address, "offers.answered") : PageResult.Fail(said.Error!);
+        }
+        if (form.Get("do") == "yes" && Id(form.Get("first")) is { } asked && Id(form.Get("to")) is { } account)
+        {
+            var yes = await c.Run(mark, new TransferChange(asked, true, account) { ForAll = true });
+            return yes.Ok ? PageResult.Redirect(Address, "booking.linked", action: new HintAction($"{Address}?undo=yes&first={asked:D}", "common.undo", Post: true)) : PageResult.Fail(yes.Error!);
         }
         if (form.Get("do") == "apart" && Id(form.Get("first")) is { } one)
         {
@@ -104,7 +114,8 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, b); h.Close(Tag.Div); });
         return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, Account(b) + " · " + b.Counterparty, new Piece((ref Html h) => h.T("offers.ask")), both,
         [
-            new LinkButton($"/bookings/{id}/transfer?all=1", "offers.yes", ButtonKind.Tonal) { IconName = Ic.Check },
+            question.Account is { } known ? TidyShell.Key(Address, "offers.yes", Ic.Check, ButtonKind.Tonal, ("do", "yes"), ("first", id), ("to", known.ToString("D")))
+                : new LinkButton($"/bookings/{id}/transfer?all=1", "offers.yes", ButtonKind.Tonal) { IconName = Ic.Check },
             TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "no"), ("first", id)),
         ]);
     }

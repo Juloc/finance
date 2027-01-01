@@ -30,7 +30,9 @@ public sealed class BookingsDaysPart(ReadBookings read, Finance.Banks.BankPictur
     {
         var ends = _view!.DayEnds.ToDictionary(e => e.Day);
         var rows = new List<BRow>(_view.Rows.Count);
-        foreach (var b in _view.Rows.Where(b => !BookingRows.Doubled(b, _query))) rows.Add(BookingRows.WithAccount(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, !BookingTimeline.OneAccount(_query)), _view, pictures));
+        var shown = _view.Rows.Select(b => b.Id).ToHashSet();
+        foreach (var b in _view.Rows.Where(b => !BookingRows.Doubled(b, _query, shown))) rows.Add(BookingRows.WithAccount(new BRow(b, b.Day is { } d && ends.TryGetValue(d, out var e) ? e : null, _view.Currency, !BookingTimeline.OneAccount(_query)), _view, pictures));
+        for (var i = 0; i < rows.Count; i++) rows[i] = rows[i] with { Pair = BookingRows.PairOf(rows[i], _query, shown) };
         (string, string)? slim = _slim ? ("slim", "1") : null;
         var older = _view.Older is { } o ? new DayMore(BookingsAddress.Href("/bookings", _query, after: o, account: true), BookingsAddress.Href("/bookings/days", _query, after: o, account: true, also: slim)) : (DayMore?)null;
         var newer = _view.Newer is { } n ? new DayMore(BookingsAddress.Href("/bookings", _query, before: n, account: true), BookingsAddress.Href("/bookings/days", _query, before: n, account: true, also: slim)) : (DayMore?)null;

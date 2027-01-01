@@ -85,6 +85,9 @@ public sealed class TransferFacts
             .Select(Of).Where(c => c.OwnName || c.Named is not null || SavingsWords(c))
             .GroupBy(c => (c.AccountId, c.CounterpartyNorm, c.Amount > 0)).Select(g => g.OrderByDescending(c => c.Day).ThenBy(c => c.Id).First()).OrderByDescending(c => c.Day).ThenBy(c => c.Id)];
 
+    /// <summary>The one own account a counterparty names, or null: where "Ja" saves at once.</summary>
+    public static Guid? Recognised(TransferCandidate asked) => asked.Named is { Count: 1 } one ? one.First() : null;
+
     /// <summary>The counterparts one booking can have, the best first: the other accounts' free bookings of the same amount with the other sign, up to <paramref name="days"/> days apart.</summary>
     public IReadOnlyList<(TransferCandidate Other, int Score, int Gap)> Matches(TransferCandidate of, IEnumerable<TransferCandidate> free, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules, int days)
     {

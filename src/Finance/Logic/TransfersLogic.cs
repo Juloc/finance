@@ -15,7 +15,7 @@ public static class TransferLimits
 }
 
 /// <summary>A booking asked about alone: its other side was never answered for this account and direction.</summary>
-public sealed record TransferQuestion(TransferLeg Booking);
+public sealed record TransferQuestion(TransferLeg Booking, Guid? Account = null);
 
 /// <summary>What the run through the history took off one month's income and spending.</summary>
 public sealed record TransferMonth(DateOnly Month, string Currency, string Income, string Spending);
@@ -100,7 +100,7 @@ public static class TransfersLogic
         var next = page.Count > LinkedRows ? Finance.Bookings.BookingCursor.Of(page[LinkedRows - 1].First.Day, page[LinkedRows - 1].First.Id) : null;
         return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenByDescending(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names)
         {
-            Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id]))],
+            Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id], TransferFacts.Recognised(c)))],
             Linked = [.. page.Take(LinkedRows)],
             LinkedCount = run.Items.Count,
             Next = next,
@@ -287,6 +287,17 @@ public static class TransfersLogic
             return Result.Success;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+    }
+
+    /// <summary>"Rückgängig" of "Ja": what the answer marked is unmarked again and the question is open again.</summary>
+    public static async Task<Result> UndoAnswerAsync(SqlTx tx, Guid userId, Guid bookingId, CancellationToken ct)
+    {
+        var account = (await tx.QueryAsync("select account_id from bookings where user_id = $1 and id = $2", r => r.GetGuid(0), ct, userId, bookingId)).Select(a => (Guid?)a).FirstOrDefault();
+        if (account is not { } own) return Error.NotFound();
+        await tx.ExecAsync(AccountLock.Sql, ct, own);
+        const string rule = "select r.id, r.updated_at, r.account_id, r.counterparty_norm, r.direction from transfer_rules r join bookings b on b.user_id = r.user_id and b.account_id = r.account_id and b.counterparty_norm = r.counterparty_norm and r.direction = case when b.amount > 0 then 'in' else 'out' end where r.user_id = $1 and b.id = $2 and r.answer = 'marks'";
+        await tx.ExecAsync($"with r as ({rule}) update bookings b set is_transfer = false, transfer_source = null from r where b.user_id = $1 and b.account_id = r.account_id and b.counterparty_norm = r.counterparty_norm and (b.amount > 0) = (r.direction = 'in') and b.transfer_id is null and b.transfer_source = 'manual' and b.updated_at = r.updated_at", ct, userId, bookingId);
+        return await tx.ExecAsync($"delete from transfer_rules where user_id = $1 and id in (select id from ({rule}) x)", ct, userId, bookingId) == 0 ? Error.NotFound() : Result.Success;
     }
 
     /// <summary>Remembers a decision: the younger replaces the older. Nothing is written for a booking without a counterparty text to remember it by.</summary>
