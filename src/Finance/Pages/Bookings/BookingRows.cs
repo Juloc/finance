@@ -51,7 +51,7 @@ public static class BookingRows
             Lead = cards ? static (ref Html h, BRow r) => Lead(ref h, r.B, square: true) : static (ref Html h, BRow r) => Lead(ref h, r.B),
             Link = static (ref Html h, BRow r) => { if (r.Plan is { } plan) { h.Class("day-plan"u8); h.SetUrl(Attr.Href, plan.Source switch { ExpectedGenerator.BudgetSource => "/budgets/", ExpectedGenerator.PlannedSource => "/planned/", ExpectedGenerator.CardSource => "/accounts/", ExpectedGenerator.TransferSource => "/transfers/", _ => "/contracts/" }, plan.RefId, plan.Source == ExpectedGenerator.CardSource ? CardWords.Part : plan.Source == ExpectedGenerator.TransferSource ? "/edit" : ""); } else h.SetUrl(Attr.Href, "/bookings/", r.B.Id); },
             // a linked transfer is one quiet line: it counts nowhere
-            Quiet = static r => r.B.IsIgnored || Linked(r.B),
+            Quiet = static r => r.B.IsIgnored,
             Selectable = static r => r.Plan is null,
             // inside a row that folds open there is less room: an expected balance stands as its figure (in the look of an expected one), the row already says "later"
             DayValue = folded ? static (ref Html h, IReadOnlyList<BRow> all, int from, int count) => EndOfDay(ref h, all[from], "{amount}")
@@ -68,8 +68,11 @@ public static class BookingRows
             var (own, partner) = (b.Names!.Account, b.Names.Partner!);
             var leaves = b.Value < 0;
             // over several accounts both stand, from where to where; on one account's list only the other side
+            // grey, not slanted: a slanted line reads as an ignored booking
+            h.Open(Tag.Span); h.Class("muted"u8);
             if (r.ShowAccount && own is not null) h.T("booking.transfer.between", ("from", leaves ? own : partner), ("to", leaves ? partner : own));
             else h.T(leaves ? "booking.transfer.out_to" : "booking.transfer.in_from", "name", partner);
+            h.Close(Tag.Span);
             return;
         }
         if (b.Counterparty.Length > 0) h.Text(Name(b));
@@ -218,7 +221,7 @@ public static class BookingRows
 
     /// <summary>The choosing of rows: the check box of every row posts its id in the body of the one form of the list (<c>form=</c> names it, so rows that script adds later belong to it too) and the buttons are the actions of Buchungen.</summary>
     public static TableSelection<BRow> Selection(string back) =>
-        new("/bookings/bulk?back=" + Uri.EscapeDataString(back), "ids", static (ref Html h, BRow r) => h.SetValue(Attr.Value, r.B.Id),
+        new("/bookings/bulk?back=" + Uri.EscapeDataString(back), "ids", static (ref Html h, BRow r) => h.Set(Attr.Value, r.ShowAccount && r.B.IsTransfer && r.B.Names?.PartnerId is { } other ? r.B.Id.ToString("D") + "," + other.ToString("D") : r.B.Id.ToString("D")),
             new BulkAction("bulk.category", "category", Ic.Bookmark), new BulkAction("bulk.confirm", "confirm_category", Ic.Check), new BulkAction("bulk.collection", "collection", Ic.Bookmark),
             new BulkAction("bulk.note", "note", Ic.Edit), new BulkAction("bulk.ignore", "ignore", Sym.EyeOff), new BulkAction("bulk.unignore", "unignore", Ic.Eye), new BulkAction("bulk.delete", "delete", Ic.Trash, ButtonKind.QuietDanger));
 

@@ -126,6 +126,11 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
         var list = await (await p.RawGetAsync("/bookings", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("Giro → Haushalt", list);
         Assert.DoesNotContain("Haushalt ← Giro", list);
+        // selecting the one line means both bookings, and the question says so
+        var both = System.Text.RegularExpressions.Regex.Match(list, "value=\"([0-9a-f-]{36},[0-9a-f-]{36})\"").Groups[1].Value;
+        var bulk = Person.Request(HttpMethod.Post, "/bookings/bulk", null, p.Cookie);
+        bulk.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["do"] = "note", ["ids"] = both, ["_"] = "1" });
+        Assert.Contains("1 Umbuchung(en), 2 Buchungen", await (await p.SendRawAsync(bulk)).Content.ReadAsStringAsync(None));
         Assert.Contains("← Giro", await (await p.RawGetAsync($"/accounts/{house}", withCookie: true)).Content.ReadAsStringAsync(None));
     }
 }

@@ -44,9 +44,9 @@ public static class BookingsRead
           case when p.merchant_id is null and p.transfer_id is not null then exists (select 1 from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id
             join accounts own on own.user_id = $1 and lower(own.name) = lower(o.counterparty)
             where o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id and {Finance.Transfers.PaymentProviders.AccountSql("oa")}) else false end,
-          tl.name, tl.day
+          tl.name, tl.day, tl.id
         from page p
-          left join lateral (select oa.name, o.day from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id where p.transfer_id is not null and o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id limit 1) tl on true
+          left join lateral (select oa.name, o.day, o.id from bookings o join accounts oa on oa.user_id = $1 and oa.id = o.account_id where p.transfer_id is not null and o.user_id = $1 and o.transfer_id = p.transfer_id and o.id <> p.id limit 1) tl on true
           left join bookings sb on sb.user_id = $1 and sb.id = p.id
           left join accounts a on a.user_id = $1 and a.id = p.account_id
           left join categories c on c.user_id = $1 and c.id = p.category_id
@@ -66,7 +66,7 @@ public static class BookingsRead
         var b = BookingStore.Read(r);
         return BookingDto.Of(b) with
         {
-            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9), r.GetBoolean(at + 10), r.TextOrNull(at + 11) ?? Finance.Transfers.PaymentProviders.FundingName(r.TextOrNull(at + 14), r.GetBoolean(at + 15))) { Partner = r.TextOrNull(at + 16), PartnerDay = r.IsDBNull(at + 17) ? null : r.GetFieldValue<DateOnly>(at + 17) },
+            Names = new BookingNames(r.TextOrNull(at), r.TextOrNull(at + 1), r.IsDBNull(at + 2) ? null : r.GetInt16(at + 2), r.TextOrNull(at + 3), r.TextOrNull(at + 4), r.IsDBNull(at + 5) ? null : r.GetInt16(at + 5), r.TextOrNull(at + 6), r.TextOrNull(at + 7), r.TextOrNull(at + 8), r.GetBoolean(at + 9), r.GetBoolean(at + 10), r.TextOrNull(at + 11) ?? Finance.Transfers.PaymentProviders.FundingName(r.TextOrNull(at + 14), r.GetBoolean(at + 15))) { Partner = r.TextOrNull(at + 16), PartnerDay = r.IsDBNull(at + 17) ? null : r.GetFieldValue<DateOnly>(at + 17), PartnerId = r.IsDBNull(at + 18) ? null : r.GetGuid(at + 18) },
             ShownDay = r.IsDBNull(at + 12) ? null : r.GetFieldValue<DateOnly>(at + 12),
             ShownPurpose = r.TextOrNull(at + 13),
         };

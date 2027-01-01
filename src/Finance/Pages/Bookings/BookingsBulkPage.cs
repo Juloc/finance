@@ -25,6 +25,8 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
     private Step _step;
     private string _action = "";
     private List<string> _ids = [];
+    // a line of a list over all accounts that stands for a linked transfer carries both bookings' ids
+    private int _moves;
     private string _back = "/bookings";
     private BookingChoices _choices = new([], [], [], []);
     private BulkOutcome _outcome = new(0, 0, 0);
@@ -37,7 +39,9 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
     {
         _back = Back(c.Query("back"));
         // what is not an id is dropped, and a repeated one counts once
-        var ids = form.GetAll("ids").Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
+        var sent = form.GetAll("ids").ToList();
+        _moves = int.TryParse(form.Get("moves"), out var said) && said > 0 ? said : sent.Count(x => x.Contains(','));
+        var ids = sent.SelectMany(x => x.Split(',')).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToArray();
         _ids = [.. ids.Select(x => x.ToString())];
         _action = form.Get("do");
         if (ids.Length == 0) return PageResult.Redirect(_back, "bulk.none");
@@ -89,12 +93,15 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
     {
         const string id = "dialog-form";
         var action = "/bookings/bulk?back=" + Uri.EscapeDataString(_back);
-        List<(string, string)> pairs = [("do", _action), ("confirm", "1"), .. _ids.Select(x => ("ids", x))];
+        List<(string, string)> pairs = [("do", _action), ("confirm", "1"), ("moves", _moves.ToString(CultureInfo.InvariantCulture)), .. _ids.Select(x => ("ids", x))];
+        // what the selected lines stand for, when some of them are transfers of two bookings each
+        IComponent[] counted = _moves == 0 ? [] : [new Say("bulk.moves", ("t", _moves.ToString(CultureInfo.InvariantCulture)), ("n", _ids.Count.ToString(CultureInfo.InvariantCulture)))];
         var hidden = pairs.Select(x => (IComponent)new HiddenField(x.Item1, x.Item2)).ToList();
         if (_step == Step.Answer)
         {
             var (changed, kept, other) = (_outcome.Changed.ToString(CultureInfo.InvariantCulture), _outcome.Unchanged.ToString(CultureInfo.InvariantCulture), _outcome.NotFound.ToString(CultureInfo.InvariantCulture));
             List<IComponent> body = [new Say(_action == "delete" ? "bulk.result_delete" : "bulk.result", ("changed", changed), ("kept", kept), ("other", other))];
+            body.AddRange(counted);
             if (_action == "delete" && _outcome.Unchanged > 0) body.Add(new Notice("warn", new T("bulk.delete_kept")));
             page.Title("bulk.result_title").AddDialog(new DialogCard("bulk.result_title", _back, [.. body], [], [new LinkButton(_back, "common.close", ButtonKind.Primary)], 's'));
             return;
@@ -102,7 +109,7 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
         switch (_action)
         {
             case "delete":
-                page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", "bulk.delete_text", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { IconName = Ic.Trash, Fields = pairs });
+                page.Title("bulk.delete_title").AddDialog(new Confirm("bulk.delete_title", _moves == 0 ? "bulk.delete_text" : "bulk.delete_text_moves", "n", _ids.Count.ToString(CultureInfo.InvariantCulture), "common.delete", action, _back) { QuestionValues = _moves == 0 ? null : [("t", _moves.ToString(CultureInfo.InvariantCulture)), ("n", _ids.Count.ToString(CultureInfo.InvariantCulture))], IconName = Ic.Trash, Fields = pairs });
                 return;
             case "category":
                 page.Title("bulk.category").AddDialog(PickWindow.Category("bulk.category", action, _back, "category", _choices.Categories, pairs, null, _choices.Recent, "contract.no_category"));
@@ -112,10 +119,10 @@ public sealed class BookingsBulkPage(ReadBookingChoices choices, BulkOrder bulk,
                     ? new Notice("", new T("bulk.no_collections"))
                     : new Form(action, [.. hidden, new FormSelect("collectionId", "bulk.to_collection", Form, [.. _choices.Collections.Select(x => new Choice(x.Id.ToString(), "", Text: x.Name))], _choices.Collections[0].Id.ToString()) { Dropdown = true },
                         new FormSegmented("mode", "bulk.mode", Form, [new Choice("add", "bulk.add"), new Choice("remove", "bulk.remove")], "add")]) { Id = id };
-                page.Title("bulk.to_collection").AddDialog(Dialog("bulk.to_collection", [body], id, _choices.Collections.Count > 0));
+                page.Title("bulk.to_collection").AddDialog(Dialog("bulk.to_collection", [.. counted, body], id, _choices.Collections.Count > 0));
                 return;
             default:
-                page.Title("bulk.note").AddDialog(Dialog("bulk.note", [new Form(action, [.. hidden, new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note).Autofocus()]) { Id = id }], id, true));
+                page.Title("bulk.note").AddDialog(Dialog("bulk.note", [.. counted, new Form(action, [.. hidden, new FormControl("note", "booking.note", Form, ControlKind.Multiline, BookingLimits.Note).Autofocus()]) { Id = id }], id, true));
                 return;
         }
     }

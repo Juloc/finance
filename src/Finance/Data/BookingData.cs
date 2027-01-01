@@ -90,6 +90,7 @@ public sealed record BookingNames(string? Account, string? Category, int? Catego
     /// <summary>The account of the other leg of a linked transfer, and its day.</summary>
     public string? Partner { get; init; }
     public DateOnly? PartnerDay { get; init; }
+    public Guid? PartnerId { get; init; }
 }
 
 /// <summary>What narrows Buchungen, as the address says it (the page reads it from its query, a link of the analysis builds it), and the place in the list.</summary>
