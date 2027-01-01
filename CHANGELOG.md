@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Older bookings without a category get it in the daily run, which can be taken back as a whole; linked transfers stay untouched
 - A booking's window says in one sentence why it has its category and since when
 - Banks' spellings are read: "HUNDM", "H+M", a shop behind "SumUp *", "Zettle *" or "PayPal *", and the town after "//"
 - The app knows some 1 500 German shop chains by name, from the Name Suggestion Index of OpenStreetMap

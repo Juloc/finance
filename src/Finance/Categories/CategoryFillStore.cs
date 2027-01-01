@@ -17,7 +17,7 @@ public sealed record FillList(Guid RunId, long Count, bool Open, IReadOnlyList<F
 
 /// <summary>
 /// The one-time fill of old bookings without a category (ARCHITECTURE 13.3): for a person's bookings that have no category, <see cref="AssignmentContext.Assign"/> decides again (own rules, contract, learned, history, catalogue) and
-/// the own-account transfer mark, and only a decision is written; what is unsure stays as it is. Every change is recorded (<c>category_fill_effects</c>, one open run per person, like <c>import_effects</c>) with what it set, so the person
+/// the own-account transfer mark, and only a decision is written; what is unsure stays as it is, and a linked transfer is never touched. Every change is recorded (<c>category_fill_effects</c>, one open run per person, like <c>import_effects</c>) with what it set, so the person
 /// sees the notice "n Buchungen kategorisiert" with the list and a way back: <see cref="UndoAsync"/> takes back exactly those that are still as the fill left them, and a booking taken back is never filled again.
 /// Never touches a category a person set or a file brought (the candidates have no category at all), never <c>updated_at</c>. Every statement names the owner (DATA-03).
 /// </summary>
@@ -66,7 +66,7 @@ public sealed class CategoryFillStore(NpgsqlDataSource db, Assigner assigner, Ti
                 select b.id, b.counterparty, b.counterparty_norm, b.purpose, b.mcc, b.counter_iban_token, b.amount, b.currency, b.day, b.contract_id, b.contract_source, b.category_id,
                   b.is_transfer, b.transfer_source, b.transfer_id is not null
                 from bookings b
-                where b.user_id = $1 and b.account_id = $2 and b.id > $3 and not b.is_ignored and b.amount <> 0
+                where b.user_id = $1 and b.account_id = $2 and b.id > $3 and not b.is_ignored and b.amount <> 0 and b.transfer_id is null
                   and (b.category_id is null or (not b.is_transfer and b.transfer_source is null and b.counter_iban_token is not null))
                   and not exists (select 1 from category_fill_effects e join category_fills r on r.user_id = e.user_id and r.id = e.run_id where e.user_id = b.user_id and e.booking_id = b.id and r.closed_by = 'undone')
                 order by b.id limit $4

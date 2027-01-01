@@ -9,7 +9,7 @@ Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 13). Code: `src/Finance/
 - Learning uses only what the owner set or a file brought, never what a guest set.
 - A rule's empty text matches every booking; a typed IBAN is turned into a token at once.
 - A default category a person deletes never comes back. A category's identity is its key, never its name; the tree is at most four levels and has no cycle. Delete only while nothing uses it; otherwise archive or merge.
-- A daily job fills old bookings without a category where the answer is certain, and the person can take that run back.
+- A daily job fills old bookings without a category where the answer is certain (so a new shop or chain reaches the history too), and the person can take that run back. A linked transfer is never touched.
 - AI only proposes (weekly for those who asked); the person takes a proposal.
 
 ## Shops by their name
