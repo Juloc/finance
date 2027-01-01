@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- Shops are recognised by their name and trade, moves between your own accounts are found and no longer count as income or spending, long windows scroll on a phone
 - Older bookings without a category get it in the daily run, which can be taken back as a whole; linked transfers stay untouched
 - A booking's window says in one sentence why it has its category and since when
 - Banks' spellings are read: "HUNDM", "H+M", a shop behind "SumUp *", "Zettle *" or "PayPal *", and the town after "//"
