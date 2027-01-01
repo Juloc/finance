@@ -1,53 +1,65 @@
-# Finanzen
+<p align="center"><img src="docs/pictures/head.webp" alt="Finance: all your money on one page, on your own server"></p>
 
-**Finanzen shows all your money in one place: your accounts and every booking, straight from your banks, on your phone and on your desktop.**
-It runs on your own server, so your bank data stays with you.
+<p align="center">
+  <a href="https://github.com/Juloc/finance/releases"><img src="https://img.shields.io/github/v/release/Juloc/finance?include_prereleases&display_name=release&label=release&color=1f1f1f" alt="Newest release"></a>
+  <img src="https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet&logoColor=white" alt=".NET 10">
+  <img src="https://img.shields.io/badge/PostgreSQL-18-4169e1?logo=postgresql&logoColor=white" alt="PostgreSQL 18">
+  <img src="https://img.shields.io/badge/Docker-ready-2496ed?logo=docker&logoColor=white" alt="Runs in Docker">
+  <a href="https://github.com/Juloc/JulOS"><img src="https://img.shields.io/badge/part_of-JulOS-8b6fe0" alt="Part of JulOS"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-2ea44f" alt="MIT licence"></a>
+</p>
 
-![Finanzen on a computer: the start page with the money available, the month so far and the next days](docs/screenshots/start-wide-light.png)
+<p align="center">
+  <a href="#install-it">Install</a> ·
+  <a href="https://github.com/Juloc/finance/releases">What is new</a> ·
+  <a href="https://github.com/Juloc/JulOS">JulOS</a> ·
+  <a href="https://github.com/Juloc/finance/issues">Something is wrong?</a>
+</p>
 
-## What it does
+## What is left this month?
 
-- **All your money on one page.** The start page shows what is available, how the month goes, what comes in the next days and the latest bookings.
-- **Bookings arrive by themselves.** Connect your bank once, also banks that only speak the older German online banking, or import the files of your bank or finance app (CSV, CAMT, MT940, the Finanzguru export). A booking you already have is never added twice.
-- **Order without work.** Categories, merchants and transfers are recognised by rules that learn from what you choose.
-- **Plan ahead.** Contracts with their price changes and notice dates, budgets, a forecast of your balance and savings goals that tell you what to put aside each month.
-- **See where it goes.** Spending per month, category and merchant, your net worth with assets, loans and depots, and a tax year that collects what could matter for your tax return.
-- **Share an account.** Give a person on your server the right to read or to write one account, and take it back at any time.
-- **Only for you.** Your data stays on your own server. Signing in needs your password and a code from your phone, and the tools for an AI assistant are off until you turn them on.
+The start page tells you, with everything that is still to come.
 
-| Bookings on a phone | Contracts on a phone | Net worth on a phone |
-|---|---|---|
-| ![The timeline of bookings on a phone](docs/screenshots/bookings-phone-light.png) | ![Contracts with a proposal on a phone](docs/screenshots/planning-phone-light.png) | ![Net worth over time on a phone](docs/screenshots/wealth-phone-light.png) |
+![The start page with what is free until the end of the month](docs/pictures/start.webp)
 
-## Install
+## Your bookings come in by themselves
 
-You need Docker with Compose. In the folder of this repository:
+Connect your bank once. Groceries, rent and the streaming you forgot about sort themselves.
+
+![Bookings with their categories](docs/pictures/bookings.webp)
+
+## Contracts that cannot hide
+
+You see what gets more expensive, and until when you can cancel.
+
+![Contracts with their next payments and the fixed costs](docs/pictures/contracts.webp)
+
+## Watch it grow
+
+Accounts, savings, shares and loans in one line over the years.
+
+<img src="docs/pictures/wealth-phone.webp" width="49%" alt="Net worth on a phone"> <img src="docs/pictures/wealth-phone-dark.webp" width="49%" alt="Net worth on a phone in the dark">
+
+## At home in JulOS
+
+<a href="https://github.com/Juloc/JulOS"><img src="docs/pictures/julos.webp" alt="Part of JulOS: your own desk in the browser, one sign-in for all your apps"></a>
+
+Finance opens in a window on your JulOS desk, next to your mail, your files and everything else. You sign in once. It also runs fine on its own.
+
+## Install it
+
+Open the store in [JulOS](https://github.com/Juloc/JulOS), choose Finance and press Install.
+
+Without JulOS, all you need is Docker and one file:
 
 ```bash
-docker compose up -d --build
-```
-
-```bash
+curl -O https://raw.githubusercontent.com/Juloc/finance/main/docker-compose.yml
+docker compose up -d
 docker compose logs app
 ```
 
-Open `http://localhost:8080`. At the first start the setup asks for the setup code from the log, then creates the first account
-(password, authenticator app, recovery codes). There is nothing to configure in files: the settings live in the app.
+Open `http://localhost:8080` and type in the setup code from the last command.
 
-For anything but this machine, put a reverse proxy with HTTPS in front and set its address in the app (Settings, Installation, trusted proxies).
+To update, run `docker compose pull` and then `docker compose up -d` again.
 
-**Update:** get the new version of the repository and run `docker compose up -d --build` again; the database is brought up to date at the start.
-
-**Backup:** everything worth keeping is in two volumes, `db` (the database) and `data` (the server's key file). Back up both.
-
-## More
-
-- Working on Finanzen: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-- What the app is meant to become: [docs/SCOPE.md](docs/SCOPE.md)
-- How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- What changed in each version: [CHANGELOG.md](CHANGELOG.md)
-- The rules of the app family: [base/RULES.md](base/RULES.md)
-
-## Licence
-
-MIT, see [LICENSE](LICENSE).
+A reverse proxy and backups: [docs/INSTALL.md](docs/INSTALL.md).

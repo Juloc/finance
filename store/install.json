@@ -1,6 +1,9 @@
 {
   "label": "Finance",
-  "labels": { "de": "Finanzen", "en": "Finance" },
+  "labels": {
+    "de": "Finance",
+    "en": "Finance"
+  },
   "image": "ghcr.io/juloc/finance",
   "compose": "services:\n  finance:\n    image: {{image}}\n    pull_policy: missing\n    restart: unless-stopped\n    environment:\n      BASE_PROXY_TRUSTED: caddy\n      BASE_DB: ${DB_CONNECTION}\n    volumes:\n      - data:/data\n    networks:\n      - default\n      - proxy\n      - db-apps\nvolumes:\n  data:\nnetworks:\n  proxy:\n    external: true\n  db-apps:\n    external: true\n",
   "service": "finance",
@@ -10,5 +13,56 @@
   "protected": false,
   "exceptions": [],
   "data_volume": "data",
-  "data_user": 1654
+  "data_user": 1654,
+  "category": "Finanzen",
+  "icon": "docs/pictures/icon.svg",
+  "homepage": "https://github.com/Juloc/finance",
+  "description": {
+    "de": "Dein ganzes Geld auf einer Seite. Und keiner sieht es, dem du es nicht erlaubst.",
+    "en": "All your money on one page. And nobody sees it unless you say so."
+  },
+  "features": [
+    {
+      "de": "Zeigt, was diesen Monat noch übrig ist",
+      "en": "Shows what is left this month"
+    },
+    {
+      "de": "Buchungen kommen von selbst von deiner Bank",
+      "en": "Bookings come in from your bank by themselves"
+    },
+    {
+      "de": "Verträge mit Preisen und Kündigungsfristen",
+      "en": "Contracts with prices and notice dates"
+    },
+    {
+      "de": "Vermögen, Depot und Kredite im Blick",
+      "en": "Net worth, shares and loans at a glance"
+    },
+    {
+      "de": "Alles bleibt auf deinem Server",
+      "en": "Everything stays on your server"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "store/pictures/start.webp",
+      "caption": "Was noch übrig ist"
+    },
+    {
+      "src": "store/pictures/buchungen.webp",
+      "caption": "Deine Buchungen"
+    },
+    {
+      "src": "store/pictures/vertraege.webp",
+      "caption": "Verträge und Fixkosten"
+    },
+    {
+      "src": "store/pictures/vermoegen.webp",
+      "caption": "Vermögen am Handy"
+    },
+    {
+      "src": "store/pictures/dunkel.webp",
+      "caption": "Im Dunkeln"
+    }
+  ]
 }
