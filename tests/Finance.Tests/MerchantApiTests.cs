@@ -84,15 +84,15 @@ public class MerchantApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var p = await app.NewPersonAsync("c" + Guid.NewGuid().ToString("N")[..8]);
         var account = await p.AccountAsync();
-        var booking = await p.BookingAsync(account, "2026-11-01", -5m, "KIOSK ECKE 3");
+        var booking = await p.BookingAsync(account, "2026-11-01", -5m, "BUDE ECKE 3");
         var leisure = await CategoryAsync(p, "leisure");
 
-        var id = (await p.OkAsync(p.Post("/api/merchants", new { name = "Kiosk Ecke", categoryId = leisure }))).GetProperty("merchant").GetProperty("id").GetGuid();
+        var id = (await p.OkAsync(p.Post("/api/merchants", new { name = "Bude Ecke", categoryId = leisure }))).GetProperty("merchant").GetProperty("id").GetGuid();
         var rule = (await p.OkAsync(p.Get("/api/rules"))).GetProperty("items").EnumerateArray().Single();
         var category = await app.Db.QueryAsync("select category_id, category_source from bookings where id = $1", r => (r.GetGuid(0), r.GetString(1)), None, booking);
-        await p.OkAsync(p.Put($"/api/merchants/{id}", new { name = "Kiosk Ecke", categoryId = (Guid?)null }));
+        await p.OkAsync(p.Put($"/api/merchants/{id}", new { name = "Bude Ecke", categoryId = (Guid?)null }));
         var afterRemoval = await app.Db.ScalarAsync<Guid?>("select category_id from bookings where id = $1", None, booking);
-        await p.OkAsync(p.Put($"/api/merchants/{id}", new { name = "Kiosk Ecke", categoryId = leisure }));
+        await p.OkAsync(p.Put($"/api/merchants/{id}", new { name = "Bude Ecke", categoryId = leisure }));
         Assert.Equal(HttpStatusCode.NoContent, (await p.Delete($"/api/merchants/{id}")).Status);
 
         Assert.Equal(("merchant", id, leisure), (rule.GetProperty("matchField").GetString(), rule.GetProperty("merchantId").GetGuid(), rule.GetProperty("categoryId").GetGuid()));

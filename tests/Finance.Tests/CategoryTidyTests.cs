@@ -152,7 +152,7 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.DoesNotContain("noch keine Kategorie", await StartAsync());
         await p.BookingAsync(account, "2026-12-01", -5m, "Laden Eins");
         await p.BookingAsync(account, "2026-12-02", -6m, "Laden Eins");
-        await p.BookingAsync(account, "2026-12-03", -7m, "Kiosk Zwei");
+        await p.BookingAsync(account, "2026-12-03", -7m, "Bude Zwei");
 
         Assert.Contains("2 Empfänger haben noch keine Kategorie", await StartAsync());
         Assert.Contains("href=\"/tidy\"", await (await p.RawGetAsync("/bookings", withCookie: true)).Content.ReadAsStringAsync(None));

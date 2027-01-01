@@ -70,13 +70,14 @@ public readonly record struct Decision(Guid? CategoryId, string? Source, bool Ma
 /// </summary>
 public sealed class Categorizer
 {
-    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog", ContractSource = "contract";
+    /// <summary>Who decided: <c>chain</c>, <c>word</c> and <c>mcc</c> are the catalogue's ways, <c>catalog</c> its purpose words (and what it decided before the ways were told apart); <c>ai</c> is kept for a category the AI gives.</summary>
+    public const string Manual = "manual", Import = "import", Rule = "rule", Learned = "learned", CatalogSource = "catalog", ContractSource = "contract", Chain = "chain", Word = "word", Mcc = "mcc", Ai = "ai";
 
     private readonly CategoryRule[] _own;
     private readonly Dictionary<(Guid, bool), Guid> _byMerchant = [];
     private readonly Dictionary<(string, bool), Guid> _byText = new();
     private readonly IReadOnlyDictionary<string, Guid> _activeByKey;
-    private readonly Dictionary<(string, string, bool, bool), Decision> _remembered = new();
+    private readonly Dictionary<(string, string, bool, bool, bool), Decision> _remembered = new();
     private readonly LearnedHistory _history;
     private readonly HashSet<Guid> _active;
 
@@ -126,9 +127,9 @@ public sealed class Categorizer
         }
 
         // the catalogue answers the same for the same words, and a person's bookings repeat their counterparties: ask it once per text
-        var key = (f.CounterpartyNorm, f.Purpose, f.Amount > 0, f.Amount < 0);
+        var key = (f.Counterparty, f.Purpose, f.Amount > 0, f.Amount < 0, f.IbanToken is not null);
         if (f.Mcc is null && _remembered.TryGetValue(key, out var seen)) return seen with { MarkTransfer = mark };
-        var found = Catalog.Classify(f.Amount, f.CounterpartyNorm, f.Purpose, f.Mcc) is { } catalogKey && Resolve(catalogKey) is { } id ? new Decision(id, CatalogSource, false) : Decision.None;
+        var found = Catalog.Explain(f.Amount, f.Counterparty, f.Purpose, f.Mcc, f.IbanToken is not null) is { } shop && Resolve(shop.Key) is { } id ? new Decision(id, CatalogSource, false) : Decision.None;
         if (f.Mcc is null) _remembered[key] = found;
         return found with { MarkTransfer = mark };
     }

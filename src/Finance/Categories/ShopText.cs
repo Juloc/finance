@@ -21,6 +21,19 @@ public static partial class ShopText
 
     public static string[] Tokens(string text) => Counterparty.Normalise(Fold(text)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
+    // a payment service in front of the shop: what stands behind the star is the shop ("PayPal Europe" has none and stays)
+    [GeneratedRegex(@"^\s*(?:(?:SUMUP|IZETTLE|ZETTLE|PAYPAL|SQ)\s*\*|LS\s)\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex Service();
+
+    /// <summary>The tokens of the shop's name in a counterparty as the bank wrote it: without the payment service in front and without the town behind the <c>//</c> of a card string.</summary>
+    public static string[] Shop(string counterparty)
+    {
+        var name = Service().Replace(counterparty, "");
+        var card = name.IndexOf("//", StringComparison.Ordinal);
+        if (card > 0) name = name[..card];
+        return Tokens(name);
+    }
+
     private static readonly HashSet<string> LegalForms = new(StringComparer.Ordinal) { "AG", "GMBH", "MBH", "KG", "OHG", "GBR", "SE", "UG", "EK", "EV", "EG", "KGAA", "SA", "SARL", "BV", "NV", "INC", "LTD", "LLC", "PLC", "AB" };
 
     // common German first names: a first name beside a surname is a person, not a shop
@@ -30,8 +43,8 @@ public static partial class ShopText
         Christoph Claudia Clemens Cornelia Daniel Daniela David Dennis Dieter Dirk Dominik Doris Elisabeth Elke Emil Emma Erik Erika Ernst Eva Fabian Felix Florian Frank Franz Friedrich Gabriele Georg Gerd Gerhard Gisela Günter
         Günther Hannah Hans Harald Heike Heinz Helga Helmut Herbert Holger Horst Ingrid Jan Jana Janina Jennifer Jens Jessica Joachim Johanna Johannes Jonas Jörg Josef Julia Julian Juliane Jürgen Karin Karl Katharina Kathrin Katja
         Katrin Kerstin Klaus Kristin Lara Lars Laura Lea Lena Leon Leonie Lisa Lukas Manfred Manuel Manuela Marc Marcel Marco Maria Marie Marina Mario Marion Markus Martin Martina Mathias Matthias Max Maximilian Melanie Michael
-        Michaela Monika Moritz Nadine Nicole Niklas Nina Olaf Oliver Patrick Paul Petra Philipp Rainer Ralf Rebecca Regina Reinhard Renate Rene Robert Roland Rolf Sabine Sabrina Sandra Sara Sarah Sascha Sebastian Silke Simon
-        Simone Sonja Sophie Stefan Stefanie Steffen Stephan Susanne Sven Tanja Thomas Thorsten Tim Timo Tobias Tom Torsten Ulrich Ulrike Ursula Ute Uwe Vanessa Volker Walter Werner Wilhelm Wolfgang Yvonne Herr Frau
+        Michaela Monika Moritz Nadine Nicole Niklas Nina Olaf Oliver Patrick Paul Peter Petra Philipp Rainer Ralf Rebecca Regina Reinhard Renate Rene Robert Roland Rolf Sabine Sabrina Sandra Sara Sarah Sascha Sebastian Silke Simon
+        Simone Sonja Sophie Stefan Stefanie Steffen Stephan Susanne Sven Tanja Thomas Thorsten Tim Timo Tobias Tom Torsten Ulrich Ulrike Ursula Ute Uwe Vanessa Volker Walter Werner Wilhelm Wolfgang Yvonne Ahmet Ali Ayse Fatma Mehmet Mustafa Hakan Murat Agnieszka Piotr Krzysztof Anton Ben Elias Finn Henry Louis Noah Ella Mia Lina Herr Frau
         """.Replace('\n', ' ').Replace('\r', ' '))];
 
     public static bool IsLegalForm(string token) => LegalForms.Contains(token);

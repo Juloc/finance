@@ -34,7 +34,7 @@ public class CategoryFillDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("update contracts set category_id = $2 where user_id = $1", None, p.Id, utilities);
 
         var paid = await p.BookingAsync(account, "2026-11-03", -9.99m, "Streaming Beispiel");
-        var other = await p.BookingAsync(account, "2026-11-03", -9.99m, "Kiosk Beispiel");
+        var other = await p.BookingAsync(account, "2026-11-03", -9.99m, "Bude Beispiel");
 
         Assert.Equal(((Guid?)utilities, "contract", false), await StateAsync(paid));
         Assert.Equal(((Guid?)null, (string?)null, false), await StateAsync(other));
