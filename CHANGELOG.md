@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- On 1 January the depot shows its return since the start of the year again; a page for people on GitHub
 - On 1 January a depot shows its return since the start of the year, and what is missing for it, instead of only "nicht verfügbar"
 - A page for people on GitHub, with pictures; installs from one file
 - Reading a large file again asks the database once for the names, not once per unchanged row, so the accounts are held much shorter
