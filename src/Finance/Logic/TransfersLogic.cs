@@ -67,14 +67,6 @@ public static class TransfersLogic
             join bookings b on b.user_id = p.user_id and b.id = p.in_booking_id and b.transfer_id = p.transfer_id
             where p.user_id = $1 order by a.day desc, a.id
             """, r => (Out: r.GetGuid(0), In: r.GetGuid(1)), userId);
-        var months = batch.Add(
-            """
-            select month, currency, sum(income), sum(spending) from (
-              select date_trunc('month', b.day)::date as month, b.currency, greatest(b.amount, 0) as income, greatest(-b.amount, 0) as spending
-              from transfer_run_pairs p join bookings b on b.user_id = p.user_id and b.transfer_id = p.transfer_id
-              where p.user_id = $1 and not b.is_ignored and b.day is not null
-            ) x group by month, currency order by month desc, currency
-            """, r => new TransferMonth(r.GetFieldValue<DateOnly>(0), r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3))), userId);
         await batch.RunAsync(ct);
         var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
         var known = facts();
@@ -85,13 +77,24 @@ public static class TransfersLogic
         if (ids.Length == 0) return new([], names);
         var found = (await sql.QueryAsync(LegSql, ReadLeg, ct, userId, ids)).ToDictionary(l => l.Id);
         static int Rank(string c) => c switch { TransferPair.High => 0, TransferPair.Medium => 1, _ => 2 };
+        var linked = run.Items.Where(p => found.ContainsKey(p.Out) && found.ContainsKey(p.In)).Select(p => new TransferOffer(found[p.Out], found[p.In], TransferPair.Auto)).ToList();
         return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenByDescending(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names)
         {
             Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id]))],
-            Linked = [.. run.Items.Where(p => found.ContainsKey(p.Out) && found.ContainsKey(p.In)).Select(p => new TransferOffer(found[p.Out], found[p.In], TransferPair.Auto))],
-            Months = months.Items,
+            Linked = linked,
+            Months = Months(linked),
         };
     }
+
+    /// <summary>What the linked pairs take off each month: the money that left was no spending, the money that arrived no income.</summary>
+    private static IReadOnlyList<TransferMonth> Months(IReadOnlyList<TransferOffer> linked) =>
+        [.. linked.SelectMany(p => new[] { p.First, p.Second }).Where(l => l.Day is not null)
+            .GroupBy(l => (Month: new DateOnly(l.Day!.Value.Year, l.Day.Value.Month, 1), l.Currency)).OrderByDescending(g => g.Key.Month).ThenBy(g => g.Key.Currency, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var amounts = g.Select(l => global::Finance.ImportNumber.Parse(l.Amount, global::Finance.ImportNumber.ThreeDigitTail.Decimal)).ToList();
+                return new TransferMonth(g.Key.Month, g.Key.Currency, MoneyJson.Text(amounts.Where(x => x > 0).Sum()), MoneyJson.Text(-amounts.Where(x => x < 0).Sum()));
+            })];
 
     /// <summary>The bookings of the other accounts that could be this one's other leg, the best first, and why there is none.</summary>
     public static async Task<TransferMatches> MatchesAsync(SqlScope sql, Guid userId, Guid bookingId, CancellationToken ct)
@@ -188,7 +191,7 @@ public static class TransfersLogic
     /// "Ist eine Umbuchung" / "Konto nicht hier geführt": the person says this booking is a transfer (to <paramref name="target"/>, an account of theirs, or to none that is kept here) or that it is not. It is remembered as a rule, so later
     /// bookings of this counterparty are marked by themselves (to none) or found a partner (to an account). A booking that is linked is unlinked, not marked.
     /// </summary>
-    public static async Task<Result> MarkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid bookingId, bool mark, Guid? target, CancellationToken ct)
+    public static async Task<Result> MarkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid bookingId, bool mark, Guid? target, CancellationToken ct, bool forAll = false)
     {
         try
         {
@@ -207,15 +210,16 @@ public static class TransfersLogic
             if (mark)
             {
                 await tx.ExecAsync("update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
-                await tx.ExecAsync($"update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $2 where {same} and transfer_source is null", ct, userId, now, own, norm, amount > 0);
-                await RememberAsync(tx, userId, own, norm, amount, target, now, ct, "marks");
+                if (forAll) await tx.ExecAsync($"update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $2 where {same} and transfer_source is null", ct, userId, now, own, norm, amount > 0);
+                await RememberAsync(tx, userId, own, norm, amount, target, now, ct, forAll ? "marks" : null);
             }
             else
             {
                 await tx.ExecAsync("update bookings set is_transfer = false, transfer_source = 'none', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
                 // what an earlier answer marked goes back; what was never marked stays as it is
                 await tx.ExecAsync($"update bookings set is_transfer = false, transfer_source = null, updated_at = $2 where {same} and transfer_source in ('manual', 'rule') and exists (select 1 from transfer_rules r where r.user_id = $1 and r.account_id = $3 and r.counterparty_norm = $4 and r.answer = 'marks' and (r.direction = 'in') = $5)", ct, userId, now, own, norm, amount > 0);
-                await RememberAsync(tx, userId, own, norm, amount, null, now, ct, "no");
+                if (forAll) await RememberAsync(tx, userId, own, norm, amount, null, now, ct, "no");
+                else if (norm.Length > 0 && amount != 0) await tx.ExecAsync("delete from transfer_rules where user_id = $1 and account_id = $2 and counterparty_norm = $3 and direction = $4", ct, userId, own, norm, amount > 0 ? "in" : "out");
             }
             return Result.Success;
         }

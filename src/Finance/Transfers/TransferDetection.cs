@@ -88,7 +88,7 @@ public static class TransferDetection
         {
             if (used.Contains(candidate.Id) || near[candidate.Id] is not [var only] || used.Contains(only.Id) || only.Score > 0 || near[only.Id].Count != 1) continue;
             var (x, y) = (byId[candidate.Id], byId[only.Id]);
-            if (only.Gap <= NoEvidenceDays && x.Alone && y.Alone && (x.CounterpartyNorm.Length == 0 || y.CounterpartyNorm.Length == 0) && !x.Stranger && !y.Stranger && !(x.Amount > 0 && x.Card) && !(y.Amount > 0 && y.Card))
+            if (only.Gap <= NoEvidenceDays && x.Alone && y.Alone && !x.Marked && !y.Marked && (x.CounterpartyNorm.Length == 0 || y.CounterpartyNorm.Length == 0) && !x.Stranger && !y.Stranger && !(x.Amount > 0 && x.Card) && !(y.Amount > 0 && y.Card))
                 Add(candidate.Id, only.Id, TransferPair.Auto);
         }
         // what is left is offered, each booking once, the best first
@@ -141,7 +141,7 @@ public static class TransferDetection
     public static int Score(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
         (Same(a.CounterToken, b.AccountToken) ? 2 : 0) + (Same(b.CounterToken, a.AccountToken) ? 2 : 0) + (a.OwnName || b.OwnName ? 1 : 0)
         + (a.Named?.Contains(b.AccountId) == true || b.Named?.Contains(a.AccountId) == true ? 1 : 0) + (CardSettlement(a, b) || CardSettlement(b, a) ? 1 : 0)
-        + (Taught(a, b, rules) || Taught(b, a, rules) ? 1 : 0) + ProviderEvidence(a, b) + (a.MoveWords && b.MoveWords ? 1 : 0);
+        + ((!a.Marked && Taught(a, b, rules)) || (!b.Marked && Taught(b, a, rules)) ? 1 : 0) + ProviderEvidence(a, b);
 
     /// <summary>Money arriving on a card's account from another account, with the words of a settlement on one side.</summary>
     private static bool CardSettlement(TransferCandidate card, TransferCandidate from) => card.Card && card.Amount > 0 && !from.Card && (card.MoveWords || from.MoveWords);

@@ -12,9 +12,8 @@ public sealed record OwnAccount(Guid Id, string Kind, string Name, string Instit
 /// </summary>
 public sealed class TransferFacts
 {
-    // words of a settlement of a card and of a move between accounts, as banks write them
-    private static readonly string[] Moves = ["KREDITKARTE", "KREDITKARTENABRECHNUNG", "KARTENABRECHNUNG", "KARTENABSCHLUSS", "CREDITCARD", "MASTERCARD", "VISA", "AMEX", "AMERICAN EXPRESS", "EINZUG", "ZAHLUNG ERHALTEN",
-        "UMBUCHUNG", "UEBERTRAG", "UBERTRAG"];
+    // words of a settlement of a card, as banks write them
+    private static readonly string[] Moves = ["KREDITKARTE", "KREDITKARTENABRECHNUNG", "KARTENABRECHNUNG", "KARTENABSCHLUSS", "CREDITCARD", "MASTERCARD", "VISA", "AMEX", "AMERICAN EXPRESS", "EINZUG", "ZAHLUNG ERHALTEN"];
 
     private readonly OwnNames _names;
     private readonly List<(Guid Id, string Kind, string Name, string Institution)> _accounts;
@@ -51,7 +50,8 @@ public sealed class TransferFacts
         return c with
         {
             OwnName = _names.Is(c.CounterpartyNorm),
-            Named = Named(c.AccountId, counterparty),
+            // the text of a leg that was marked by hand may be the app's own, which is no evidence of the bank's
+            Named = c.Marked ? null : Named(c.AccountId, counterparty),
             Card = account.Kind == "credit_card",
             MoveWords = MoveWords(counterparty) || MoveWords(Counterparty.ProviderKey(c.Purpose)),
             Stranger = c.CounterToken is { Length: > 0 } token && !_tokens.Contains(Convert.ToHexString(token)),

@@ -50,7 +50,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         }
         if (form.Get("do") == "no" && Id(form.Get("first")) is { } alone)
         {
-            var said = await c.Run(mark, new TransferChange(alone, false, null));
+            var said = await c.Run(mark, new TransferChange(alone, false, null) { ForAll = true });
             return said.Ok ? PageResult.Redirect(Address, "offers.answered") : PageResult.Fail(said.Error!);
         }
         if (form.Get("do") is "apart" or "apart_all")
@@ -108,7 +108,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         var both = new Piece((ref Html h) => { h.Open(Tag.Div); h.Class("tu-two"u8); Leg(ref h, b); h.Close(Tag.Div); });
         return new TidyItem(new Avatar { Square = true, IconName = Sym.Arrows, Cat = 0 }, Account(b) + " · " + b.Counterparty, new Piece((ref Html h) => h.T("offers.ask")), both,
         [
-            new LinkButton($"/bookings/{id}/transfer", "offers.yes", ButtonKind.Tonal) { IconName = Ic.Check },
+            new LinkButton($"/bookings/{id}/transfer?all=1", "offers.yes", ButtonKind.Tonal) { IconName = Ic.Check },
             TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "no"), ("first", id)),
         ]);
     }

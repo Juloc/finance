@@ -156,7 +156,7 @@ public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, Transfe
         var mark = c.In.Mark ?? true;
         await using (var tx = await SqlTx.BeginAsync(db, c.Ct))
         {
-            var done = await TransfersLogic.MarkAsync(tx, time, c.UserId, c.In.Id, mark, c.In.TargetAccountId, c.Ct);
+            var done = await TransfersLogic.MarkAsync(tx, time, c.UserId, c.In.Id, mark, c.In.TargetAccountId, c.Ct, c.In.ForAll ?? false);
             if (!done.Ok) return done.Error!;
             await tx.CommitAsync(c.Ct);
         }

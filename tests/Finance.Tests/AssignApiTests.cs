@@ -180,15 +180,15 @@ public class AssignApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         FinanceApp.SkipIfMissing();
         var p = await PersonAsync("o");
         var (giro, sparen) = (await p.AccountAsync("Giro"), await p.AccountAsync("Sparen"));
-        // relative to the clock: an offer reaches back six months only (TransferService.OfferMonths)
+        // relative to the clock
         string Ago(int days) => DateOnly.FromDateTime(DateTime.Now).AddDays(-days).ToString("yyyy-MM-dd");
-        var (out1, in1) = (await p.BookingAsync(giro, Ago(60), -150m, "Dauerauftrag Sparen"), await p.BookingAsync(sparen, Ago(59), 150m, "Von Giro"));
+        var (out1, in1) = (await p.BookingAsync(giro, Ago(60), -150m, "Dauerauftrag Beispiel"), await p.BookingAsync(sparen, Ago(59), 150m, "Von Giro"));
         var offers = await p.OkAsync(p.Get("/api/transfers/candidates"));
 
         var linked = await p.Post("/api/transfers/link", new { firstId = out1, secondId = in1 });
         var rules = await p.OkAsync(p.Get("/api/transfers/rules"));
         // a month later the same standing order arrives five days apart: outside the window of three, inside the confirmed one of seven
-        var (out2, in2) = (await p.BookingAsync(giro, Ago(30), -150m, "Dauerauftrag Sparen"), await p.BookingAsync(sparen, Ago(25), 150m, "Von Giro"));
+        var (out2, in2) = (await p.BookingAsync(giro, Ago(30), -150m, "Dauerauftrag Beispiel"), await p.BookingAsync(sparen, Ago(25), 150m, "Von Giro"));
 
         Assert.Equal(1, offers.GetProperty("items").GetArrayLength());
         Assert.Equal("suggested", offers.GetProperty("items")[0].GetProperty("confidence").GetString());
