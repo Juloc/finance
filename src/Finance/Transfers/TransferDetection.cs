@@ -5,7 +5,17 @@ namespace Finance.Transfers;
 /// <param name="ProviderAccount">This booking's own account is a payment provider's (the person's PayPal account, <see cref="PaymentProviders"/>).</param>
 /// <param name="AccountToken">The token of this booking's own account's reference, if the account has one.</param>
 public sealed record TransferCandidate(
-    Guid Id, Guid AccountId, decimal Amount, string Currency, DateOnly Day, string CounterpartyNorm = "", byte[]? CounterToken = null, byte[]? AccountToken = null, string? CounterLast4 = null, string? AccountLast4 = null, bool ProviderAccount = false);
+    Guid Id, Guid AccountId, decimal Amount, string Currency, DateOnly Day, string CounterpartyNorm = "", byte[]? CounterToken = null, byte[]? AccountToken = null, string? CounterLast4 = null, string? AccountLast4 = null, bool ProviderAccount = false,
+    // what TransferFacts adds: the other side is the person's own name; the own accounts it names (by account or bank name); a card's account; words of a card settlement or a move; an account reference of a stranger;
+    // and the amount stands only once in that month on this account
+    bool OwnName = false, IReadOnlyCollection<Guid>? Named = null, bool Card = false, bool MoveWords = false, bool Stranger = false, bool Alone = false)
+{
+    /// <summary>The purpose text, read for the words of a settlement or a move only.</summary>
+    public string Purpose { get; init; } = "";
+
+    /// <summary>Marked as a transfer already, without a partner.</summary>
+    public bool Marked { get; init; }
+}
 
 /// <summary>Two legs and how sure the pairing is: <see cref="Auto"/> is linked by itself, the rest is only offered for review.</summary>
 public sealed record TransferPair(Guid First, Guid Second, string Confidence)
@@ -14,70 +24,81 @@ public sealed record TransferPair(Guid First, Guid Second, string Confidence)
 }
 
 /// <summary>
-/// Which bookings are the two legs of a transfer between a person's own accounts (ARCHITECTURE 13.2), pure; ported from FullWorth's
-/// <c>TransferDetectionService</c> with its tests. Two candidates are counterparts when their accounts differ, the currency is the same, the amounts are exactly
-/// opposite and the days are at most <see cref="Window"/> apart. The evidence is the account reference: the counterparty reference of one equals the other's own
-/// account (one point each way), or a counterparty that names a payment provider against the person's account at it (<see cref="PaymentProviders"/>, one point). A pair is <b>linked by itself</b> only when there is evidence (or the person confirmed this pair of accounts before, and then
-/// the days may be up to <see cref="ConfirmedWindow"/> apart: the case FullWorth's #146 wrote down and its code never reached), both sides name each other as
-/// their best, and each has exactly one best. A pair without evidence that is mutual and unique is only offered, as <c>high</c> (the person confirmed it
-/// before), <c>medium</c> (the last four characters agree) or <c>suggested</c> (amount, currency and days only).
+/// Which bookings are the two legs of a transfer between a person's own accounts (ARCHITECTURE 13.2), pure. Two candidates are counterparts when their accounts differ, the currency is the same, the amounts are exactly
+/// opposite and the days are near: <see cref="Window"/>, <see cref="EvidenceWindow"/> with evidence, <see cref="ConfirmedWindow"/> when the person confirmed it from both sides. Evidence is the account reference, the
+/// person's own name as the other side, the name of an own account or of its bank, a card settlement, a payment provider and what the person confirmed before. <b>Linked by itself</b> is only what is certain: with evidence
+/// and one best counterpart each way (or as many of one amount going out as coming in, matched in order of time), or without evidence at most one day apart, the amount once in that month on both accounts and one
+/// side without any name. A leg whose account reference is a stranger's is never linked by itself. A false link hides real spending, which is worse than a question. Everything else is only offered.
 /// </summary>
 public static class TransferDetection
 {
-    public const int Window = 3, ConfirmedWindow = 7;
+    public const int Window = 3, EvidenceWindow = 5, ConfirmedWindow = 7, NoEvidenceDays = 1;
 
-    /// <param name="rules">What the person's confirmed transfers taught (<see cref="TransferRuleStore"/>): this counterparty on this account in this direction goes to that account (null: to none of theirs). A pair is confirmed when both legs' rules name each other.</param>
-    public static IReadOnlyList<TransferPair> Find(IReadOnlyList<TransferCandidate> candidates, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules)
+    /// <param name="rules">What the person's confirmed transfers taught (<see cref="TransferRuleStore"/>): this counterparty on this account in this direction goes to that account (null: to none of theirs).</param>
+    /// <param name="refused">Pairs the person said are no transfer: never linked, never offered.</param>
+    public static IReadOnlyList<TransferPair> Find(IReadOnlyList<TransferCandidate> candidates, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules, IReadOnlyCollection<(Guid A, Guid B)>? refused = null)
     {
-        var options = Counterparts(candidates, rules);
         var byId = candidates.ToDictionary(c => c.Id);
+        var options = Counterparts(candidates, rules);
+        if (refused is { Count: > 0 }) options = [.. options.Where(o => !refused.Contains((o.Item1, o.Item2)) && !refused.Contains((o.Item2, o.Item1)))];
         var pairs = new List<TransferPair>();
         var used = new HashSet<Guid>();
+        void Add(Guid a, Guid b, string confidence) { pairs.Add(new(a, b, confidence)); used.Add(a); used.Add(b); }
 
-        // first the pairs that link by themselves: the best by score is unique on both sides
         var ordered = candidates.OrderBy(c => Math.Abs(c.Amount)).ThenBy(c => c.Day).ThenBy(c => c.Id).ToList();
-        var scored = ordered.ToDictionary(c => c.Id, _ => new List<(Guid Id, int Score, int Gap)>());
+        var near = ordered.ToDictionary(c => c.Id, _ => new List<(Guid Id, int Score, int Gap)>());
+        var sure = ordered.ToDictionary(c => c.Id, _ => new List<(Guid Id, int Score, int Gap)>());
         foreach (var (a, b) in options)
         {
-            var score = Score(byId[a], byId[b], rules);
-            if (score <= 0) continue;
-            var gap = Math.Abs(byId[a].Day.DayNumber - byId[b].Day.DayNumber);
-            scored[a].Add((b, score, gap));
-            scored[b].Add((a, score, gap));
+            var (x, y) = (byId[a], byId[b]);
+            var score = Score(x, y, rules);
+            var gap = Gap(x, y);
+            near[a].Add((b, score, gap));
+            near[b].Add((a, score, gap));
+            if (score <= 0 || Vetoed(x, y, rules)) continue;
+            sure[a].Add((b, score, gap));
+            sure[b].Add((a, score, gap));
         }
+
+        // with evidence: the best is the best of both sides and there is one of it
         foreach (var candidate in ordered)
         {
             if (used.Contains(candidate.Id)) continue;
-            var best = Best(scored[candidate.Id], used);
-            if (best.Count != 1) continue;
-            var other = best[0];
-            var back = Best(scored[other], used);
-            if (back.Count != 1 || back[0] != candidate.Id) continue;
-            pairs.Add(new(candidate.Id, other, TransferPair.Auto));
-            used.Add(candidate.Id);
-            used.Add(other);
+            var best = Best(sure[candidate.Id], used);
+            if (best.Count == 1 && Best(sure[best[0]], used) is { Count: 1 } back && back[0] == candidate.Id) Add(candidate.Id, best[0], TransferPair.Auto);
         }
-
-        // then the pairs that are only offered: mutual and unique among the counterparts that are left
-        var near = ordered.ToDictionary(c => c.Id, _ => new List<Guid>());
-        foreach (var (a, b) in options)
-        {
-            near[a].Add(b);
-            near[b].Add(a);
-        }
-        var offered = new HashSet<Guid>(used);
+        // several of one amount: as many going out as coming in, between the same two accounts, each with evidence, are matched in order of time
         foreach (var candidate in ordered)
         {
-            if (offered.Contains(candidate.Id)) continue;
-            var mine = near[candidate.Id].Where(id => !offered.Contains(id)).ToList();
-            if (mine.Count != 1) continue;
-            var other = mine[0];
-            if (near[other].Count(id => !offered.Contains(id)) != 1) continue;
-            var (x, y) = (byId[candidate.Id], byId[other]);
-            var confidence = Score(x, y, rules) > 0 ? TransferPair.High : Last4Agrees(x, y) ? TransferPair.Medium : TransferPair.Suggested;
-            pairs.Add(new(candidate.Id, other, confidence));
-            offered.Add(candidate.Id);
-            offered.Add(other);
+            if (used.Contains(candidate.Id) || sure[candidate.Id].Count == 0) continue;
+            var group = new HashSet<Guid> { candidate.Id };
+            var open = new Queue<Guid>(group);
+            while (open.TryDequeue(out var next))
+                foreach (var (id, _, _) in sure[next])
+                    if (!used.Contains(id) && group.Add(id)) open.Enqueue(id);
+            var outs = group.Select(id => byId[id]).Where(c => c.Amount < 0).OrderBy(c => c.Day).ThenBy(c => c.Id).ToList();
+            var ins = group.Select(id => byId[id]).Where(c => c.Amount > 0).OrderBy(c => c.Day).ThenBy(c => c.Id).ToList();
+            // never in a provider's account: which payment a funding covers names the debit, and a crossed pair would name it wrongly
+            if (group.Any(id => byId[id].ProviderAccount) || outs.Count != ins.Count || outs.Select(c => c.AccountId).Distinct().Count() != 1 || ins.Select(c => c.AccountId).Distinct().Count() != 1) continue;
+            if (outs.Zip(ins).Any(z => !sure[z.First.Id].Any(o => o.Id == z.Second.Id))) continue;
+            foreach (var (o, i) in outs.Zip(ins)) Add(o.Id, i.Id, TransferPair.Auto);
+        }
+        // without evidence: one counterpart each way, next day at the latest
+        foreach (var candidate in ordered)
+        {
+            if (used.Contains(candidate.Id) || near[candidate.Id] is not [var only] || used.Contains(only.Id) || only.Score > 0 || near[only.Id].Count != 1) continue;
+            var (x, y) = (byId[candidate.Id], byId[only.Id]);
+            if (only.Gap <= NoEvidenceDays && x.Alone && y.Alone && (x.CounterpartyNorm.Length == 0 || y.CounterpartyNorm.Length == 0) && !x.Stranger && !y.Stranger && !(x.Amount > 0 && x.Card) && !(y.Amount > 0 && y.Card))
+                Add(candidate.Id, only.Id, TransferPair.Auto);
+        }
+        // what is left is offered, each booking once, the best first
+        foreach (var candidate in ordered)
+        {
+            if (used.Contains(candidate.Id)) continue;
+            var best = near[candidate.Id].Where(o => !used.Contains(o.Id)).OrderByDescending(o => o.Score).ThenBy(o => o.Gap).ThenByDescending(o => Last4Agrees(candidate, byId[o.Id])).ToList();
+            if (best.Count == 0) continue;
+            var other = byId[best[0].Id];
+            Add(candidate.Id, other.Id, best[0].Score > 0 ? TransferPair.High : Last4Agrees(candidate, other) ? TransferPair.Medium : TransferPair.Suggested);
         }
         return pairs;
     }
@@ -96,21 +117,36 @@ public static class TransferDetection
         return result;
     }
 
-    /// <summary>Both legs' rules name each other's account: the person confirmed this pair, so it may link by itself and its days may be further apart.</summary>
+    /// <summary>Both legs' rules name each other's account: the person confirmed this pair, so its days may be further apart.</summary>
     public static bool Confirmed(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
-        a.CounterpartyNorm.Length > 0 && b.CounterpartyNorm.Length > 0
-        && rules.TryGetValue((a.AccountId, a.CounterpartyNorm, a.Amount > 0), out var toB) && toB == b.AccountId
-        && rules.TryGetValue((b.AccountId, b.CounterpartyNorm, b.Amount > 0), out var toA) && toA == a.AccountId;
+        Taught(a, b, rules) && Taught(b, a, rules);
+
+    private static bool Taught(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
+        a.CounterpartyNorm.Length > 0 && rules.TryGetValue((a.AccountId, a.CounterpartyNorm, a.Amount > 0), out var to) && to == b.AccountId;
+
+    public static int Gap(TransferCandidate a, TransferCandidate b) => Math.Abs(a.Day.DayNumber - b.Day.DayNumber);
 
     private static bool IsCounterpart(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
         a.AccountId != b.AccountId && a.Amount == -b.Amount && string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase)
-        && Math.Abs(a.Day.DayNumber - b.Day.DayNumber) <= (Confirmed(a, b, rules) ? ConfirmedWindow : Window);
+        && Gap(a, b) <= (Confirmed(a, b, rules) ? ConfirmedWindow : Score(a, b, rules) > 0 ? EvidenceWindow : Window);
 
-    /// <summary>The evidence of the account reference (up to 2), one for a payment provider, and one more when the person confirmed this pair before: nothing means "only amount, currency and days".</summary>
-    private static int Score(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
-        (Same(a.CounterToken, b.AccountToken) ? 1 : 0) + (Same(b.CounterToken, a.AccountToken) ? 1 : 0) + (Confirmed(a, b, rules) ? 1 : 0) + ProviderEvidence(a, b);
+    /// <summary>A leg whose account reference names a stranger, with nothing on that leg that says otherwise, is never linked by itself.</summary>
+    private static bool Vetoed(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules)
+    {
+        bool Leg(TransferCandidate x, TransferCandidate y) => x.Stranger && !x.OwnName && x.Named?.Contains(y.AccountId) != true && !Taught(x, y, rules);
+        return Leg(a, b) || Leg(b, a);
+    }
 
-    /// <summary>One point when one leg's counterparty names a payment provider and the other leg is in the person's account at that provider (a debit to PayPal and the funding row in the PayPal account): each names the other.</summary>
+    /// <summary>One point for each thing that says these two belong together; nothing means "only amount, currency and days".</summary>
+    public static int Score(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
+        (Same(a.CounterToken, b.AccountToken) ? 2 : 0) + (Same(b.CounterToken, a.AccountToken) ? 2 : 0) + (a.OwnName || b.OwnName ? 1 : 0)
+        + (a.Named?.Contains(b.AccountId) == true || b.Named?.Contains(a.AccountId) == true ? 1 : 0) + (CardSettlement(a, b) || CardSettlement(b, a) ? 1 : 0)
+        + (Taught(a, b, rules) || Taught(b, a, rules) ? 1 : 0) + ProviderEvidence(a, b) + (a.MoveWords && b.MoveWords ? 1 : 0);
+
+    /// <summary>Money arriving on a card's account from another account, with the words of a settlement on one side.</summary>
+    private static bool CardSettlement(TransferCandidate card, TransferCandidate from) => card.Card && card.Amount > 0 && !from.Card && (card.MoveWords || from.MoveWords);
+
+    /// <summary>One point when one leg's counterparty names a payment provider and the other leg is in the person's account at that provider.</summary>
     private static int ProviderEvidence(TransferCandidate a, TransferCandidate b) =>
         (a.ProviderAccount && PaymentProviders.NamesProvider(b.CounterpartyNorm)) || (b.ProviderAccount && PaymentProviders.NamesProvider(a.CounterpartyNorm)) ? 1 : 0;
 
@@ -122,7 +158,7 @@ public static class TransferDetection
     private static bool Last4(string? counterparty, string? account) =>
         counterparty is { Length: 4 } && account is { Length: 4 } && string.Equals(counterparty, account, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The best counterparts: the highest score, and of those the fewest days apart (ORDNEN-7: with a standing order of one amount every week, the leg of the same week is the one, not the leg of the next).</summary>
+    /// <summary>The best counterparts: the highest score, and of those the fewest days apart.</summary>
     private static List<Guid> Best(IReadOnlyList<(Guid Id, int Score, int Gap)> options, HashSet<Guid> used)
     {
         var available = options.Where(x => !used.Contains(x.Id)).ToList();

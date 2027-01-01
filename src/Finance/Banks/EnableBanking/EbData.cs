@@ -21,7 +21,11 @@ public sealed record EbAuthMethod(string Name, string Title, string? PsuType, bo
 public sealed record EbCredentialField(string Name, string Title, string? Description, string? Template, bool Required);
 
 /// <summary>An account of a session. <see cref="Iban"/> only lives in memory: what is stored is its token and its last four characters.</summary>
-public sealed record EbAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, string? Iban);
+public sealed record EbAccount(string Uid, string Identity, string DisplayName, string? Currency, string? CashAccountType, string? Iban)
+{
+    /// <summary>The holder the bank names for the account, or empty: a booking to this name is a move between the person's own accounts.</summary>
+    public string Holder { get; init; } = "";
+}
 
 public sealed record EbSession(string SessionId, DateTimeOffset ValidUntil, IReadOnlyList<EbAccount> Accounts, IReadOnlyList<string> BareUids);
 
@@ -122,7 +126,8 @@ public static class EbData
         // a currency the bank does not state is not EUR; XXX is the code for "none"
         var currency = Text(item, "currency")?.ToUpperInvariant() is { Length: 3 } c && c != "XXX" && c.All(char.IsAsciiLetterUpper) ? c : null;
         var iban = item.TryGetProperty("account_id", out var id) && Text(id, "iban") is { Length: > 0 } i ? IbanToken.Normalise(i) : null;
-        return new(uid, identity, name.Length <= 100 ? name : name[..100], currency, Text(item, "cash_account_type"), iban);
+        var holder = Text(item, "name")?.Trim() ?? "";
+        return new(uid, identity, name.Length <= 100 ? name : name[..100], currency, Text(item, "cash_account_type"), iban) { Holder = holder.Length <= 100 ? holder : holder[..100] };
     }
 
     /// <summary>

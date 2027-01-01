@@ -14,8 +14,25 @@ public static class TransferLimits
     public const int MaxDismissals = 5_000;
 }
 
-/// <summary>What the review of transfers reads: the pairs that are offered (sure ones first), each with both legs, and the names of the accounts.</summary>
-public sealed record TransferOffers(IReadOnlyList<TransferOffer> Offers, IReadOnlyDictionary<Guid, string> Accounts);
+/// <summary>A booking asked about alone: its other side was never answered for this account and direction.</summary>
+public sealed record TransferQuestion(TransferLeg Booking);
+
+/// <summary>What the run through the history took off one month's income and spending.</summary>
+public sealed record TransferMonth(DateOnly Month, string Currency, string Income, string Spending);
+
+/// <summary>What the review of transfers reads: the pairs that are offered (sure ones first), each with both legs, the one-sided questions, what the run through the history linked and is still linked, and the names of the accounts.</summary>
+public sealed record TransferOffers(IReadOnlyList<TransferOffer> Offers, IReadOnlyDictionary<Guid, string> Accounts)
+{
+    public IReadOnlyList<TransferQuestion> Questions { get; init; } = [];
+    public IReadOnlyList<TransferOffer> Linked { get; init; } = [];
+    public IReadOnlyList<TransferMonth> Months { get; init; } = [];
+}
+
+/// <summary>A booking that could be the other leg: the booking, its account's name, the days apart and whether something beside amount and day speaks for it.</summary>
+public sealed record TransferMatch(TransferLeg Booking, string Account, int Days, bool Evidence);
+
+/// <summary>The counterparts of one booking, the best first; <paramref name="Why"/> says why there is none (a text key), or is null.</summary>
+public sealed record TransferMatches(IReadOnlyList<TransferMatch> Matches, string? Why);
 
 /// <summary>
 /// Transfers between a person's own accounts (ARCHITECTURE 13.2, 13.3, 16.11): what is offered, linking and unlinking by hand, "Keine Umbuchung", and marking a booking as a transfer to an account that is not kept here. Linking takes
@@ -23,32 +40,77 @@ public sealed record TransferOffers(IReadOnlyList<TransferOffer> Offers, IReadOn
 /// </summary>
 public static class TransfersLogic
 {
-    /// <summary>The months an offer may reach back: the review page and the hint of the start page look at the same window, so the number in the hint is the number of rows on the page. Older unpaired bookings are linked by hand.</summary>
-    public const int OfferMonths = 6;
+    /// <summary>The days a counterpart chosen by hand may be apart.</summary>
+    public const int MatchDays = 14;
 
     public static bool IsDismissed(IReadOnlyCollection<(Guid A, Guid B)> dismissed, TransferPair p) => dismissed.Contains((p.First, p.Second)) || dismissed.Contains((p.Second, p.First));
 
-    /// <summary>The pairs that are offered but not linked and not dismissed, with both legs, for the review; sure ones first. Two trips (what the pairs are made of, then the legs of the offered ones).</summary>
-    public static async Task<TransferOffers> OffersAsync(SqlScope sql, Guid userId, DateOnly today, CancellationToken ct)
+    private const string LegSql = "select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and id = any($2)";
+
+    private static TransferLeg ReadLeg(NpgsqlDataReader r) =>
+        new(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5));
+
+    /// <summary>The open questions and the run through the history, for the review; sure ones first. Two trips (what the questions are made of, then the bookings they name).</summary>
+    public static async Task<TransferOffers> OffersAsync(SqlScope sql, Guid userId, CancellationToken ct)
     {
         var batch = sql.Batch();
-        var candidates = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null, today.AddMonths(-OfferMonths));
-        var memory = batch.Add("select account_id, counterparty_norm, direction, target_account_id from transfer_rules where user_id = $1",
-            r => (Account: r.GetGuid(0), Counterparty: r.GetString(1), Income: r.GetString(2) == "in", Target: r.IsDBNull(3) ? (Guid?)null : r.GetGuid(3)), userId);
-        var dismissed = batch.Add("select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1", r => (r.GetGuid(0), r.GetGuid(1)), userId);
+        var free = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null);
+        var memory = batch.Add(TransferRuleStore.MemorySql, TransferRuleStore.ReadMemory, userId);
+        var facts = TransferFacts.Add(batch, userId);
+        var refused = batch.Add(TransferService.RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), userId);
+        var answered = batch.Add(TransferService.AnsweredSql, TransferService.ReadAnswered, userId);
         var accounts = batch.Add("select id, name from accounts where user_id = $1", r => (r.GetGuid(0), r.GetString(1)), userId);
+        var run = batch.Add(
+            """
+            select p.out_booking_id, p.in_booking_id from transfer_run_pairs p
+            join bookings a on a.user_id = p.user_id and a.id = p.out_booking_id and a.transfer_id = p.transfer_id
+            join bookings b on b.user_id = p.user_id and b.id = p.in_booking_id and b.transfer_id = p.transfer_id
+            where p.user_id = $1 order by a.day desc, a.id
+            """, r => (Out: r.GetGuid(0), In: r.GetGuid(1)), userId);
+        var months = batch.Add(
+            """
+            select month, currency, sum(income), sum(spending) from (
+              select date_trunc('month', b.day)::date as month, b.currency, greatest(b.amount, 0) as income, greatest(-b.amount, 0) as spending
+              from transfer_run_pairs p join bookings b on b.user_id = p.user_id and b.transfer_id = p.transfer_id
+              where p.user_id = $1 and not b.is_ignored and b.day is not null
+            ) x group by month, currency order by month desc, currency
+            """, r => new TransferMonth(r.GetFieldValue<DateOnly>(0), r.GetString(1), MoneyJson.Text(r.GetDecimal(2)), MoneyJson.Text(r.GetDecimal(3))), userId);
         await batch.RunAsync(ct);
         var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
-        // a booking whose rule says "to an account that is not kept here" has no partner to find
-        var legs = candidates.Items.Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null)).ToList();
-        var offered = TransferDetection.Find(legs, rules).Where(p => p.Confidence != TransferPair.Auto && !IsDismissed(dismissed.Items, p)).ToList();
+        var known = facts();
+        var offered = known.Pairs(free.Items, rules, refused.Items).Where(p => p.Confidence != TransferPair.Auto).ToList();
+        var alone = known.OneSided(free.Items, answered.Items.ToHashSet(), offered.SelectMany(p => new[] { p.First, p.Second }).ToHashSet());
         var names = accounts.Items.ToDictionary(a => a.Item1, a => a.Item2);
-        if (offered.Count == 0) return new([], names);
-        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).ToArray();
-        var found = (await sql.QueryAsync("select id, account_id, day, amount, currency, counterparty from bookings where user_id = $1 and id = any($2)",
-            r => new TransferLeg(r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetFieldValue<DateOnly>(2), MoneyJson.Text(r.GetDecimal(3)), r.GetString(4), r.GetString(5)), ct, userId, ids)).ToDictionary(l => l.Id);
+        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).Concat(alone.Select(c => c.Id)).Concat(run.Items.SelectMany(p => new[] { p.Out, p.In })).Distinct().ToArray();
+        if (ids.Length == 0) return new([], names);
+        var found = (await sql.QueryAsync(LegSql, ReadLeg, ct, userId, ids)).ToDictionary(l => l.Id);
         static int Rank(string c) => c switch { TransferPair.High => 0, TransferPair.Medium => 1, _ => 2 };
-        return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenBy(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names);
+        return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenByDescending(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names)
+        {
+            Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id]))],
+            Linked = [.. run.Items.Where(p => found.ContainsKey(p.Out) && found.ContainsKey(p.In)).Select(p => new TransferOffer(found[p.Out], found[p.In], TransferPair.Auto))],
+            Months = months.Items,
+        };
+    }
+
+    /// <summary>The bookings of the other accounts that could be this one's other leg, the best first, and why there is none.</summary>
+    public static async Task<TransferMatches> MatchesAsync(SqlScope sql, Guid userId, Guid bookingId, CancellationToken ct)
+    {
+        var batch = sql.Batch();
+        var free = batch.Add(TransferCandidates.Sql, TransferCandidates.Read, userId, null);
+        var memory = batch.Add(TransferRuleStore.MemorySql, TransferRuleStore.ReadMemory, userId);
+        var facts = TransferFacts.Add(batch, userId);
+        var accounts = batch.Add("select id, name from accounts where user_id = $1", r => (r.GetGuid(0), r.GetString(1)), userId);
+        await batch.RunAsync(ct);
+        var of = free.Items.FirstOrDefault(c => c.Id == bookingId);
+        if (of is null) return new([], "booking.transfer.none_pending");
+        if (accounts.Items.Count < 2) return new([], "booking.transfer.none_accounts");
+        var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
+        var found = facts().Matches(of, free.Items, rules, MatchDays).Take(8).ToList();
+        if (found.Count == 0) return new([], "booking.transfer.none_amount");
+        var legs = (await sql.QueryAsync(LegSql, ReadLeg, ct, userId, found.Select(f => f.Other.Id).ToArray())).ToDictionary(l => l.Id);
+        var names = accounts.Items.ToDictionary(a => a.Item1, a => a.Item2);
+        return new([.. found.Where(f => legs.ContainsKey(f.Other.Id)).Select(f => new TransferMatch(legs[f.Other.Id], names.GetValueOrDefault(f.Other.AccountId, "?"), f.Gap, f.Score > 0))], null);
     }
 
     /// <summary>
@@ -98,9 +160,10 @@ public static class TransfersLogic
     public static async ValueTask LinkAutoAsync(SqlTx tx, TimeProvider time, Guid userId, Guid[] accounts, CancellationToken ct)
     {
         var rules = await TransferRuleStore.LoadMemoryAsync(new TxDb(tx), userId, ct);
-        // a booking whose rule says "to an account that is not kept here" has no partner to find
-        var candidates = (await tx.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, accounts, null)).Where(c => !(rules.TryGetValue((c.AccountId, c.CounterpartyNorm, c.Amount > 0), out var t) && t is null)).ToList();
-        foreach (var pair in TransferDetection.Find(candidates, rules).Where(p => p.Confidence == TransferPair.Auto))
+        var facts = await TransferFacts.LoadAsync(new TxDb(tx), userId, ct);
+        var refused = await tx.QueryAsync(TransferService.RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
+        var candidates = await tx.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, null);
+        foreach (var pair in facts.Pairs(candidates, rules, refused, accounts).Where(p => p.Confidence == TransferPair.Auto))
             await LinkAsync(tx, time, userId, pair.First, pair.Second, "auto", ct);
         await PayLaterStore.ApplyAsync(tx, time, userId, ct);
     }
@@ -139,15 +202,20 @@ public static class TransfersLogic
             if (linked) return Error.Conflict("transfer.already_linked", "The booking is part of a transfer; take the transfer apart first.");
             if (target == own) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
             var now = time.GetUtcNow();
+            // the answer holds for every booking of the same other side on the same account in the same direction
+            const string same = "user_id = $1 and account_id = $3 and counterparty_norm = $4 and counterparty_norm <> '' and (amount > 0) = $5 and amount <> 0 and transfer_id is null";
             if (mark)
             {
                 await tx.ExecAsync("update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
-                await RememberAsync(tx, userId, own, norm, amount, target, now, ct);
+                await tx.ExecAsync($"update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $2 where {same} and transfer_source is null", ct, userId, now, own, norm, amount > 0);
+                await RememberAsync(tx, userId, own, norm, amount, target, now, ct, "marks");
             }
             else
             {
                 await tx.ExecAsync("update bookings set is_transfer = false, transfer_source = 'none', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
-                if (norm.Length > 0 && amount != 0) await tx.ExecAsync("delete from transfer_rules where user_id = $1 and account_id = $2 and counterparty_norm = $3 and direction = $4", ct, userId, own, norm, amount > 0 ? "in" : "out");
+                // what an earlier answer marked goes back; what was never marked stays as it is
+                await tx.ExecAsync($"update bookings set is_transfer = false, transfer_source = null, updated_at = $2 where {same} and transfer_source in ('manual', 'rule') and exists (select 1 from transfer_rules r where r.user_id = $1 and r.account_id = $3 and r.counterparty_norm = $4 and r.answer = 'marks' and (r.direction = 'in') = $5)", ct, userId, now, own, norm, amount > 0);
+                await RememberAsync(tx, userId, own, norm, amount, null, now, ct, "no");
             }
             return Result.Success;
         }
@@ -155,14 +223,15 @@ public static class TransfersLogic
     }
 
     /// <summary>Remembers a decision: the younger replaces the older. Nothing is written for a booking without a counterparty text to remember it by.</summary>
-    private static async Task RememberAsync(SqlTx tx, Guid userId, Guid accountId, string counterpartyNorm, decimal amount, Guid? target, DateTimeOffset now, CancellationToken ct)
+    private static async Task RememberAsync(SqlTx tx, Guid userId, Guid accountId, string counterpartyNorm, decimal amount, Guid? target, DateTimeOffset now, CancellationToken ct, string? answer = null)
     {
         if (counterpartyNorm.Length == 0 || amount == 0) return;
         await tx.ExecAsync(
             """
-            insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, target_account_id, updated_at) values ($1, $2, $3, $4, $5, $6, $7)
-            on conflict (user_id, account_id, counterparty_norm, direction) do update set target_account_id = excluded.target_account_id, updated_at = excluded.updated_at
-            """, ct, Ids.New(), userId, accountId, counterpartyNorm, amount > 0 ? "in" : "out", target, now);
+            insert into transfer_rules (id, user_id, account_id, counterparty_norm, direction, target_account_id, updated_at, answer) values ($1, $2, $3, $4, $5, $6, $7, $8)
+            on conflict (user_id, account_id, counterparty_norm, direction) do update set target_account_id = excluded.target_account_id, updated_at = excluded.updated_at,
+              answer = coalesce(excluded.answer, case when transfer_rules.answer = 'marks' then 'marks' end)
+            """, ct, Ids.New(), userId, accountId, counterpartyNorm, amount > 0 ? "in" : "out", target, now, answer);
     }
 
     /// <summary>Takes a link of the person back at once: the pair is apart again and what it taught (<see cref="RememberAsync"/>) goes, or the next look for transfers would link it by itself. Not found when the two are not one transfer.</summary>

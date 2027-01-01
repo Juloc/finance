@@ -292,7 +292,7 @@ public sealed class BankService(BankStore store, BankSyncStore sync, EbClient cl
 
     /// <summary>The IBAN becomes its token and its last four characters here, in memory, and is not stored in the clear anywhere (1.3).</summary>
     private NewBankAccount ToStored(EbAccount a) =>
-        new(a.Uid, a.Identity, a.DisplayName, a.Currency, a.CashAccountType, a.Iban is { } iban ? Convert.FromHexString(tokens.Of(iban)) : null, a.Iban is { Length: >= 4 } i4 ? i4[^4..] : null);
+        new(a.Uid, a.Identity, a.DisplayName, a.Currency, a.CashAccountType, a.Iban is { } iban ? Convert.FromHexString(tokens.Of(iban)) : null, a.Iban is { Length: >= 4 } i4 ? i4[^4..] : null, a.Holder);
 
     private async Task CloseQuietlyAsync(Guid userId, EbApp app, string sessionId, CancellationToken ct) => await client.DeleteSessionAsync(userId, app, sessionId, ct);
 

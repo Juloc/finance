@@ -24,12 +24,21 @@ public sealed record DetectInput(bool? Apply);
 
 /// <summary>The pairs of bookings the app thinks are transfers between the person's own accounts but is not sure of, sure ones first, each with both legs. Two trips.</summary>
 [Tool]
-public sealed class ReadTransferOffers(PersonDay days) : Service<None, TransferOffers>
+public sealed class ReadTransferOffers : Service<None, TransferOffers>
 {
     public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
 
     protected override async ValueTask<Result<TransferOffers>> Run(Call<None> c) =>
-        await TransfersLogic.OffersAsync(c.Sql, c.UserId, days.Today, c.Ct);
+        await TransfersLogic.OffersAsync(c.Sql, c.UserId, c.Ct);
+}
+
+/// <summary>The bookings of the other accounts that could be the other leg of this one, the best first, and why there is none.</summary>
+[Tool]
+public sealed class ReadTransferMatches : Service<ById, TransferMatches>
+{
+    public override ServiceInfo Info => new(Op.Read, FinanzenHost.Perm.Read) { ForeignText = true };
+
+    protected override async ValueTask<Result<TransferMatches>> Run(Call<ById> c) => await TransfersLogic.MatchesAsync(c.Sql, c.UserId, c.In.Id, c.Ct);
 }
 
 /// <summary>"Verknüpfen": the person says these two bookings are the two legs of one transfer.</summary>
@@ -50,7 +59,7 @@ public sealed class LinkTransfer(TimeProvider time) : Service<PairInput, None>
     }
 }
 
-/// <summary>Takes a transfer apart (either leg names it).</summary>
+/// <summary>Takes a transfer apart (either leg names it); the two are not linked by themselves again.</summary>
 [Tool]
 public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
 {
@@ -59,8 +68,11 @@ public sealed class UnlinkTransfer(TimeProvider time) : Service<ById, None>
     protected override async ValueTask<Result<None>> Run(Call<ById> c)
     {
         await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var legs = await c.Tx.QueryAsync("select b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id where a.user_id = $1 and a.id = $2 order by 1", r => r.GetGuid(0), c.Ct, c.UserId, c.In.Id);
         var done = await TransfersLogic.UnlinkAsync(c.Tx, time, c.UserId, c.In.Id, c.Ct);
         if (!done.Ok) return done.Error!;
+        // the person's "no" holds: without it the next look would link the two again
+        if (legs.Count == 2) await TransfersLogic.DismissAsync(c.Tx, time, c.UserId, legs[0], legs[1], c.Ct);
         await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
         return new None();
     }

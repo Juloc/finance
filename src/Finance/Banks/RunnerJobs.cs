@@ -62,6 +62,9 @@ public static class RunnerJobs
     /// </summary>
     public static RunnerJob PayLater(Finance.Transfers.TransferService transfers) => new("pay_later", TimeSpan.FromDays(1), transfers.PayLaterForAllAsync);
 
+    /// <summary>At every tick, and with nothing to do after it: the one look through each person's whole history for transfers (ARCHITECTURE 13.2).</summary>
+    public static RunnerJob TransferHistory(Finance.Transfers.TransferService transfers) => new("transfer_history", TimeSpan.Zero, transfers.HistoryForAllAsync);
+
     /// <summary>At every tick: tells the health whether some connection keeps failing on its own (<see cref="FailingSignal"/>). A consent that ended or a TAN that is wanted is the person's to deal with, not a fault of the installation.</summary>
     public static RunnerJob BankHealth(BankStore banks, HealthState health) => new("bank_health", TimeSpan.Zero, async ct => health.Set(FailingSignal, await banks.AnyFailingAsync(ct)));
 

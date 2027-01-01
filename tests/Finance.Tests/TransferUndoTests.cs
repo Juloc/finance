@@ -25,7 +25,7 @@ public class TransferUndoTests(FinanceApp app) : IClassFixture<FinanceApp>
         var p = await app.NewPersonAsync("t" + Guid.NewGuid().ToString("N")[..8]);
         var (giro, savings) = (await p.AccountAsync("Giro"), await p.AccountAsync("Sparen"));
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var leaves = await p.BookingAsync(giro, today.AddDays(-9).ToString("yyyy-MM-dd"), -75m, "Beispiel Sparen");
+        var leaves = await p.BookingAsync(giro, today.AddDays(-9).ToString("yyyy-MM-dd"), -75m, "Beispiel Ausgang");
         var arrives = await p.BookingAsync(savings, today.AddDays(-7).ToString("yyyy-MM-dd"), 75m, "Beispiel Eingang");
         return (p, leaves.ToString("D"), arrives.ToString("D"));
     }

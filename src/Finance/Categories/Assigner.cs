@@ -104,7 +104,7 @@ public sealed class Assigner(CategoryStore categories)
         var brandNorms = MerchantBrands.Names.Select(MerchantIndex.Spelling).ToArray();
         var brands = (await db.QueryAsync("select name_norm, id from merchants where user_id = $1 and name_norm = any($2::text[])", r => (Norm: r.GetString(0), Id: r.GetGuid(1)), ct, userId, brandNorms))
             .ToDictionary(m => MerchantBrands.Names.First(n => MerchantIndex.Spelling(n) == m.Norm), m => m.Id, StringComparer.Ordinal);
-        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMemoryAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
+        return new(new Categorizer(rules, active, await LearnedHistory.LoadAsync(db, userId, ct)), new MerchantIndex(spellings), await Transfers.TransferRuleStore.LoadMarksAsync(db, userId, ct), await ContractStore.LoadIndexAsync(db, userId, ct), brands, await OwnAccountTokens.LoadAsync(db, userId, ct));
     }
 
     /// <summary>The same on a connection and transaction a store opened itself (an import, a sync).</summary>
@@ -159,7 +159,7 @@ public sealed class Assigner(CategoryStore categories)
                 var assigned = category != row.CategoryId || source != row.CategorySource || transfer != row.IsTransfer;
                 // a contract a person chose (or refused) stays, and so does an automatic link to a contract that is not active any more (its history, as RelinkAsync leaves it);
                 // any other automatic link follows the contracts as they are now
-                var (contract, contractSource) = row.ContractSource is "manual" or "none" || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
+                var (contract, contractSource) = row.ContractSource is "manual" or "none" || (transfer && row.ContractId is not null) || (row.ContractSource == "auto" && row.ContractId is { } linked && !ctx.IsActiveContract(linked)) ? (row.ContractId, row.ContractSource)
                     : ctx.MatchContract(row.AccountId, row.Counterparty, row.Amount, row.Currency, row.Day, transfer, row.ContractId, row.IsPayment) is { } found ? (found, "auto") : ((Guid?)null, (string?)null);
                 // the source of the merchant: a brand's is "rule"; one that stays is what it was (a "rule" no brand gives any more is dropped)
                 a = a with { MerchantSource = a.MerchantId is null ? null : a.MerchantSource ?? (a.MerchantId == row.MerchantId && row.MerchantSource != "rule" ? row.MerchantSource : null) };

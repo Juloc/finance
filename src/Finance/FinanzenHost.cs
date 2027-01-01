@@ -290,6 +290,7 @@ public static class FinanzenHost
         services.AddSingleton(sp => RunnerJobs.BudgetRests(sp.GetRequiredService<Finance.Budgets.BudgetStore>(), sp.GetRequiredService<ILogger<Finance.Budgets.BudgetStore>>()));
         services.AddSingleton(sp => RunnerJobs.TidyOffers(sp.GetRequiredService<TidyAi>(), sp.GetRequiredService<MerchantAi>()));
         services.AddSingleton(sp => RunnerJobs.PayLater(sp.GetRequiredService<TransferService>()));
+        services.AddSingleton(sp => RunnerJobs.TransferHistory(sp.GetRequiredService<TransferService>()));
         services.AddSingleton(sp => RunnerJobs.BankHealth(sp.GetRequiredService<BankStore>(), sp.GetRequiredService<HealthState>()));
         services.AddSingleton(sp => RunnerJobs.DepotSnapshots(sp.GetRequiredService<DepotService>()));
         services.AddSingleton(sp => RunnerJobs.Prices(sp.GetRequiredService<PriceService>()));
