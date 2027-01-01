@@ -48,6 +48,8 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
         var byMemory = f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, f.CounterpartyNorm, f.Amount > 0), out var target) && target is null;
         // the counterparty is another account of the person (its IBAN token): money moved between their own accounts is an Umbuchung, not spending
         byMemory |= f.Amount != 0 && own.IsOther(accountId, f.IbanToken);
+        // an earlier "Ja": the same other side with the same kind of purpose
+        byMemory |= f.Amount != 0 && f.CounterpartyNorm.Length > 0 && transferRules.TryGetValue((accountId, TransferFacts.RuleKey(f.CounterpartyNorm, f.Purpose), f.Amount > 0), out var said) && said is null;
         // the contract the booking pays (a transfer pays none) gives its category to Decide, after the person's own rules
         Guid? contractCategory = null;
         if (!byMemory && !contractRefused && currency is not null && f.Amount != 0 && (linkedContract ?? contracts.Match(f.Counterparty, f.Amount, currency, day, accountId, counts: false)) is { } paid) contractCategory = contracts.CategoryOf(paid);

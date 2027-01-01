@@ -90,12 +90,14 @@ public sealed class BookingSplitPage(ReadBooking read, ReadBookingChoices choice
 /// not kept here, or that it is none. A booking already linked to its other leg is unlinked first.
 /// </summary>
 [Page("/bookings/{id:guid}/transfer", FinanzenHost.Perm.Write)]
-public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices choices, MarkTransfer mark, ReadTransferMatches matches, LinkTransfer link) : Page
+public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices choices, MarkTransfer mark, ReadTransferMatches matches, LinkTransfer link, ReadTransferOffers questions, AnswerTransferQuestion answer) : Page
 {
     private BookingView _view = null!;
     private BookingChoices _choices = new([], [], [], []);
     private TransferMatches _matches = new([], null);
     private bool _all;
+    // how many bookings the question "Ja" was pressed on stands for (0: none is open for this booking)
+    private int _asked;
 
     public override async ValueTask Load(PageContext c)
     {
@@ -105,6 +107,8 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         _all = c.QueryFlag("all") == true;
         var all = await c.Run(choices, new ChoiceQuery());
         if (all.Ok) _choices = all.Value;
+        if (_all && await c.Run(questions, new TransferQuery()) is { Ok: true } open)
+            _asked = open.Value.Groups.FirstOrDefault(g => g.Items.Any(x => x.First.Id == _view.Booking.Id))?.Items.Count ?? 0;
         if (_view.TransferPartner is not null) return;
         var found = await c.Run(matches, new ById(_view.Booking.Id));
         if (found.Ok) _matches = found.Value;
@@ -121,7 +125,13 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
         var choice = form.Get("to");
         // an answer to "Ja" has no choice made yet: saving without one says so and changes nothing
         if (string.IsNullOrEmpty(choice) && c.QueryFlag("all") == true) return PageResult.Redirect($"/bookings/{id}/transfer?all=1", "booking.transfer_choose");
-        var done = choice == "none" ? await c.Run(mark, new TransferChange(id, false, null)) : await c.Run(mark, new TransferChange(id, true, Guid.TryParse(choice, out var target) ? target : null) { ForAll = c.QueryFlag("all") });
+        if (long.TryParse(form.Get("n"), out var shown) && shown > 0)
+        {
+            var said = await c.Run(answer, new GroupAnswer(id, choice != "none", shown, Guid.TryParse(choice, out var to) ? to : null, null));
+            return said.Ok ? PageResult.Redirect(BookingsTransfersPage.Address, "offers.answered", action: new HintAction($"{BookingsTransfersPage.Address}?undo=answer&of={said.Value.Answer:D}", "common.undo", Post: true))
+                : said.Error!.Code == "transfer.question_changed" ? PageResult.Redirect(BookingsTransfersPage.Address, "err.transfer.question_changed") : PageResult.Fail(said.Error);
+        }
+        var done = choice == "none" ? await c.Run(mark, new TransferChange(id, false, null)) : await c.Run(mark, new TransferChange(id, true, Guid.TryParse(choice, out var target) ? target : null) );
         return done.Ok ? PageResult.Redirect("/bookings/" + id + "/edit", choice == "none" ? "booking.unlinked" : "booking.linked") : PageResult.Redirect("/bookings/" + id + "/edit", "booking.transfer_refused");
     }
 
@@ -138,7 +148,7 @@ public sealed class BookingTransferPage(ReadBooking read, ReadBookingChoices cho
                 new Piece((ref Html h) => { h.Text(PlanText.Money(h, PlanText.Num(m.Booking.Amount), m.Booking.Currency) + " · " + (m.Booking.Day is { } d ? PlanText.Day(d) : "") + " · "); h.T(m.Days == 0 ? "booking.transfer.same_day" : m.Days == 1 ? "booking.transfer.days_one" : "booking.transfer.days", "n", m.Days.ToString()); }))
                 { Extra = [TidyShell.Key($"/bookings/{b.Id}/transfer", "offers.link", Ic.Check, ButtonKind.Tonal, ("with", m.Booking.Id.ToString("D")))] })]);
         page.Title("booking.transfer_label").AddDialog(new DialogCard("booking.transfer_label", back,
-            [offered, new Form($"/bookings/{b.Id}/transfer" + (_all ? "?all=1" : ""), new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [.. _all ? new PickRow[] { new("", h.Plain("booking.transfer.choose")) { Icon = "bank" }, new("elsewhere", h.Plain("booking.transfer.elsewhere")) { Icon = "bank" } } : [], new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(in h, accounts, Guid.TryParse(start, out var on) ? new HashSet<Guid> { on } : null)]) { Start = start, NoneKey = _all ? "booking.transfer.choose" : "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h))) { Id = id }], [],
+            [offered, .. _asked > 1 ? new IComponent[] { new Say("offers.for_all", ("n", _asked.ToString(CultureInfo.InvariantCulture))) } : [], new Form($"/bookings/{b.Id}/transfer" + (_all ? "?all=1" : ""), new Piece((ref Html h) => new PickField("to", "booking.transfer.to_label", Form, [.. _all ? new PickRow[] { new("", h.Plain("booking.transfer.choose")) { Icon = "bank" }, new("elsewhere", h.Plain("booking.transfer.elsewhere")) { Icon = "bank" } } : [], new PickRow("none", h.Plain("booking.transfer.none")) { Icon = Ic.X }, .. Picks.Accounts(in h, accounts, Guid.TryParse(start, out var on) ? new HashSet<Guid> { on } : null)]) { Start = start, NoneKey = _all ? "booking.transfer.choose" : "booking.transfer.elsewhere", NoneIcon = "bank" }.Write(ref h)), new HiddenField("n", _asked.ToString(CultureInfo.InvariantCulture))) { Id = id }], [],
             [new LinkButton(back, "common.cancel", ButtonKind.Quiet) { IconName = Ic.X }, new Button("common.save", ButtonKind.Primary) { FormId = id, IconName = Ic.Check }], 's'));
     }
 }

@@ -156,7 +156,7 @@ public sealed class MarkTransfer(NpgsqlDataSource db, TimeProvider time, Transfe
         var mark = c.In.Mark ?? true;
         await using (var tx = await SqlTx.BeginAsync(db, c.Ct))
         {
-            var done = await TransfersLogic.MarkAsync(tx, time, c.UserId, c.In.Id, mark, c.In.TargetAccountId, c.Ct, c.In.ForAll ?? false);
+            var done = await TransfersLogic.MarkAsync(tx, time, c.UserId, c.In.Id, mark, c.In.TargetAccountId, c.Ct);
             if (!done.Ok) return done.Error!;
             await tx.CommitAsync(c.Ct);
         }
@@ -229,15 +229,43 @@ public sealed class TakeBackTransferRun(NpgsqlDataSource db, TimeProvider time, 
 
 public sealed record RunCount(long Count);
 
-/// <summary>"Rückgängig" of the "Ja" to a question.</summary>
-[NoTool("the undo of the message after \"Ja\"; the tool takes a mark off: MarkTransfer")]
-public sealed class UndoTransferAnswer : Service<ById, None>
+public sealed record GroupAnswer(Guid Id, bool Yes, long Count, Guid? AccountId, Guid? Only);
+
+public sealed record Answered(Guid Answer);
+
+/// <summary>One answer to equal questions: exactly the number the person was shown, or one of them.</summary>
+[NoTool("the keys of the page; the tools answer one pair or booking at a time: LinkTransfer, DismissTransferPair, MarkTransfer")]
+public sealed class AnswerTransferQuestion(TimeProvider time) : Service<GroupAnswer, Answered>
 {
     public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
 
-    protected override async ValueTask<Result<None>> Run(Call<ById> c)
+    protected override async ValueTask<Result<Answered>> Run(Call<GroupAnswer> c)
     {
-        var done = await TransfersLogic.UndoAnswerAsync(c.Tx, c.UserId, c.In.Id, c.Ct);
-        return done.Ok ? new None() : done.Error!;
+        // the database keeps microseconds: the moment must read back as it was written
+        var ticks = time.GetUtcNow().UtcTicks;
+        var now = new DateTimeOffset(ticks - ticks % 10, TimeSpan.Zero);
+        var answer = Ids.New();
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var open = await TransferService.GroupsAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var done = await TransfersLogic.AnswerAsync(c.Tx, open, answer, now, c.UserId, c.In.Id, c.In.Yes, c.In.Count, c.In.AccountId, c.In.Only, c.Ct);
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new Answered(answer);
+    }
+}
+
+/// <summary>"Rückgängig" of an answer, the whole of it.</summary>
+[NoTool("the undo of the message after an answer on the page")]
+public sealed class UndoTransferAnswer(TimeProvider time) : Service<Answered, None>
+{
+    public override ServiceInfo Info => new(Op.Write, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<Answered> c)
+    {
+        await PayLaterStore.LockAsync(new TxDb(c.Tx), c.UserId, c.Ct);
+        var done = await TransfersLogic.UndoAnswerAsync(c.Tx, time, c.UserId, c.In.Answer, c.Ct);
+        if (!done.Ok) return done.Error!;
+        await PayLaterStore.ApplyAsync(c.Tx, time, c.UserId, c.Ct);
+        return new None();
     }
 }

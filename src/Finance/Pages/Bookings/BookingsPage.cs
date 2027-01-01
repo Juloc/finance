@@ -85,7 +85,7 @@ public abstract class BookingsListPage(ReadBookings read, ReadAccountReach reach
         Spec().Apply(page);
         page.Add(new Piece((ref Html h) => { h.Use("c/DialogHost.js"); h.Use("p/BookingsFilterDialog.js"); }));      // the filter opens over this page, and a dialog brings no script of its own
         List<IComponent> actions = [];
-        if (_write && !_guest) actions.AddRange([new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload }, new DaySelectButton("bk") { IconName = "check-all" }]);
+        if (_write && !_guest) actions.AddRange([new LinkButton("/settings/import", "menu.import", ButtonKind.Quiet) { IconName = Sym.Upload, InMenu = true }, new DaySelectButton("bk") { IconName = "check-all" }]);
         // the one way to "Aufräumen", with categories, merchants and rules beside it (found missing on 1 January)
         if (!_account && _write && !_guest) actions.Add(new LinkButton("/tidy", "tidyup.title", ButtonKind.Quiet) { IconName = Sym.Tag });
         actions.AddRange(RareActions());

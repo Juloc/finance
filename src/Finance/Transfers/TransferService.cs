@@ -58,12 +58,13 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         if (failed > 0) throw new InvalidOperationException("transfer_history.failed");
     }
 
-    // every pair the app linked by itself, into the person's run
+    // every pair the app linked by itself since the update that brought the run (its transfer id carries the moment), into the person's run: older links are only taken apart one by one
     private const string RecordSql =
         """
         insert into transfer_run_pairs (user_id, transfer_id, out_booking_id, in_booking_id)
         select a.user_id, a.transfer_id, a.id, b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id and b.amount > 0
         where a.user_id = $1 and a.amount < 0 and (a.transfer_source = 'auto' or b.transfer_source = 'auto') and exists (select 1 from transfer_runs r where r.user_id = $1)
+          and a.transfer_id >= (select (substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-0000-0000-000000000000')::uuid from (select lpad(to_hex(floor(extract(epoch from at) * 1000)::bigint), 12, '0') as h from transfer_since) x)
         on conflict do nothing
         """;
 
@@ -112,7 +113,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         catch (Exception e) when (e is NpgsqlException or InvalidOperationException) { log.LogWarning("Looking for planned payments failed: {Kind}", e.GetType().Name); }
     }
 
-    /// <summary>How many questions are open (the hint of the start page): the pairs the app is not sure of and the one-sided bookings it asks about.</summary>
+    /// <summary>How many questions are open (the hint of the start page): equal ones count once.</summary>
     public async Task<int> OfferCountAsync(Guid userId, CancellationToken ct = default)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
@@ -135,14 +136,23 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         return () => Questions(facts(), free.Items, memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target), refused.Items, [.. answered.Items]);
     }
 
+    /// <summary>The open questions as a write reads them, in its own transaction.</summary>
+    public static async Task<IReadOnlyList<IReadOnlyList<(TransferCandidate First, TransferCandidate? Second)>>> GroupsAsync(Finance.Logic.IWriteDb q, Guid userId, CancellationToken ct)
+    {
+        var rules = await TransferRuleStore.LoadMemoryAsync(q, userId, ct);
+        var facts = await TransferFacts.LoadAsync(q, userId, ct);
+        var refused = await q.QueryAsync(RefusedSql, r => (r.GetGuid(0), r.GetGuid(1)), ct, userId);
+        var answered = await q.QueryAsync(AnsweredSql, ReadAnswered, ct, userId);
+        return facts.Groups(await q.QueryAsync(TransferCandidates.Sql, TransferCandidates.Read, ct, userId, null), rules, refused, answered.ToHashSet());
+    }
+
     /// <summary>What was asked and answered already (<c>$1</c>).</summary>
     public const string AnsweredSql = "select account_id, counterparty_norm, direction from transfer_rules where user_id = $1";
     public static (Guid, string, bool) ReadAnswered(NpgsqlDataReader r) => (r.GetGuid(0), r.GetString(1), r.GetString(2) == "in");
 
     private static int Questions(TransferFacts facts, IReadOnlyList<TransferCandidate> free, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules, IReadOnlyCollection<(Guid, Guid)> refused, HashSet<(Guid, string, bool)> answered)
     {
-        var offered = facts.Pairs(free, rules, refused).Where(p => p.Confidence != TransferPair.Auto).ToList();
-        return offered.Count + facts.OneSided(free, answered, offered.SelectMany(p => new[] { p.First, p.Second }).ToHashSet()).Count;
+        return facts.Groups(free, rules, refused, answered).Count;
     }
 
     /// <summary>Links two bookings as the two legs of one transfer, in a transaction of its own (<see cref="TransfersLogic.LinkAsync"/>): the app's own finding (<c>auto</c>) or the person's (<c>manual</c>).</summary>

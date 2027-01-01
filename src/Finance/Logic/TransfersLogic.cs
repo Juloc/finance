@@ -17,6 +17,12 @@ public static class TransferLimits
 /// <summary>A booking asked about alone: its other side was never answered for this account and direction.</summary>
 public sealed record TransferQuestion(TransferLeg Booking, Guid? Account = null);
 
+/// <summary>A pair (the leaving leg first) or a single booking to ask about.</summary>
+public sealed record TransferItem(TransferLeg First, TransferLeg? Second);
+
+/// <summary>Equal questions as one; <see cref="Account"/> is the account a "Ja" goes to where it is recognised.</summary>
+public sealed record TransferGroup(IReadOnlyList<TransferItem> Items, Guid? Account);
+
 /// <summary>What the run through the history took off one month's income and spending.</summary>
 public sealed record TransferMonth(DateOnly Month, string Currency, string Income, string Spending);
 
@@ -27,6 +33,9 @@ public sealed record TransferQuery(string? Q = null, string? After = null);
 public sealed record TransferOffers(IReadOnlyList<TransferOffer> Offers, IReadOnlyDictionary<Guid, string> Accounts)
 {
     public IReadOnlyList<TransferQuestion> Questions { get; init; } = [];
+    public IReadOnlyList<TransferGroup> Groups { get; init; } = [];
+    /// <summary>The day of the update: the linked list holds links made from then on.</summary>
+    public DateOnly? Since { get; init; }
     public IReadOnlyList<TransferOffer> Linked { get; init; } = [];
     public IReadOnlyList<TransferMonth> Months { get; init; } = [];
     /// <summary>How many moves the run linked that still are; <see cref="Linked"/> is one page of them, and <see cref="Next"/> says where the next one starts.</summary>
@@ -79,13 +88,15 @@ public static class TransfersLogic
             join bookings b on b.user_id = p.user_id and b.id = p.in_booking_id and b.transfer_id = p.transfer_id
             where p.user_id = $1 order by a.day desc, a.id desc
             """, r => new TransferOffer(ReadLeg(r), ReadLeg(r, 6), TransferPair.Auto), userId);
+        var since = batch.Add("select at from transfer_since", r => DateOnly.FromDateTime(r.GetDateTime(0)));
         await batch.RunAsync(ct);
         var rules = memory.Items.ToDictionary(m => (m.Account, m.Counterparty, m.Income), m => m.Target);
         var known = facts();
         var offered = known.Pairs(free.Items, rules, refused.Items).Where(p => p.Confidence != TransferPair.Auto).ToList();
         var alone = known.OneSided(free.Items, answered.Items.ToHashSet(), offered.SelectMany(p => new[] { p.First, p.Second }).ToHashSet());
+        var groups = known.Groups(free.Items, rules, refused.Items, answered.Items.ToHashSet());
         var names = accounts.Items.ToDictionary(a => a.Item1, a => a.Item2);
-        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).Concat(alone.Select(c => c.Id)).Distinct().ToArray();
+        var ids = offered.SelectMany(p => new[] { p.First, p.Second }).Concat(groups.SelectMany(g => g).SelectMany(i => i.Second is { } s ? new[] { i.First.Id, s.Id } : [i.First.Id])).Distinct().ToArray();
         if (ids.Length == 0 && run.Items.Count == 0) return new([], names);
         var found = (await sql.QueryAsync(LegSql, ReadLeg, ct, userId, ids)).ToDictionary(l => l.Id);
         static int Rank(string c) => c switch { TransferPair.High => 0, TransferPair.Medium => 1, _ => 2 };
@@ -101,6 +112,9 @@ public static class TransfersLogic
         return new([.. offered.Where(p => found.ContainsKey(p.First) && found.ContainsKey(p.Second)).OrderBy(p => Rank(p.Confidence)).ThenByDescending(p => found[p.First].Day).Select(p => new TransferOffer(found[p.First], found[p.Second], p.Confidence))], names)
         {
             Questions = [.. alone.Where(c => found.ContainsKey(c.Id)).Select(c => new TransferQuestion(found[c.Id], TransferFacts.Recognised(c)))],
+            Groups = [.. groups.Select(g => new TransferGroup([.. g.Where(i => found.ContainsKey(i.First.Id)).Select(i => new TransferItem(found[i.First.Id], i.Second is { } s ? found.GetValueOrDefault(s.Id) : null))],
+                g[0].Second is null ? TransferFacts.Recognised(g[0].First) : null)).Where(g => g.Items.Count > 0)],
+            Since = since.Items.Count > 0 ? since.Items[0] : null,
             Linked = [.. page.Take(LinkedRows)],
             LinkedCount = run.Items.Count,
             Next = next,
@@ -254,7 +268,7 @@ public static class TransfersLogic
     /// "Ist eine Umbuchung" / "Konto nicht hier geführt": the person says this booking is a transfer (to <paramref name="target"/>, an account of theirs, or to none that is kept here) or that it is not. It is remembered as a rule, so later
     /// bookings of this counterparty are marked by themselves (to none) or found a partner (to an account). A booking that is linked is unlinked, not marked.
     /// </summary>
-    public static async Task<Result> MarkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid bookingId, bool mark, Guid? target, CancellationToken ct, bool forAll = false)
+    public static async Task<Result> MarkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid bookingId, bool mark, Guid? target, CancellationToken ct)
     {
         try
         {
@@ -268,36 +282,85 @@ public static class TransfersLogic
             if (linked) return Error.Conflict("transfer.already_linked", "The booking is part of a transfer; take the transfer apart first.");
             if (target == own) return Error.Conflict("transfer.same_account", "The two legs of a transfer are on different accounts.");
             var now = time.GetUtcNow();
-            // the answer holds for every booking of the same other side on the same account in the same direction
-            const string same = "user_id = $1 and account_id = $3 and counterparty_norm = $4 and counterparty_norm <> '' and (amount > 0) = $5 and amount <> 0 and transfer_id is null";
             if (mark)
             {
                 await tx.ExecAsync("update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
-                if (forAll) await tx.ExecAsync($"update bookings set is_transfer = true, transfer_source = 'manual', updated_at = $2 where {same} and transfer_source is null", ct, userId, now, own, norm, amount > 0);
-                await RememberAsync(tx, userId, own, norm, amount, target, now, ct, forAll ? "marks" : null);
+                await RememberAsync(tx, userId, own, norm, amount, target, now, ct);
             }
             else
             {
                 await tx.ExecAsync("update bookings set is_transfer = false, transfer_source = 'none', updated_at = $3 where user_id = $1 and id = $2", ct, userId, bookingId, now);
-                // what an earlier answer marked goes back; what was never marked stays as it is
-                await tx.ExecAsync($"update bookings set is_transfer = false, transfer_source = null, updated_at = $2 where {same} and transfer_source in ('manual', 'rule') and exists (select 1 from transfer_rules r where r.user_id = $1 and r.account_id = $3 and r.counterparty_norm = $4 and r.answer = 'marks' and (r.direction = 'in') = $5)", ct, userId, now, own, norm, amount > 0);
-                if (forAll) await RememberAsync(tx, userId, own, norm, amount, null, now, ct, "no");
-                else if (norm.Length > 0 && amount != 0) await tx.ExecAsync("delete from transfer_rules where user_id = $1 and account_id = $2 and counterparty_norm = $3 and direction = $4", ct, userId, own, norm, amount > 0 ? "in" : "out");
+                if (norm.Length > 0 && amount != 0) await tx.ExecAsync("delete from transfer_rules where user_id = $1 and account_id = $2 and counterparty_norm = $3 and direction = $4", ct, userId, own, norm, amount > 0 ? "in" : "out");
             }
             return Result.Success;
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
     }
 
-    /// <summary>"Rückgängig" of "Ja": what the answer marked is unmarked again and the question is open again.</summary>
-    public static async Task<Result> UndoAnswerAsync(SqlTx tx, Guid userId, Guid bookingId, CancellationToken ct)
+    /// <summary>
+    /// The answer to a question: all its <paramref name="count"/> bookings or pairs (a conflict when that is no longer their number), or the <paramref name="only"/> one. It changes exactly those and notes them under
+    /// <paramref name="answer"/> for its undo. For later bookings it teaches only the same other side with the same kind of purpose, and nothing from a bank's name alone.
+    /// </summary>
+    public static async Task<Result> AnswerAsync(SqlTx tx, IReadOnlyList<IReadOnlyList<(TransferCandidate First, TransferCandidate? Second)>> open, Guid answer, DateTimeOffset now, Guid userId, Guid id, bool yes, long count, Guid? target, Guid? only, CancellationToken ct)
     {
-        var account = (await tx.QueryAsync("select account_id from bookings where user_id = $1 and id = $2", r => r.GetGuid(0), ct, userId, bookingId)).Select(a => (Guid?)a).FirstOrDefault();
-        if (account is not { } own) return Error.NotFound();
-        await tx.ExecAsync(AccountLock.Sql, ct, own);
-        const string rule = "select r.id, r.updated_at, r.account_id, r.counterparty_norm, r.direction from transfer_rules r join bookings b on b.user_id = r.user_id and b.account_id = r.account_id and b.counterparty_norm = r.counterparty_norm and r.direction = case when b.amount > 0 then 'in' else 'out' end where r.user_id = $1 and b.id = $2 and r.answer = 'marks'";
-        await tx.ExecAsync($"with r as ({rule}) update bookings b set is_transfer = false, transfer_source = null from r where b.user_id = $1 and b.account_id = r.account_id and b.counterparty_norm = r.counterparty_norm and (b.amount > 0) = (r.direction = 'in') and b.transfer_id is null and b.transfer_source = 'manual' and b.updated_at = r.updated_at", ct, userId, bookingId);
-        return await tx.ExecAsync($"delete from transfer_rules where user_id = $1 and id in (select id from ({rule}) x)", ct, userId, bookingId) == 0 ? Error.NotFound() : Result.Success;
+        var group = open.FirstOrDefault(g => g.Any(i => i.First.Id == id));
+        var items = group?.Where(i => only is null || i.First.Id == only).ToList();
+        if (items is null || items.Count == 0 || (only is null && items.Count != count)) return Error.Conflict("transfer.question_changed", "The question is another one now.");
+        var at = new Moment(now);
+        foreach (var account in items.SelectMany(i => new[] { i.First.AccountId }.Concat(i.Second is { } s ? new[] { s.AccountId } : [])).Distinct().OrderBy(a => a.ToString("N"), StringComparer.Ordinal))
+            await tx.ExecAsync(AccountLock.Sql, ct, account);
+        const string note = "insert into transfer_answer_rows (user_id, answer, booking_id, partner_id, set_at) values ($1, $2, $3, $4, $5)";
+        foreach (var item in items.Where(i => i.Second is not null))
+        {
+            var done = yes ? await LinkAsync(tx, at, userId, item.First.Id, item.Second!.Id, "manual", ct) : await DismissAsync(tx, at, userId, item.First.Id, item.Second!.Id, ct);
+            if (!done.Ok) return done;
+            await tx.ExecAsync(note, ct, userId, answer, item.First.Id, item.Second!.Id, now);
+        }
+        var alone = items.Where(i => i.Second is null).Select(i => i.First.Id).ToArray();
+        if (alone.Length == 0) return Result.Success;
+        var changed = await tx.ExecAsync("update bookings set is_transfer = $4, transfer_source = case when $4 then 'manual' else 'none' end, updated_at = $3 where user_id = $1 and id = any($2) and transfer_id is null and transfer_source is null", ct, userId, alone, now, yes);
+        if (changed != alone.Length) return Error.Conflict("transfer.question_changed", "The question is another one now.");
+        foreach (var booking in alone) await tx.ExecAsync(note, ct, userId, answer, booking, null, now);
+        if (only is not null) return Result.Success;
+        var first = (await tx.QueryAsync("select account_id, counterparty, counterparty_norm, purpose, amount from bookings where user_id = $1 and id = $2",
+            r => (Account: r.GetGuid(0), Name: r.GetString(1), Norm: r.GetString(2), Purpose: r.GetString(3), Amount: r.GetDecimal(4)), ct, userId, alone[0]))[0];
+        var facts = await TransferFacts.LoadAsync(new TxDb(tx), userId, ct);
+        var known = facts.Of(new TransferCandidate(id, first.Account, first.Amount, "", default, first.Norm));
+        // a bank's or a provider's name alone is no kind of booking
+        if (first.Norm.Length == 0 || ((known.BankOnly || PaymentProviders.IsProviderText(first.Name)) && TransferFacts.PurposeKind(first.Purpose).Length == 0)) return Result.Success;
+        try { await RememberAsync(tx, userId, first.Account, TransferFacts.RuleKey(first.Norm, first.Purpose), first.Amount, yes ? target : null, now, ct, yes ? "marks" : "no"); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Error.NotFound(); }
+        return Result.Success;
+    }
+
+    private sealed class Moment(DateTimeOffset at) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => at;
+    }
+
+    /// <summary>Takes a whole answer back: exactly the bookings it changed are as before; one the person changed since keeps the person's value. The questions are open again.</summary>
+    public static async Task<Result> UndoAnswerAsync(SqlTx tx, TimeProvider time, Guid userId, Guid answer, CancellationToken ct)
+    {
+        var rows = await tx.QueryAsync(
+            """
+            select r.booking_id, r.partner_id, r.set_at, b.updated_at = r.set_at, b.transfer_id is not null
+            from transfer_answer_rows r join bookings b on b.user_id = r.user_id and b.id = r.booking_id where r.user_id = $1 and r.answer = $2
+            """, r => (Booking: r.GetGuid(0), Partner: r.IsDBNull(1) ? (Guid?)null : r.GetGuid(1), At: r.GetFieldValue<DateTimeOffset>(2), Untouched: r.GetBoolean(3), Linked: r.GetBoolean(4)), ct, userId, answer);
+        if (rows.Count == 0) return Error.NotFound();
+        foreach (var row in rows)
+        {
+            if (row.Partner is { } partner)
+            {
+                await tx.ExecAsync("delete from transfer_dismissals where user_id = $1 and a_booking_id = least($2::uuid, $3::uuid) and b_booking_id = greatest($2::uuid, $3::uuid) and dismissed_at = $4", ct, userId, row.Booking, partner, row.At);
+                // not linked any more, or linked to something else since: the person's own doing
+                if (row.Untouched && row.Linked) await UndoLinkAsync(tx, time, userId, row.Booking, partner, ct);
+            }
+            else if (row.Untouched && !row.Linked)
+                await tx.ExecAsync("update bookings set is_transfer = false, transfer_source = null where user_id = $1 and id = $2 and transfer_source in ('manual', 'none')", ct, userId, row.Booking);
+        }
+        await tx.ExecAsync("delete from transfer_rules where user_id = $1 and updated_at = $2 and answer in ('marks', 'no')", ct, userId, rows[0].At);
+        await tx.ExecAsync("delete from transfer_answer_rows where user_id = $1 and answer = $2", ct, userId, answer);
+        return Result.Success;
     }
 
     /// <summary>Remembers a decision: the younger replaces the older. Nothing is written for a booking without a counterparty text to remember it by.</summary>

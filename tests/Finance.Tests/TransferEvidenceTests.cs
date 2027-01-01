@@ -33,7 +33,7 @@ public class TransferEvidenceTests
     public void Evidence_links_over_a_weekend()
     {
         Assert.Equal(TransferPair.Auto, Found(Leg(Giro, -500m, norm: "ERIKA MUSTER"), Leg(Save, 500m, 5)));
-        Assert.Equal(TransferPair.Auto, Found(Leg(Giro, -500m, norm: "SÜDBANK"), Leg(Save, 500m, 4)));
+        Assert.Equal(TransferPair.Auto, Found(Leg(Giro, -500m, norm: "TAGESGELD"), Leg(Save, 500m, 4)));
         Assert.Equal(TransferPair.Auto, Found(Leg(Giro, -320m, norm: "KARTENWERK KREDITKARTENABRECHNUNG"), Leg(Card, 320m, 2)));
         Assert.Null(Found(Leg(Giro, -500m, norm: "ERIKA MUSTER"), Leg(Save, 500m, 6)));
     }

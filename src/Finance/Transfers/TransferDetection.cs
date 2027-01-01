@@ -16,6 +16,20 @@ public sealed record TransferCandidate(
     /// <summary>Marked as a transfer already, without a partner.</summary>
     public bool Marked { get; init; }
 
+    /// <summary>The text is only a booking's kind ("Gutschrift", "Dauerauftrag"): it names nobody, and proves nothing.</summary>
+    public bool Generic { get; init; }
+
+    /// <summary>The own accounts the other side names by the account's own name. A bank's name alone (<see cref="BankOnly"/>) says nothing about which account.</summary>
+    public IReadOnlyCollection<Guid>? AccountNamed { get; init; }
+    public bool BankOnly { get; init; }
+
+    /// <summary>Cash was drawn or paid in; <see cref="OnCash"/>: the booking's account is a cash account.</summary>
+    public bool Cash { get; init; }
+    public bool OnCash { get; init; }
+
+    /// <summary>A funding row in a provider's account beside the purchase it paid.</summary>
+    public bool Bought { get; init; }
+
     /// <summary>Split into lines by the person: its parts would vanish from the sums, so it is never linked by itself.</summary>
     public bool Split { get; init; }
 }
@@ -124,26 +138,32 @@ public static class TransferDetection
         && Gap(a, b) <= (Confirmed(a, b, rules) ? ConfirmedWindow : Score(a, b, rules) > 0 ? EvidenceWindow : Window);
 
     /// <summary>
-    /// THE rule for linking by itself: <b>both</b> legs must fit, and at least one must speak for it. A leg speaks for it with the reference of the other account, a link or answer of the person for the same other side, their own
-    /// name, the other account's name or bank, a card settlement or a payment provider. A leg fits when it speaks for it, or names nobody else: no text, the own name, an own account or its bank. A leg that names a stranger, by
-    /// name or by an account reference, is never linked by itself, own name or not; only the other account's reference or the person's own earlier word outweigh that.
+    /// THE rule for linking by itself: <b>both</b> legs must fit, and at least one must speak for it. A leg speaks with the reference of the other account, the person's earlier link for the same other side, their own name,
+    /// the other account's own name, a card settlement or a payment provider. A leg fits when it speaks so, or names nobody else: no text, a word like "Eingang", the own name, an own account's name. Anything else is a
+    /// stranger, and a bank's name alone is not enough either. Only the other account's reference and the person's earlier word outweigh that, and only for their own leg.
     /// </summary>
     public static bool Certain(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
         !a.Split && !b.Split && Fits(a, b, rules) && Fits(b, a, rules) && (Speaks(a, b, rules) || Speaks(b, a, rules));
 
     private static bool Speaks(TransferCandidate x, TransferCandidate y, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
-        Same(x.CounterToken, y.AccountToken) || (!x.Marked && Taught(x, y, rules)) || x.OwnName || x.Named?.Contains(y.AccountId) == true || CardSettlement(y, x) || (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm));
+        Same(x.CounterToken, y.AccountToken) || Word(x, y, rules) || x.OwnName || x.AccountNamed?.Contains(y.AccountId) == true || CardSettlement(y, x) || (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm));
+
+    // the person's own word for this leg: a bank's name alone and a shop in a provider's account teach nothing
+    private static bool Word(TransferCandidate x, TransferCandidate y, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
+        !x.Marked && !x.BankOnly && !(x.ProviderAccount && x.CounterpartyNorm.Length > 0 && !x.Generic && !PaymentProviders.NamesProvider(x.CounterpartyNorm)) && Taught(x, y, rules);
 
     private static bool Fits(TransferCandidate x, TransferCandidate y, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules)
     {
-        if (Same(x.CounterToken, y.AccountToken) || (!x.Marked && Taught(x, y, rules))) return true;
+        if (Same(x.CounterToken, y.AccountToken) || Word(x, y, rules)) return true;
         // a reference that is a stranger's, or that of another own account than this one's partner
         if (x.Stranger || (x.CounterToken is { Length: > 0 } && y.AccountToken is { Length: > 0 })) return false;
-        // the row in a payment provider's account that a debit to the provider funded: its text is the shop the money went to
-        if (x.ProviderAccount && PaymentProviders.NamesProvider(y.CounterpartyNorm)) return true;
+        // cash is no move between accounts of banks
+        if (x.Cash && !y.OnCash) return false;
+        var nobody = x.Marked || x.Generic || x.CounterpartyNorm.Length == 0 || x.OwnName;
+        // the row in a provider's account that a debit to the provider funded: certain when the provider writes nobody else's name on it, or beside the purchase it paid
+        if (x.ProviderAccount && PaymentProviders.NamesProvider(y.CounterpartyNorm)) return nobody || x.Bought || x.Named is not null || PaymentProviders.NamesProvider(x.CounterpartyNorm);
         if (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm)) return true;
-        // a hand-booked leg's text is the app's own
-        if (x.Marked || x.CounterpartyNorm.Length == 0 || x.OwnName || x.Named is not null) return true;
+        if (nobody || x.AccountNamed is not null) return true;
         // the leg that leaves a current account to settle a card, and the card's note that it arrived
         return CardSettlement(y, x) || (x.Card && x.Amount > 0 && x.CardSide && CardSettlement(x, y));
     }
@@ -152,7 +172,7 @@ public static class TransferDetection
     public static int Score(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
         (Same(a.CounterToken, b.AccountToken) ? 2 : 0) + (Same(b.CounterToken, a.AccountToken) ? 2 : 0) + (a.OwnName || b.OwnName ? 1 : 0)
         + (a.Named?.Contains(b.AccountId) == true || b.Named?.Contains(a.AccountId) == true ? 1 : 0) + (CardSettlement(a, b) || CardSettlement(b, a) ? 1 : 0)
-        + ((!a.Marked && Taught(a, b, rules)) || (!b.Marked && Taught(b, a, rules)) ? 1 : 0) + ProviderEvidence(a, b);
+        + (Word(a, b, rules) || Word(b, a, rules) ? 1 : 0) + ProviderEvidence(a, b);
 
     /// <summary>Money arriving on a card's account from an account whose leg says it settles a card: by a settlement's words, by the card's bank or by its reference. The card's scheme (VISA) stands on every purchase and says nothing.</summary>
     private static bool CardSettlement(TransferCandidate card, TransferCandidate from) =>

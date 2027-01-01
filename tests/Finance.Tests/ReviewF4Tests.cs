@@ -107,7 +107,8 @@ public class ReviewF4Tests(FinanceApp app) : IClassFixture<FinanceApp>
         var offers = (await p.OkAsync(p.Get("/api/transfers/candidates"))).GetProperty("items").GetArrayLength();
         var hint = (await HintsAsync(p)).EnumerateArray().Single(h => h.GetProperty("code").GetString() == "hint.transfers");
         Assert.Equal(2, offers);      // a question has no time limit
-        Assert.Equal(offers.ToString(), hint.GetProperty("args").GetProperty("n").GetString());
+        // equal questions are one: the hint counts cards
+        Assert.Equal("1", hint.GetProperty("args").GetProperty("n").GetString());
     }
 
     // ---- what a figure opens

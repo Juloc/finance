@@ -54,35 +54,17 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
         Task<List<Month>> Sums() => app.Db.QueryAsync(
             "select date_trunc('month', day)::date, sum(greatest(amount, 0)), sum(greatest(-amount, 0)) from counted_rows where user_id = $1 group by 1 order by 1",
             r => new Month(r.GetFieldValue<DateOnly>(0), r.GetDecimal(1), r.GetDecimal(2)), None, p.Id);
-        // what is certain is linked; "Tagesgeld" to "Eingang" and "Depot ... Sparplan" to "Sparplan" name somebody else on the arriving side, so they are asked and count until answered
-        var asked = expected.Select(m => m with { Income = 3700m, Spending = 2160m }).ToList();
-        Assert.Equal(asked, await Sums());
-
-        // as it was before the update: nothing linked; the sums count every move twice; then the one run through the history
+        // without any word of the person: all five moves of every month are certain, and there is nothing to ask
+        Assert.Equal(expected, await Sums());
         await app.Db.ExecAsync("update bookings set transfer_id = null, is_transfer = false, transfer_source = null where user_id = $1", None, p.Id);
         await app.Db.ExecAsync("delete from transfer_runs where user_id = $1", None, p.Id);
         Assert.Equal(expected.Select(m => m with { Income = 4260m, Spending = 2720m }), await Sums());
         var transfers = app.Services.GetRequiredService<TransferService>();
         await transfers.HistoryForAllAsync(None);
-        Assert.Equal(asked, await Sums());
+        Assert.Equal(expected, await Sums());
         Task<long> Run() => app.Db.ScalarAsync<long>("select count(*) from transfer_run_pairs where user_id = $1", None, p.Id);
-        Assert.Equal(3L * 24, await Run());
-        var open = await p.OkAsync(p.Get("/api/transfers/candidates"));
-        Assert.Equal(2 * 24, open.GetProperty("items").GetArrayLength());
-
-        // the person says yes once to each of the two: the same other side is certain from then on
-        async Task<Guid> First(Guid account, decimal amount) => await app.Db.ScalarAsync<Guid>("select id from bookings where account_id = $1 and amount = $2 order by day limit 1", None, account, amount);
-        await p.DoneAsync(p.Post("/api/transfers/link", new { firstId = await First(giro, -500m), secondId = await First(savings, 500m) }));
-        await p.DoneAsync(p.Post("/api/transfers/link", new { firstId = await First(giro, -200m), secondId = await First(depot, 200m) }));
-        await transfers.DetectAsync(p.Id, null, true, None);
-        Assert.Equal(expected, await Sums());
-
-        // and had the person's word been there at the run, it would have linked all five of every month
-        await app.Db.ExecAsync("update bookings set transfer_id = null, is_transfer = false, transfer_source = null where user_id = $1", None, p.Id);
-        await app.Db.ExecAsync("delete from transfer_runs where user_id = $1", None, p.Id);
-        await transfers.HistoryForAllAsync(None);
-        Assert.Equal(expected, await Sums());
         Assert.Equal(5L * 24, await Run());
+        Assert.Equal(0, await transfers.OfferCountAsync(p.Id));
 
         foreach (var (account, amount) in new[] { (giro, 1000m), (house, 500m), (savings, 7000m) })
             await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount, currency = "EUR", asOf = "2026-12-31" }));

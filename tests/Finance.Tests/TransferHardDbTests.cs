@@ -61,12 +61,14 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         // one pair stays as a bank's sync would have linked it before the run; the others are as before the update
         await app.Db.ExecAsync("update bookings set transfer_id = null, is_transfer = false, transfer_source = null where user_id = $1 and day > date '2026-01-31'", None, p.Id);
         await app.Db.ExecAsync("delete from transfer_runs where user_id = $1", None, p.Id);
-        await app.Db.ExecAsync($"create function stop_run() returns trigger language plpgsql as $f$ begin if (select count(*) from transfer_run_pairs where user_id = new.user_id) >= 3 then raise exception 'stopped'; end if; return new; end $f$", None);
+        await app.Db.ExecAsync($"create function stop_run() returns trigger language plpgsql as $f$ begin if (select count(*) from transfer_run_pairs where user_id = new.user_id) >= 3 and not exists (select 1 from transfer_run_pairs where user_id = new.user_id and transfer_id = new.transfer_id) then raise exception 'stopped'; end if; return new; end $f$", None);
         await app.Db.ExecAsync("create trigger stop_run before insert on transfer_run_pairs for each row execute function stop_run()", None);
         var transfers = app.Services.GetRequiredService<TransferService>();
         await Assert.ThrowsAnyAsync<Exception>(() => transfers.HistoryAsync(p.Id));
         await app.Db.ExecAsync("drop trigger stop_run on transfer_run_pairs", None);
         // the pair that could not be listed is not linked either
+        var state = await app.Db.ScalarAsync<string>("select (select count(*) from transfer_run_pairs where user_id = $1) || ' listed, ' || (select count(distinct transfer_id) from bookings where user_id = $1) || ' linked'", None, p.Id);
+        Assert.Equal("3 listed, 3 linked", state);
         Assert.Equal(3L * 2, await app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and transfer_id is not null", None, p.Id));
         await transfers.HistoryAsync(p.Id);
 
@@ -96,7 +98,10 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
     {
         var request = Person.Request(HttpMethod.Post, url, null, p.Cookie);
         request.Content = new FormUrlEncodedContent([.. fields.Select(f => new KeyValuePair<string, string>(f.Name, f.Value)), new("_", "1")]);
-        return await (await p.SendRawAsync(request)).Content.ReadAsStringAsync(None);
+        var answer = await p.SendRawAsync(request);
+        var body = await answer.Content.ReadAsStringAsync(None);
+        Assert.True((int)answer.StatusCode < 400, answer.StatusCode + " " + body[..Math.Min(body.Length, 3000)]);
+        return body;
     }
 
     [Fact]
@@ -109,9 +114,9 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         var unknown = await p.BookingAsync(giro, "2026-11-03", -80m, "Welt Sparplan");
         var page = await PageAsync(p, "/bookings/transfers");
         Assert.Contains("name=\"to\" value=\"" + save.ToString("D"), page);
-        await PostAsync(p, "/bookings/transfers", ("do", "yes"), ("first", known.ToString()), ("to", save.ToString()));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", known.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
         Assert.Equal("true manual false", await StateAsync(known));
-        await PostAsync(p, $"/bookings/transfers?undo=yes&first={known}");
+        await UndoAsync(p);
         Assert.Equal("false - false", await StateAsync(known));
         await PostAsync(p, $"/bookings/{unknown}/transfer?all=1", ("to", ""));
         Assert.Equal("false - false", await StateAsync(unknown));
@@ -135,5 +140,81 @@ public class TransferHardDbTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Contains("← Giro", one);
         var income = await PageAsync(p, "/bookings?direction=in");
         Assert.Contains($"value=\"{arrives}\"", income);
+    }
+
+    [Fact]
+    public async Task Take_all_back_takes_no_link_made_before_the_update()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("older");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        await p.BookingAsync(giro, "2026-03-02", -50m, "Urlaub");
+        await p.BookingAsync(save, "2026-03-02", 50m, "");
+        // a link of an earlier month: its id carries that moment
+        await app.Db.ExecAsync("update bookings set transfer_id = '01700000-0000-7000-8000-000000000001' where user_id = $1 and transfer_id is not null", None, p.Id);
+        await app.Db.ExecAsync("delete from transfer_runs where user_id = $1", None, p.Id);
+        await app.Services.GetRequiredService<TransferService>().HistoryAsync(p.Id);
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from transfer_run_pairs where user_id = $1", None, p.Id));
+    }
+
+    [Fact]
+    public async Task Ja_changes_only_what_the_card_shows_and_teaches_only_the_same_kind_of_booking()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("fee");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        await app.Db.ExecAsync("update accounts set institution = 'Sparkasse' where id = $1", None, save);
+        async Task<Guid> Book(string day, decimal amount, string purpose) =>
+            (await p.OkAsync(p.Post("/api/bookings", new { accountId = giro, day, amount, currency = "EUR", counterparty = "Sparkasse", purpose }))).GetProperty("id").GetGuid();
+        var fee = await Book("2026-11-02", -4.90m, "Entgelt 10/2026");
+        var loan = await Book("2026-11-03", -800m, "Darlehensrate 11/2026");
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", fee.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
+        Assert.Equal("true manual false", await StateAsync(fee));
+        Assert.Equal("false - false", await StateAsync(loan));
+        Assert.Equal("false - false", await StateAsync(await Book("2026-12-03", -800m, "Darlehensrate 12/2026")));
+    }
+
+    [Fact]
+    public async Task Undo_puts_back_only_what_the_answer_changed()
+    {
+        FinanceApp.SkipIfMissing();
+        app.Stand(2026, 12, 20);
+        var p = await app.NewPersonAsync("undo");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        var own = await p.BookingAsync(giro, "2026-11-02", -70m, "Urlaub");
+        var other = await p.BookingAsync(giro, "2026-11-09", -71m, "Urlaub");
+        await p.DoneAsync(p.Put($"/api/bookings/{own}/transfer", new { mark = true }));
+        await app.Db.ExecAsync("delete from transfer_rules where user_id = $1", None, p.Id);
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", other.ToString()), ("yes", "1"), ("n", "1"), ("to", save.ToString()));
+        Assert.Equal("true manual false", await StateAsync(other));
+        await UndoAsync(p);
+        Assert.Equal(("true manual false", "false - false"), (await StateAsync(own), await StateAsync(other)));
+    }
+
+    private async Task UndoAsync(Person p)
+    {
+        var answer = await app.Db.ScalarAsync<Guid>("select answer from transfer_answer_rows where user_id = $1 limit 1", None, p.Id);
+        await PostAsync(p, $"/bookings/transfers?undo=answer&of={answer}");
+    }
+
+    [Fact]
+    public async Task Equal_questions_are_one_card_answered_and_taken_back_as_a_whole_and_only_at_the_number_shown()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await app.NewPersonAsync("group");
+        var (giro, save) = (await p.AccountAsync("Giro"), await p.AccountAsync("Urlaub"));
+        for (var i = 1; i <= 3; i++) await p.BookingAsync(giro, $"2026-0{i}-02", -70m, "Welt Sparplan");
+        var first = await app.Db.ScalarAsync<Guid>("select id from bookings where user_id = $1 order by day desc limit 1", None, p.Id);
+        Task<long> Marked() => app.Db.ScalarAsync<long>("select count(*) from bookings where user_id = $1 and is_transfer", None, p.Id);
+
+        Assert.Contains("3 Buchungen, zusammen", await PageAsync(p, "/bookings/transfers"));
+        Assert.Equal(1, await app.Services.GetRequiredService<TransferService>().OfferCountAsync(p.Id));
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "2"), ("to", save.ToString()));
+        Assert.Equal(0L, await Marked());
+        await PostAsync(p, "/bookings/transfers", ("do", "answer"), ("first", first.ToString()), ("yes", "1"), ("n", "3"), ("to", save.ToString()));
+        Assert.Equal(3L, await Marked());
+        await UndoAsync(p);
+        Assert.Equal(0L, await Marked());
+        Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from transfer_rules where user_id = $1", None, p.Id));
     }
 }

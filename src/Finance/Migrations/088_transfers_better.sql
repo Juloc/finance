@@ -24,3 +24,17 @@ create table transfer_marks (
   source     text not null check (source in ('manual', 'rule', 'import')),
   primary key (user_id, booking_id)
 );
+
+-- When this came: "Alle zurücknehmen" knows only links made from then on.
+create table transfer_since (at timestamptz not null);
+insert into transfer_since (at) values (now());
+
+-- The bookings one answer on the page changed, so its undo puts exactly those back (unless the person changed them since).
+create table transfer_answer_rows (
+  user_id    uuid not null references users (id) on delete cascade,
+  answer     uuid not null,
+  booking_id uuid not null,
+  partner_id uuid,
+  set_at     timestamptz not null,
+  primary key (user_id, answer, booking_id)
+);

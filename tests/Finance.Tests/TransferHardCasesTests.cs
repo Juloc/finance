@@ -44,6 +44,17 @@ public class TransferHardCasesTests
         { "the same amount twice on a day, one partner", Asked },
         { "a pair declined earlier", Alone },
         { "a split booking", Asked },
+        { "own name out, only a booking's kind on the other leg", Linked },
+        { "a booking's kind out, own account name on the other leg", Linked },
+        { "a booking's kind on both legs", Asked },
+        { "a booking's kind beside a real name", Asked },
+        { "a friend's money into the provider account and a pay-later debit", Asked },
+        { "a funding row with the shop's name and the purchase it paid", Linked },
+        { "a funding row with the shop's name and no purchase", Asked },
+        { "a funding row the provider names itself", Linked },
+        { "a cash withdrawal and a refund taught as incoming", Asked },
+        { "a purchase through the provider and a refund taught as incoming", Asked },
+        { "a bank's name alone, an own account at that bank", Asked },
         { "a pair the person linked by hand before", Linked },
         { "taught one side, a stranger on the other", Asked },
     };
@@ -69,9 +80,26 @@ public class TransferHardCasesTests
             case "a purchase by card scheme and a refund on the card": legs = [Out("SCHUHHAUS VISA", 49.99m), In(Card, "SCHUHHAUS VISA", 49.99m)]; break;
             case "a card settlement": legs = [Out("KARTENWERK KREDITKARTENABRECHNUNG"), In(Card, "EINZUG")]; break;
             case "a card settlement, the card's leg names a shop": legs = [Out("KREDITKARTENABRECHNUNG"), In(Card, "SCHUHHAUS")]; break;
-            case "a PayPal purchase paid by debit": legs = [Out("PAYPAL EUROPE"), In(PayPal, "SPIELESHOP")]; break;
+            case "a PayPal purchase paid by debit": legs = [Out("PAYPAL EUROPE"), In(PayPal, "SPIELESHOP"), Leg(PayPal, -200m, "SPIELESHOP")]; break;
             case "the same amount twice on a day, both named": legs = [Out("URLAUB"), Out("URLAUB"), In(SaveA, ""), In(SaveA, "")]; break;
             case "the same amount twice on a day, one partner": legs = [Out("URLAUB"), Out("URLAUB"), In(SaveA, "")]; break;
+            case "own name out, only a booking's kind on the other leg": legs = [Out("ERIKA MUSTER"), In(SaveA, "GUTSCHRIFT 03 2026")]; break;
+            case "a booking's kind out, own account name on the other leg": legs = [Out("URLAUB"), In(SaveA, "GUTSCHRIFT")]; break;
+            case "a booking's kind on both legs": legs = [Out("DAUERAUFTRAG"), In(SaveA, "EINGANG")]; break;
+            case "a booking's kind beside a real name": legs = [Out("ERIKA MUSTER"), In(SaveA, "GUTSCHRIFT ERIKA BEISPIEL")]; break;
+            case "a friend's money into the provider account and a pay-later debit": legs = [Out("PAYPAL EUROPE", 50m), In(PayPal, "TOM BEISPIEL", 50m)]; break;
+            case "a funding row with the shop's name and the purchase it paid": legs = [Out("PAYPAL EUROPE", 23m), In(PayPal, "SKINPORT", 23m), Leg(PayPal, -23m, "SKINPORT", -1)]; break;
+            case "a funding row with the shop's name and no purchase": legs = [Out("PAYPAL EUROPE", 23m), In(PayPal, "SKINPORT", 23m)]; break;
+            case "a funding row the provider names itself": legs = [Out("PAYPAL EUROPE", 23m), In(PayPal, "PAYPAL", 23m)]; break;
+            case "a cash withdrawal and a refund taught as incoming":
+                legs = [Out("", 40m) with { Purpose = "Bargeldauszahlung Geldautomat" }, In(PayPal, "ZALANDO", 40m)];
+                rules = new() { [(PayPal, "ZALANDO", true)] = Giro };
+                break;
+            case "a purchase through the provider and a refund taught as incoming":
+                legs = [Out("PAYPAL EUROPE", 40m), In(PayPal, "ZALANDO", 40m)];
+                rules = new() { [(PayPal, "ZALANDO", true)] = Giro };
+                break;
+            case "a bank's name alone, an own account at that bank": legs = [Out("SÜDBANK"), In(SaveA, "")]; break;
             case "a split booking": legs = [Out("ERIKA MUSTER") with { Split = true }, In(SaveA, "")]; break;
             case "a pair declined earlier":
                 legs = [Out("ERIKA MUSTER"), In(SaveA, "")];

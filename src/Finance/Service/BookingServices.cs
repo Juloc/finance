@@ -19,11 +19,7 @@ public sealed record NoteChange(Guid Id, string? Note, DateTimeOffset? UpdatedAt
 public sealed record CategoryChange(Guid Id, Guid? CategoryId, bool? Learn, DateTimeOffset? UpdatedAt);
 public sealed record CategorySet(BookingDto Booking, bool Learned, long Changed);
 public sealed record CollectionsChange(Guid Id, Guid[]? Ids);
-public sealed record TransferChange(Guid Id, bool? Mark, Guid? TargetAccountId)
-{
-    /// <summary>The answer to "Ist das eine Umbuchung?": it holds for every booking of the same other side on the same account in the same direction, past and future.</summary>
-    public bool? ForAll { get; init; }
-}
+public sealed record TransferChange(Guid Id, bool? Mark, Guid? TargetAccountId);
 public sealed record RefundChange(Guid Id, Guid? OriginalId);
 public sealed record BulkChange(Guid[]? Ids, string? Action, Guid? CategoryId, Guid? CollectionId);
 
