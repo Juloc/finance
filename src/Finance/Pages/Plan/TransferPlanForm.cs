@@ -313,7 +313,7 @@ internal sealed class TransferPlanWindow(FormState state, IReadOnlyDictionary<st
             if (kind != TransferPlan.Once && PlanText.ReadDay(Value("endsOn")) is { } to) values.Add(h.Plain("transfer.more_until").Replace("{day}", PlanText.Day(to), StringComparison.Ordinal));
             values.Add(Value("name").Trim() is { Length: > 0 } own ? own : made);
             var open = new[] { "delay", "startsOn", "endsOn", "name" }.Any(x => state.Error(x) is not null);
-            new FoldCard("form.more", delay, span, name) { SubText = string.Join(" · ", values), Open = open }.Write(ref h);
+            new FoldCard("form.more_fields", delay, span, name) { SubText = string.Join(" · ", values), Open = open }.Write(ref h);
         });
     }
 

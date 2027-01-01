@@ -37,7 +37,7 @@ internal static class TradeForm
             new FormControl("quantity", "trade.quantity", state, ControlKind.Text, 30, t?.Quantity is { } q ? Comma(PlanText.Num(q), "0.########") : "").Hints("off", "decimal").Hint("trade.split_hint"),
             new AmountField("price", "trade.price", state, currency, t?.Price is { } p ? Comma(PlanText.Num(p), "0.######") : ""),
             new AmountField("amount", "trade.amount", state, currency, Amount(t?.Amount)) { HintKey = "trade.amount_hint" },
-            new FoldCard("form.more", new FormGrid(
+            new FoldCard("form.more_fields", new FormGrid(
                 new AmountField("fees", "trade.fees", state, currency, t is null ? "" : Amount(t.Fees)),
                 new AmountField("taxes", "trade.taxes", state, currency, t is null ? "" : Amount(t.Taxes)),
                 AmountField.Currency("currency", "trade.currency", state, [], t?.Currency ?? currency),

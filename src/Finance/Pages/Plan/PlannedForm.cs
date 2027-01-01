@@ -79,7 +79,7 @@ internal sealed class PlannedForm(FormState state, PlannedStart start, BookingCh
 
     private string When => start.Month is not null ? "month" : "day";
 
-    private FoldCard More() => new("form.more", new FormGrid(new FormWide(new FormControl("note", "contract.note", state, ControlKind.Multiline, PlannedInput.MaxNote, start.Note)))) { SubKey = "planned.more_sub", Open = state.Error("note") is not null };
+    private FoldCard More() => new("form.more_fields", new FormGrid(new FormWide(new FormControl("note", "contract.note", state, ControlKind.Multiline, PlannedInput.MaxNote, start.Note)))) { SubKey = "planned.more_sub", Open = state.Error("note") is not null };
 
     /// <summary>What was posted. Text that is no amount is named by <paramref name="wrong"/>: the service sees "no amount", the page says "not valid".</summary>
     public static PlannedRequest Read(FormData f, out string? wrong)

@@ -129,7 +129,7 @@ internal sealed class BudgetForm(FormState state, BudgetRow? row, BudgetFormChoi
             new ShownWhen(state, "kind", ["project"], new FormSelect("carryStart", "budget.carry_start", state, [.. BudgetCarryOver.Starts.Select(m => new Choice(m, "budget.carry_start." + m))], row?.CarryStart ?? "first") { Dropdown = true }, from) { Not = true },
         ];
         if (row is not null) fields.Add(new FormSwitch("isActive", "budget.active", state, row.IsActive));
-        return new FoldCard("form.more", new FormGrid([.. fields])) { SubKey = "budget.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
+        return new FoldCard("form.more_fields", new FormGrid([.. fields])) { SubKey = "budget.more_sub", Open = folded.Any(f => state.Error(f) is not null) };
     }
 
     // ---- what was posted
