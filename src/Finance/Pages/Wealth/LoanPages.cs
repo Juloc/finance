@@ -68,7 +68,7 @@ internal static class LoanForm
             h.Close(Tag.Div);
             h.Close(Tag.Div);
         });
-        return new Form(action, body, new FoldCard("form.more", new FormGrid([.. more])) { SubKey = "loan.more_sub", Open = folded.Any(f => state.Error(f) is not null) }) { Id = id };
+        return new Form(action, body, new FoldCard("form.more_fields", new FormGrid([.. more])) { SubKey = "loan.more_sub", Open = folded.Any(f => state.Error(f) is not null) }) { Id = id };
     }
 
     public static LoanRequest Read(FormData f, bool first, out string? wrongField)

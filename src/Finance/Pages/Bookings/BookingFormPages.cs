@@ -136,7 +136,7 @@ internal sealed class BookingNewForm : IComponent
                 new AmountField("amount", "booking.amount", form, currencies[start.ToString()]) { Of = several ? form.Value("kind") == "transfer" ? ["fromId", "accountId"] : ["accountId", "fromId"] : [], Accounts = currencies, Starts = starts, Required = true, Autofocus = true },
                 new FormControl("day", "booking.day", form, ControlKind.Date, start: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Required().Range(null, today.AddYears(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 new FormWide(moved is null ? spent : new El(Tag.Div, spent, moved))),
-            new FoldCard("form.more", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),
+            new FoldCard("form.more_fields", new FormGrid(new FormControl("purpose", "booking.purpose", form, ControlKind.Multiline, BookingLimits.Purpose),
                 new FormControl("note", "booking.note", form, ControlKind.Multiline, BookingLimits.Note))) { SubKey = "booking.more_sub", Open = form.Error("purpose") is not null || form.Error("note") is not null }]) { Id = FormId };
     }
 

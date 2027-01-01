@@ -74,7 +74,7 @@ internal static class ContractForm
                 new FormControl("anchorOn", "contract.next_payment", state, ControlKind.Date, start: Day(c?.AnchorOn ?? today)).Required(),
                 Picks.Account("accountId", "contract.account", state, choices.Accounts, c is null ? usual : c.AccountId, "contract.no_account", pictures: pictures),
                 new Wide(Picks.Category("categoryId", "contract.category", state, choices.Categories, c?.CategoryId, recent: choices.Recent))),
-            new FoldCard("form.more", more) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
+            new FoldCard("form.more_fields", more) { SubKey = "contract.more_sub", Open = folded.Any(f => state.Error(f) is not null) },
         ];
     }
 
