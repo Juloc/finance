@@ -28,9 +28,9 @@ public sealed class AssignmentContext(Categorizer categorizer, MerchantIndex mer
     private bool _none;
 
     /// <summary>What a booking is assigned for its facts: merchant, category (null when none) with its source, and a transfer mark.</summary>
-    /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null; a transfer is no payment.</summary>
+    /// <summary>The contract a booking is a payment of (ARCHITECTURE 14.2), or null. Money that leaves as a transfer can pay a contract (a savings plan): it stays paid and counts as a transfer, not as spending. The arriving leg pays none.</summary>
     public Guid? MatchContract(Guid accountId, string counterparty, decimal amount, string currency, DateOnly? day, bool transfer, Guid? current = null, bool counts = true) =>
-        transfer ? null : contracts.Match(counterparty, amount, currency, day, accountId, current, counts);
+        transfer && amount > 0 ? null : contracts.Match(counterparty, amount, currency, day, accountId, current, counts);
 
     /// <summary>Whether the contract is active: a link to one that is not is the history of an ended contract and is not judged again.</summary>
     public bool IsActiveContract(Guid contractId) => contracts.Has(contractId);
