@@ -98,6 +98,10 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
         var shared = (await guest.OkAsync(guest.Get($"/api/bookings?accountId={giro}&from=2026-11-01&to=2026-11-30&limit=100"))).GetProperty("items").EnumerateArray()
             .Where(b => !b.GetProperty("isTransfer").GetBoolean()).Select(b => b.GetProperty("amount").GetString()).Order().ToList();
         Assert.Equal(["-150", "-900", "3000"], shared);
+        // "Aufräumen" asks no category of what is a transfer
+        var tidy = await (await p.RawGetAsync("/tidy", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("Buchladen", tidy);
+        Assert.DoesNotContain("Kartenabrechnung", tidy);
         var ownPage = await (await p.RawGetAsync($"/accounts/{giro}", withCookie: true)).Content.ReadAsStringAsync(None);
         Assert.Contains("→ Tagesgeld", ownPage);
 
