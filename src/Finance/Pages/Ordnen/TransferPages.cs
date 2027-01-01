@@ -90,6 +90,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
         if (_offers.LinkedCount == 0) return;
         page.Add(new Card(null, new Piece((ref Html h) => { h.Open(Tag.P); h.Open(Tag.B); h.T("offers.run", ("n", TidyShell.Number(_offers.LinkedCount)), ("m", TidyShell.Number(open))); h.Close(Tag.B); h.Close(Tag.P); if (_offers.Since is { } d) { h.Open(Tag.P); h.Class("muted"u8); h.T("offers.since", "day", PlanText.Day(d)); h.Close(Tag.P); } }),
             new RowList([.. _offers.Months.Select(Month)])));
+        page.SearchInPage();
         page.Add(new Toolbar("offers.linked", Address) { Search = true, SearchValue = _q ?? "", SearchPlaceholderKey = "offers.search" });
         var more = _offers.Next is { } n ? Address + "?after=" + Uri.EscapeDataString(n) + (_q is null ? "" : "&q=" + Uri.EscapeDataString(_q)) : null;
         page.Add(new Card(null, new RowList([.. _offers.Linked.Select(Done)]), new Pager(more)));
@@ -120,15 +121,15 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
                 ("since", since is { } s ? h.Plain("analysis.month" + s.Month) + " " + s.Year.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""));
         });
         List<IComponent> body = [new RowList([new ListRow(new Avatar { Square = true, IconName = Sym.Arrows, Cat = second is null ? 0 : 5 }, new Text(title), line)])];
-        if (second is not null && items.Count == 1) body.AddRange(PairKeys(items[0]));
+        if (second is not null && items.Count == 1) { if (_write) body.Add(new FormActions(PairKeys(items[0]))); }
         else if (_write)
         {
             var yes = items.Count == 1 ? "offers.yes" : "offers.yes_all";
             (string, string)[] Say(string answerTo) => [("do", "answer"), ("first", id), ("n", n), ("yes", answerTo)];
-            body.Add(second is null && group.Account is null
+            var say = second is null && group.Account is null
                 ? new LinkButton($"/bookings/{id}/transfer?all=1", yes, ButtonKind.Tonal) { IconName = Ic.Check, Words = [("n", n)] }
-                : Key([.. Say("1"), .. group.Account is { } account ? new[] { ("to", account.ToString("D")) } : []], yes, Ic.Check, ButtonKind.Tonal, n));
-            body.Add(Key(Say("0"), items.Count == 1 ? "offers.no" : "offers.no_all", Ic.X, ButtonKind.Quiet, n));
+                : Key([.. Say("1"), .. group.Account is { } account ? new[] { ("to", account.ToString("D")) } : []], yes, Ic.Check, ButtonKind.Tonal, n);
+            body.Add(new FormActions(say, Key(Say("0"), items.Count == 1 ? "offers.no" : "offers.no_all", Ic.X, ButtonKind.Quiet, n)));
         }
         if (items.Count > 1)
             body.Add(new FoldCard("offers.show", new RowList([.. items.Select(item =>
@@ -138,12 +139,11 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
                 return new ListRow(null, new Piece((ref Html h) => h.Text(TidyShell.Line(b.Day is { } d ? PlanText.Day(d) : "", PlanText.Money(h, PlanText.Num(b.Amount), b.Currency)))),
                     new Text(other is null ? b.Counterparty : TidyShell.Line(b.Counterparty, other.Counterparty, other.Day is { } o ? PlanText.Day(o) : "")))
                 {
-                    Extra = !_write ? [] : other is not null ? PairKeys(item)
+                    Extra = !_write ? [] : other is not null ? [new FormActions(PairKeys(item))]
                         :
-                        [
+                        [new FormActions(
                             TidyShell.Key(Address, "offers.yes", Ic.Check, ButtonKind.Tonal, [("do", "answer"), ("first", id), ("only", b.Id.ToString("D")), ("yes", "1"), .. group.Account is { } account ? new[] { ("to", account.ToString("D")) } : []]),
-                            TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "answer"), ("first", id), ("only", b.Id.ToString("D")), ("yes", "0")),
-                        ],
+                            TidyShell.Key(Address, "offers.no", Ic.X, ButtonKind.Quiet, ("do", "answer"), ("first", id), ("only", b.Id.ToString("D")), ("yes", "0")))],
                 };
             })])));
         return new Card(null, [.. body]);
