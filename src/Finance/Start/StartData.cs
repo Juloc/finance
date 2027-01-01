@@ -45,6 +45,7 @@ internal sealed class StartData
     public HintStore.Answered Answered { get; private set; } = null!;
     public SqlBatch.Rows<BankConnection> Banks { get; private set; } = null!;
     public SqlBatch.Rows<TidyRow> Tidy { get; private set; } = null!;
+    public SqlBatch.Rows<long> Waiting { get; private set; } = null!;
     public SqlBatch.Rows<string> Covered { get; private set; } = null!;
     public SqlBatch.Rows<string> Held { get; private set; } = null!;
     public Func<(bool Enabled, long Open)>? Tax { get; private set; }
@@ -156,6 +157,7 @@ internal sealed class StartData
         ("data", "data", batch =>
         {
             Tidy = batch.Add(CategoryStore.TidySql, CategoryStore.ReadTidy, userId);
+            Waiting = batch.Add(CategoryStore.WaitingSql, static r => r.GetInt64(0), userId);
             Covered = batch.Add(Rates.RateStore.CoveredSql, r => r.GetString(0), today.AddDays(-Rates.RateBook.LookbackDays), today);
             Held = batch.Add(Rates.RateStore.HeldSql, r => r.GetString(0), userId);
         }),

@@ -297,7 +297,7 @@ public sealed class StartService(DataSources data, BudgetStore budgets, Expected
         var usualFrom = thisMonth.AddMonths(-HintRules.UsualPeriods);
         var spending = days0.Where(c => c.Day >= usualFrom)
             .Select(c => CellOf((c.Category?.ToString("D") ?? "") + "|" + new DateOnly(c.Day.Year, c.Day.Month, 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), c, 0)).ToList();
-        var pre = preview ? null : new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book) { Payments = d.Payments.Items, Doubles = (d.DoubleRows.Items, d.DoubleAccounts.Items), Planned = (d.Planned.Items, d.PlannedBookings.Items) };
+        var pre = preview ? null : new HintPre(d.Banks.Items, contractRows, d.Changes.Items, d.Answered, d.Offers(), FileCategoryMap.Propose(d.Tidy.Items).Count, [.. d.Covered.Items], d.Held.Items, d.Assets(), d.Tax?.Invoke(), spending, book) { Waiting = d.Waiting.Items is [var payees, ..] ? payees : 0, Payments = d.Payments.Items, Doubles = (d.DoubleRows.Items, d.DoubleAccounts.Items), Planned = (d.Planned.Items, d.PlannedBookings.Items) };
         var shown = pre is null ? null : await Part("hints", () => hints.AllAsync(userId, ct, new(Task.FromResult(f), budgetRows ?? [], currency, all, sources ?? [], [.. savings]) { Pre = pre, Plan = plan }));
         // a part the hints are made of that could not be read makes the list an incomplete one
         var partial = d.Broken.Overlaps(["budgets", "contracts", "answers", "banks", "data", "tax", "transfers", "wealth", "month", "payments"]);

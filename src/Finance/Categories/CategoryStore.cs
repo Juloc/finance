@@ -111,6 +111,11 @@ public sealed class CategoryStore(NpgsqlDataSource db, TimeProvider time)
     public async Task<List<TidyProposal>> ReadTidyAsync(Guid userId, CancellationToken ct = default) =>
         FileCategoryMap.Propose(await db.QueryAsync(TidySql, ReadTidy, ct, userId));
 
+    /// <summary>How many payees wait for a category: the lines of "Aufräumen".</summary>
+    public static readonly string WaitingSql = $"select count(distinct {PayeeKey.Sql}) from bookings b where {TidyWaits.Sql(TidyWhat.Open)}";
+
+    public async Task<long> WaitingAsync(Guid userId, CancellationToken ct = default) => (await db.QueryAsync(WaitingSql, static r => r.GetInt64(0), ct, userId)).Single();
+
     private static async Task<long> CountAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid userId, CancellationToken ct) =>
         Convert.ToInt64(await conn.Cmd(tx, "select count(*) from categories where user_id = $1", userId).ExecuteScalarAsync(ct));
 
