@@ -2833,6 +2833,7 @@ err.request.refused = Die Anfrage wurde abgelehnt.
 # ordnen
 collection.added_bookings = Die Buchungen sind in der Sammlung.
 err.transfer.too_many_dismissed = Zu viele Paare sind als „Keine Umbuchung“ markiert.
+err.transfer.run_changed = Die Zahl der verbundenen Umbuchungen hat sich geändert. Sieh sie dir noch einmal an.
 category.merge_archive = Die Kategorie archivieren statt löschen
 reapply.check = Prüfen
 rule.preview = Vorschau

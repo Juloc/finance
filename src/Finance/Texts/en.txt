@@ -2833,6 +2833,7 @@ err.request.refused = The request was refused.
 # ordnen
 collection.added_bookings = The bookings are in the collection.
 err.transfer.too_many_dismissed = Too many pairs were marked as no transfer.
+err.transfer.run_changed = The number of linked transfers has changed. Look at it again.
 category.merge_archive = Archive the category instead of deleting it
 reapply.check = Check
 rule.preview = Preview
