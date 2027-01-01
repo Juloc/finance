@@ -14,8 +14,8 @@ public enum LockedSize { Long, Medium, Short }
 /// (<see cref="LoadImagesHref"/>, usually the page itself with the flag, a GET, no script). With <see cref="OutsideImages"/> the frame address gets <c>images=1</c> and the notice is not written.
 /// </para>
 /// <para>
-/// The height is fixed, comfortable and scrolls inside the frame (<c>LockedFrame.css</c>): a frame can only grow to its content with script inside the frame (or in the page, which cannot reach a frame without an origin of its own), and
-/// neither is allowed here. A mail of any length is read by scrolling in the frame. <see cref="Size"/> gives a short one less empty room: the server guesses it from the HTML (<c>LockedHtml.SizeOf</c>) before the page is written.
+/// Where the browser has <c>frame-sizing: content-height</c> (Chrome 154) the frame is as high as the mail and only the page scrolls (decision 1185): no script, the answer of <c>LockedHtml</c> names this app's origin as the one that may
+/// learn the height. Elsewhere the height is one of the steps of <see cref="Size"/> and the frame scrolls inside: the server guesses it from the HTML (<c>LockedHtml.SizeOf</c>).
 /// </para>
 /// <para>
 /// A second address (<see cref="ReplacedBy"/>) is for HTML that is slower to make, for example with pictures the server fetches first (<c>OutsidePictures</c>): the frame of <c>src</c> is there at once and the second one takes its place
@@ -66,7 +66,7 @@ public sealed class LockedFrame(string src) : IComponent
         if (!OutsideImages && LoadImagesHref is { } load)
         {
             h.Open(Tag.Div); h.Class("locked-note"u8);
-            Notice.Info(new El(Tag.Div, new El(Tag.Span, new T(NoteKey)), new LinkButton(load, LoadKey, ButtonKind.Neutral) { Mini = true }).Class("locked-line")).Write(ref h);
+            Notice.Info(new El(Tag.Div, new El(Tag.Span, new T(NoteKey)), new LinkButton(load, LoadKey, ButtonKind.Neutral) { Mini = true }).Class("notice-line locked-line")).Write(ref h);
             h.Close(Tag.Div);
         }
         if (ReplacedBy is { } second) WriteSwap(ref h, second);
