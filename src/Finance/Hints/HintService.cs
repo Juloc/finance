@@ -33,6 +33,8 @@ public sealed record HintShared(Task<ForecastAnswer?> Forecast, IReadOnlyList<Bu
 public sealed record HintPre(IReadOnlyList<BankConnection> Banks, IReadOnlyList<ContractRow> Contracts, IReadOnlyList<PriceChangeRow> Changes, HintStore.Answered Answered, int Offers, int Tidy, HashSet<string> Covered,
     IReadOnlyList<string> Held, IReadOnlyList<AssetData> Assets, (bool Enabled, long Open)? Tax, IReadOnlyList<Cell> Spending, RateBook Rates)
 {
+    /// <summary>How many payees wait for a category ("Aufräumen").</summary>
+    public long Waiting { get; init; }
     /// <summary>The bookings the question "the same payment?" looks at (<see cref="SamePaymentStore"/>).</summary>
     public IReadOnlyList<PaymentRow> Payments { get; init; } = [];
 
@@ -199,6 +201,9 @@ public sealed class HintService(BankStore banks, BudgetStore budgets, ContractSt
     private async Task<List<Hint>> DataAsync(Guid userId, DateOnly today, HintShared? shared, CancellationToken ct)
     {
         var hints = new List<Hint>();
+        // once a month: whoever puts it away is asked again when the next month has brought new payees
+        if ((shared?.Pre?.Waiting ?? await categories.WaitingAsync(userId, ct)) is > 0 and var waiting)
+            hints.Add(new($"waiting:{today:yyyy-MM}", HintRules.Data, "hint.waiting", HintRules.Args(("n", waiting.ToString(CultureInfo.InvariantCulture))), "/tidy"));
         if ((shared?.Pre?.Tidy ?? (await categories.ReadTidyAsync(userId, ct)).Count) is > 0 and var tidy)
             hints.Add(new("categories:tidy", HintRules.Data, "hint.tidy", HintRules.Args(("n", tidy.ToString())), "/categories/tidy"));
         var covered = shared?.Pre?.Covered ?? (await rates.CoveredAsync(today, ct)).ToHashSet();

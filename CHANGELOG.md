@@ -4,6 +4,7 @@ Versions follow SemVer. The version stands in `Directory.Build.props`.
 
 ## Unreleased
 
+- A way to tidying up again: a key on the bookings page, and the start page says how many payees have no category
 - On 1 January the depot shows its return since the start of the year again; a page for people on GitHub
 - On 1 January a depot shows its return since the start of the year, and what is missing for it, instead of only "nicht verfügbar"
 - A page for people on GitHub, with pictures; installs from one file

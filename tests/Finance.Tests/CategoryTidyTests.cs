@@ -141,4 +141,22 @@ public class CategoryTidyTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(0L, await app.Db.ScalarAsync<long>("select count(*) from categories where user_id = $1 and key like 'custom.%'", None, p.Id));
         Assert.Equal(2L, await app.Db.ScalarAsync<long>("select count(*) from bookings where account_id = $1 and category_id = $2", None, accountId, shopping));
     }
+
+    /// <summary>Nothing led to "Aufräumen" any more (found on 1 January): the bookings page has its key, and the start page says how many payees wait and leads there.</summary>
+    [Fact]
+    public async Task The_bookings_page_and_the_start_page_lead_to_the_payees_without_a_category()
+    {
+        FinanceApp.SkipIfMissing();
+        var p = await PersonAsync();
+        var account = await p.AccountAsync();
+        Assert.DoesNotContain("noch keine Kategorie", await StartAsync());
+        await p.BookingAsync(account, "2026-12-01", -5m, "Laden Eins");
+        await p.BookingAsync(account, "2026-12-02", -6m, "Laden Eins");
+        await p.BookingAsync(account, "2026-12-03", -7m, "Kiosk Zwei");
+
+        Assert.Contains("2 Empfänger haben noch keine Kategorie", await StartAsync());
+        Assert.Contains("href=\"/tidy\"", await (await p.RawGetAsync("/bookings", withCookie: true)).Content.ReadAsStringAsync(None));
+
+        async Task<string> StartAsync() => await (await p.RawGetAsync("/", withCookie: true)).Content.ReadAsStringAsync(None);
+    }
 }
