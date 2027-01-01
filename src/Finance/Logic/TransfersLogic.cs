@@ -11,7 +11,7 @@ namespace Finance.Transfers;
 public static class TransferLimits
 {
     /// <summary>The most "Keine Umbuchung" a person keeps (counted under the person's lock); a restore that would go past it is refused whole.</summary>
-    public const int MaxDismissals = 5_000;
+    public const int MaxDismissals = 50_000;
 }
 
 /// <summary>A booking asked about alone: its other side was never answered for this account and direction.</summary>
@@ -162,6 +162,8 @@ public static class TransfersLogic
         if (one ? a.Amount != -b.Amount : !exchange || Math.Sign(a.Amount) * Math.Sign(b.Amount) != -1) return Error.Conflict("transfer.mismatch", "The two amounts of a transfer are equal and opposite, in one currency.");
         var now = time.GetUtcNow();
         var transfer = Ids.New();
+        await tx.ExecAsync("delete from transfer_marks where user_id = $1 and booking_id = any($2)", ct, userId, new[] { firstId, secondId });
+        await tx.ExecAsync("insert into transfer_marks (user_id, booking_id, source) select user_id, id, transfer_source from bookings where user_id = $1 and id = any($2) and transfer_source in ('manual', 'rule', 'import')", ct, userId, new[] { firstId, secondId });
         await tx.ExecAsync(
             """
             update bookings set transfer_id = $3, is_transfer = true, transfer_source = case when transfer_source is null or transfer_source = 'none' then $4 else transfer_source end, updated_at = case when $4 = 'manual' then $5 else updated_at end
@@ -193,7 +195,7 @@ public static class TransfersLogic
         await PayLaterStore.ApplyAsync(tx, time, userId, ct);
     }
 
-    /// <summary>Takes a pair apart: the transfer id and the transfer mark of both legs go. The rules stay until the person deletes them.</summary>
+    /// <summary>Takes a pair apart: both legs are again what they were before the link (a mark the person had set stays). The rules stay until the person deletes them.</summary>
     public static async Task<Result> UnlinkAsync(SqlTx tx, TimeProvider time, Guid userId, Guid bookingId, CancellationToken ct)
     {
         var found = await tx.QueryAsync("select transfer_id from bookings where user_id = $1 and id = $2", r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), ct, userId, bookingId);
@@ -203,10 +205,49 @@ public static class TransfersLogic
         // taking apart a late pair is the person's "no": the rule of pay later would pair or mark the debit again at once
         var amount = (await tx.QueryAsync("select amount from bookings where user_id = $1 and id = $2", r => r.GetDecimal(0), ct, userId, bookingId))[0];
         var late = await PayLaterStore.LatePairDebitAsync(new TxDb(tx), userId, bookingId, amount, ct);
-        await tx.ExecAsync("update bookings set transfer_id = null, is_transfer = false, transfer_source = null, updated_at = $3 where user_id = $1 and transfer_id = $2", ct, userId, transfer, time.GetUtcNow());
+        await TakeApartAsync(tx, userId, [transfer], time.GetUtcNow(), ct);
         if (late is { } debit) await tx.ExecAsync("update bookings set transfer_source = 'none' where user_id = $1 and id = $2", ct, userId, debit);
         await AuditLog.AddAsync(tx, time, userId, "transfer.unlinked", transfer, null, ct);
         return Result.Success;
+    }
+
+    /// <summary>The legs of these transfers are again what they were before they were linked.</summary>
+    public static async Task TakeApartAsync(SqlTx tx, Guid userId, Guid[] transfers, DateTimeOffset now, CancellationToken ct)
+    {
+        await tx.ExecAsync(
+            """
+            with legs as (
+              select b.id, m.source from bookings b left join transfer_marks m on m.user_id = b.user_id and m.booking_id = b.id where b.user_id = $1 and b.transfer_id = any($2)
+            ), gone as (delete from transfer_marks m using legs where m.user_id = $1 and m.booking_id = legs.id)
+            update bookings b set transfer_id = null, is_transfer = legs.source is not null, transfer_source = legs.source, updated_at = $3 from legs where b.user_id = $1 and b.id = legs.id
+            """, ct, userId, transfers, now);
+    }
+
+    /// <summary>Linked moves taken back together, in one transaction of the caller's per portion.</summary>
+    public const int RunPortion = 500;
+
+    /// <summary>How many linked moves of the run there are still.</summary>
+    public const string RunCountSql = "select count(*) from transfer_run_pairs p join bookings a on a.user_id = p.user_id and a.id = p.out_booking_id and a.transfer_id = p.transfer_id where p.user_id = $1";
+
+    /// <summary>"Alle zurücknehmen", one portion: up to <see cref="RunPortion"/> moves of the run are taken apart and refused, so none is linked by itself again. The number taken; 0 when none is left.</summary>
+    public static async Task<int> TakeBackRunAsync(SqlTx tx, TimeProvider time, Guid userId, CancellationToken ct)
+    {
+        var portion = await tx.QueryAsync(
+            """
+            select p.transfer_id, p.out_booking_id, p.in_booking_id from transfer_run_pairs p join bookings a on a.user_id = p.user_id and a.id = p.out_booking_id and a.transfer_id = p.transfer_id
+            where p.user_id = $1 order by p.transfer_id limit $2
+            """, r => (Transfer: r.GetGuid(0), Out: r.GetGuid(1), In: r.GetGuid(2)), ct, userId, RunPortion);
+        if (portion.Count == 0) return 0;
+        foreach (var account in await tx.QueryAsync("select distinct account_id from bookings where user_id = $1 and transfer_id = any($2) order by 1", r => r.GetGuid(0), ct, userId, portion.Select(p => p.Transfer).ToArray()))
+            await tx.ExecAsync(AccountLock.Sql, ct, account);
+        var transfers = portion.Select(p => p.Transfer).ToArray();
+        var now = time.GetUtcNow();
+        await TakeApartAsync(tx, userId, transfers, now, ct);
+        await tx.ExecAsync("insert into transfer_dismissals (user_id, a_booking_id, b_booking_id, dismissed_at) select $1, least(o, i), greatest(o, i), $4 from unnest($2::uuid[], $3::uuid[]) as x (o, i) on conflict do nothing",
+            ct, userId, portion.Select(p => p.Out).ToArray(), portion.Select(p => p.In).ToArray(), now);
+        await tx.ExecAsync("delete from transfer_run_pairs where user_id = $1 and transfer_id = any($2)", ct, userId, transfers);
+        await AuditLog.AddAsync(tx, time, userId, "transfer.unlinked", transfers[0], null, ct);
+        return portion.Count;
     }
 
     /// <summary>

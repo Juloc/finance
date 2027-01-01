@@ -20,7 +20,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     public const string RefusedSql = "select a_booking_id, b_booking_id from transfer_dismissals where user_id = $1";
 
     /// <summary>The pairs among the unpaired bookings of the person (those touching <paramref name="accounts"/>, or all), and, with <paramref name="apply"/>, the ones that link by themselves linked.</summary>
-    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default, List<TransferPair>? done = null)
+    public async Task<(DetectSummary Summary, IReadOnlyList<TransferPair> Pairs)> DetectAsync(Guid userId, Guid[]? accounts, bool apply, CancellationToken ct = default, bool run = false)
     {
         var (evaluated, pairs) = await db.InTransactionAsync<(int, IReadOnlyList<TransferPair>)>(async (conn, tx) =>
         {
@@ -35,7 +35,7 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         if (apply)
         {
             foreach (var pair in pairs.Where(p => p.Confidence == TransferPair.Auto))
-                if (await LinkAsync(userId, pair.First, pair.Second, "auto", ct) is { Ok: true }) { linked++; done?.Add(pair); }
+                if (await LinkAsync(userId, pair.First, pair.Second, "auto", ct, run) is { Ok: true }) linked++;
             // after the near pairs, which come first: the debits to PayPal that are paid later
             await PayLaterAsync(userId, ct);
         }
@@ -58,19 +58,23 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
         if (failed > 0) throw new InvalidOperationException("transfer_history.failed");
     }
 
+    // every pair the app linked by itself, into the person's run
+    private const string RecordSql =
+        """
+        insert into transfer_run_pairs (user_id, transfer_id, out_booking_id, in_booking_id)
+        select a.user_id, a.transfer_id, a.id, b.id from bookings a join bookings b on b.user_id = a.user_id and b.transfer_id = a.transfer_id and b.amount > 0
+        where a.user_id = $1 and a.amount < 0 and (a.transfer_source = 'auto' or b.transfer_source = 'auto') and exists (select 1 from transfer_runs r where r.user_id = $1)
+        on conflict do nothing
+        """;
+
     public async Task HistoryAsync(Guid userId, CancellationToken ct = default)
     {
         await db.ExecAsync("insert into transfer_runs (user_id) values ($1) on conflict do nothing", ct, userId);
-        var linked = new List<TransferPair>();
-        await DetectAsync(userId, null, true, ct, linked);
-        foreach (var pair in linked)
-            await db.ExecAsync(
-                """
-                insert into transfer_run_pairs (user_id, transfer_id, out_booking_id, in_booking_id)
-                select a.user_id, a.transfer_id, case when a.amount < 0 then a.id else b.id end, case when a.amount < 0 then b.id else a.id end
-                from bookings a join bookings b on b.user_id = a.user_id and b.id = $3 where a.user_id = $1 and a.id = $2 and a.transfer_id = b.transfer_id
-                on conflict do nothing
-                """, ct, userId, pair.First, pair.Second);
+        // what the app linked by itself before the run (a bank's sync since the update) is taken back with it
+        await db.ExecAsync(RecordSql, ct, userId);
+        await DetectAsync(userId, null, true, ct, run: true);
+        // and what pay later linked after the near pairs
+        await db.ExecAsync(RecordSql, ct, userId);
         await db.ExecAsync("update transfer_runs set ran_at = $2 where user_id = $1", ct, userId, time.GetUtcNow());
     }
 
@@ -142,10 +146,12 @@ public sealed class TransferService(NpgsqlDataSource db, TimeProvider time, ILog
     }
 
     /// <summary>Links two bookings as the two legs of one transfer, in a transaction of its own (<see cref="TransfersLogic.LinkAsync"/>): the app's own finding (<c>auto</c>) or the person's (<c>manual</c>).</summary>
-    public async Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default)
+    public async Task<Result> LinkAsync(Guid userId, Guid firstId, Guid secondId, string source, CancellationToken ct = default, bool run = false)
     {
         await using var tx = await SqlTx.BeginAsync(db, ct);
         var done = await TransfersLogic.LinkAsync(tx, time, userId, firstId, secondId, source, ct);
+        // the pair and its line in the run are written together, or neither
+        if (done.Ok && run) await tx.ExecAsync(RecordSql, ct, userId);
         if (done.Ok) await tx.CommitAsync(ct);
         return done;
     }

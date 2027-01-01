@@ -16,3 +16,11 @@ create table transfer_run_pairs (
 
 -- A person's answer to "Ist das eine Umbuchung?" for one counterparty of one account and direction: 'marks' (it is, also without a partner) or 'no' (it is not, never asked again); null: learned from a linked pair.
 alter table transfer_rules add column answer text check (answer in ('marks', 'no'));
+
+-- What a leg was before it was linked, when it was a transfer already (marked by the person, a rule or a file): taking the link apart puts exactly that back.
+create table transfer_marks (
+  user_id    uuid not null references users (id) on delete cascade,
+  booking_id uuid not null,
+  source     text not null check (source in ('manual', 'rule', 'import')),
+  primary key (user_id, booking_id)
+);

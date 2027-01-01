@@ -70,6 +70,10 @@ public static class BookingsWrite
         if (deletable.Count > 0)
         {
             var now = time.GetUtcNow();
+            // the other leg of a deleted transfer is a booking like any other again: its money must not vanish from the sums
+            var leaving = deletable.Select(x => x.Id).ToArray();
+            var paired = await tx.QueryAsync("select distinct transfer_id from bookings where user_id = $1 and id = any($2) and transfer_id is not null", r => r.GetGuid(0), ct, userId, leaving);
+            if (paired.Count > 0) await Finance.Transfers.TransfersLogic.TakeApartAsync(tx, userId, [.. paired], time.GetUtcNow(), ct);
             await tx.ExecAsync("delete from bookings where user_id = $1 and id = any($2)", ct, userId, deletable.Select(x => x.Id).ToArray());
             await tx.ExecAsync(
                 """

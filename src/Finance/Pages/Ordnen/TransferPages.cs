@@ -144,7 +144,7 @@ public sealed class BookingsTransfersPage(ReadTransferOffers read, LinkTransfer 
 
 /// <summary>"Alle zurücknehmen": asks once, with the number, and takes back exactly that many; when the number has changed in between, it asks again.</summary>
 [Page(BookingsTransfersPage.Address + "/apart", FinanzenHost.Perm.Write)]
-public sealed class BookingsTransfersApartPage(ReadTransferOffers read, UnlinkTransfer apart) : Page
+public sealed class BookingsTransfersApartPage(ReadTransferOffers read, TakeBackTransferRun back) : Page
 {
     private int _count;
 
@@ -157,22 +157,9 @@ public sealed class BookingsTransfersApartPage(ReadTransferOffers read, UnlinkTr
 
     public override async ValueTask<PageResult> Post(PageContext c, FormData form)
     {
-        var said = int.TryParse(form.Get("n"), out var n) ? n : -1;
-        var taken = 0;
-        while (true)
-        {
-            var r = await c.Run(read, new TransferQuery());
-            if (!r.Ok) return PageResult.Fail(r.Error!);
-            if (taken == 0 && r.Value.LinkedCount != said) return PageResult.Redirect(BookingsTransfersPage.Address + "/apart", null);
-            if (r.Value.Linked.Count == 0) break;
-            foreach (var l in r.Value.Linked)
-            {
-                var back = await c.Run(apart, new ById(l.First.Id));
-                if (!back.Ok) return PageResult.Fail(back.Error!);
-                taken++;
-            }
-        }
-        return PageResult.Redirect(BookingsTransfersPage.Address, "offers.taken_back");
+        var done = await c.Run(back, new RunCount(long.TryParse(form.Get("n"), out var n) ? n : -1));
+        return done.Ok ? PageResult.Redirect(BookingsTransfersPage.Address, "offers.taken_back")
+            : done.Error!.Code == "transfer.run_changed" ? PageResult.Redirect(BookingsTransfersPage.Address + "/apart", null) : PageResult.Fail(done.Error);
     }
 
     public override void Define(PageBody page) =>

@@ -204,3 +204,27 @@ public sealed class DismissRefundCandidate : Service<RefundChange, None>
         return done.Ok ? new None() : done.Error!;
     }
 }
+
+/// <summary>"Alle zurücknehmen": takes back exactly the number the person was shown, in portions; a conflict when the number has changed.</summary>
+[NoTool("the key of the page after its question; the tool takes one transfer apart: UnlinkTransfer")]
+public sealed class TakeBackTransferRun(NpgsqlDataSource db, TimeProvider time, TransferService transfers) : Service<RunCount, None>
+{
+    public override ServiceInfo Info => new(Op.Execute, FinanzenHost.Perm.Write) { GoesOut = false };
+
+    protected override async ValueTask<Result<None>> Run(Call<RunCount> c)
+    {
+        var there = (await db.QueryAsync(TransfersLogic.RunCountSql, r => r.GetInt64(0), c.Ct, c.UserId))[0];
+        if (there != c.In.Count) return Error.Conflict("transfer.run_changed", "The number of linked transfers has changed.");
+        while (true)
+        {
+            await using var tx = await SqlTx.BeginAsync(db, c.Ct);
+            if (await TransfersLogic.TakeBackRunAsync(tx, time, c.UserId, c.Ct) == 0) break;
+            await tx.CommitAsync(c.Ct);
+            c.Wrote();
+        }
+        await transfers.PayLaterAsync(c.UserId, c.Ct);
+        return new None();
+    }
+}
+
+public sealed record RunCount(long Count);
