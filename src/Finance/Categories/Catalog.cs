@@ -4,7 +4,7 @@ namespace Finance.Categories;
 
 /// <summary>
 /// The built-in classifier for Germany (ARCHITECTURE 13.2), ported from FullWorth's catalogue with its tests: brand phrases matched as token phrases against
-/// the normalised counterparty, the most specific first; intermediaries such as PayPal and Klarna are never treated as merchants; text patterns for the
+/// the normalised counterparty, the most specific first; then the trade words of the name (<see cref="ShopWords"/>); intermediaries such as PayPal and Klarna are never treated as merchants; text patterns for the
 /// purpose, one direction per entry; the merchant category code as the last resort. It yields a category <b>key</b>, which <see cref="Categorizer"/>
 /// resolves to the person's category. The brands and words are public facts about companies (SEC-06 is not touched); the list is code, so a change is a
 /// release, not a setting.
@@ -145,6 +145,7 @@ public static class Catalog
     public static string? Classify(decimal amount, string counterpartyNorm, string purpose, string? mcc)
     {
         if (Find(Merchants.Value, counterpartyNorm, amount) is { } brand) return brand;
+        if (amount < 0 && ShopWords.Find(ShopText.Tokens(counterpartyNorm), fromAccount: false) is { } word) return word;
         if (Find(Texts.Value, Counterparty.Normalise(purpose), amount) is { } text) return text;
         return KeyForMcc(mcc);
     }

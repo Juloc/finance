@@ -12,6 +12,10 @@ Part of [ARCHITECTURE.md](ARCHITECTURE.md) (old section 13). Code: `src/Finance/
 - A daily job fills old bookings without a category where the answer is certain, and the person can take that run back.
 - AI only proposes (weekly for those who asked); the person takes a proposal.
 
+## Shops by their name
+
+- The trade words of a name are one table (`Categories/ShopWords`): a word may end a longer one (`Stadtapotheke`, not `Bäckereitechnik`), umlauts read either way, and a company that sells to a trade, two trades that disagree or a person (first name beside a surname word, or a booking from an account with no card) stay open.
+
 ## Merchants
 
 - Recognition is by whole words of the normalised counterparty, the longest match first. A list of brands (`MerchantBrands`) makes a merchant once; everything else is made by the person.
