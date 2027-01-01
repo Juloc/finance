@@ -177,5 +177,5 @@ public sealed class BookingsTransfersApartPage(ReadTransferOffers read, UnlinkTr
 
     public override void Define(PageBody page) =>
         page.Title("offers.apart_all").AddDialog(new Confirm("offers.apart_all", "offers.apart_ask", "n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture), "offers.apart_all", BookingsTransfersPage.Address + "/apart", BookingsTransfersPage.Address)
-        { Fields = [("n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture))] });
+        { IconName = Ic.Undo, Fields = [("n", _count.ToString(System.Globalization.CultureInfo.InvariantCulture))] });
 }
