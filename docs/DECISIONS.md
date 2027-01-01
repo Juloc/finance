@@ -39,7 +39,7 @@ What was decided and still holds, one entry each. Longer reasons are in git. A M
 ## Categories, merchants, transfers
 - Old bookings are filled once, only where certain, and it can be taken back. A person's history teaches only when unanimous and from what the person or a file set.
 - A booking to one of the person's own accounts is a transfer by the IBAN token alone. A transfer un-marked or taken apart by hand stays so.
-- Two legs link by themselves only when certain (1 Jan 2027, the owner): evidence (account reference, the person's own full name, the name of an own account or its bank, a card settlement, a payment provider, an earlier answer) up to 5 days, or next day at the latest with the amount once that month on both accounts and one side without a name. A leg whose account reference is a stranger's never does. Everything else is a question, without a time limit: a false link hides real spending.
+- Two legs link by themselves only when certain (1 Jan 2027, the owner; the rule stands in [ARCHITECTURE.md](ARCHITECTURE.md), "Transfers linked by themselves"). Everything else is a question, without a time limit: a false link hides real spending.
 - A booking whose other side is the own name, an own account or a savings plan, with no counterpart, is asked once; the answer holds for its other side, account and direction. A contract on a transfer stays a contract.
 - The whole history was looked through once after that change; what it linked can be taken back, singly or all.
 - In a list over all accounts a linked transfer is one grey line "from → to"; bulk steps on it act on the leg where the money leaves.

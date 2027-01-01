@@ -74,6 +74,10 @@ A person's own data as a ZIP of NDJSON per kind with a manifest (format `finanze
 
 Pure rules stand in the folder of their subject, without clock or database, with their tests: `Imports`, `Banks`, `Bookings`, `Categories`, `Merchants`, `Transfers`, `Contracts`, `Budgets`, `Expected`, `Planned`, `Forecast`, `Free`, `Owed`, `Cards`, `Depot`, `Loans`, `Assets`, `Wealth`, `Rates`, `Tax`, `Hints`, `Notices`, `Tips`, `Goals`, `Shares`, `Export`, `Money`, `Secrets`. Writes of more than one statement are in `Logic/`; a page calls services, never SQL.
 
+## Transfers linked by themselves (13.2)
+Only what is certain is linked; everything else is a question, so a real expense or income never vanishes silently. One place holds the rule, `TransferDetection.Certain`: **both** legs must fit and one must speak for the pair. A leg speaks with the other account's reference, the person's earlier link or answer for the same other side, their own name, the other account's name or bank, a card settlement (words of a settlement on the paying leg, or the card's bank or reference; the scheme "VISA" says nothing) or a payment provider. A leg fits when it speaks, or names nobody else (no text, own name, own account or bank). A leg naming a stranger by name or reference is not linked, own name or not; only the other account's reference or the person's own earlier word outweigh that. A split booking is never linked by itself. The row in a provider's account may carry the shop's name. Without any of this nothing is linked, however close the days.
+A link remembers what each leg was before (`transfer_marks`); taking it apart, or deleting one leg, puts that back. The run through the history writes each pair and its list entry in one transaction.
+
 ## Old section numbers
 
 Comments cite sections of the long document this replaced (git history). Where each stands now:
