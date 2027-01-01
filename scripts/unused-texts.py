@@ -15,7 +15,7 @@ TEXTS = os.path.join(ROOT, "src", "Finance", "Texts")
 
 PREFIXES = """
 analysis.as. analysis.own.like. analysis.period. analysis.than. asset.fact. asset.kind. asset.method. asset.usage. asset.value. bank.flag. banks.env.
-banks.provider. banks.run.trigger. booking.month. booking.strength. booking.sure. budget.carry_start. budget.group. budget.period. budget.scope.
+banks.provider. banks.run.trigger. booking.month. booking.strength. booking.sure. booking.why. budget.carry_start. budget.group. budget.period. budget.scope.
 collection.pending. collection.state. contract.rhythm. contract.state. contracts.group. contracts.period. contracts.span. contracts.unit_one.
 counting. country. currency. cycle. data.kind. data.outcome. depot.import.reason. depot.reason. depot.window. export.not. export.reason. filter.
 flow.k. forecast.assume. forecast.count. forecast.item. forecast.kind. forecast.signs. forecast.tip. form.error. free.k. guide.s. hint.bank.
