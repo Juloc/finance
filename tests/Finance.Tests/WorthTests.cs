@@ -10,12 +10,20 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Finance.Tests;
 
 /// <summary>"Hat es sich gelohnt?" against the database: what waits, what an answer changes, whose bookings, the sums of the year, the export, the migration and the pages. Invented rows.</summary>
-public class WorthTests(FinanceApp app) : IClassFixture<FinanceApp>
+public class WorthTests : IClassFixture<FinanceApp>
 {
-    private static readonly CancellationToken None = CancellationToken.None;
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    private readonly FinanceApp app;
 
-    private static string Day(int ago) => Today.AddDays(-ago).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    public WorthTests(FinanceApp app)
+    {
+        this.app = app;
+        Today = app.Stand(2026, 12, 15);
+    }
+
+    private static readonly CancellationToken None = CancellationToken.None;
+    private DateOnly Today;
+
+    private string Day(int ago) => Today.AddDays(-ago).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task<(Person P, Guid Account)> PersonAsync()
     {
@@ -118,6 +126,24 @@ public class WorthTests(FinanceApp app) : IClassFixture<FinanceApp>
         await p.OkAsync(p.Put($"/api/bookings/{a}", new { note = "", isIgnored = true }));
         Assert.Equal(new WorthSum(0m, 0), (await ViewAsync(p)).No);
         Assert.Equal(3L, await RatingsAsync(p));
+    }
+
+    [Fact]
+    public async Task On_new_years_day_the_sums_are_the_new_years_and_last_years_answers_stay_listed()
+    {
+        FinanceApp.SkipIfMissing();
+        Today = app.Stand(2027, 1, 1);
+        var (p, account) = await PersonAsync();
+        var last = await p.BookingAsync(account, Day(1), -45m, "Laden Alt");
+        var now = await p.BookingAsync(account, Day(0), -25m, "Laden Neu");
+        Assert.Equal([now, last], (await ViewAsync(p)).Waiting.Select(w => w.Id));
+        await RateAsync(p, last, "yes");
+        await RateAsync(p, now, "yes");
+
+        var view = await ViewAsync(p);
+
+        Assert.Equal((2027, new WorthSum(25m, 1)), (view.Year, view.Yes));
+        Assert.Equal([now, last], view.Answered.Select(x => x.Id));
     }
 
     [Fact]

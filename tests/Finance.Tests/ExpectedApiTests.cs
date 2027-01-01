@@ -7,16 +7,24 @@ namespace Finance.Tests;
 /// <summary>
 /// The expected future on a real PostgreSQL (ARCHITECTURE 14.4): contracts and budgets as rows of the same list as the real bookings, a booking that arrives taking the
 /// place of its row, a budget and its contracts never counted twice, the pending and future-dated bookings first in their day, the pages, the horizon in years and its cap,
-/// the filters, and the per-day sums. Relative days, so the figures hold on every day the tests run. Invented data only (SEC-06).
+/// the filters, and the per-day sums. The app's clock stands on a named day. Invented data only (SEC-06).
 /// </summary>
-public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
+public class ExpectedApiTests : IClassFixture<FinanceApp>
 {
+    private readonly FinanceApp app;
+
+    public ExpectedApiTests(FinanceApp app)
+    {
+        this.app = app;
+        Today = app.Stand(2026, 12, 15);
+    }
+
     private static readonly CancellationToken None = CancellationToken.None;
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly Today;
 
     private static string Day(DateOnly d) => d.ToString("yyyy-MM-dd");
-    private static string Ahead(int days) => Day(Today.AddDays(days));
-    private static DateOnly MonthEnd => new(Today.Year, Today.Month, DateTime.DaysInMonth(Today.Year, Today.Month));
+    private string Ahead(int days) => Day(Today.AddDays(days));
+    private DateOnly MonthEnd => new(Today.Year, Today.Month, DateTime.DaysInMonth(Today.Year, Today.Month));
 
     private async Task<Person> PersonAsync() => await app.NewPersonAsync("e" + Guid.NewGuid().ToString("N")[..8]);
 
@@ -29,10 +37,16 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
     private static (string Source, string Label, string Day, string Amount) Short(JsonElement r) =>
         (r.GetProperty("source").GetString()!, r.GetProperty("label").GetString()!, r.GetProperty("day").GetString()!, r.GetProperty("amount").GetString()!);
 
-    [Fact]
-    public async Task A_contract_and_a_budget_are_rows_of_the_future_and_a_booking_takes_the_place_of_its_row()
+    // the budget of the year holds back every payment of the contract still to come in it: one in December, all twelve on 1 January, eleven on 31 January, none when the next is in the next year
+    [Theory]
+    [InlineData(2026, 12, 15, "-490.01")]
+    [InlineData(2026, 12, 31, "-500")]
+    [InlineData(2027, 1, 1, "-380.12")]
+    [InlineData(2027, 1, 31, "-390.11")]
+    public async Task A_contract_and_a_budget_are_rows_of_the_future_and_a_booking_takes_the_place_of_its_row(int year, int month, int day, string rest)
     {
         FinanceApp.SkipIfMissing();
+        Today = app.Stand(year, month, day);
         var p = await PersonAsync();
         var account = await p.AccountAsync();
         var contract = await ContractAsync(p, "Streaming Beispiel GmbH", 9.99m, Ahead(2));
@@ -42,8 +56,6 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
         Assert.Equal(("contract", "Streaming Beispiel GmbH", Ahead(2), "-9.99"), Short(before.First(r => r.GetProperty("source").GetString() == "contract")));
         var budgetRow = before.First(r => r.GetProperty("source").GetString() == "budget");
-        // on the last two days of a year the contract's day is in the next year, so the budget of this one holds nothing for it
-        var rest = Today.AddDays(2).Year == Today.Year ? "-490.01" : "-500";
         Assert.Equal(("Alles", Day(new DateOnly(Today.Year, 12, 31)), rest), (budgetRow.GetProperty("label").GetString(), budgetRow.GetProperty("day").GetString(), budgetRow.GetProperty("amount").GetString()));
         Assert.True(before.Select(r => r.GetProperty("day").GetString()).SequenceEqual(before.Select(r => r.GetProperty("day").GetString()).Order()));      // ascending
 
@@ -54,12 +66,12 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(contract.GetProperty("id").GetGuid(), (await app.Db.ScalarAsync<Guid?>("select contract_id from bookings where id = $1", None, booking))!.Value);
         Assert.DoesNotContain(after, r => r.GetProperty("source").GetString() == "contract" && r.GetProperty("day").GetString() == Ahead(2));
         Assert.Contains(after, r => r.GetProperty("source").GetString() == "contract" && r.GetProperty("day").GetString() == Day(Today.AddDays(2).AddMonths(1)));      // the next month's is still there
-        // the budget of the year held the contract's 9.99 as a row of its own and counted it out of its rest: 490.01. The booking arrives and counts as spent, the contract's row is gone: the same 490.01, never 500 and never 480.02
-        Assert.Equal("-490.01", after.First(r => r.GetProperty("source").GetString() == "budget").GetProperty("amount").GetString());
+        // the budget of the year held the contract's payment as a row of its own and counted it out of its rest. The booking arrives and counts as spent, the contract's row is gone: the rest stays what it was
+        Assert.Equal(rest == "-500" ? "-490.01" : rest, after.First(r => r.GetProperty("source").GetString() == "budget").GetProperty("amount").GetString());
         _ = budget;
     }
 
-    [Fact]
+[Fact]
     public async Task A_budget_and_the_contract_it_covers_in_one_period_are_not_counted_twice()
     {
         FinanceApp.SkipIfMissing();
@@ -139,7 +151,7 @@ public class ExpectedApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal(new[] { booked, olderPending }.Order(), past.Order());                                        // the past list is without the future: the older pending row stays at its day
     }
 
-    private static string Ago(int days) => Day(Today.AddDays(-days));
+    private string Ago(int days) => Day(Today.AddDays(-days));
 
     [Fact]
     public async Task The_future_is_read_in_pages_a_year_at_a_time_up_to_ten_years_and_never_beyond()

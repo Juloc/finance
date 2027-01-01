@@ -9,13 +9,21 @@ namespace Finance.Tests;
 /// meter, a budget's page and the page of its scope and of its suggestion), Prognose (the picture, the kinds that add up to its end, what is played through in the address, the dialogs) and the future in Buchungen (what contracts and budgets expect, "voraussichtlich", replaced by the real booking).
 /// The rules under the pages are held by the tests of the services; this holds what only a page can get wrong.
 /// </summary>
-public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
+public partial class PlanPagesTests : IClassFixture<FinanceApp>
 {
-    private static readonly CancellationToken None = CancellationToken.None;
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    private readonly FinanceApp app;
 
-    private static string Ago(int days) => Today.AddDays(-days).ToString("yyyy-MM-dd");
-    private static string Ahead(int days) => Today.AddDays(days).ToString("yyyy-MM-dd");
+    public PlanPagesTests(FinanceApp app)
+    {
+        this.app = app;
+        Today = app.Stand(2026, 12, 15);
+    }
+
+    private static readonly CancellationToken None = CancellationToken.None;
+    private readonly DateOnly Today;
+
+    private string Ago(int days) => Today.AddDays(-days).ToString("yyyy-MM-dd");
+    private string Ahead(int days) => Today.AddDays(days).ToString("yyyy-MM-dd");
 
     private static async Task<(HttpStatusCode Status, string Html)> GetAsync(Person p, string url)
     {
@@ -33,7 +41,7 @@ public partial class PlanPagesTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private async Task<Person> PersonAsync() => await app.NewPersonAsync("plan" + Guid.NewGuid().ToString("N")[..8]);
 
-    private static async Task<Guid> ContractAsync(Person p, string name, decimal amount = 9.99m, string? anchorOn = null, object? more = null) =>
+    private async Task<Guid> ContractAsync(Person p, string name, decimal amount = 9.99m, string? anchorOn = null, object? more = null) =>
         (await p.OkAsync(p.Post("/api/contracts", more ?? new { name, amount, currency = "EUR", cycle = "monthly", anchorOn = anchorOn ?? Ahead(2) }))).GetProperty("id").GetGuid();
 
     [GeneratedRegex(@"day-plan")]
