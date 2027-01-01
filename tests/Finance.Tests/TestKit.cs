@@ -46,6 +46,15 @@ public sealed class FinanceApp : IAsyncLifetime
     /// <summary>Every line the app logged during the test.</summary>
     public LogCapture Logs { get; } = new();
 
+    /// <summary>
+    /// Stands the app's clock on noon UTC of a day and gives that day back: a test whose figures depend on the calendar (a month's budget, a year's sums) names its day, so it holds on every day it runs.
+    /// </summary>
+    public DateOnly Stand(int year, int month, int day)
+    {
+        Clock.At = new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero);
+        return new DateOnly(year, month, day);
+    }
+
     /// <summary>The clock of days for a part a test builds itself, on the test's clock.</summary>
     public Finance.PersonDay Days(TimeProvider time) => new(time, Services.GetRequiredService<Zones>());
 

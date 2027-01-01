@@ -13,12 +13,21 @@ namespace Finance.Tests;
 /// entered balance beside positions, the proposals from the giro bookings, the free price source against a fake that records every request (nothing but the ISIN, the symbol and two timestamps leaves), and
 /// everything of Anna's as "not found" for Ben. All data is invented (SEC-06); nothing real is called.
 /// </summary>
-public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
+public class DepotApiTests : IClassFixture<FinanceApp>
 {
+    private readonly FinanceApp app;
+    private DateOnly _day;
+
+    public DepotApiTests(FinanceApp app)
+    {
+        this.app = app;
+        _day = app.Stand(2026, 12, 15);
+    }
+
     private static readonly CancellationToken None = CancellationToken.None;
     private const string Etf = "XS0000000017", Other = "XS0000000025";
-    private static string Today => DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
-    private static string Ago(int days) => DateOnly.FromDateTime(DateTime.Now).AddDays(-days).ToString("yyyy-MM-dd");
+    private string Today => _day.ToString("yyyy-MM-dd");
+    private string Ago(int days) => _day.AddDays(-days).ToString("yyyy-MM-dd");
 
     private async Task<Person> PersonAsync() => await app.NewPersonAsync("d" + Guid.NewGuid().ToString("N")[..8]);
     private static string Text(JsonElement e, string name) => e.GetProperty(name).GetString()!;
@@ -173,7 +182,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
-        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
+        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(_day.AddDays(-1)));
         await ReadAsync();
         var view = await DetailAsync(p, depot);
         var position = view.GetProperty("positions")[0];
@@ -241,16 +250,20 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         Assert.Equal((0, true), (view.GetProperty("unassigned").GetArrayLength(), view.GetProperty("value").GetProperty("complete").GetBoolean()));
     }
 
-    [Fact]
-    public async Task Pieces_without_a_purchase_give_no_money_weighted_figure_and_the_page_names_them()
+    // on 1 January the page's window "since the start of the year" is one day: it says what is missing then too
+    [Theory]
+    [InlineData(2026, 12, 15)]
+    [InlineData(2027, 1, 1)]
+    public async Task Pieces_without_a_purchase_give_no_money_weighted_figure_and_the_page_names_them(int year, int month, int day)
     {
         FinanceApp.SkipIfMissing();
+        _day = app.Stand(year, month, day);
         await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
-        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-10)));      // the bank holds 12.5 pieces
+        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(_day.AddDays(-10)));      // the bank holds 12.5 pieces
         await ReadAsync();
-        await app.Db.ExecAsync("update depot_snapshots set as_of = current_date - 10 where user_id = $1", None, p.Id);
+        await app.Db.ExecAsync("update depot_snapshots set as_of = $2 where user_id = $1", None, p.Id, _day.AddDays(-10));
         var window = $"/api/depots/{depot}/performance?from={Ago(40)}&to={Today}";
         var result = await p.OkAsync(p.Get(window));
         Assert.Equal("performance.purchases", Text(result, "reason"));
@@ -267,7 +280,7 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
         await app.Db.ExecAsync("update bank_raw_reports set read_at = now() where read_at is null", None);
         var p = await PersonAsync();
         var depot = await DepotAsync(p);
-        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
+        await StoreReportAsync(p, depot, FakeFinTsBank.Mt535(_day.AddDays(-1)));
         await ReadAsync();
         var page = await (await p.RawGetAsync($"/wealth/depots/{depot}", withCookie: true)).Content.ReadAsStringAsync(None);
         page = System.Net.WebUtility.HtmlDecode(page);
@@ -337,8 +350,8 @@ public class DepotApiTests(FinanceApp app) : IClassFixture<FinanceApp>
 
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private static string ChartFor(string currency) =>
-        "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"" + currency + "\"},\"timestamp\":[" + string.Join(",", Enumerable.Range(1, 3).Select(i => new DateTimeOffset(DateOnly.FromDateTime(DateTime.Now).AddDays(-i).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds())) + "],\"indicators\":{\"quote\":[{\"close\":[101,102,103]}]}}]}}";
+    private string ChartFor(string currency) =>
+        "{\"chart\":{\"result\":[{\"meta\":{\"currency\":\"" + currency + "\"},\"timestamp\":[" + string.Join(",", Enumerable.Range(1, 3).Select(i => new DateTimeOffset(_day.AddDays(-i).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds())) + "],\"indicators\":{\"quote\":[{\"close\":[101,102,103]}]}}]}}";
 
     [Fact]
     public async Task The_price_fetch_finds_the_symbol_by_the_isin_and_sends_nothing_but_the_isin_the_symbol_and_two_timestamps()

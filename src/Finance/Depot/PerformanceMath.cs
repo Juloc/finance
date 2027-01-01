@@ -97,7 +97,7 @@ public static class DepotPerformance
     /// <param name="flows">The external flows in (from, to] as the investor sees them: entering is negative for the investor, leaving positive; plus the day's dividends in <paramref name="dividends"/>.</param>
     public static PerformanceResult Compute(DateOnly from, DateOnly to, Func<DateOnly, decimal?> valueAt, IReadOnlyList<DatedCashFlow> flows, IReadOnlyList<DatedCashFlow> dividends)
     {
-        if (to <= from) return new(null, null, NoData);
+        if (to < from) return new(null, null, NoData);       // from == to is one day: from the value at the end of the day before (1 January, since the start of the year)
         var startValue = valueAt(from.AddDays(-1));
         var endValue = valueAt(to);
         if (startValue is null || endValue is null) return new(null, null, Incomplete);

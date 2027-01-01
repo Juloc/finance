@@ -181,7 +181,9 @@ public class DepotTests
         Assert.Equal(0.10m, DepotPerformance.Compute(D("2025-06-01"), D("2026-12-31"), Value, flows, []).Twr);
         var unpriced = DepotPerformance.Compute(D("2026-01-01"), D("2026-12-31"), d => d == D("2026-12-31") ? null : Value(d), flows, []);
         Assert.Equal((null, null, DepotPerformance.Incomplete), (unpriced.Twr, unpriced.Mwr, unpriced.Reason));
-        Assert.Equal(DepotPerformance.NoData, DepotPerformance.Compute(D("2026-01-01"), D("2026-01-01"), Value, flows, []).Reason);
+        // a window of one day (since the start of the year, on 1 January) is the day's return; a window that ends before it begins is none
+        Assert.Equal(0.02m, DepotPerformance.Compute(D("2027-01-01"), D("2027-01-01"), d => d.Year == 2027 ? 102m : 100m, [], []).Twr);
+        Assert.Equal(DepotPerformance.NoData, DepotPerformance.Compute(D("2026-01-02"), D("2026-01-01"), Value, flows, []).Reason);
     }
 
     [Fact]

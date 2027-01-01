@@ -338,14 +338,10 @@ public sealed class ReadDepotCards(DepotService depots, DepotStore store, Securi
             var view = await depots.GetAsync(c.UserId, summary.AccountId, null, null, c.Ct);
             var proposals = await depots.ProposalsAsync(c.UserId, summary.AccountId, c.Ct);
             var trades = await store.ListAsync(c.UserId, summary.AccountId, new PageRequest(Newest, null), c.Ct);
-            PerformanceDto? performance = null;
-            var from = Start(window, today);
-            if (from < today)
-            {
-                var (result, start) = await depots.PerformanceAsync(c.UserId, summary.AccountId, null, from, today, c.Ct);
-                string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
-                performance = new PerformanceDto(start, today, Fraction(result.Twr), Fraction(result.Mwr), result.Reason, result.Missing);
-            }
+            // also on 1 January, when "since the start of the year" is one day
+            var (result, start) = await depots.PerformanceAsync(c.UserId, summary.AccountId, null, Start(window, today), today, c.Ct);
+            string? Fraction(decimal? x) => x is { } d ? MoneyJson.Text(Math.Round(d, 8)) : null;
+            var performance = new PerformanceDto(start, today, Fraction(result.Twr), Fraction(result.Mwr), result.Reason, result.Missing);
             cards.Add(new(summary, view, proposals, [.. trades.Items.Select(TradeInput.ToDto)], performance));
         }
         return new DepotCards(today, window, cards, names);
