@@ -18,7 +18,7 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
     public async Task The_sums_of_two_years_count_no_move_between_own_accounts_also_after_the_run_through_the_history()
     {
         FinanceApp.SkipIfMissing();
-        app.Stand(2027, 1, 2);
+        app.Stand(2026, 12, 31);
         var p = await app.NewPersonAsync("haushalt");
         async Task<Guid> Account(string name, string kind) => (await p.OkAsync(p.Post("/api/accounts", new { name, kind, currency = "EUR" }))).GetProperty("id").GetGuid();
         var giro = await Account("Giro", "current");
@@ -64,6 +64,42 @@ public class TransferHouseholdTests(FinanceApp app) : IClassFixture<FinanceApp>
         await transfers.HistoryForAllAsync(None);
         Assert.Equal(expected, await Sums());
         Assert.Equal(5L * 24, await app.Db.ScalarAsync<long>("select count(*) from transfer_run_pairs where user_id = $1", None, p.Id));
+
+        foreach (var (account, amount) in new[] { (giro, 1000m), (house, 500m), (savings, 7000m) })
+            await p.OkAsync(p.Post($"/api/accounts/{account}/balances", new { amount, currency = "EUR", asOf = "2026-12-31" }));
+        // every place that shows a sum, for November and December. By hand: income 3000, spending 1460, saved 1540 (51.33 %)
+        static string Amount(System.Text.Json.JsonElement figures, string of) => figures.GetProperty(of).GetProperty("amount").GetString()!;
+        static (string, string, string) Of(System.Text.Json.JsonElement f) => (Amount(f, "income"), Amount(f, "spending"), f.GetProperty("savingsRate").GetString()!);
+        // the forecast without a budget goes on as the last months did; the card has no balance and is left out, so 900 + 150 + 250 + 40 = 1340 a month
+        var behaviour = (await p.OkAsync(p.Get("/api/forecast?to=2027-01-31"))).GetProperty("behaviour");
+        Assert.Equal(("1340.00", "3000"), (behaviour.GetProperty("spendPerMonth").GetString(), behaviour.GetProperty("incomePerMonth").GetString()));
+        var budget = await p.OkAsync(p.Post("/api/budgets", new { name = "Alles", amount = 2000m, currency = "EUR", period = "monthly" }));
+        Assert.Equal(("1460", "540"), (budget.GetProperty("spent").GetString(), budget.GetProperty("left").GetString()));
+        foreach (var at in new[] { "2026-11-15", "2026-12-15" })
+            Assert.Equal("1460", (await p.OkAsync(p.Get($"/api/budgets/{budget.GetProperty("id").GetGuid()}?at={at}"))).GetProperty("spent").GetString());
+        var start = await p.OkAsync(p.Get("/api/start"));
+        Assert.Equal(("3000", "1460", "0.5133"), Of(start.GetProperty("thisMonth").GetProperty("figures")));
+        Assert.Equal(("3000", "1460", "0.5133"), Of(start.GetProperty("thisMonth").GetProperty("previous")));
+        // what is free: the three balances of 1000 + 500 + 7000, and at the month's end less the 540 the budget has left
+        Assert.Equal(("8500", "7960"), (start.GetProperty("available").GetProperty("now").GetString(), start.GetProperty("available").GetProperty("endOfMonth").GetString()));
+        foreach (var range in new[] { "from=2026-11-01&to=2026-11-30", "from=2026-12-01&to=2026-12-31" })
+        {
+            Assert.Equal(("3000", "1460", "0.5133"), Of((await p.OkAsync(p.Get($"/api/analysis?{range}"))).GetProperty("figures")));
+            // one account's own figures: the giro pays the rent and the books
+            var own = (await p.OkAsync(p.Get($"/api/analysis?{range}&accounts={giro}"))).GetProperty("figures");
+            Assert.Equal(("3000", "1050"), (Amount(own, "income"), Amount(own, "spending")));
+        }
+        var tax = await p.OkAsync(p.Get("/api/tax/years/2026"));
+        Assert.Equal((0, 0), (tax.GetProperty("confirmed").GetProperty("count").GetInt32(), tax.GetProperty("suggested").GetProperty("count").GetInt32()));
+        // a person the giro is shared with sees the same moves as moves
+        var guest = await app.NewPersonAsync("gast" + Guid.NewGuid().ToString("N")[..6]);
+        await p.OkAsync(p.Post($"/api/accounts/{giro}/shares", new { person = await app.NameOfAsync(guest), mode = "viewer" }));
+        await guest.DoneAsync(guest.Post($"/api/shares/{giro}/accept", new { mode = "viewer" }));
+        var shared = (await guest.OkAsync(guest.Get($"/api/bookings?accountId={giro}&from=2026-11-01&to=2026-11-30&limit=100"))).GetProperty("items").EnumerateArray()
+            .Where(b => !b.GetProperty("isTransfer").GetBoolean()).Select(b => b.GetProperty("amount").GetString()).Order().ToList();
+        Assert.Equal(["-150", "-900", "3000"], shared);
+        var ownPage = await (await p.RawGetAsync($"/accounts/{giro}", withCookie: true)).Content.ReadAsStringAsync(None);
+        Assert.Contains("→ Tagesgeld", ownPage);
 
         // taken back on the page: the move counts again and is not linked by itself again
         var one = await app.Db.ScalarAsync<Guid>("select out_booking_id from transfer_run_pairs p join bookings b on b.id = p.out_booking_id where p.user_id = $1 and b.day = date '2026-12-05' and b.amount = -500", None, p.Id);
