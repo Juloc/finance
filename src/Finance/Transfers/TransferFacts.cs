@@ -12,8 +12,9 @@ public sealed record OwnAccount(Guid Id, string Kind, string Name, string Instit
 /// </summary>
 public sealed class TransferFacts
 {
-    // words of a settlement of a card, as banks write them
-    private static readonly string[] Moves = ["KREDITKARTE", "KREDITKARTENABRECHNUNG", "KARTENABRECHNUNG", "KARTENABSCHLUSS", "CREDITCARD", "MASTERCARD", "VISA", "AMEX", "AMERICAN EXPRESS", "EINZUG", "ZAHLUNG ERHALTEN"];
+    // words of a settlement of a card, as banks write them on the account that pays it, and what the card's own account writes when the money arrives
+    private static readonly string[] Settlement = ["KREDITKARTENABRECHNUNG", "KREDITKARTEN ABRECHNUNG", "KARTENABRECHNUNG", "KARTENABSCHLUSS", "KREDITKARTENABSCHLUSS", "KREDITKARTE ABRECHNUNG", "CREDIT CARD SETTLEMENT"];
+    private static readonly string[] Arrival = [.. Settlement, "EINZUG", "ZAHLUNG ERHALTEN", "AUSGLEICH", "LASTSCHRIFT"];
 
     private readonly OwnNames _names;
     private readonly List<(Guid Id, string Kind, string Name, string Institution)> _accounts;
@@ -36,11 +37,11 @@ public sealed class TransferFacts
         return found.Length == 0 ? null : found;
     }
 
-    private static bool MoveWords(string text)
+    private static bool Says(string text, string[] words)
     {
         if (text.Length == 0) return false;
         var padded = " " + text + " ";
-        return Moves.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal));
+        return words.Any(w => padded.Contains(" " + w + " ", StringComparison.Ordinal));
     }
 
     public TransferCandidate Of(TransferCandidate c)
@@ -53,7 +54,8 @@ public sealed class TransferFacts
             // the text of a leg that was marked by hand may be the app's own, which is no evidence of the bank's
             Named = c.Marked ? null : Named(c.AccountId, counterparty),
             Card = account.Kind == "credit_card",
-            MoveWords = MoveWords(counterparty) || MoveWords(Counterparty.ProviderKey(c.Purpose)),
+            Settles = Says(counterparty, Settlement) || Says(Counterparty.ProviderKey(c.Purpose), Settlement),
+            CardSide = Says(counterparty, Arrival),
             Stranger = c.CounterToken is { Length: > 0 } token && !_tokens.Contains(Convert.ToHexString(token)),
         };
     }

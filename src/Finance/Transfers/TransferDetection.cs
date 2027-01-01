@@ -8,13 +8,16 @@ public sealed record TransferCandidate(
     Guid Id, Guid AccountId, decimal Amount, string Currency, DateOnly Day, string CounterpartyNorm = "", byte[]? CounterToken = null, byte[]? AccountToken = null, string? CounterLast4 = null, string? AccountLast4 = null, bool ProviderAccount = false,
     // what TransferFacts adds: the other side is the person's own name; the own accounts it names (by account or bank name); a card's account; words of a card settlement or a move; an account reference of a stranger;
     // and the amount stands only once in that month on this account
-    bool OwnName = false, IReadOnlyCollection<Guid>? Named = null, bool Card = false, bool MoveWords = false, bool Stranger = false, bool Alone = false)
+    bool OwnName = false, IReadOnlyCollection<Guid>? Named = null, bool Card = false, bool Settles = false, bool CardSide = false, bool Stranger = false, bool Alone = false)
 {
     /// <summary>The purpose text, read for the words of a settlement or a move only.</summary>
     public string Purpose { get; init; } = "";
 
     /// <summary>Marked as a transfer already, without a partner.</summary>
     public bool Marked { get; init; }
+
+    /// <summary>Split into lines by the person: its parts would vanish from the sums, so it is never linked by itself.</summary>
+    public bool Split { get; init; }
 }
 
 /// <summary>Two legs and how sure the pairing is: <see cref="Auto"/> is linked by itself, the rest is only offered for review.</summary>
@@ -25,14 +28,12 @@ public sealed record TransferPair(Guid First, Guid Second, string Confidence)
 
 /// <summary>
 /// Which bookings are the two legs of a transfer between a person's own accounts (ARCHITECTURE 13.2), pure. Two candidates are counterparts when their accounts differ, the currency is the same, the amounts are exactly
-/// opposite and the days are near: <see cref="Window"/>, <see cref="EvidenceWindow"/> with evidence, <see cref="ConfirmedWindow"/> when the person confirmed it from both sides. Evidence is the account reference, the
-/// person's own name as the other side, the name of an own account or of its bank, a card settlement, a payment provider and what the person confirmed before. <b>Linked by itself</b> is only what is certain: with evidence
-/// and one best counterpart each way (or as many of one amount going out as coming in, matched in order of time), or without evidence at most one day apart, the amount once in that month on both accounts and one
-/// side without any name. A leg whose account reference is a stranger's is never linked by itself. A false link hides real spending, which is worse than a question. Everything else is only offered.
+/// opposite and the days are near: <see cref="Window"/>, <see cref="EvidenceWindow"/> with evidence, <see cref="ConfirmedWindow"/> when the person confirmed it from both sides. <b>Linked by itself</b> is only what is
+/// <see cref="Certain"/>, with one best counterpart each way (or as many of one amount going out as coming in, matched in order of time). Everything else is only offered: a real expense or income never vanishes silently.
 /// </summary>
 public static class TransferDetection
 {
-    public const int Window = 3, EvidenceWindow = 5, ConfirmedWindow = 7, NoEvidenceDays = 1;
+    public const int Window = 3, EvidenceWindow = 5, ConfirmedWindow = 7;
 
     /// <param name="rules">What the person's confirmed transfers taught (<see cref="TransferRuleStore"/>): this counterparty on this account in this direction goes to that account (null: to none of theirs).</param>
     /// <param name="refused">Pairs the person said are no transfer: never linked, never offered.</param>
@@ -55,7 +56,7 @@ public static class TransferDetection
             var gap = Gap(x, y);
             near[a].Add((b, score, gap));
             near[b].Add((a, score, gap));
-            if (score <= 0 || Vetoed(x, y, rules)) continue;
+            if (!Certain(x, y, rules)) continue;
             sure[a].Add((b, score, gap));
             sure[b].Add((a, score, gap));
         }
@@ -82,14 +83,6 @@ public static class TransferDetection
             if (group.Any(id => byId[id].ProviderAccount) || outs.Count != ins.Count || outs.Select(c => c.AccountId).Distinct().Count() != 1 || ins.Select(c => c.AccountId).Distinct().Count() != 1) continue;
             if (outs.Zip(ins).Any(z => !sure[z.First.Id].Any(o => o.Id == z.Second.Id))) continue;
             foreach (var (o, i) in outs.Zip(ins)) Add(o.Id, i.Id, TransferPair.Auto);
-        }
-        // without evidence: one counterpart each way, next day at the latest
-        foreach (var candidate in ordered)
-        {
-            if (used.Contains(candidate.Id) || near[candidate.Id] is not [var only] || used.Contains(only.Id) || only.Score > 0 || near[only.Id].Count != 1) continue;
-            var (x, y) = (byId[candidate.Id], byId[only.Id]);
-            if (only.Gap <= NoEvidenceDays && x.Alone && y.Alone && !x.Marked && !y.Marked && (x.CounterpartyNorm.Length == 0 || y.CounterpartyNorm.Length == 0) && !x.Stranger && !y.Stranger && !(x.Amount > 0 && x.Card) && !(y.Amount > 0 && y.Card))
-                Add(candidate.Id, only.Id, TransferPair.Auto);
         }
         // what is left is offered, each booking once, the best first
         foreach (var candidate in ordered)
@@ -130,11 +123,29 @@ public static class TransferDetection
         a.AccountId != b.AccountId && a.Amount == -b.Amount && string.Equals(a.Currency, b.Currency, StringComparison.OrdinalIgnoreCase)
         && Gap(a, b) <= (Confirmed(a, b, rules) ? ConfirmedWindow : Score(a, b, rules) > 0 ? EvidenceWindow : Window);
 
-    /// <summary>A leg whose account reference names a stranger, with nothing on that leg that says otherwise, is never linked by itself.</summary>
-    private static bool Vetoed(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules)
+    /// <summary>
+    /// THE rule for linking by itself: <b>both</b> legs must fit, and at least one must speak for it. A leg speaks for it with the reference of the other account, a link or answer of the person for the same other side, their own
+    /// name, the other account's name or bank, a card settlement or a payment provider. A leg fits when it speaks for it, or names nobody else: no text, the own name, an own account or its bank. A leg that names a stranger, by
+    /// name or by an account reference, is never linked by itself, own name or not; only the other account's reference or the person's own earlier word outweigh that.
+    /// </summary>
+    public static bool Certain(TransferCandidate a, TransferCandidate b, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
+        !a.Split && !b.Split && Fits(a, b, rules) && Fits(b, a, rules) && (Speaks(a, b, rules) || Speaks(b, a, rules));
+
+    private static bool Speaks(TransferCandidate x, TransferCandidate y, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules) =>
+        Same(x.CounterToken, y.AccountToken) || (!x.Marked && Taught(x, y, rules)) || x.OwnName || x.Named?.Contains(y.AccountId) == true || CardSettlement(y, x) || (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm));
+
+    private static bool Fits(TransferCandidate x, TransferCandidate y, IReadOnlyDictionary<(Guid Account, string Counterparty, bool Income), Guid?> rules)
     {
-        bool Leg(TransferCandidate x, TransferCandidate y) => x.Stranger && !x.OwnName && x.Named?.Contains(y.AccountId) != true && !Taught(x, y, rules);
-        return Leg(a, b) || Leg(b, a);
+        if (Same(x.CounterToken, y.AccountToken) || (!x.Marked && Taught(x, y, rules))) return true;
+        // a reference that is a stranger's, or that of another own account than this one's partner
+        if (x.Stranger || (x.CounterToken is { Length: > 0 } && y.AccountToken is { Length: > 0 })) return false;
+        // the row in a payment provider's account that a debit to the provider funded: its text is the shop the money went to
+        if (x.ProviderAccount && PaymentProviders.NamesProvider(y.CounterpartyNorm)) return true;
+        if (y.ProviderAccount && PaymentProviders.NamesProvider(x.CounterpartyNorm)) return true;
+        // a hand-booked leg's text is the app's own
+        if (x.Marked || x.CounterpartyNorm.Length == 0 || x.OwnName || x.Named is not null) return true;
+        // the leg that leaves a current account to settle a card, and the card's note that it arrived
+        return CardSettlement(y, x) || (x.Card && x.Amount > 0 && x.CardSide && CardSettlement(x, y));
     }
 
     /// <summary>One point for each thing that says these two belong together; nothing means "only amount, currency and days".</summary>
@@ -143,8 +154,9 @@ public static class TransferDetection
         + (a.Named?.Contains(b.AccountId) == true || b.Named?.Contains(a.AccountId) == true ? 1 : 0) + (CardSettlement(a, b) || CardSettlement(b, a) ? 1 : 0)
         + ((!a.Marked && Taught(a, b, rules)) || (!b.Marked && Taught(b, a, rules)) ? 1 : 0) + ProviderEvidence(a, b);
 
-    /// <summary>Money arriving on a card's account from another account, with the words of a settlement on one side.</summary>
-    private static bool CardSettlement(TransferCandidate card, TransferCandidate from) => card.Card && card.Amount > 0 && !from.Card && (card.MoveWords || from.MoveWords);
+    /// <summary>Money arriving on a card's account from an account whose leg says it settles a card: by a settlement's words, by the card's bank or by its reference. The card's scheme (VISA) stands on every purchase and says nothing.</summary>
+    private static bool CardSettlement(TransferCandidate card, TransferCandidate from) =>
+        card.Card && card.Amount > 0 && !from.Card && from.Amount < 0 && (from.Settles || from.Named?.Contains(card.AccountId) == true || Same(from.CounterToken, card.AccountToken));
 
     /// <summary>One point when one leg's counterparty names a payment provider and the other leg is in the person's account at that provider.</summary>
     private static int ProviderEvidence(TransferCandidate a, TransferCandidate b) =>

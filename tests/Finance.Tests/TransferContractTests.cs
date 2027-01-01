@@ -18,7 +18,7 @@ public class TransferContractTests(FinanceApp app) : IClassFixture<FinanceApp>
         async Task Month(string month)
         {
             await p.BookingAsync(giro, month + "-05", -200m, "Depot Nordbroker Sparplan");
-            await p.BookingAsync(depot, month + "-07", 200m, "Sparplan");
+            await p.BookingAsync(depot, month + "-07", 200m, "");
         }
         // two months before the contract exists, one after: the old ones are found, the new one pays it
         await Month("2026-10");

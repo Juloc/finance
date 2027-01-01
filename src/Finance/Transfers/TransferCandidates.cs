@@ -12,8 +12,8 @@ public static class TransferCandidates
 {
     public static readonly string Sql =
         $$"""
-        select id, account_id, amount, currency, day, counterparty_norm, counter_iban_token, counter_iban_last4, iban_token, iban_last4, provider, purpose, month_count = 1, is_transfer from (
-          select b.id, b.account_id, b.amount, b.currency, b.day, b.counterparty_norm, b.counter_iban_token, b.counter_iban_last4, a.iban_token, a.iban_last4, ({{PaymentProviders.AccountSql("a")}}) as provider, b.purpose, b.is_transfer,
+        select id, account_id, amount, currency, day, counterparty_norm, counter_iban_token, counter_iban_last4, iban_token, iban_last4, provider, purpose, month_count = 1, is_transfer, split from (
+          select b.id, b.account_id, b.amount, b.currency, b.day, b.counterparty_norm, b.counter_iban_token, b.counter_iban_last4, a.iban_token, a.iban_last4, ({{PaymentProviders.AccountSql("a")}}) as provider, b.purpose, b.is_transfer, exists (select 1 from booking_lines l where l.user_id = $1 and l.booking_id = b.id) as split,
             b.status = 'booked' and b.transfer_id is null and coalesce(b.transfer_source, '') <> 'none' and ($2::date is null or b.day >= $2) as free,
             count(*) over (partition by b.account_id, b.currency, abs(b.amount), date_trunc('month', b.day)) as month_count
           from bookings b join accounts a on a.user_id = b.user_id and a.id = b.account_id
@@ -30,5 +30,5 @@ public static class TransferCandidates
 
     public static TransferCandidate Read(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.GetGuid(1), r.GetDecimal(2), r.GetString(3), r.GetFieldValue<DateOnly>(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6),
-            r.IsDBNull(8) ? null : r.GetFieldValue<byte[]>(8), r.TextOrNull(7), r.TextOrNull(9), r.GetBoolean(10), Alone: r.GetBoolean(12)) { Purpose = r.GetString(11), Marked = r.GetBoolean(13) };
+            r.IsDBNull(8) ? null : r.GetFieldValue<byte[]>(8), r.TextOrNull(7), r.TextOrNull(9), r.GetBoolean(10), Alone: r.GetBoolean(12)) { Purpose = r.GetString(11), Marked = r.GetBoolean(13), Split = r.GetBoolean(14) };
 }

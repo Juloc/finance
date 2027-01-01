@@ -32,12 +32,11 @@ public sealed class OwnNames
         return other.Length >= 2 && _names.Any(own => Same(own, other));
     }
 
-    // the same words in any order; or the shorter one is the longer one's first and last name (its middle names left out), in either order
-    private static bool Same(string[] a, string[] b)
+    // the same words in any order; or the counterparty leaves middle names out of the own name. Never words the own name does not have: "Erika und Max Muster" is a joint account
+    private static bool Same(string[] own, string[] other)
     {
-        var (full, part) = a.Length >= b.Length ? (a, b) : (b, a);
-        var have = full.ToList();
-        foreach (var word in part) if (!have.Remove(word)) return false;
-        return have.Count == 0 || (part.Contains(full[0]) && part.Contains(full[^1]) && full[0] != full[^1]);
+        var have = own.ToList();
+        foreach (var word in other) if (!have.Remove(word)) return false;
+        return have.Count == 0 || (other.Contains(own[0]) && other.Contains(own[^1]) && own[0] != own[^1]);
     }
 }

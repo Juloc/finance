@@ -103,7 +103,7 @@ public class TransferAndRefundTests
         Assert.Equal(TransferPair.Auto, Assert.Single(four).Confidence);
         Assert.Equal(TransferPair.Auto, Assert.Single(seven).Confidence);
         Assert.Empty(eight);
-        Assert.Equal(TransferPair.Auto, Assert.Single(halfConfirmed).Confidence);       // one side's rule is evidence: five days
+        Assert.Equal(TransferPair.High, Assert.Single(halfConfirmed).Confidence);       // one side's rule, and a stranger's text on the other: a question
         Assert.Empty(unconfirmedFour);
         Assert.Equal(3, days.Length);
     }
